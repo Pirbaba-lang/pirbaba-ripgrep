@@ -352,10 +352,10 @@ else
     report_fail json_zero_match_summary_only 1 "$code"
 fi
 
-# Stdin has no path: "path":null.
+# Stdin path is "<stdin>" in rg JSON.
 printf 'alpha needle\n' | "$PRG" --json 'needle' >"$tmp/out" 2>"$tmp/err"
 code=$?
-assert_out json_stdin_path_null 0 "$code" '"path":null'
+assert_out json_stdin_path_null 0 "$code" '"path":{"text":"<stdin>"}'
 
 # Mode-flag conflict is a usage error, not silently ignored
 # (documented divergence, replace-json.md section 4.4).
