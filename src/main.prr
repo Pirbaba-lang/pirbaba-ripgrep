@@ -2879,14 +2879,98 @@ onirapod kaj print_only(g: songkhya, lineno: songkhya, buf: songkhya, pos: songk
   ferot found;
 }
 // ---- JSON mode ----
+onirapod kaj utf8_valid(p: songkhya, len: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < len {
+    dhoro c: songkhya = byte_at(p, i);
+    jodi c < 128 { i = i + 1; }
+    nahole jodi c >= 194 {
+      jodi c <= 223 {
+        jodi i + 1 >= len { ferot 0; }
+        dhoro c1: songkhya = byte_at(p, i + 1);
+        jodi c1 < 128 { ferot 0; }
+        jodi c1 > 191 { ferot 0; }
+        i = i + 2;
+      } nahole jodi c <= 239 {
+        jodi i + 2 >= len { ferot 0; }
+        dhoro c1b: songkhya = byte_at(p, i + 1);
+        dhoro c2b: songkhya = byte_at(p, i + 2);
+        jodi c1b < 128 { ferot 0; }
+        jodi c1b > 191 { ferot 0; }
+        jodi c2b < 128 { ferot 0; }
+        jodi c2b > 191 { ferot 0; }
+        jodi c == 224 { jodi c1b < 160 { ferot 0; } }
+        jodi c == 237 { jodi c1b > 159 { ferot 0; } }
+        i = i + 3;
+      } nahole jodi c <= 244 {
+        jodi i + 3 >= len { ferot 0; }
+        dhoro c1c: songkhya = byte_at(p, i + 1);
+        dhoro c2c: songkhya = byte_at(p, i + 2);
+        dhoro c3c: songkhya = byte_at(p, i + 3);
+        jodi c1c < 128 { ferot 0; }
+        jodi c1c > 191 { ferot 0; }
+        jodi c2c < 128 { ferot 0; }
+        jodi c2c > 191 { ferot 0; }
+        jodi c3c < 128 { ferot 0; }
+        jodi c3c > 191 { ferot 0; }
+        jodi c == 240 { jodi c1c < 144 { ferot 0; } }
+        jodi c == 244 { jodi c1c > 143 { ferot 0; } }
+        i = i + 4;
+      } nahole { ferot 0; }
+    } nahole { ferot 0; }
+  }
+  ferot 1;
+}
+onirapod kaj json_b64_byte(g: songkhya, p: songkhya, len: songkhya, idx: songkhya, add_nl: songkhya) -> songkhya {
+  jodi idx < len { ferot byte_at(p, idx); }
+  jodi add_nl == 1 {
+    jodi idx == len { ferot 10; }
+  }
+  ferot 0;
+}
+onirapod kaj json_text_obj(g: songkhya, p: songkhya, len: songkhya, add_nl: songkhya) -> songkhya {
+  jodi utf8_valid(p, len) == 1 {
+    dhoro a: songkhya = out_write(g, lekha_ptr("{\"text\":\""), 9);
+    dhoro b: songkhya = json_escape_write(g, p, len);
+    jodi add_nl == 1 {
+      dhoro bn: songkhya = out_write(g, lekha_ptr("\\n"), 2);
+    }
+    dhoro c: songkhya = out_write(g, lekha_ptr("\"}"), 2);
+    ferot 0;
+  }
+  dhoro d: songkhya = out_write(g, lekha_ptr("{\"bytes\":\""), 10);
+  dhoro alpha: songkhya = lekha_ptr("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+  dhoro bodlano total: songkhya = len + add_nl;
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < total {
+    dhoro b0: songkhya = json_b64_byte(g, p, len, i, add_nl);
+    dhoro bodlano b1: songkhya = 0;
+    dhoro bodlano b2: songkhya = 0;
+    jodi i + 1 < total { b1 = json_b64_byte(g, p, len, i + 1, add_nl); }
+    jodi i + 2 < total { b2 = json_b64_byte(g, p, len, i + 2, add_nl); }
+    dhoro o1: songkhya = out_char(g, byte_at(alpha, b0 / 4));
+    dhoro o2: songkhya = out_char(g, byte_at(alpha, (b0 % 4) * 16 + b1 / 16));
+    jodi i + 1 < total {
+      dhoro o3: songkhya = out_char(g, byte_at(alpha, (b1 % 16) * 4 + b2 / 64));
+    } nahole {
+      dhoro o3b: songkhya = out_char(g, 61);
+    }
+    jodi i + 2 < total {
+      dhoro o4: songkhya = out_char(g, byte_at(alpha, b2 % 64));
+    } nahole {
+      dhoro o4b: songkhya = out_char(g, 61);
+    }
+    i = i + 3;
+  }
+  dhoro e: songkhya = out_write(g, lekha_ptr("\"}"), 2);
+  ferot 0;
+}
 onirapod kaj json_path(g: songkhya) -> songkhya {
   jodi g_get(g, 296) == 0 {
     dhoro a: songkhya = out_write(g, lekha_ptr("null"), 4);
     ferot 0;
   }
-  dhoro b: songkhya = out_write(g, lekha_ptr("{\"text\":\""), 9);
-  dhoro c: songkhya = json_escape_write(g, g_get(g, 296), g_get(g, 304));
-  dhoro d: songkhya = out_write(g, lekha_ptr("\"}"), 2);
+  dhoro b: songkhya = json_text_obj(g, g_get(g, 296), g_get(g, 304), 0);
   ferot 0;
 }
 onirapod kaj json_event_line(g: songkhya, kind: songkhya, buf: songkhya, pos: songkhya, llen: songkhya, lineno: songkhya) -> songkhya {
@@ -2897,9 +2981,9 @@ onirapod kaj json_event_line(g: songkhya, kind: songkhya, buf: songkhya, pos: so
   jodi kind == 0 { b = out_write(g, lekha_ptr("context"), 7); }
   dhoro c: songkhya = out_write(g, lekha_ptr("\",\"data\":{\"path\":"), 17);
   dhoro d: songkhya = json_path(g);
-  dhoro e: songkhya = out_write(g, lekha_ptr(",\"lines\":{\"text\":\""), 18);
-  dhoro f: songkhya = json_escape_write(g, buf + pos, llen);
-  dhoro f2: songkhya = out_write(g, lekha_ptr("\\n\"},\"line_number\":"), 19);
+  dhoro e: songkhya = out_write(g, lekha_ptr(",\"lines\":"), 9);
+  dhoro f: songkhya = json_text_obj(g, buf + pos, llen, 1);
+  dhoro f2: songkhya = out_write(g, lekha_ptr(",\"line_number\":"), 15);
   dhoro h: songkhya = out_num(g, lineno);
   dhoro i2: songkhya = out_write(g, lekha_ptr(",\"absolute_offset\":"), 19);
   dhoro j: songkhya = out_num(g, pos);
@@ -2917,10 +3001,10 @@ onirapod kaj json_event_line(g: songkhya, kind: songkhya, buf: songkhya, pos: so
           dhoro me: songkhya = g_get(g_get(g, 288), 8);
           jodi first == 0 { dhoro cm: songkhya = out_char(g, 44); }
           first = 0;
-          dhoro s1: songkhya = out_write(g, lekha_ptr("{\"match\":{\"text\":\""), 18);
-          dhoro s2: songkhya = json_escape_write(g, buf + pos + ms, me - ms);
+          dhoro s1: songkhya = out_write(g, lekha_ptr("{\"match\":"), 9);
+          dhoro s2: songkhya = json_text_obj(g, buf + pos + ms, me - ms, 0);
           jodi g_get(g, 344) >= 0 {
-            dhoro s3a: songkhya = out_write(g, lekha_ptr("\"},\"replacement\":{\"text\":\""), 27);
+            dhoro s3a: songkhya = out_write(g, lekha_ptr(",\"replacement\":"), 15);
             dhoro save_cap: songkhya = g_get(g, 616);
             dhoro save_buf: songkhya = g_get(g, 168);
             dhoro save_len: songkhya = g_get(g, 176);
@@ -2937,12 +3021,14 @@ onirapod kaj json_event_line(g: songkhya, kind: songkhya, buf: songkhya, pos: so
             dhoro sc7: songkhya = g_set(g, 176, save_len);
             dhoro sc8: songkhya = g_set(g, 184, save_alloc);
             jodi cap_buf != 0 {
-              dhoro s3b: songkhya = json_escape_write(g, cap_buf, cap_len);
+              dhoro s3b: songkhya = json_text_obj(g, cap_buf, cap_len, 0);
               dhoro mf: songkhya = mukto(cap_buf);
+            } nahole {
+              dhoro s3d: songkhya = json_text_obj(g, buf, 0, 0);
             }
-            dhoro s3c: songkhya = out_write(g, lekha_ptr("\"},\"start\":"), 11);
+            dhoro s3c: songkhya = out_write(g, lekha_ptr(",\"start\":"), 9);
           } nahole {
-            dhoro s3: songkhya = out_write(g, lekha_ptr("\"},\"start\":"), 11);
+            dhoro s3: songkhya = out_write(g, lekha_ptr(",\"start\":"), 9);
           }
           dhoro s4: songkhya = out_num(g, ms);
           dhoro s5: songkhya = out_write(g, lekha_ptr(",\"end\":"), 7);
@@ -3820,7 +3906,7 @@ onirapod kaj json_summary(g: songkhya) -> songkhya {
   jodi g_get(g, 352) == 0 { ferot 0; }
   dhoro a: songkhya = out_write(g, lekha_ptr("{\"type\":\"summary\",\"data\":{\"elapsed_total\":{\"secs\":0,\"nanos\":0,\"human\":\"0s\"},\"stats\":{\"elapsed\":{\"secs\":0,\"nanos\":0,\"human\":\"0s\"},\"searches\":"), 140);
   dhoro b: songkhya = out_num(g, g_get(g, 712));
-  dhoro c: songkhya = out_write(g, lekha_ptr(",\"searches_with_match\":"), 24);
+  dhoro c: songkhya = out_write(g, lekha_ptr(",\"searches_with_match\":"), 23);
   dhoro bodlano swm: songkhya = 0;
   jodi g_get(g, 728) > 0 { swm = 1; }
   dhoro c2: songkhya = out_num(g, swm);
@@ -4139,7 +4225,6 @@ onirapod kaj mul_asol() -> songkhya {
     dhoro bodlano json_conflict: songkhya = 0;
     jodi flag_ache(g, 8) == 1 { json_conflict = 1; }
     jodi flag_ache(g, 16) == 1 { json_conflict = 1; }
-    jodi flag_ache(g, 256) == 1 { json_conflict = 1; }
     jodi g_get(g, 376) == 1 { json_conflict = 1; }
     jodi g_get(g, 384) == 1 { json_conflict = 1; }
     jodi g_get(g, 408) == 1 { json_conflict = 1; }
