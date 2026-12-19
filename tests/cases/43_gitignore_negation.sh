@@ -37,20 +37,20 @@ check() {
     name=$1
     want_code=$2
     shift 2
-    cat > "$tmp/expected"
-    "$PRG" "$@" > "$tmp/actual" 2> "$tmp/stderr" < /dev/null
+    cat > "$tmp/.expected"
+    "$PRG" "$@" > "$tmp/.actual" 2> "$tmp/stderr" < /dev/null
     code=$?
     if [ "$code" -ne "$want_code" ]; then
         echo "FAIL $CASE/$name: exit $code, want $want_code (args: $*)"
         fail=1
         return
     fi
-    if ! cmp -s "$tmp/expected" "$tmp/actual"; then
+    if ! cmp -s "$tmp/.expected" "$tmp/.actual"; then
         echo "FAIL $CASE/$name: stdout differs (args: $*)"
         echo "--- expected ---"
-        cat "$tmp/expected"
+        cat "$tmp/.expected"
         echo "--- actual ---"
-        cat "$tmp/actual"
+        cat "$tmp/.actual"
         echo "--- stderr ---"
         cat "$tmp/stderr"
         fail=1

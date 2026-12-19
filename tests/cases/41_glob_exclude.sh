@@ -154,13 +154,13 @@ EOF
 
 # The log-only marker occurs only in .log files, so under
 # -g '!*.log' there is nothing to find: empty stdout, exit 1.
-check glob_not_log_excludes_logmarker 1 -g '!*.log' logmarker "$tree" <<EOF
+check glob_not_log_excludes_logmarker 1 -g '!*.log' '^logmarker' "$tree" <<EOF
 EOF
 
 # Control: without any glob the same recursive search does find the
 # logmarker lines, proving the .log files are searchable and their
 # absence above is the exclude glob at work, not a skip rule.
-check no_glob_logmarker_control 0 logmarker "$tree" <<EOF
+check no_glob_logmarker_control 0 '^logmarker' "$tree" <<EOF
 $tree/a.log:logmarker a
 $tree/sub/b.log:logmarker b
 $tree/sub/deep/c.log:logmarker c

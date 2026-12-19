@@ -41,24 +41,24 @@ printf '%s\n' \
     > "$tmp/sub/visible.txt"
 
 # check <name> <expected-exit> <args...>
-# Expected stdout must already be written to "$tmp/expected".
+# Expected stdout must already be written to "$tmp/.expected".
 check() {
     name=$1
     want_code=$2
     shift 2
-    "$PRG" "$@" > "$tmp/actual" 2> "$tmp/stderr" < /dev/null
+    "$PRG" "$@" > "$tmp/.actual" 2> "$tmp/stderr" < /dev/null
     code=$?
     if [ "$code" -ne "$want_code" ]; then
         echo "FAIL $CASE/$name: exit $code, want $want_code (args: $*)"
         fail=1
         return
     fi
-    if ! cmp -s "$tmp/expected" "$tmp/actual"; then
+    if ! cmp -s "$tmp/.expected" "$tmp/.actual"; then
         echo "FAIL $CASE/$name: stdout differs (args: $*)"
         echo "--- expected ---"
-        cat "$tmp/expected"
+        cat "$tmp/.expected"
         echo "--- actual ---"
-        cat "$tmp/actual"
+        cat "$tmp/.actual"
         echo "--- stderr ---"
         cat "$tmp/stderr"
         fail=1
@@ -75,7 +75,7 @@ printf '%s\n' \
     "$tmp/sub/visible.txt:needle in sub visible" \
     "$tmp/target.txt:needle in root target" \
     "$tmp/target.txt:second needle in root target" \
-    > "$tmp/expected"
+    > "$tmp/.expected"
 check root_searched_sub_ignored 0 needle "$tmp"
 
 # 2. Same with -n: path:line:text, still no sub/target.txt.
@@ -83,7 +83,7 @@ printf '%s\n' \
     "$tmp/sub/visible.txt:1:needle in sub visible" \
     "$tmp/target.txt:1:needle in root target" \
     "$tmp/target.txt:2:second needle in root target" \
-    > "$tmp/expected"
+    > "$tmp/.expected"
 check nested_ignore_line_numbers 0 -n needle "$tmp"
 
 # 3. Same with -c: one path:count line per matching file; the
@@ -91,7 +91,7 @@ check nested_ignore_line_numbers 0 -n needle "$tmp"
 printf '%s\n' \
     "$tmp/sub/visible.txt:1" \
     "$tmp/target.txt:2" \
-    > "$tmp/expected"
+    > "$tmp/.expected"
 check nested_ignore_count 0 -c needle "$tmp"
 
 # 4. Same with -l: matching paths only, once per file; the ignored
@@ -99,31 +99,31 @@ check nested_ignore_count 0 -c needle "$tmp"
 printf '%s\n' \
     "$tmp/sub/visible.txt" \
     "$tmp/target.txt" \
-    > "$tmp/expected"
+    > "$tmp/.expected"
 check nested_ignore_files_with_matches 0 -l needle "$tmp"
 
 # 5. A phrase occurring only in the ignored sub/target.txt: a
 #    recursive search of the root finds nothing (empty stdout,
 #    exit 1).
-: > "$tmp/expected"
+: > "$tmp/.expected"
 check sub_only_phrase_no_match 1 'needle in sub target' "$tmp"
 
 # 6. A phrase occurring only in the root target.txt is found,
 #    proving the nested rule does not ignore the root file.
 printf '%s\n' \
     "$tmp/target.txt:second needle in root target" \
-    > "$tmp/expected"
+    > "$tmp/.expected"
 check root_only_phrase_match 0 'second needle in root target' "$tmp"
 
 # 7. Searching sub/ directly still honours sub/.ignore: only the
 #    visible file's match is reported.
 printf '%s\n' \
     "$tmp/sub/visible.txt:needle in sub visible" \
-    > "$tmp/expected"
+    > "$tmp/.expected"
 check search_sub_directly 0 needle "$tmp/sub"
 
 # 8. No match anywhere: empty stdout, exit 1.
-: > "$tmp/expected"
+: > "$tmp/.expected"
 check nested_ignore_no_match 1 zzz_no_such_word_zzz "$tmp"
 
 if [ "$fail" -ne 0 ]; then
