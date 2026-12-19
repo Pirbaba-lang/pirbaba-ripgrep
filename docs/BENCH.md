@@ -352,3 +352,16 @@ Step 1 benchmarking is done when:
 Until then, the honest status line is: **benchmark method defined;
 results pending.** Written is not measured, and measured once is not
 proven.
+
+## Step 2 measured (CI run 50524725436, Pirbaba 0.10.1)
+
+Same fixture as Step 1 (100 files x 1000 lines, pattern `needle`):
+Step 1 prg 208 ms/run vs rg 5 ms (41.60x); Step 2 prg 48 ms/run
+vs rg 7 ms (**6.86x**). Prefilter + prebuilt BMH table + buffered
+output + single-pass line scan.
+
+Larger corpus (1000 files x 1000 lines): prg 463 ms vs rg 14 ms
+(**33.07x**); regex `needl.` prg 493 ms vs rg 15 ms; no-match
+prg 96 ms vs rg 14 ms (prefilter skips search, file read+walk remain).
+Honest: still far from rg; parallel walk/search and mmap are the
+big remaining gaps (Pirbaba std has neither yet, R3).
