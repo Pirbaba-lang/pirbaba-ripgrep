@@ -22,6 +22,7 @@ fi
 tmp=$(mktemp -d) || { echo "FAIL $CASE: mktemp failed"; exit 1; }
 trap 'rm -rf "$tmp"' 0 INT TERM
 
+mkdir -p "$tmp/.git" || { echo "FAIL $CASE: mkdir failed"; exit 1; }
 printf '%s\n' 'ignored.txt' > "$tmp/.gitignore"
 printf '%s\n' \
     'needle in ignored file' \

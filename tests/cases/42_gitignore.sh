@@ -12,10 +12,8 @@
 # Exit codes: 0 = match, 1 = no match, 2 = error.
 #
 # NOTE: upstream rg only honours .gitignore inside a git repository
-# (unless --no-require-git is passed). This clone deliberately
-# respects .gitignore regardless of any .git directory, so the
-# fixture below intentionally has NO .git directory and no git
-# repository is created. Do not "fix" this case to match rg here.
+# (unless --no-require-git is passed). Step 3 matches rg here, so
+# the fixture carries an empty .git directory.
 #
 # Fixture (built in a temp dir, removed on exit):
 #   tree/.gitignore            "*.log" and "build/"
@@ -39,7 +37,7 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 # The searched tree is a subdirectory of $tmp so the expected/actual
 # capture files below are never inside the searched tree.
 root="$tmp/tree"
-mkdir -p "$root/src/nested" "$root/build/deep" "$root/src/build" || exit 1
+mkdir -p "$root/src/nested" "$root/build/deep" "$root/src/build" "$root/.git" || exit 1
 
 printf '%s\n' '*.log' 'build/' > "$root/.gitignore"
 
