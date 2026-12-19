@@ -1,0 +1,196 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st2_globmatch.prr -- Step 2 selftest: glob segment matching model.
+// Shudhu dui wildcard: '*' (42) ar '?' (63). Baki sob byte literal.
+// Segment niyom: '*' jekono doirgho (khali shoho) byte khay, kintu
+// '/' (47) par hoy na; '?' thik ekta byte khay, '/' noy. Tai ekta
+// pattern segment ekta path segment er sathei mile. Porpor koyekta
+// '*' o segment er moddhei thake ('**' ekhane doublestar noy).
+// Pattern e '/' literal thakle tobei name er '/' mile.
+// Sob helper function er prefix st2gl_ ; folafol 1 = mileche, 0 = mile ni.
+
+// Buffer er i-tomo byte poro.
+onirapod kaj st2gl_byte(addr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(addr, i);
+    }
+    ferot v;
+}
+
+// pat[p0..] diye txt[t0..] milay. '*' pele recursion diye backtrack
+// kore: tara segment er moddhe kototuku khabe tar prottek
+// sombhabona (0 theke '/' ba shesh porjonto) chesta kore.
+onirapod kaj st2gl_from(pat: songkhya, plen: songkhya, p0: songkhya, txt: songkhya, tlen: songkhya, t0: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = p0;
+    dhoro bodlano t: songkhya = t0;
+    dhoro bodlano pc: songkhya = 0;
+    dhoro bodlano tc: songkhya = 0;
+    dhoro bodlano k: songkhya = 0;
+    dhoro bodlano chol: songkhya = 0;
+    jotokkhon p < plen {
+        pc = st2gl_byte(pat, p);
+        jodi pc == 42 {
+            // Porpor sob tara ekshathe nao; segment niyom eki thake.
+            chol = 1;
+            jotokkhon chol == 1 {
+                jodi p < plen {
+                    jodi st2gl_byte(pat, p) == 42 {
+                        p = p + 1;
+                    } nahole {
+                        chol = 0;
+                    }
+                } nahole {
+                    chol = 0;
+                }
+            }
+            jodi p >= plen {
+                // Shesher tara: baki txt segment er moddhe thakte hobe.
+                k = t;
+                jotokkhon k < tlen {
+                    jodi st2gl_byte(txt, k) == 47 {
+                        ferot 0;
+                    }
+                    k = k + 1;
+                }
+                ferot 1;
+            }
+            // Tara k - t ta byte khak, baki pattern miluk.
+            k = t;
+            chol = 1;
+            jotokkhon chol == 1 {
+                jodi st2gl_from(pat, plen, p, txt, tlen, k) == 1 {
+                    ferot 1;
+                }
+                jodi k >= tlen {
+                    chol = 0;
+                } nahole {
+                    jodi st2gl_byte(txt, k) == 47 {
+                        chol = 0;
+                    } nahole {
+                        k = k + 1;
+                    }
+                }
+            }
+            ferot 0;
+        }
+        // Tara chara prottek token ekta kore txt byte khay.
+        jodi t >= tlen {
+            ferot 0;
+        }
+        tc = st2gl_byte(txt, t);
+        jodi pc == 63 {
+            // '?' : ekta byte, '/' noy.
+            jodi tc == 47 {
+                ferot 0;
+            }
+        } nahole {
+            jodi pc != tc {
+                ferot 0;
+            }
+        }
+        p = p + 1;
+        t = t + 1;
+    }
+    jodi t == tlen {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Puro pattern diye puro name mile kina. 1 = ha, 0 = na.
+onirapod kaj st2gl_match(pat: songkhya, plen: songkhya, txt: songkhya, tlen: songkhya) -> songkhya {
+    jodi plen < 0 {
+        ferot 0;
+    }
+    jodi tlen < 0 {
+        ferot 0;
+    }
+    ferot st2gl_from(pat, plen, 0, txt, tlen, 0);
+}
+
+// Ekta check: match er folafol want er shoman hole 1, nahole 0.
+onirapod kaj st2gl_expect(pat: &lekha, txt: &lekha, want: songkhya) -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    dhoro bodlano txt_ptr: songkhya = 0;
+    dhoro bodlano got: songkhya = 0;
+    onirapod {
+        pat_ptr = lekha_thikana(pat);
+        txt_ptr = lekha_thikana(txt);
+    }
+    got = st2gl_match(pat_ptr, pat.doirgho(), txt_ptr, txt.doirgho());
+    jodi got == want {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Selftest: sob check thik hole 1, jekono ekta bhul hole 0.
+onirapod kaj st2_globmatch() -> songkhya {
+    // Literal ar khali pattern/name.
+    jodi st2gl_expect("main.prr", "main.prr", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("main.prr", "main.rs", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("", "", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("", "a", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("a", "", 0) == 0 { ferot 0; }
+    // '.' literal, wildcard noy.
+    jodi st2gl_expect("*.prr", "globXprr", 0) == 0 { ferot 0; }
+
+    // '*' : khali, lomba, suffix/prefix/majhkhane.
+    jodi st2gl_expect("*", "", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("*", "main", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("*.prr", "glob.prr", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("*.prr", ".prr", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("*.prr", "glob.rs", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("st2_*", "st2_globmatch", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("a*c", "ac", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("a*c", "abbbc", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("a*c", "ab", 0) == 0 { ferot 0; }
+
+    // '*' backtracking: ekadhik tara, bhul krom.
+    jodi st2gl_expect("a*b*c", "axxbyyc", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("a*b*c", "acb", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("*a*a*b", "aaab", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("*a*b", "ba", 0) == 0 { ferot 0; }
+
+    // Segment niyom: '*' '/' par hoy na, '**' o na.
+    jodi st2gl_expect("*", "a/b", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("**", "abc", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("**", "a/b", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("*.prr", "src/glob.prr", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("a*c", "a/c", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("src/*.prr", "src/glob.prr", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("src/*.prr", "src/sub/glob.prr", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("src/*", "src/", 1) == 0 { ferot 0; }
+
+    // '?' : thik ekta byte, '/' noy.
+    jodi st2gl_expect("?", "a", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("?", "", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("?", "ab", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("?", "/", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("?.prr", "a.prr", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("?.prr", "ab.prr", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("src/?.prr", "src/a.prr", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("a?c", "a/c", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("??", "ab", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("??", "a/", 0) == 0 { ferot 0; }
+
+    // '/' literal: segment alada kore milte hoy.
+    jodi st2gl_expect("a/b", "a/b", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("a/b", "ab", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("*/b", "a/b", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("*/b", "a/c/b", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("*/*", "a/b", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("*/*", "ab", 0) == 0 { ferot 0; }
+    jodi st2gl_expect("*/*", "a/b/c", 0) == 0 { ferot 0; }
+
+    // '*' ar '?' ekshathe.
+    jodi st2gl_expect("?.*", "a.prr", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("*_test.prr", "glob_test.prr", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("st?_*.prr", "st2_glob.prr", 1) == 0 { ferot 0; }
+    jodi st2gl_expect("st?_*.prr", "st22_glob.prr", 0) == 0 { ferot 0; }
+
+    ferot 1;
+}

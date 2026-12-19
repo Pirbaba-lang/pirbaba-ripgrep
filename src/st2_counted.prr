@@ -1,0 +1,393 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st2_counted: Step 2 er gonona-punorabritti (counted repetition)
+// seema parse korar model selftest, Banglish.
+// Tin rokom akriti cholbe:
+//   {m}    thik m bar          (kom = m, beshi = m)
+//   {m,}   kompokkhe m bar      (kom = m, beshi = -1, mane oshim)
+//   {m,n}  m theke n bar        (kom = m, beshi = n, m <= n lagbe)
+// Sheshe ekta oichhik '?' thakle seta alshe (lazy) chinho.
+// Niyom: m obosshoi lagbe, sudhu onko (0-9) cholbe, faka jayga ba
+// chinho (+/-) cholbe na. {,n} cholbe na, karon m nai.
+// Prottek seema sorbochcho 1000: boro seema NFA prosarone bishforon
+// ghotay, tai model ekhanei theme jay; er beshi hole bhul.
+// Parse lekhar shuru theke pore ebong koyta akkhor khelo ta janay,
+// tai "{2,4}abc" dile khaowa = 5, baki ongsho dak-karir.
+// Fol buffer (boraddo diye neya, songkhya slot onujayi):
+//   slot 0 : kom (sorbonimno bar)
+//   slot 1 : beshi (sorbochcho bar, -1 mane oshim)
+//   slot 2 : khaowa (koyta akkhor parse khelo)
+//   slot 3 : alshe (1 hole lazy, nahole 0)
+
+onirapod kaj st2ct_onko_ki(c: songkhya) -> songkhya {
+    jodi c >= 48 {
+        jodi c <= 57 {
+            ferot 1;
+        }
+    }
+    ferot 0;
+}
+
+onirapod kaj st2ct_seema_cap() -> songkhya {
+    ferot 1000;
+}
+
+onirapod kaj st2ct_set(base: songkhya, slot: songkhya, man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(base, slot, man);
+    }
+    ferot 1;
+}
+
+onirapod kaj st2ct_get(base: songkhya, slot: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro64(base, slot);
+    }
+    ferot man;
+}
+
+// Lekhar shuru theke seema parse koro. Thik hole 1 ebong buffer e
+// kom, beshi, khaowa, alshe boshe; bhul hole 0.
+onirapod kaj st2ct_parse(base: songkhya, s: &lekha) -> songkhya {
+    dhoro bodlano t: nijlekha = nijlekha_notun();
+    lekha_jog(&bodlano t, s);
+    dhoro bodlano n: songkhya = nijlekha_doirgho(&t);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano kom: songkhya = 0;
+    dhoro bodlano beshi: songkhya = 0;
+    dhoro bodlano alshe: songkhya = 0;
+    dhoro bodlano onko_peyechi: songkhya = 0;
+    dhoro bodlano cholbe: songkhya = 1;
+
+    // Sobcheye chhoto thik akriti "{0}", tai ontoto 3 akkhor lagbe.
+    jodi n < 3 {
+        ferot 0;
+    }
+    // Shuru obosshoi '{' (123) hote hobe.
+    jodi nijlekha_bait_e(&t, 0) != 123 {
+        ferot 0;
+    }
+    i = 1;
+
+    // m poro: ontoto ekta onko, cap perolei bhul. Cap proti dhap e
+    // jachai hoy bole boro onko-shringkhol overflow korte pare na.
+    jotokkhon cholbe == 1 {
+        jodi i >= n {
+            cholbe = 0;
+        } nahole {
+            c = nijlekha_bait_e(&t, i);
+            jodi st2ct_onko_ki(c) == 1 {
+                kom = kom * 10 + (c - 48);
+                jodi kom > st2ct_seema_cap() {
+                    ferot 0;
+                }
+                onko_peyechi = 1;
+                i = i + 1;
+            } nahole {
+                cholbe = 0;
+            }
+        }
+    }
+    jodi onko_peyechi == 0 {
+        ferot 0;
+    }
+    jodi i >= n {
+        ferot 0;
+    }
+
+    c = nijlekha_bait_e(&t, i);
+    jodi c == 125 {
+        // {m} : thik m bar.
+        beshi = kom;
+        i = i + 1;
+    } nahole {
+        // Ekhane sudhu ',' (44) cholbe.
+        jodi c != 44 {
+            ferot 0;
+        }
+        i = i + 1;
+        jodi i >= n {
+            ferot 0;
+        }
+        c = nijlekha_bait_e(&t, i);
+        jodi c == 125 {
+            // {m,} : kompokkhe m bar, upore seema nai.
+            beshi = 0 - 1;
+            i = i + 1;
+        } nahole {
+            // {m,n} : n poro, ontoto ekta onko lagbe.
+            onko_peyechi = 0;
+            cholbe = 1;
+            jotokkhon cholbe == 1 {
+                jodi i >= n {
+                    cholbe = 0;
+                } nahole {
+                    c = nijlekha_bait_e(&t, i);
+                    jodi st2ct_onko_ki(c) == 1 {
+                        beshi = beshi * 10 + (c - 48);
+                        jodi beshi > st2ct_seema_cap() {
+                            ferot 0;
+                        }
+                        onko_peyechi = 1;
+                        i = i + 1;
+                    } nahole {
+                        cholbe = 0;
+                    }
+                }
+            }
+            jodi onko_peyechi == 0 {
+                ferot 0;
+            }
+            jodi i >= n {
+                ferot 0;
+            }
+            jodi nijlekha_bait_e(&t, i) != 125 {
+                ferot 0;
+            }
+            i = i + 1;
+            // Ulta seema {5,2} kokhonoi mile na, tai bhul.
+            jodi kom > beshi {
+                ferot 0;
+            }
+        }
+    }
+
+    // Oichhik alshe chinho '?' (63), ekta matro.
+    jodi i < n {
+        jodi nijlekha_bait_e(&t, i) == 63 {
+            alshe = 1;
+            i = i + 1;
+        }
+    }
+
+    dhoro bodlano boshao: songkhya = st2ct_set(base, 0, kom);
+    boshao = st2ct_set(base, 1, beshi);
+    boshao = st2ct_set(base, 2, i);
+    boshao = st2ct_set(base, 3, alshe);
+    ferot 1;
+}
+
+// Gona bar seemar moddhe pore kina. beshi -1 mane upore seema nai.
+onirapod kaj st2ct_mile(kom: songkhya, beshi: songkhya, gona: songkhya) -> songkhya {
+    jodi gona < kom {
+        ferot 0;
+    }
+    jodi beshi != 0 - 1 {
+        jodi gona > beshi {
+            ferot 0;
+        }
+    }
+    ferot 1;
+}
+
+onirapod kaj st2ct_jachai(base: songkhya, s: &lekha, asha_kom: songkhya, asha_beshi: songkhya, asha_khaowa: songkhya, asha_alshe: songkhya) -> songkhya {
+    jodi st2ct_parse(base, s) == 0 {
+        ferot 0;
+    }
+    jodi st2ct_get(base, 0) != asha_kom {
+        ferot 0;
+    }
+    jodi st2ct_get(base, 1) != asha_beshi {
+        ferot 0;
+    }
+    jodi st2ct_get(base, 2) != asha_khaowa {
+        ferot 0;
+    }
+    jodi st2ct_get(base, 3) != asha_alshe {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+onirapod kaj st2ct_bhul_jachai(base: songkhya, s: &lekha) -> songkhya {
+    jodi st2ct_parse(base, s) == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+onirapod kaj st2_counted() -> songkhya {
+    dhoro bodlano base: songkhya = boraddo(64);
+    dhoro bodlano bhul_gona: songkhya = 0;
+
+    // Check 1: thik bar {m} -- kom ar beshi soman.
+    jodi st2ct_jachai(base, "{3}", 3, 3, 3, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_jachai(base, "{0}", 0, 0, 3, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_jachai(base, "{12}", 12, 12, 4, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 2: porisor {m,n} -- du prantoi dhora pore.
+    jodi st2ct_jachai(base, "{2,5}", 2, 5, 5, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_jachai(base, "{0,1}", 0, 1, 5, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_jachai(base, "{4,4}", 4, 4, 5, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 3: khola porisor {m,} -- beshi -1 mane oshim.
+    jodi st2ct_jachai(base, "{2,}", 2, 0 - 1, 4, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_jachai(base, "{0,}", 0, 0 - 1, 4, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 4: alshe chinho ar pore baki lekha -- khaowa thik
+    // jaygay thame, baki ongsho parse chhoye na.
+    jodi st2ct_jachai(base, "{2,5}?", 2, 5, 6, 1) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_jachai(base, "{3}?", 3, 3, 4, 1) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_jachai(base, "{2,4}abc", 2, 4, 5, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_jachai(base, "{2,4}?x", 2, 4, 6, 1) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 5: cap er pranto -- 1000 chole.
+    jodi st2ct_jachai(base, "{1000}", 1000, 1000, 6, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_jachai(base, "{0,1000}", 0, 1000, 8, 0) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 6: bhul akriti dhora pore -- m nai, ulta seema,
+    // bondho bondhoni nai, onko chara onno akkhor, faka jayga,
+    // chinho, cap perono seema.
+    jodi st2ct_bhul_jachai(base, "") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "3") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "x{2}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{,5}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{,}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{5,2}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{2") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{2,3") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{a}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{2,a}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{2,,3}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{2;3}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{{2}}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{-1}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{+2}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{ 2}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{2 }") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{1001}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{0,1001}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_bhul_jachai(base, "{999999999999}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 7: mile model -- gona seemar bhetore kina, pranto shoho.
+    jodi st2ct_mile(2, 5, 1) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(2, 5, 2) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(2, 5, 5) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(2, 5, 6) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(3, 3, 3) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(3, 3, 2) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(2, 0 - 1, 100) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(2, 0 - 1, 1) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(0, 0, 0) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(0, 0, 1) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(0, 0 - 1, 0) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 8: parse kora seema diyei mile chalao, jemon asol
+    // engine korbe: {2,3} te 2 ar 3 mile, 4 mile na.
+    jodi st2ct_parse(base, "{2,3}") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(st2ct_get(base, 0), st2ct_get(base, 1), 2) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(st2ct_get(base, 0), st2ct_get(base, 1), 3) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st2ct_mile(st2ct_get(base, 0), st2ct_get(base, 1), 4) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    mukto(base);
+
+    jodi bhul_gona == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

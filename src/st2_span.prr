@@ -1,0 +1,277 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st2_span.prr -- Step 2 selftest: match span advance / empty-match
+// logic model (Banglish). Span holo ordho-khola [shuru, shesh):
+// shuru dhora hoy, shesh baad thake. Shob match khujte khujte
+// porer khonja shuru hoy span-er shesh theke; khali match
+// (shuru == shesh) hole ek ghor egiye jete hoy, nahole eki jaygay
+// oshesh loop hobe. Text-er sheshe khali match ekbar-i hoy, tarpor
+// poroborti obosthan mot + 1, mane khonja shesh.
+// Shob helper-er prefix: st2sp_ (st2_span chara, jeta entry point).
+
+// Span boidho kina: 0 <= shuru <= shesh <= mot (text-er lomba).
+onirapod kaj st2sp_boidho_kina(shuru: songkhya, shesh: songkhya, mot: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh < shuru { ferot 0; }
+    jodi mot < shesh { ferot 0; }
+    ferot 1;
+}
+
+// Span-er lomba; ulta span (shesh < shuru) hole -1.
+onirapod kaj st2sp_lomba(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shesh < shuru { ferot 0 - 1; }
+    ferot shesh - shuru;
+}
+
+// Khali match kina: shuru ar shesh eki jaygay.
+onirapod kaj st2sp_khali_kina(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shuru == shesh { ferot 1; }
+    ferot 0;
+}
+
+// Porer khonja kotha theke shuru hobe. Lomba match hole tar shesh
+// theke; khali match hole ek ghor egiye (oshesh loop atkate).
+// Oboidho span hole -1. Sheshe khali match hole mot + 1 ashe,
+// jeta khonja-shesh-er chinno.
+onirapod kaj st2sp_poroborti(shuru: songkhya, shesh: songkhya, mot: songkhya) -> songkhya {
+    jodi st2sp_boidho_kina(shuru, shesh, mot) == 0 { ferot 0 - 1; }
+    jodi shuru == shesh { ferot shesh + 1; }
+    ferot shesh;
+}
+
+// Khonja shesh kina: poroborti obosthan mot periye gelei shesh.
+// Obosthan mot-e thakle ekhono shesh noy, okhane khali match hote pare.
+onirapod kaj st2sp_khonja_shesh_kina(obosthan: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < obosthan { ferot 1; }
+    ferot 0;
+}
+
+// Ekta obosthan span-er bhitore kina: shuru <= obosthan < shesh.
+// Khali span-er bhitore kichui nai.
+onirapod kaj st2sp_bhitore_kina(obosthan: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi obosthan < shuru { ferot 0; }
+    jodi shesh <= obosthan { ferot 0; }
+    ferot 1;
+}
+
+// Dui span overlap kore kina. Pashapashi span ([0,2) ar [2,4))
+// overlap kore noy; khali span karor shathe overlap kore noy.
+onirapod kaj st2sp_overlap_kina(a_shuru: songkhya, a_shesh: songkhya, b_shuru: songkhya, b_shesh: songkhya) -> songkhya {
+    jodi a_shuru == a_shesh { ferot 0; }
+    jodi b_shuru == b_shesh { ferot 0; }
+    jodi b_shesh <= a_shuru { ferot 0; }
+    jodi a_shesh <= b_shuru { ferot 0; }
+    ferot 1;
+}
+
+// Egono nishchit kina: khonja obosthan theke pawa span-er por
+// poroborti obosthan obosshoi ager cheye boro hobe. Span jodi
+// khonja obosthan-er pichone shuru hoy ba oboidho hoy, egono nai.
+onirapod kaj st2sp_egono_kina(khonja: songkhya, shuru: songkhya, shesh: songkhya, mot: songkhya) -> songkhya {
+    jodi st2sp_boidho_kina(shuru, shesh, mot) == 0 { ferot 0; }
+    jodi shuru < khonja { ferot 0; }
+    jodi khonja < st2sp_poroborti(shuru, shesh, mot) { ferot 1; }
+    ferot 0;
+}
+
+// Khali pattern diye puro text khujle koyta match: prottek
+// obosthane ekta kore, 0 theke mot porjonto, mane mot + 1 ta.
+// Dhap-er sima perole -1, jate oshesh loop dhora pore.
+onirapod kaj st2sp_gona_khali(mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon st2sp_khonja_shesh_kina(obosthan, mot) == 0 {
+        gona = gona + 1;
+        obosthan = st2sp_poroborti(obosthan, obosthan, mot);
+        dhap = dhap + 1;
+        jodi mot + 2 < dhap { obosthan = mot + 2; gona = 0 - 1; }
+    }
+    ferot gona;
+}
+
+// Nirdishto lomba match por por boshaile koyta hoy (overlap chara):
+// jemon mot 10, lomba 3 hole [0,3) [3,6) [6,9), baki 1 ghore hoy noy.
+// Lomba 0 ba tar kom hole -1, karon sheta khali match-er niyom noy.
+onirapod kaj st2sp_gona_nirdishto(mot: songkhya, match_lomba: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi match_lomba < 1 { ferot 0 - 1; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan + match_lomba <= mot {
+        gona = gona + 1;
+        obosthan = st2sp_poroborti(obosthan, obosthan + match_lomba, mot);
+    }
+    ferot gona;
+}
+
+// Check 1: boidho span, lomba, khali kina.
+onirapod kaj st2sp_check_boidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st2sp_boidho_kina(0, 0, 0) != 1 { ok = 0; }
+    jodi st2sp_boidho_kina(0, 10, 10) != 1 { ok = 0; }
+    jodi st2sp_boidho_kina(10, 10, 10) != 1 { ok = 0; }
+    jodi st2sp_boidho_kina(3, 3, 10) != 1 { ok = 0; }
+    jodi st2sp_boidho_kina(5, 4, 10) != 0 { ok = 0; }
+    jodi st2sp_boidho_kina(0 - 1, 2, 10) != 0 { ok = 0; }
+    jodi st2sp_boidho_kina(0, 11, 10) != 0 { ok = 0; }
+    jodi st2sp_boidho_kina(11, 11, 10) != 0 { ok = 0; }
+    jodi st2sp_boidho_kina(0, 1, 0 - 1) != 0 { ok = 0; }
+    jodi st2sp_lomba(2, 5) != 3 { ok = 0; }
+    jodi st2sp_lomba(3, 3) != 0 { ok = 0; }
+    jodi st2sp_lomba(0, 10) != 10 { ok = 0; }
+    jodi st2sp_lomba(5, 4) != 0 - 1 { ok = 0; }
+    jodi st2sp_khali_kina(3, 3) != 1 { ok = 0; }
+    jodi st2sp_khali_kina(3, 4) != 0 { ok = 0; }
+    jodi st2sp_khali_kina(0, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: advance niyom -- lomba match-e shesh theke, khali
+// match-e ek ghor egiye, sheshe khali match-e mot + 1.
+onirapod kaj st2sp_check_advance() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st2sp_poroborti(0, 3, 10) != 3 { ok = 0; }
+    jodi st2sp_poroborti(3, 7, 10) != 7 { ok = 0; }
+    jodi st2sp_poroborti(0, 10, 10) != 10 { ok = 0; }
+    jodi st2sp_poroborti(3, 3, 10) != 4 { ok = 0; }
+    jodi st2sp_poroborti(0, 0, 10) != 1 { ok = 0; }
+    jodi st2sp_poroborti(10, 10, 10) != 11 { ok = 0; }
+    jodi st2sp_poroborti(0, 0, 0) != 1 { ok = 0; }
+    jodi st2sp_poroborti(5, 4, 10) != 0 - 1 { ok = 0; }
+    jodi st2sp_poroborti(0, 11, 10) != 0 - 1 { ok = 0; }
+    jodi st2sp_khonja_shesh_kina(11, 10) != 1 { ok = 0; }
+    jodi st2sp_khonja_shesh_kina(10, 10) != 0 { ok = 0; }
+    jodi st2sp_khonja_shesh_kina(0, 0) != 0 { ok = 0; }
+    jodi st2sp_khonja_shesh_kina(1, 0) != 1 { ok = 0; }
+    // Puro text-er match-er por khonja shesh noy, sheshe khali
+    // match ekhono baki thakte pare.
+    jodi st2sp_khonja_shesh_kina(st2sp_poroborti(0, 10, 10), 10) != 0 { ok = 0; }
+    jodi st2sp_khonja_shesh_kina(st2sp_poroborti(10, 10, 10), 10) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: egono nishchit -- khali hok ba lomba, poroborti
+// obosthan khonja obosthan-er cheye boro hobei.
+onirapod kaj st2sp_check_egono() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st2sp_egono_kina(0, 0, 0, 10) != 1 { ok = 0; }
+    jodi st2sp_egono_kina(3, 3, 3, 10) != 1 { ok = 0; }
+    jodi st2sp_egono_kina(10, 10, 10, 10) != 1 { ok = 0; }
+    jodi st2sp_egono_kina(0, 2, 5, 10) != 1 { ok = 0; }
+    jodi st2sp_egono_kina(2, 2, 5, 10) != 1 { ok = 0; }
+    jodi st2sp_egono_kina(5, 2, 3, 10) != 0 { ok = 0; }
+    jodi st2sp_egono_kina(0, 5, 4, 10) != 0 { ok = 0; }
+    jodi st2sp_egono_kina(0, 0, 11, 10) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: gona -- khali pattern-e mot + 1, nirdishto lombay
+// bhagfol, baki ongsho bad.
+onirapod kaj st2sp_check_gona() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st2sp_gona_khali(0) != 1 { ok = 0; }
+    jodi st2sp_gona_khali(1) != 2 { ok = 0; }
+    jodi st2sp_gona_khali(4) != 5 { ok = 0; }
+    jodi st2sp_gona_khali(10) != 11 { ok = 0; }
+    jodi st2sp_gona_khali(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st2sp_gona_nirdishto(10, 3) != 3 { ok = 0; }
+    jodi st2sp_gona_nirdishto(9, 3) != 3 { ok = 0; }
+    jodi st2sp_gona_nirdishto(8, 3) != 2 { ok = 0; }
+    jodi st2sp_gona_nirdishto(5, 5) != 1 { ok = 0; }
+    jodi st2sp_gona_nirdishto(5, 6) != 0 { ok = 0; }
+    jodi st2sp_gona_nirdishto(0, 1) != 0 { ok = 0; }
+    jodi st2sp_gona_nirdishto(5, 0) != 0 - 1 { ok = 0; }
+    jodi st2sp_gona_nirdishto(5, 0 - 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: mishro krom -- "a*" pattern "baab" text-e (mot 4):
+// khali [0,0), lomba [1,3), khali [3,3), khali [4,4), tarpor shesh.
+// Prottek dhap egoy, pashapashi span overlap kore noy.
+onirapod kaj st2sp_check_mishro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro mot: songkhya = 4;
+    dhoro bodlano obosthan: songkhya = 0;
+    jodi st2sp_egono_kina(obosthan, 0, 0, mot) != 1 { ok = 0; }
+    obosthan = st2sp_poroborti(0, 0, mot);
+    jodi obosthan != 1 { ok = 0; }
+    jodi st2sp_overlap_kina(0, 0, 1, 3) != 0 { ok = 0; }
+    jodi st2sp_egono_kina(obosthan, 1, 3, mot) != 1 { ok = 0; }
+    obosthan = st2sp_poroborti(1, 3, mot);
+    jodi obosthan != 3 { ok = 0; }
+    jodi st2sp_overlap_kina(1, 3, 3, 3) != 0 { ok = 0; }
+    jodi st2sp_egono_kina(obosthan, 3, 3, mot) != 1 { ok = 0; }
+    obosthan = st2sp_poroborti(3, 3, mot);
+    jodi obosthan != 4 { ok = 0; }
+    jodi st2sp_khonja_shesh_kina(obosthan, mot) != 0 { ok = 0; }
+    jodi st2sp_egono_kina(obosthan, 4, 4, mot) != 1 { ok = 0; }
+    obosthan = st2sp_poroborti(4, 4, mot);
+    jodi obosthan != 5 { ok = 0; }
+    jodi st2sp_khonja_shesh_kina(obosthan, mot) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: bhitore ar overlap -- pranto shoho.
+onirapod kaj st2sp_check_overlap() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st2sp_bhitore_kina(0, 0, 3) != 1 { ok = 0; }
+    jodi st2sp_bhitore_kina(2, 0, 3) != 1 { ok = 0; }
+    jodi st2sp_bhitore_kina(3, 0, 3) != 0 { ok = 0; }
+    jodi st2sp_bhitore_kina(0 - 1, 0, 3) != 0 { ok = 0; }
+    jodi st2sp_bhitore_kina(2, 2, 2) != 0 { ok = 0; }
+    jodi st2sp_overlap_kina(0, 3, 2, 5) != 1 { ok = 0; }
+    jodi st2sp_overlap_kina(2, 5, 0, 3) != 1 { ok = 0; }
+    jodi st2sp_overlap_kina(0, 5, 1, 2) != 1 { ok = 0; }
+    jodi st2sp_overlap_kina(1, 2, 0, 5) != 1 { ok = 0; }
+    jodi st2sp_overlap_kina(0, 2, 2, 4) != 0 { ok = 0; }
+    jodi st2sp_overlap_kina(2, 4, 0, 2) != 0 { ok = 0; }
+    jodi st2sp_overlap_kina(0, 1, 3, 4) != 0 { ok = 0; }
+    jodi st2sp_overlap_kina(2, 2, 0, 5) != 0 { ok = 0; }
+    jodi st2sp_overlap_kina(2, 2, 2, 2) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: shob boidho span ghure dekha (mot 6, 28 jora):
+// poroborti obosthan shuru-r cheye boro, mot + 1 er beshi noy,
+// ar lomba shesh - shuru.
+onirapod kaj st2sp_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro mot: songkhya = 6;
+    dhoro bodlano shuru: songkhya = 0;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon shuru <= mot {
+        dhoro bodlano shesh: songkhya = shuru;
+        jotokkhon shesh <= mot {
+            jora = jora + 1;
+            jodi st2sp_boidho_kina(shuru, shesh, mot) != 1 { ok = 0; }
+            jodi st2sp_lomba(shuru, shesh) != shesh - shuru { ok = 0; }
+            jodi st2sp_poroborti(shuru, shesh, mot) <= shuru { ok = 0; }
+            jodi mot + 1 < st2sp_poroborti(shuru, shesh, mot) { ok = 0; }
+            jodi st2sp_egono_kina(shuru, shuru, shesh, mot) != 1 { ok = 0; }
+            shesh = shesh + 1;
+        }
+        shuru = shuru + 1;
+    }
+    jodi jora != 28 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st2_span() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st2sp_check_boidho();
+    passed = passed + st2sp_check_advance();
+    passed = passed + st2sp_check_egono();
+    passed = passed + st2sp_check_gona();
+    passed = passed + st2sp_check_mishro();
+    passed = passed + st2sp_check_overlap();
+    passed = passed + st2sp_check_ghure();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

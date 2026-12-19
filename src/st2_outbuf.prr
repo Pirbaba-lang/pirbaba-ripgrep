@@ -1,0 +1,263 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st2_outbuf.prr -- selftest: output buffer flush threshold hisab (Banglish).
+// Niyom (policy):
+//   cap   = 8192 bait, buffer er mot jayga.
+//   limit = 6144 bait (cap er 4 bhager 3 bhag): append er por used
+//           limit e pouchale ba perole flush hoy, used 0 hoye jay.
+//   Append er age: used khali na thakle ebong used jog incoming cap
+//           perole age flush hoy, tarpor notun data boshe.
+//   Boro lekha: incoming cap er soman ba beshi hole buffer e boshe na,
+//           age purano data flush kore soja (direct) lekha hoy, used 0 thake.
+//   incoming 0 ba rinattok hole kichu bodlay na, flush o hoy na.
+// Sob helper function er prefix st2ob_, entry point st2_outbuf.
+// Kono global nai, used man parameter hishebe pass kora hoy.
+
+// Buffer er mot jayga (capacity), baite.
+onirapod kaj st2ob_cap() -> songkhya {
+    ferot 8192;
+}
+
+// Flush threshold: append er por used ei mane pouchale flush.
+onirapod kaj st2ob_limit() -> songkhya {
+    ferot 6144;
+}
+
+// Used man simar modhye rakho: rinattok hole 0, cap perole cap.
+onirapod kaj st2ob_clamp_used(used: songkhya) -> songkhya {
+    jodi used < 0 {
+        ferot 0;
+    }
+    jodi used > st2ob_cap() {
+        ferot st2ob_cap();
+    }
+    ferot used;
+}
+
+// Buffer e ekhon koto bait khali jayga ache.
+onirapod kaj st2ob_space(used: songkhya) -> songkhya {
+    ferot st2ob_cap() - st2ob_clamp_used(used);
+}
+
+// Append er age flush lagbe kina: 1 hole ha, 0 hole na.
+// Khali buffer e age flush er kichu nai, incoming na thakleo nai.
+onirapod kaj st2ob_flush_before(used: songkhya, incoming: songkhya) -> songkhya {
+    dhoro u: songkhya = st2ob_clamp_used(used);
+    jodi incoming < 1 {
+        ferot 0;
+    }
+    jodi u < 1 {
+        ferot 0;
+    }
+    jodi incoming > st2ob_space(u) {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Append er por flush lagbe kina: used limit e pouchale ba perole 1.
+onirapod kaj st2ob_flush_after(used: songkhya) -> songkhya {
+    jodi st2ob_clamp_used(used) > st2ob_limit() - 1 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Boro lekha kina: incoming cap er soman ba beshi hole soja lekha hoy.
+onirapod kaj st2ob_is_direct(incoming: songkhya) -> songkhya {
+    jodi incoming > st2ob_cap() - 1 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Ekta append er por used koto hobe, flush er niyom shoho.
+// Flush-after holeo used 0, karon data beriye geche.
+onirapod kaj st2ob_used_after(used: songkhya, incoming: songkhya) -> songkhya {
+    dhoro u: songkhya = st2ob_clamp_used(used);
+    jodi incoming < 1 {
+        ferot u;
+    }
+    jodi st2ob_is_direct(incoming) == 1 {
+        ferot 0;
+    }
+    dhoro bodlano next_used: songkhya = u + incoming;
+    jodi st2ob_flush_before(u, incoming) == 1 {
+        next_used = incoming;
+    }
+    jodi st2ob_flush_after(next_used) == 1 {
+        ferot 0;
+    }
+    ferot next_used;
+}
+
+// Buffer koto shotangsho bhora, purno songkhya hishebe (0 theke 100).
+onirapod kaj st2ob_percent_full(used: songkhya) -> songkhya {
+    ferot st2ob_clamp_used(used) * 100 / st2ob_cap();
+}
+
+// Boro lekha cap-size tukro te bhangle koyta tukro lagbe.
+// 0 ba rinattok incoming hole 0 tukro.
+onirapod kaj st2ob_chunks(incoming: songkhya) -> songkhya {
+    jodi incoming < 1 {
+        ferot 0;
+    }
+    ferot (incoming + st2ob_cap() - 1) / st2ob_cap();
+}
+
+// Mot total bait chunk size e append korle koybar flush hobe.
+// Direct boro lekha ekbar flush hishebe gona hoy.
+// chunk 0 ba rinattok hole bhul man hishebe rinattok 1 ferot.
+onirapod kaj st2ob_sim_flushes(total: songkhya, chunk: songkhya) -> songkhya {
+    jodi chunk < 1 {
+        ferot 0 - 1;
+    }
+    dhoro bodlano used: songkhya = 0;
+    dhoro bodlano left: songkhya = total;
+    dhoro bodlano flushes: songkhya = 0;
+    jotokkhon left > 0 {
+        dhoro bodlano take: songkhya = chunk;
+        jodi take > left {
+            take = left;
+        }
+        jodi st2ob_flush_before(used, take) == 1 {
+            flushes = flushes + 1;
+            used = 0;
+        }
+        jodi st2ob_is_direct(take) == 1 {
+            flushes = flushes + 1;
+            used = 0;
+        } nahole {
+            used = used + take;
+            jodi st2ob_flush_after(used) == 1 {
+                flushes = flushes + 1;
+                used = 0;
+            }
+        }
+        left = left - take;
+    }
+    ferot flushes;
+}
+
+// Mot total bait chunk size e append sheshe used koto thakbe.
+// chunk 0 ba rinattok hole bhul man hishebe rinattok 1 ferot.
+onirapod kaj st2ob_sim_used(total: songkhya, chunk: songkhya) -> songkhya {
+    jodi chunk < 1 {
+        ferot 0 - 1;
+    }
+    dhoro bodlano used: songkhya = 0;
+    dhoro bodlano left: songkhya = total;
+    jotokkhon left > 0 {
+        dhoro bodlano take: songkhya = chunk;
+        jodi take > left {
+            take = left;
+        }
+        used = st2ob_used_after(used, take);
+        left = left - take;
+    }
+    ferot used;
+}
+
+// Sob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st2_outbuf() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+
+    // Check 1: cap, limit, khali jayga ar used sima (clamp).
+    jodi st2ob_cap() != 8192 { ok = 0; }
+    jodi st2ob_limit() != 6144 { ok = 0; }
+    jodi st2ob_limit() * 4 != st2ob_cap() * 3 { ok = 0; }
+    jodi st2ob_space(0) != 8192 { ok = 0; }
+    jodi st2ob_space(4096) != 4096 { ok = 0; }
+    jodi st2ob_space(8192) != 0 { ok = 0; }
+    jodi st2ob_clamp_used(0 - 5) != 0 { ok = 0; }
+    jodi st2ob_clamp_used(99999) != 8192 { ok = 0; }
+    jodi st2ob_space(99999) != 0 { ok = 0; }
+
+    // Check 2: append er age flush -- thikmoto boshe gele na,
+    // ek bait beshi holei ha, khali buffer e kokhonoi na.
+    jodi st2ob_flush_before(0, 8192) != 0 { ok = 0; }
+    jodi st2ob_flush_before(0, 9000) != 0 { ok = 0; }
+    jodi st2ob_flush_before(1, 8191) != 0 { ok = 0; }
+    jodi st2ob_flush_before(1, 8192) != 1 { ok = 0; }
+    jodi st2ob_flush_before(8192, 1) != 1 { ok = 0; }
+    jodi st2ob_flush_before(100, 0) != 0 { ok = 0; }
+    jodi st2ob_flush_before(100, 0 - 10) != 0 { ok = 0; }
+
+    // Check 3: append er por flush threshold -- limit er ek bait
+    // niche na, limit e pouchalei ha.
+    jodi st2ob_flush_after(0) != 0 { ok = 0; }
+    jodi st2ob_flush_after(6143) != 0 { ok = 0; }
+    jodi st2ob_flush_after(6144) != 1 { ok = 0; }
+    jodi st2ob_flush_after(8192) != 1 { ok = 0; }
+
+    // Check 4: ekta append er por used -- sadharon jog, threshold
+    // perole flush hoye 0, overflow hole age flush kore notun data.
+    jodi st2ob_used_after(100, 200) != 300 { ok = 0; }
+    jodi st2ob_used_after(0, 6143) != 6143 { ok = 0; }
+    jodi st2ob_used_after(0, 6144) != 0 { ok = 0; }
+    jodi st2ob_used_after(6000, 144) != 0 { ok = 0; }
+    jodi st2ob_used_after(6000, 143) != 6143 { ok = 0; }
+    jodi st2ob_used_after(8000, 200) != 200 { ok = 0; }
+    jodi st2ob_used_after(8192, 1) != 1 { ok = 0; }
+    jodi st2ob_used_after(100, 0) != 100 { ok = 0; }
+    jodi st2ob_used_after(100, 0 - 10) != 100 { ok = 0; }
+    jodi st2ob_used_after(99999, 0) != 8192 { ok = 0; }
+
+    // Check 5: boro lekha soja jay, used 0 thake; cap er ek bait
+    // kom hole buffer diye jay ebong threshold e flush hoy.
+    jodi st2ob_is_direct(8191) != 0 { ok = 0; }
+    jodi st2ob_is_direct(8192) != 1 { ok = 0; }
+    jodi st2ob_is_direct(20000) != 1 { ok = 0; }
+    jodi st2ob_used_after(100, 8192) != 0 { ok = 0; }
+    jodi st2ob_used_after(0, 9000) != 0 { ok = 0; }
+    jodi st2ob_used_after(0, 8191) != 0 { ok = 0; }
+
+    // Check 6: bhora shotangsho -- khali, ek choturthangsho,
+    // ordhek, threshold, puropuri bhora.
+    jodi st2ob_percent_full(0) != 0 { ok = 0; }
+    jodi st2ob_percent_full(2048) != 25 { ok = 0; }
+    jodi st2ob_percent_full(4096) != 50 { ok = 0; }
+    jodi st2ob_percent_full(6144) != 75 { ok = 0; }
+    jodi st2ob_percent_full(8192) != 100 { ok = 0; }
+
+    // Check 7: boro lekhar tukro songkhya, pranto shoho.
+    jodi st2ob_chunks(0) != 0 { ok = 0; }
+    jodi st2ob_chunks(0 - 1) != 0 { ok = 0; }
+    jodi st2ob_chunks(1) != 1 { ok = 0; }
+    jodi st2ob_chunks(8192) != 1 { ok = 0; }
+    jodi st2ob_chunks(8193) != 2 { ok = 0; }
+    jodi st2ob_chunks(16384) != 2 { ok = 0; }
+    jodi st2ob_chunks(16385) != 3 { ok = 0; }
+
+    // Check 8: dharabahik append e flush gona -- threshold thikmoto
+    // chuye gele flush, ek bait kom thakle na.
+    jodi st2ob_sim_flushes(6143, 1024) != 0 { ok = 0; }
+    jodi st2ob_sim_flushes(6144, 1024) != 1 { ok = 0; }
+    jodi st2ob_sim_flushes(12288, 1024) != 2 { ok = 0; }
+    jodi st2ob_sim_flushes(500, 100) != 0 { ok = 0; }
+    jodi st2ob_sim_flushes(0, 100) != 0 { ok = 0; }
+    jodi st2ob_sim_flushes(100, 0) != 0 - 1 { ok = 0; }
+
+    // Check 9: overflow flush ar direct lekha simulation e.
+    // 10000 bait 3000 kore: 3000, 6000, porer 3000 boshe na bole
+    // age flush, sheshe 4000 thake -- mot ekbar flush.
+    jodi st2ob_sim_flushes(10000, 3000) != 1 { ok = 0; }
+    // 20000 bait 7000 kore: prottek 7000 threshold peroy bole
+    // duibar flush, shesher 6000 buffer ei thake.
+    jodi st2ob_sim_flushes(20000, 7000) != 2 { ok = 0; }
+    jodi st2ob_sim_flushes(8192, 8192) != 1 { ok = 0; }
+    jodi st2ob_sim_flushes(16384, 8192) != 2 { ok = 0; }
+
+    // Check 10: simulation sheshe used koto thake.
+    jodi st2ob_sim_used(6143, 1024) != 6143 { ok = 0; }
+    jodi st2ob_sim_used(6144, 1024) != 0 { ok = 0; }
+    jodi st2ob_sim_used(10000, 3000) != 4000 { ok = 0; }
+    jodi st2ob_sim_used(20000, 7000) != 6000 { ok = 0; }
+    jodi st2ob_sim_used(500, 100) != 500 { ok = 0; }
+    jodi st2ob_sim_used(8192, 8192) != 0 { ok = 0; }
+    jodi st2ob_sim_used(100, 0) != 0 - 1 { ok = 0; }
+
+    ferot ok;
+}

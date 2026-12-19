@@ -1,0 +1,266 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st2_smartcase.prr -- Step 2 selftest: smart case (-S) siddhanto.
+// Niyom (main.prr er setup_search er motoi): karjokor ignore-case
+// hobe jodi -i chaalu thake, othoba -S chaalu thake ebong pattern e
+// ektao boro hater ASCII akkhor (A-Z, 65-90) na thake. Tai:
+//   -i chaalu: pattern jemon-i hok, case upekkha.
+//   -S ekla, pattern chhoto hater / akkhorhin: case upekkha.
+//   -S ekla, pattern e ekta-o boro hater: case hubehu milte hobe.
+//   Kono flag-i na: case hubehu.
+// -i ar -S dui-i chaalu hole -i jete: boro hater thakleo upekkha.
+// Boro hater khonj pattern er kacha byte er upor: character class
+// ba escape er bhitore boro hater thakleo seta gona hoy, jemon
+// "[A-Z]" ba ulto-slash-W sensitive, "[a-z]" ba ulto-slash-w noy.
+// Shudhu ASCII; digit, chinno, ar 128+ byte boro hater noy.
+// Khali pattern e boro hater nei, tai -S e seta insensitive.
+// Mil er model ekhane literal substring: pattern lekhar bhitore
+// pawa gele mil; khali pattern sob jaygay mile.
+// Sob helper er prefix st2sc_; fol 1 = ha, 0 = na.
+
+// Buffer er i-tomo byte poro.
+onirapod kaj st2sc_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Boro hater ASCII akkhor (A-Z) hole 1, nahole 0.
+onirapod kaj st2sc_boro(c: songkhya) -> songkhya {
+    jodi c >= 65 {
+        jodi c <= 90 {
+            ferot 1;
+        }
+    }
+    ferot 0;
+}
+
+// Pattern e koyta boro hater akkhor ache.
+onirapod kaj st2sc_boro_gona(buf: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jodi n < 0 {
+        ferot 0;
+    }
+    jotokkhon i < n {
+        jodi st2sc_boro(st2sc_byte(buf, i)) == 1 {
+            gona = gona + 1;
+        }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Boro hater ASCII akkhor hole chhoto hater kore, nahole ja ache tai.
+onirapod kaj st2sc_chhoto_koro(c: songkhya) -> songkhya {
+    jodi st2sc_boro(c) == 1 {
+        ferot c + 32;
+    }
+    ferot c;
+}
+
+// Karjokor ignore-case: 1 hole case upekkha, 0 hole hubehu.
+// Flag er man shunno na holei chaalu dhora hoy.
+onirapod kaj st2sc_karjokor(buf: songkhya, n: songkhya, icase_flag: songkhya, smart_flag: songkhya) -> songkhya {
+    jodi icase_flag != 0 {
+        ferot 1;
+    }
+    jodi smart_flag != 0 {
+        jodi st2sc_boro_gona(buf, n) == 0 {
+            ferot 1;
+        }
+    }
+    ferot 0;
+}
+
+// Dui byte mile kina: karjokor 1 hole chhoto kore tulona.
+onirapod kaj st2sc_byte_mil(a: songkhya, b: songkhya, karjokor: songkhya) -> songkhya {
+    jodi karjokor != 0 {
+        jodi st2sc_chhoto_koro(a) == st2sc_chhoto_koro(b) {
+            ferot 1;
+        }
+        ferot 0;
+    }
+    jodi a == b {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Pattern lekhar bhitore literal substring hishebe mile kina,
+// karjokor case niyom mene. Khali pattern sob somoy mile.
+onirapod kaj st2sc_mil(pat: songkhya, plen: songkhya, txt: songkhya, tlen: songkhya, icase_flag: songkhya, smart_flag: songkhya) -> songkhya {
+    dhoro bodlano karjokor: songkhya = 0;
+    dhoro bodlano start: songkhya = 0;
+    dhoro bodlano j: songkhya = 0;
+    dhoro bodlano thik: songkhya = 0;
+    jodi plen < 0 {
+        ferot 0;
+    }
+    jodi tlen < 0 {
+        ferot 0;
+    }
+    jodi plen == 0 {
+        ferot 1;
+    }
+    jodi plen > tlen {
+        ferot 0;
+    }
+    karjokor = st2sc_karjokor(pat, plen, icase_flag, smart_flag);
+    jotokkhon start + plen <= tlen {
+        thik = 1;
+        j = 0;
+        jotokkhon j < plen {
+            jodi st2sc_byte_mil(st2sc_byte(pat, j), st2sc_byte(txt, start + j), karjokor) == 0 {
+                thik = 0;
+                j = plen;
+            } nahole {
+                j = j + 1;
+            }
+        }
+        jodi thik == 1 {
+            ferot 1;
+        }
+        start = start + 1;
+    }
+    ferot 0;
+}
+
+// Ekta check: karjokor fol ar boro hater gona dui-i ashar soman hole 1.
+onirapod kaj st2sc_expect_karjokor(pat: &lekha, icase_flag: songkhya, smart_flag: songkhya, want_karjokor: songkhya, want_gona: songkhya) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(pat);
+    }
+    n = pat.doirgho();
+    jodi st2sc_karjokor(ptr, n, icase_flag, smart_flag) != want_karjokor {
+        ferot 0;
+    }
+    jodi st2sc_boro_gona(ptr, n) != want_gona {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Ekta check: mil er fol ashar soman hole 1, nahole 0.
+onirapod kaj st2sc_expect_mil(pat: &lekha, txt: &lekha, icase_flag: songkhya, smart_flag: songkhya, want: songkhya) -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    dhoro bodlano txt_ptr: songkhya = 0;
+    onirapod {
+        pat_ptr = lekha_thikana(pat);
+        txt_ptr = lekha_thikana(txt);
+    }
+    jodi st2sc_mil(pat_ptr, pat.doirgho(), txt_ptr, txt.doirgho(), icase_flag, smart_flag) == want {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Selftest: sob check thik hole 1, jekono ekta bhul hole 0.
+onirapod kaj st2_smartcase() -> songkhya {
+    // Chhoto hater pattern: flag chara sensitive, -i ba -S e insensitive.
+    jodi st2sc_expect_karjokor("foo", 0, 0, 0, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("foo", 1, 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("foo", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("foo", 1, 1, 1, 0) == 0 { ferot 0; }
+
+    // Boro hater thakle -S sensitive kore; -i thakle -i-i jete.
+    jodi st2sc_expect_karjokor("Foo", 0, 0, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("Foo", 1, 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("Foo", 0, 1, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("Foo", 1, 1, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("FOO", 0, 1, 0, 3) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("foO", 0, 1, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("fOo", 0, 1, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("FooBar", 0, 1, 0, 2) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("abcXYZ", 0, 1, 0, 3) == 0 { ferot 0; }
+
+    // Akkhorhin pattern e boro hater nei: -S e insensitive.
+    jodi st2sc_expect_karjokor("", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("", 0, 0, 0, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("123", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor(".*", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("_-9 !", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("abc123", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("abc123Z", 0, 1, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("9Z9", 0, 1, 0, 1) == 0 { ferot 0; }
+
+    // Seema byte: 64, 91, 96, 123 boro hater noy; 65 ar 90 hoy.
+    jodi st2sc_expect_karjokor("@[`{az09", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("@A[", 0, 1, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("`Z{", 0, 1, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("a", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("z", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("A", 0, 1, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("Z", 0, 1, 0, 1) == 0 { ferot 0; }
+
+    // Kacha byte khonj: class / escape er bhitore boro hater-o gona hoy.
+    jodi st2sc_expect_karjokor("[a-z]+", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("[A-Z]+", 0, 1, 0, 2) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("\\w+", 0, 1, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("\\W+", 0, 1, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("(?i)foo", 0, 1, 1, 0) == 0 { ferot 0; }
+
+    // Flag er man shunno na holei chaalu, man jai hok.
+    jodi st2sc_expect_karjokor("Foo", 5, 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("foo", 0, 7, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("Foo", 0 - 1, 1, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_karjokor("Foo", 0, 0 - 1, 0, 1) == 0 { ferot 0; }
+
+    // Mil: -S e chhoto hater pattern jekono case e mile.
+    jodi st2sc_expect_mil("foo", "foo", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("foo", "FOO", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("foo", "FoO", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("foo", "xxfOOyy", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("foo", "fo", 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("foo", "f o o", 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("foo", "bar", 0, 1, 0) == 0 { ferot 0; }
+
+    // Mil: -S e boro hater pattern hubehu case ei mile.
+    jodi st2sc_expect_mil("Foo", "Foo", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Foo", "xxFoo", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Foo", "foo", 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Foo", "FOO", 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Foo", "fOo", 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("FOO", "FOO", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("FOO", "Foo", 0, 1, 0) == 0 { ferot 0; }
+
+    // Mil: flag chara sensitive, -i te insensitive, dui flag e -i jete.
+    jodi st2sc_expect_mil("foo", "foo", 0, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("foo", "FOO", 0, 0, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Foo", "fOO", 1, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Foo", "fOO", 1, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Foo", "fOO", 0, 1, 0) == 0 { ferot 0; }
+
+    // Digit ar chinno case diye bodlay na, kintu hubehu milte hobe.
+    jodi st2sc_expect_mil("a1!", "A1!", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("a1!", "A2!", 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("a1!", "a1?", 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("123", "x123y", 0, 1, 1) == 0 { ferot 0; }
+
+    // Literal model: dot chinno hishebei mile, jekono byte noy.
+    jodi st2sc_expect_mil("a.c", "A.C", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("a.c", "abc", 0, 1, 0) == 0 { ferot 0; }
+
+    // Khali pattern sob jaygay mile; lomba pattern chhoto lekha te noy.
+    jodi st2sc_expect_mil("", "", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("", "abc", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("", "abc", 0, 0, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("a", "", 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("foobar", "foo", 0, 1, 0) == 0 { ferot 0; }
+
+    // Overlapping substring ar seema case.
+    jodi st2sc_expect_mil("aa", "aaa", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Aa", "aAa", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Aa", "aa", 0, 1, 0) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("az", "AZ", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Az", "Az", 0, 1, 1) == 0 { ferot 0; }
+    jodi st2sc_expect_mil("Az", "az", 0, 1, 0) == 0 { ferot 0; }
+
+    ferot 1;
+}

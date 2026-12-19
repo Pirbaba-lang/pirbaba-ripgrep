@@ -1,0 +1,530 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st2_ignore: Step 2 er ignore niyom er agradhikar ar negation
+// (ulto niyom) model selftest, Banglish.
+// Model er niyom:
+//   - Prottek niyom er ekta utso-gurutto ache: 0 global, 1 mul
+//     (root) .gitignore, 2 bhetorer (nested) .gitignore. Boro
+//     gurutto age jite, talikay age-pore jekhanei thakuk.
+//   - Ek-i gurutto te pore asha niyom age asha niyom ke haray:
+//     seshe je niyom mile, setai siddhanto.
+//   - '!' diye shuru niyom ulto: mile gele poth ta ignore hoy na.
+//   - Shudhu thik poth tai (exact match) nijer siddhanto pay.
+//     Baba-directory mile gele seta alada kore baba ke diyei
+//     siddhanto hoy, tai '!build/' shudhu directory ke khule
+//     dey, bhetorer file ke nije theke khule dey na.
+//   - Baba-directory ekbar baad gele bhetorer kichu ulto niyom
+//     diye phire ana jay na, gurutto joto boroi hok (baad jawa
+//     directoryr bhetorer .gitignore porai hoy na). Kintu
+//     'build/*' er moto niyom directory ke baad dey na, tai
+//     sekhane ulto niyom file phire ante pare.
+//   - Sheshe '/' thakle shudhu directory; majhe '/' ba shurute
+//     '/' thakle mul theke anchored; nahole jekono govirotay
+//     sesh ongsho (basename) mile. '*' ar '?' ek ongshor
+//     bhetorei thake, puro '**' ongsho onek directory par hoy.
+//   - Faka niyom ar '#' diye shuru montobbo kokhono mile na.
+// Obostha buffer (boraddo, songkhya slot): slot 0 = niyom gona,
+// prottek niyom 4 slot: ulto kina, gurutto, pattern thikana,
+// pattern doirgho. Sorbochcho 16 niyom.
+// Sob helper er prefix st2ig_, entry st2_ignore, fol 1 hole sob
+// check thik_ache.
+
+onirapod kaj st2ig_bait(ptr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(ptr, i);
+    }
+    ferot v;
+}
+
+onirapod kaj st2ig_thikana(s: &lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    ferot ptr;
+}
+
+onirapod kaj st2ig_set(base: songkhya, slot: songkhya, man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(base, slot, man);
+    }
+    ferot 1;
+}
+
+onirapod kaj st2ig_get(base: songkhya, slot: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro64(base, slot);
+    }
+    ferot man;
+}
+
+onirapod kaj st2ig_gona(base: songkhya) -> songkhya {
+    ferot st2ig_get(base, 0);
+}
+
+onirapod kaj st2ig_notun(base: songkhya) -> songkhya {
+    ferot st2ig_set(base, 0, 0);
+}
+
+// Niyom jog koro. Faka ba montobbo hole jog na korei 1 ferot,
+// jayga na thakle 0, nahole 1.
+onirapod kaj st2ig_jog(base: songkhya, gurutto: songkhya, s: &lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = st2ig_thikana(s);
+    dhoro bodlano len: songkhya = s.doirgho();
+    dhoro bodlano ulto: songkhya = 0;
+    dhoro bodlano gona: songkhya = st2ig_gona(base);
+    dhoro bodlano slot: songkhya = 0;
+    dhoro bodlano t: songkhya = 0;
+    jodi len == 0 {
+        ferot 1;
+    }
+    jodi st2ig_bait(ptr, 0) == 35 {
+        ferot 1;
+    }
+    jodi st2ig_bait(ptr, 0) == 33 {
+        ulto = 1;
+        ptr = ptr + 1;
+        len = len - 1;
+    }
+    jodi len == 0 {
+        ferot 1;
+    }
+    jodi gona >= 16 {
+        ferot 0;
+    }
+    slot = 1 + gona * 4;
+    t = st2ig_set(base, slot, ulto);
+    t = st2ig_set(base, slot + 1, gurutto);
+    t = st2ig_set(base, slot + 2, ptr);
+    t = st2ig_set(base, slot + 3, len);
+    t = st2ig_set(base, 0, gona + 1);
+    ferot 1;
+}
+
+// Prothom ongshor doirgho: prothom '/' er age porjonto.
+onirapod kaj st2ig_ongsho_len(ptr: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        jodi st2ig_bait(ptr, i) == 47 {
+            ferot i;
+        }
+        i = i + 1;
+    }
+    ferot len;
+}
+
+onirapod kaj st2ig_slash_ache(ptr: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        jodi st2ig_bait(ptr, i) == 47 {
+            ferot 1;
+        }
+        i = i + 1;
+    }
+    ferot 0;
+}
+
+// Ek ongsho mile kina: '*' jekono lomba, '?' thik ek bait.
+// Tara pele pichiye giye abar chesta kore (backtracking).
+onirapod kaj st2ig_ongsho_mile(pat: songkhya, plen: songkhya, txt: songkhya, tlen: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano t: songkhya = 0;
+    dhoro bodlano tara_p: songkhya = 0 - 1;
+    dhoro bodlano tara_t: songkhya = 0;
+    dhoro bodlano egiyechi: songkhya = 0;
+    dhoro bodlano pc: songkhya = 0;
+    jotokkhon t < tlen {
+        egiyechi = 0;
+        jodi p < plen {
+            pc = st2ig_bait(pat, p);
+            jodi pc == 42 {
+                tara_p = p;
+                tara_t = t;
+                p = p + 1;
+                egiyechi = 1;
+            }
+            jodi egiyechi == 0 {
+                jodi pc == 63 {
+                    p = p + 1;
+                    t = t + 1;
+                    egiyechi = 1;
+                }
+            }
+            jodi egiyechi == 0 {
+                jodi pc == st2ig_bait(txt, t) {
+                    p = p + 1;
+                    t = t + 1;
+                    egiyechi = 1;
+                }
+            }
+        }
+        jodi egiyechi == 0 {
+            jodi tara_p < 0 {
+                ferot 0;
+            }
+            p = tara_p + 1;
+            tara_t = tara_t + 1;
+            t = tara_t;
+        }
+    }
+    jotokkhon p < plen {
+        jodi st2ig_bait(pat, p) == 42 {
+            p = p + 1;
+        } nahole {
+            ferot 0;
+        }
+    }
+    ferot 1;
+}
+
+// Anchored mil: ferot 1 thik poth tai mileche, 2 shudhu baba
+// ongsho mileche, 0 mile ni. dir_shudhu hole thik miler jonno
+// directory lagbe, baba miler jonno lagbe na (baba directory-i).
+onirapod kaj st2ig_anchored_mile(pat: songkhya, plen: songkhya, poth: songkhya, tlen: songkhya, dir_shudhu: songkhya, isdir: songkhya) -> songkhya {
+    dhoro bodlano pseg: songkhya = 0;
+    dhoro bodlano tseg: songkhya = 0;
+    dhoro bodlano dobol_tara: songkhya = 0;
+    dhoro bodlano off: songkhya = 0;
+    dhoro bodlano seg: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0;
+    jodi plen == 0 {
+        jodi tlen == 0 {
+            jodi dir_shudhu == 1 {
+                ferot isdir;
+            }
+            ferot 1;
+        }
+        ferot 2;
+    }
+    jodi tlen == 0 {
+        ferot 0;
+    }
+    jodi st2ig_bait(pat, 0) == 47 {
+        ferot st2ig_anchored_mile(pat + 1, plen - 1, poth, tlen, dir_shudhu, isdir);
+    }
+    pseg = st2ig_ongsho_len(pat, plen);
+    tseg = st2ig_ongsho_len(poth, tlen);
+    jodi pseg == 2 {
+        jodi st2ig_bait(pat, 0) == 42 {
+            jodi st2ig_bait(pat, 1) == 42 {
+                dobol_tara = 1;
+            }
+        }
+    }
+    jodi dobol_tara == 1 {
+        jodi pseg == plen {
+            // Shesh '**': bhetorer sob mile, kintu directory
+            // nije na (tai 'abc/**' diye 'abc' mile na).
+            jodi dir_shudhu == 0 {
+                ferot 1;
+            }
+            jodi isdir == 1 {
+                ferot 1;
+            }
+            jodi st2ig_slash_ache(poth, tlen) == 1 {
+                ferot 1;
+            }
+            ferot 0;
+        }
+        // Majher '**': baki pattern prottek suffix e chesta koro,
+        // '**' shunno ba beshi ongsho khete pare.
+        off = 0;
+        jotokkhon off < tlen {
+            fol = st2ig_anchored_mile(pat + pseg + 1, plen - pseg - 1, poth + off, tlen - off, dir_shudhu, isdir);
+            jodi fol != 0 {
+                ferot fol;
+            }
+            seg = st2ig_ongsho_len(poth + off, tlen - off);
+            jodi off + seg == tlen {
+                ferot 0;
+            }
+            off = off + seg + 1;
+        }
+        ferot 0;
+    }
+    jodi st2ig_ongsho_mile(pat, pseg, poth, tseg) == 0 {
+        ferot 0;
+    }
+    jodi pseg == plen {
+        jodi tseg == tlen {
+            jodi dir_shudhu == 1 {
+                ferot isdir;
+            }
+            ferot 1;
+        }
+        ferot 2;
+    }
+    jodi tseg == tlen {
+        ferot 0;
+    }
+    ferot st2ig_anchored_mile(pat + pseg + 1, plen - pseg - 1, poth + tseg + 1, tlen - tseg - 1, dir_shudhu, isdir);
+}
+
+// Ek niyom poth er shathe mile kina: 1 thik, 2 baba, 0 na.
+onirapod kaj st2ig_mile(pat: songkhya, plen0: songkhya, poth: songkhya, tlen: songkhya, isdir: songkhya) -> songkhya {
+    dhoro bodlano ptr: songkhya = pat;
+    dhoro bodlano plen: songkhya = plen0;
+    dhoro bodlano dir_shudhu: songkhya = 0;
+    dhoro bodlano anchored: songkhya = 0;
+    dhoro bodlano cholbe: songkhya = 1;
+    dhoro bodlano off: songkhya = 0;
+    dhoro bodlano seg: songkhya = 0;
+    dhoro bodlano baba_mil: songkhya = 0;
+    jodi plen == 0 {
+        ferot 0;
+    }
+    jodi tlen == 0 {
+        ferot 0;
+    }
+    jotokkhon cholbe == 1 {
+        cholbe = 0;
+        jodi plen > 0 {
+            jodi st2ig_bait(ptr, plen - 1) == 47 {
+                dir_shudhu = 1;
+                plen = plen - 1;
+                cholbe = 1;
+            }
+        }
+    }
+    jodi plen == 0 {
+        ferot 0;
+    }
+    jodi st2ig_bait(ptr, 0) == 47 {
+        anchored = 1;
+        ptr = ptr + 1;
+        plen = plen - 1;
+    }
+    jodi plen == 0 {
+        ferot 0;
+    }
+    jodi st2ig_slash_ache(ptr, plen) == 1 {
+        anchored = 1;
+    }
+    jodi anchored == 1 {
+        ferot st2ig_anchored_mile(ptr, plen, poth, tlen, dir_shudhu, isdir);
+    }
+    // Anchored na: jekono ongsho milte pare. Sesh ongsho mille
+    // thik mil, ager ongsho mille baba mil. Thik mil shoktishali,
+    // tai baba mil peleo sesh porjonto khujte thako.
+    jotokkhon off < tlen {
+        seg = st2ig_ongsho_len(poth + off, tlen - off);
+        jodi st2ig_ongsho_mile(ptr, plen, poth + off, seg) == 1 {
+            jodi off + seg == tlen {
+                jodi dir_shudhu == 0 {
+                    ferot 1;
+                }
+                jodi isdir == 1 {
+                    ferot 1;
+                }
+            } nahole {
+                baba_mil = 1;
+            }
+        }
+        jodi off + seg == tlen {
+            jodi baba_mil == 1 {
+                ferot 2;
+            }
+            ferot 0;
+        }
+        off = off + seg + 1;
+    }
+    ferot 0;
+}
+
+// Shudhu nijer siddhanto: thik mil paowa niyom gulor moddhe
+// sobcheye boro gurutto, soman gurutto te sesher ta jite.
+// Jeta niyom ulto hole 0, soja hole 1, keu na mille 0.
+onirapod kaj st2ig_nijer_siddhanto(base: songkhya, poth: songkhya, tlen: songkhya, isdir: songkhya) -> songkhya {
+    dhoro bodlano gona: songkhya = st2ig_gona(base);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano slot: songkhya = 0;
+    dhoro bodlano sera_gurutto: songkhya = 0 - 1;
+    dhoro bodlano sera_ulto: songkhya = 0;
+    dhoro bodlano peyechhi: songkhya = 0;
+    dhoro bodlano gurutto: songkhya = 0;
+    jotokkhon i < gona {
+        slot = 1 + i * 4;
+        jodi st2ig_mile(st2ig_get(base, slot + 2), st2ig_get(base, slot + 3), poth, tlen, isdir) == 1 {
+            gurutto = st2ig_get(base, slot + 1);
+            // Talika krome ghora hoy bole soman gurutto te pore
+            // asha niyom emnitei sera hoye jay.
+            jodi gurutto >= sera_gurutto {
+                sera_gurutto = gurutto;
+                sera_ulto = st2ig_get(base, slot);
+                peyechhi = 1;
+            }
+        }
+        i = i + 1;
+    }
+    jodi peyechhi == 0 {
+        ferot 0;
+    }
+    jodi sera_ulto == 1 {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Puro siddhanto: age prottek baba-directoryr nijer siddhanto
+// dekho. Kono baba baad gele puro poth baad, ulto niyom diyeo
+// phire ashe na. Nahole nijer siddhantoi sesh kotha.
+onirapod kaj st2ig_siddhanto(base: songkhya, s: &lekha, isdir: songkhya) -> songkhya {
+    dhoro bodlano ptr: songkhya = st2ig_thikana(s);
+    dhoro bodlano len: songkhya = s.doirgho();
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        jodi st2ig_bait(ptr, i) == 47 {
+            jodi i > 0 {
+                jodi st2ig_nijer_siddhanto(base, ptr, i, 1) == 1 {
+                    ferot 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    ferot st2ig_nijer_siddhanto(base, ptr, len, isdir);
+}
+
+// Ekta check: siddhanto asha moto hole 1, nahole 0.
+onirapod kaj st2ig_jachai(base: songkhya, s: &lekha, isdir: songkhya, asha: songkhya) -> songkhya {
+    jodi st2ig_siddhanto(base, s, isdir) == asha {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+onirapod kaj st2_ignore() -> songkhya {
+    dhoro bodlano base: songkhya = boraddo(1024);
+    dhoro bodlano bhul_gona: songkhya = 0;
+    dhoro bodlano t: songkhya = st2ig_notun(base);
+
+    // Check 1: niyom nai, faka ar montobbo niyom -- kichui baad na.
+    jodi st2ig_jachai(base, "src/main.prr", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    t = st2ig_jog(base, 1, "");
+    t = st2ig_jog(base, 1, "#*.log");
+    jodi st2ig_gona(base) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "a.log", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 2: ek-i gurutto te sesher niyom jite. Age sob log
+    // baad, pore keep.log ulto niyom diye phire ashe, jekono
+    // govirotay. Tarpor abar soja niyom dile abar baad.
+    t = st2ig_jog(base, 1, "*.log");
+    t = st2ig_jog(base, 1, "!keep.log");
+    jodi st2ig_jachai(base, "x.log", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "keep.log", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/x.log", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/keep.log", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/main.prr", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    t = st2ig_jog(base, 1, "keep.log");
+    jodi st2ig_jachai(base, "keep.log", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 3: directory-shudhu niyom file ke dhore na, kintu
+    // directory ar tar bhetorer sob dhore, jekono govirotay.
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 1, "build/");
+    jodi st2ig_jachai(base, "build", 1, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "build", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/build", 1, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "build/out.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/build/out.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 4: boro gurutto talikar krom ke haray. Bhetorer
+    // ulto niyom age jog korleo mul ar global soja niyom ke
+    // haray. Ulto dikew: bhetorer soja niyom age thakleo pore
+    // asha mul ulto niyom ke haray.
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 2, "!keep.log");
+    t = st2ig_jog(base, 1, "*.log");
+    t = st2ig_jog(base, 0, "keep.log");
+    jodi st2ig_jachai(base, "keep.log", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "x.log", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 2, "*.tmp");
+    t = st2ig_jog(base, 1, "!keep.tmp");
+    jodi st2ig_jachai(base, "keep.tmp", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "other.tmp", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 5: anchored niyom mul thekei mile, govire na.
+    // Majhe '/' thakleo anchored, ar '*' ongsho par hoy na.
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 1, "/root.log");
+    t = st2ig_jog(base, 1, "doc/*.md");
+    jodi st2ig_jachai(base, "root.log", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/root.log", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "doc/a.md", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "doc/sub/a.md", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "other/doc/a.md", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 6: puro '**' ongsho shunno ba beshi directory par
+    // hoy, kintu anchored jayga thekei shuru hote hoy.
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 1, "logs/**/trace.txt");
+    jodi st2ig_jachai(base, "logs/trace.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "logs/a/b/trace.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "logs/a/other.txt", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "other/logs/trace.txt", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 7: baba baad gele ulto niyom file phire ante pare
+    // na, boro guruttor ulto niyom diyeo na. Kintu 'build/*'
+    // directory ke baad dey na bole sekhane phire ashe.
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 1, "build/");
+    t = st2ig_jog(base, 1, "!build/out.txt");
+    jodi st2ig_jachai(base, "build/out.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 1, "data/");
+    t = st2ig_jog(base, 2, "!data/keep.txt");
+    jodi st2ig_jachai(base, "data/keep.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 1, "build/*");
+    t = st2ig_jog(base, 1, "!build/out.txt");
+    jodi st2ig_jachai(base, "build", 1, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "build/out.txt", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "build/other.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 8: directory ulto niyom diye khule dile bhetore
+    // dhoka jay, kintu file er nijer niyom tokhono chole.
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 1, "build/");
+    t = st2ig_jog(base, 1, "!build/");
+    jodi st2ig_jachai(base, "build", 1, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "build/out.txt", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    t = st2ig_jog(base, 1, "*.txt");
+    jodi st2ig_jachai(base, "build/out.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "build", 1, 0) == 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 9: sob baad, directory khola, shudhu txt phire --
+    // porichito whitelist sajano. '!*/' file ke khule dey na,
+    // tai log baadi thake, txt ulto niyome phire ashe.
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 1, "*");
+    t = st2ig_jog(base, 1, "!*/");
+    t = st2ig_jog(base, 1, "!*.txt");
+    jodi st2ig_jachai(base, "src", 1, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/a.txt", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/a.log", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "top.txt", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "top.log", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 10: '?' thik ek bait, ar anchored '*' ongsho par
+    // hoy na bole govirer file dhora pore na.
+    t = st2ig_notun(base);
+    t = st2ig_jog(base, 1, "file?.txt");
+    t = st2ig_jog(base, 1, "src/*.prr");
+    jodi st2ig_jachai(base, "file1.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "file12.txt", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "sub/file1.txt", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/a.prr", 0, 1) == 0 { bhul_gona = bhul_gona + 1; }
+    jodi st2ig_jachai(base, "src/a/b.prr", 0, 0) == 0 { bhul_gona = bhul_gona + 1; }
+
+    t = t + 0;
+    mukto(base);
+    jodi bhul_gona == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

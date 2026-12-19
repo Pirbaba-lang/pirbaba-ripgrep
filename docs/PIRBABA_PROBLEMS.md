@@ -100,3 +100,32 @@ to the Pirbaba creator chat; this repo never patches the compiler.
 - Expected: "reserved word" diagnostic naming the identifier.
 - Actual: generic syntax error. Workaround: rename.
 - Severity: low-medium. Recommended agents: 10.
+
+## R11 — No SIGPIPE / signal handling API (Step 2)
+- Repro: output piped to `head -1`; no std way to ignore/handle SIGPIPE.
+- Expected: signal API 1:1:1 or documented default.
+- Actual: raw write returns -EPIPE; handled manually in output buffer,
+  search stops, exit 0.
+- Version: v0.10.1. Severity: low-medium. Workaround: EPIPE check.
+- Agents: 10.
+
+## R12 — d_type symlink + lstat raw only (Step 2, extends R1/R5)
+- Repro: --follow needs symlink detection + dev/ino loop protection;
+  std has no lstat/stat/readdir entry type API.
+- Actual: raw getdents64 d_type + stat/lstat syscalls, mode/dev/ino
+  parsed by hand from struct stat offsets (Linux x86_64 specific).
+- Severity: medium. Agents: 10 (with R1/R5 fs slice).
+
+## R13 — No memchr / SIMD byte scan, bitwise ops missing (extends R7)
+- Repro: speed-critical scan wants word-at-a-time/SIMD memchr;
+  no std memchr, and `| & ^ <<` are syntax errors (R7), so SWAR
+  tricks are arithmetic-only and slow.
+- Actual: Boyer-Moore-Horspool skip + required-literal prefilter.
+- Severity: medium for speed tools. Agents: 20 (with R7).
+
+## R14 — NFA has no capture/priority span API (Step 2 -o)
+- Repro: -o needs leftmost-first match spans like Rust regex;
+  our Thompson NFA (written because std has no regex, R2) only
+  answers existence; span search is leftmost-longest subset.
+- Actual: rx_find_span anchored re-scan per start (O(n^2) worst).
+- Severity: low-medium. Agents: 30-50 if std regex (R2) lands with spans.

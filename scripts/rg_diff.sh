@@ -15,7 +15,7 @@
 # it must not go red for that reason alone. A missing PRG binary is a
 # FAIL (exit 1), not a skip -- that means the build did not happen.
 #
-# Only Step 1 subset combinations appear below, mirroring tests/cases/:
+# Step 1+2 subset combinations appear below, mirroring tests/cases/:
 # literal search, -n, -i/--ignore-case, -F/--fixed-strings, -c, -l,
 # regex subset (. * + ? [class] [^class] ^ $ | (group) \d \w),
 # recursive directory search with hidden/binary files skipped,
@@ -221,6 +221,94 @@ run_case recursive-corpus-l -l hello "$CORPUS"
 run_case recursive-hidden-only   "hidden inside sub" "$SUB"
 run_case recursive-binary-only   "tail needle again" "$CORPUS"
 run_case recursive-nomatch  zzz_no_such_word "$SUB"
+
+
+# --- Step 2 parity ---------------------------------------------------
+C2=tests/corpus2
+run_case word-regexp        -w cat "$WORDS"
+run_case word-fixed         -F -w cat "$C2/word.txt"
+run_case line-regexp        -x hello "$HELLO"
+run_case invert             -v hello "$HELLO"
+run_case invert-n           -v -n needle "$C2/invert.txt"
+run_case only-matching      -o '[0-9]+' "$NUMBERS"
+run_case only-matching-n    -o -n 'a+' "$C2/counted.txt"
+run_case only-literal       -F -o needle "$C2/invert.txt"
+run_case context-after      -A 1 -n needle "$C2/context.txt"
+run_case context-before     -B 1 -n needle "$C2/context.txt"
+run_case context-both       -C 1 -n needle "$C2/context.txt"
+run_case context-overlap    -C 2 -n needle "$C2/context.txt"
+run_case context-nonum      -A 1 needle "$C2/context.txt"
+run_case counted-rep        'a{2,3}b' "$C2/counted.txt"
+run_case counted-rep-open   'a{2,}b' "$C2/counted.txt"
+run_case counted-rep-exact  'a{3}b' "$C2/counted.txt"
+run_case counted-rep-bad    'a{3,2}b' "$C2/counted.txt"
+run_case smart-lower        -S hello "$C2/smart.txt"
+run_case smart-upper        -S Hello "$C2/smart.txt"
+run_case max-count          -m 2 needle "$MANY"
+run_case max-count-long     --max-count=1 needle "$MANY"
+run_case glob-include       -g '*.txt' needle "$C2"
+run_case glob-exclude       -g '!*.log' needle "$C2"
+run_case glob-log-only      -g '*.log' needle "$C2"
+run_case hidden-flag        --hidden needle "$SUB"
+run_case no-ignore-flag     --no-ignore needle "$CORPUS"
+run_case empty-pattern      '' "$HELLO"
+run_case dash-pattern       -- -needle "$C2/dash.txt"
+run_case invert-count       -v -c hello "$HELLO"
+run_case word-count         -w -c cat "$WORDS"
+
+# ignore-file fixtures (rg side must NOT get --no-ignore here)
+run_case_ig() {
+    name=$1
+    shift
+    "$RG" --no-config --color=never --no-heading --with-filename \
+        --sort path --no-ignore-parent --no-ignore-global "$@" \
+        >"$tmp/rg.raw" 2>"$tmp/rg.err" </dev/null
+    rg_code=$?
+    "$PRG" "$@" >"$tmp/prg.raw" 2>"$tmp/prg.err" </dev/null
+    prg_code=$?
+    normalize "$tmp/rg.raw" "$tmp/rg.sorted"
+    normalize "$tmp/prg.raw" "$tmp/prg.sorted"
+    if [ "$rg_code" -ne "$prg_code" ]; then
+        echo "FAIL rg_diff/$name: exit code rg=$rg_code prg=$prg_code (args: $*)"
+        fail=$((fail + 1))
+        return
+    fi
+    if ! cmp -s "$tmp/rg.sorted" "$tmp/prg.sorted"; then
+        echo "FAIL rg_diff/$name: sorted stdout differs (args: $*)"
+        diff -u "$tmp/rg.sorted" "$tmp/prg.sorted" | sed 's/^/    /'
+        fail=$((fail + 1))
+        return
+    fi
+    echo "ok rg_diff/$name"
+    pass=$((pass + 1))
+}
+ig="$tmp/igfix"
+mkdir -p "$ig/build" "$ig/sub"
+printf '*.log\n!keep.log\nbuild/\n' >"$ig/.ignore"
+printf 'needle a\n' >"$ig/a.txt"
+printf 'needle log\n' >"$ig/x.log"
+printf 'needle keep\n' >"$ig/keep.log"
+printf 'needle build\n' >"$ig/build/b.txt"
+printf 'needle sub\n' >"$ig/sub/s.txt"
+printf 's.txt\n' >"$ig/sub/.ignore"
+run_case_ig ignore-file needle "$ig"
+run_case_ig ignore-no-ignore --no-ignore needle "$ig"
+ig2="$tmp/igfix2"
+mkdir -p "$ig2"
+printf 'ignored.txt\n' >"$ig2/.gitignore"
+printf 'needle yes\n' >"$ig2/yes.txt"
+printf 'needle ignored\n' >"$ig2/ignored.txt"
+if command -v git >/dev/null 2>&1; then
+    git init -q "$ig2" 2>/dev/null
+    run_case_ig gitignore-file needle "$ig2"
+fi
+# symlink follow fixture
+ln -s "$repo_root/$HELLO" "$tmp/link_hello.txt" 2>/dev/null
+mkdir -p "$tmp/linkdir"
+printf 'needle linked\n' >"$tmp/linkdir/inner.txt"
+ln -s "$tmp/linkdir" "$tmp/link_to_dir" 2>/dev/null
+run_case follow-link --follow hello "$tmp/link_hello.txt"
+run_case follow-dir --follow needle "$tmp/link_to_dir"
 
 echo "rg_diff: $pass passed, $fail failed"
 if [ "$fail" -ne 0 ]; then

@@ -1,7 +1,7 @@
 # Parity Matrix — pirbaba-ripgrep vs ripgrep
 
-> **Honest status, Step 1.** This is **not** a parity claim. pirbaba-ripgrep
-> is a Step 1 clone written in Pirbaba Banglish (`.prr`): literal/file search,
+> **Honest status, Step 2.** This is **not** a parity claim. pirbaba-ripgrep
+> is a Step 2 clone written in Pirbaba Banglish (`.prr`): literal/file search,
 > a regex-subset engine, and a directory-recursion probe. ripgrep is a mature,
 > heavily optimized tool; most of its surface is **missing** here, and several
 > features that exist exist only as a **subset**.
@@ -29,17 +29,17 @@ project only.
 |---|---|---|---|
 | Recursive directory search | Yes, default; fast parallel walker | `subset` | Recursion is a probe. Pirbaba std has no `readdir`, so walking depends on a raw `getdents64` syscall route that is unproven. No parallel walk, no symlink-loop handling parity, no `--max-depth`/`--follow` parity claimed. |
 | Regex syntax (default engine) | Full Rust `regex` crate syntax, linear-time, Unicode-aware | `subset` | Small hand-written subset engine only — see the regex sub-matrix below. No Unicode classes, no counted repetitions parity, no lazy/greedy parity claimed. |
-| `.gitignore` / ignore files | Yes: `.gitignore`, `.ignore`, global gitignore, `.git/info/exclude`, negations, directory rules, precedence | `subset` | At most simple ignore-pattern handling. Nested ignore files, global/exclude files, negation (`!`) precedence, and git-repo detection semantics are not covered. Do not treat search results as gitignore-correct. |
-| Hidden files | Skipped by default; `--hidden` to include | `subset` | Hidden entries are skipped during recursion (Step 1 test scope). `--hidden` flag parity and explicit-hidden-path semantics are not claimed. |
+| `.gitignore` / ignore files | Yes: `.gitignore`, `.ignore`, global gitignore, `.git/info/exclude`, negations, directory rules, precedence | `subset` | Step 2: `.gitignore`/`.ignore` per directory, negation, dir-only, nested, last-match wins, `--no-ignore`. No global gitignore, `.git/info/exclude`, or parent-dir rules; `.gitignore` respected even outside a git repo (rg requires one). |
+| Hidden files | Skipped by default; `--hidden` to include | `subset` | Step 2: `--hidden` includes hidden; `.git` still skipped unless `--hidden --no-ignore`. |
 | Binary files | Detected and skipped in recursion with a `Binary file … matches` notice; `-a`/`--text` forces text search | `subset` | Basic NUL/binary detection and explicit-binary-file handling only. The exact ripgrep notice wording, `--binary` modes, and `-a`/`--text` parity are not claimed. |
 | `-n` / `--line-number` | Yes | `done` | Narrow case: 1-based line numbers on matches. Column numbers (`--column`) and byte offsets (`-b`) are `missing`. |
-| `-i` / `--ignore-case` | Yes, Unicode-aware case folding; also `-S`/`--smart-case` | `subset` | ASCII case folding only. Unicode folding (e.g. accented/Turkish cases) and `--smart-case` are `missing`. |
+| `-i` / `--ignore-case` | Yes, Unicode-aware case folding; also `-S`/`--smart-case` | `subset` | ASCII case folding only; Step 2 adds `-S`/`--smart-case`. Unicode folding missing. |
 | `-F` / `--fixed-strings` | Yes, literal search, multiple patterns | `done` | Narrow case: single literal pattern treated literally, not as regex. Multiple `-e` patterns / `-f` pattern files are `missing`. |
 | `-c` / `--count` | Yes, per-file match counts (matching lines; `--count-matches` for occurrences) | `done` | Narrow case: per-file count of matching lines. `--count-matches` (occurrence count) is `missing`. |
 | `-l` / `--files-with-matches` | Yes; also `--files-without-match` | `done` | Narrow case: list files with at least one match. `--files-without-match` is `missing`. |
-| Context `-A` / `-B` / `-C` | Yes, before/after context with `--` separators | `missing` | No context lines in Step 1. Any `-A`/`-B`/`-C` support is future work. |
+| Context `-A` / `-B` / `-C` | Yes | `subset` | Step 2: before/after/both, `--` separators, overlap merge. Context with `-o` not combined. |
 | File types `-t` / `-T` | Yes, large built-in type registry, `--type-list`, custom `--type-add` | `missing` | No type registry, no `-t`/`-T`, no `--type-list`. |
-| Glob filter `-g` / `--glob` | Yes, include/exclude globs, `--iglob` | `missing` | No `-g` CLI filtering in Step 1. An internal glob-matcher probe, if present, is not CLI parity. |
+| Glob filter `-g` / `--glob` | Yes, include/exclude globs, `--iglob` | `subset` | Step 2: include + `!` exclude, basename/path-component match. No `--iglob`. |
 | Parallel search | Yes, multithreaded walk + search (`-j`/`--threads`) | `missing` | Single-threaded only. No `-j` flag, no work-stealing walker, no output-ordering guarantees under parallelism to match. |
 | mmap | Yes, memory-mapped files when beneficial | `missing` | Pirbaba std has no `mmap`. Files are read through ordinary file reads into memory; large-file behaviour will differ from ripgrep. |
 | PCRE2 (`-P`) | Optional build feature: lookaround, backreferences, etc. | `missing` | No PCRE2, no lookaround, no backreferences. (Upstream default engine also lacks lookaround/backreferences; only `-P` adds them.) |
@@ -59,7 +59,7 @@ regex). Anything not listed as `subset`/`done` here should be assumed
 | Literal characters | Yes | `subset` | Plain literal matching is the core path; escaping rules are only partly covered. |
 | `.` (any char) | Yes, not newline by default; Unicode scalar | `subset` | Byte/ASCII-oriented; Unicode-scalar semantics not claimed. |
 | `*`, `+`, `?` | Yes, greedy; `*?` etc. lazy forms | `subset` | Basic repetition only; lazy quantifiers and possessive forms not claimed. |
-| `{m,n}` counted repetition | Yes | `missing` | Not in Step 1 scope. |
+| `{m,n}` counted repetition | Yes | `subset` | Step 2: `{m,n}` `{m,}` `{m}` `{,n}`, m,n<=255 AST expansion. |
 | `[...]` character class | Yes, ranges, negation, nested classes, POSIX classes | `subset` | Simple classes/ranges and `[^...]` negation only. POSIX classes (`[:alpha:]` etc.) and set operations are `missing`. |
 | `^`, `$` anchors | Yes; `-U`/`--multiline` for multiline mode | `subset` | Line start/end anchoring only. `\A`, `\z`, `\b` word boundaries and multiline mode are `missing`. |
 | `\|` alternation, `(...)` groups | Yes, capturing and `(?:...)` non-capturing | `subset` | Basic alternation/grouping only. Named groups, flags `(?i)` etc., and capture reporting (`-o` with groups) are `missing`. |
@@ -69,12 +69,13 @@ regex). Anything not listed as `subset`/`done` here should be assumed
 
 ## Other ripgrep surface not in Step 1
 
-All of the following are `missing` unless a future step names them:
-`-v`/`--invert-match`, `-w`/`--word-regexp`, `-x`/`--line-regexp`,
-`-o`/`--only-matching`, `-m`/`--max-count`, `-e` multiple patterns,
+Step 2 added `-v`, `-w`, `-x`, `-o` (leftmost-longest subset),
+`-m`/`--max-count`, `--hidden`, `--no-ignore`, `--follow`
+(dev/ino loop protection; same dir via two links searched once).
+Still `missing`: `-e` multiple patterns,
 `-f` pattern file, `--files` listing mode, `--pre` preprocessor,
-`-z`/`--search-zip`, `--encoding`, `--crlf`, `--no-ignore` family,
-`--follow`, `--max-filesize`, `--max-columns`, colour output
+`-z`/`--search-zip`, `--encoding`, `--crlf`,
+`--max-filesize`, `--max-columns`, colour output
 (`--color`, `--colors`), `--heading`/`--with-filename` formatting parity,
 `--vimgrep`, `--stats`, config file (`RIPGREP_CONFIG_PATH`), shell
 completions, and man-page parity. Stdin searching, if it works at all in

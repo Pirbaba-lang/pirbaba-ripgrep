@@ -1,0 +1,227 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st2_crlf.prr -- CRLF / CR strip logic er selftest (Banglish).
+// Niyom: line shesh hoy LF (10) diye, ba buffer er sheshe.
+// LF er thik age, ba buffer er sheshe, ekta matro CR (13) thakle
+// sheta line er ongsho noy -- strip hoy. Majhkhane CR thakle thake,
+// ar porpor dui CR thakle shudhu shesher ekta strip hoy.
+// Sob helper er prefix st2cr_ ; st2_crlf() pass hole 1, nahole 0.
+
+onirapod kaj st2cr_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+onirapod kaj st2cr_put(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// buf[0..n) er sheshe ekta CR thakle n-1, nahole n.
+// n <= 0 hole 0.
+onirapod kaj st2cr_strip_cr(buf: songkhya, n: songkhya) -> songkhya {
+    jodi n <= 0 {
+        ferot 0;
+    }
+    jodi st2cr_byte(buf, n - 1) == 13 {
+        ferot n - 1;
+    }
+    ferot n;
+}
+
+// pos theke shuru line er doirgho: LF baad, shesher ekta CR baad.
+// pos buffer er baire hole 0, buf 0 hole 0, pos negative hole 0 theke.
+onirapod kaj st2cr_line_len(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi buf == 0 {
+        ferot 0;
+    }
+    dhoro bodlano start: songkhya = pos;
+    jodi start < 0 {
+        start = 0;
+    }
+    jodi start >= len {
+        ferot 0;
+    }
+    dhoro bodlano i: songkhya = start;
+    dhoro bodlano done: songkhya = 0;
+    jotokkhon done == 0 {
+        jodi i >= len {
+            done = 1;
+        } nahole {
+            jodi st2cr_byte(buf, i) == 10 {
+                done = 1;
+            } nahole {
+                i = i + 1;
+            }
+        }
+    }
+    dhoro bodlano n: songkhya = i - start;
+    jodi n > 0 {
+        jodi st2cr_byte(buf, i - 1) == 13 {
+            n = n - 1;
+        }
+    }
+    ferot n;
+}
+
+// pos theke porer line er shuru: LF er thik porer index,
+// LF na thakle len. buf 0 hole len, pos negative hole 0 theke.
+onirapod kaj st2cr_next_pos(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi buf == 0 {
+        ferot len;
+    }
+    dhoro bodlano i: songkhya = pos;
+    jodi i < 0 {
+        i = 0;
+    }
+    jodi i >= len {
+        ferot len;
+    }
+    dhoro bodlano done: songkhya = 0;
+    jotokkhon done == 0 {
+        jodi i >= len {
+            done = 1;
+        } nahole {
+            jodi st2cr_byte(buf, i) == 10 {
+                i = i + 1;
+                done = 1;
+            } nahole {
+                i = i + 1;
+            }
+        }
+    }
+    ferot i;
+}
+
+// got == want hole kharap oporibortito, nahole kharap + 1
+onirapod kaj st2cr_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want {
+        ferot kharap;
+    }
+    ferot kharap + 1;
+}
+
+onirapod kaj st2_crlf() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+
+    // check 1: khali buffer -- line 0, next 0, strip 0
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 0, 0), 0);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 0, 0), 0);
+    kharap = st2cr_jachai(kharap, st2cr_strip_cr(buf, 0), 0);
+
+    // check 2: strip_cr sorasori -- "a CR" -> 1, "a" -> 1,
+    // "CR CR" -> 1 (ekta matro), "CR" -> 0
+    x = st2cr_put(buf, 0, 97);
+    x = st2cr_put(buf, 1, 13);
+    kharap = st2cr_jachai(kharap, st2cr_strip_cr(buf, 2), 1);
+    kharap = st2cr_jachai(kharap, st2cr_strip_cr(buf, 1), 1);
+    x = st2cr_put(buf, 0, 13);
+    kharap = st2cr_jachai(kharap, st2cr_strip_cr(buf, 2), 1);
+    kharap = st2cr_jachai(kharap, st2cr_strip_cr(buf, 1), 0);
+
+    // check 3: shudhu LF line "abc LF" -> 3, next 4
+    x = st2cr_put(buf, 0, 97);
+    x = st2cr_put(buf, 1, 98);
+    x = st2cr_put(buf, 2, 99);
+    x = st2cr_put(buf, 3, 10);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 4, 0), 3);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 4, 0), 4);
+
+    // check 4: CRLF line "abc CR LF" -> 3 (CR strip), next 5
+    x = st2cr_put(buf, 3, 13);
+    x = st2cr_put(buf, 4, 10);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 5, 0), 3);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 5, 0), 5);
+
+    // check 5: sheshe LF nai, CR ache "abc CR" -> 3, next 4
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 4, 0), 3);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 4, 0), 4);
+
+    // check 6: sheshe kichui nai "abc" -> 3, next 3
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 3, 0), 3);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 3, 0), 3);
+
+    // check 7: khali CRLF line "CR LF" -> 0, next 2;
+    // khali LF line "LF" -> 0, next 1; eka "CR" -> 0, next 1
+    x = st2cr_put(buf, 0, 13);
+    x = st2cr_put(buf, 1, 10);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 2, 0), 0);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 2, 0), 2);
+    x = st2cr_put(buf, 0, 10);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 1, 0), 0);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 1, 0), 1);
+    x = st2cr_put(buf, 0, 13);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 1, 0), 0);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 1, 0), 1);
+
+    // check 8: porpor dui CR "a CR CR LF" -> 2 (shudhu ekta strip)
+    x = st2cr_put(buf, 0, 97);
+    x = st2cr_put(buf, 1, 13);
+    x = st2cr_put(buf, 2, 13);
+    x = st2cr_put(buf, 3, 10);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 4, 0), 2);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 4, 0), 4);
+
+    // check 9: majhkhane CR "a CR b LF" -> 3 (CR thake)
+    x = st2cr_put(buf, 2, 98);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 4, 0), 3);
+
+    // check 10: majhkhane CR ar sheshe CRLF "a CR b CR LF" -> 3
+    x = st2cr_put(buf, 3, 13);
+    x = st2cr_put(buf, 4, 10);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 5, 0), 3);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 5, 0), 5);
+
+    // check 11: dui CRLF line "ab CR LF cd CR LF" (8 bait)
+    // prothom line 2, next 4; dwitiyo line pos 4 theke 2, next 8
+    x = st2cr_put(buf, 0, 97);
+    x = st2cr_put(buf, 1, 98);
+    x = st2cr_put(buf, 2, 13);
+    x = st2cr_put(buf, 3, 10);
+    x = st2cr_put(buf, 4, 99);
+    x = st2cr_put(buf, 5, 100);
+    x = st2cr_put(buf, 6, 13);
+    x = st2cr_put(buf, 7, 10);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 8, 0), 2);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 8, 0), 4);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 8, 4), 2);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 8, 4), 8);
+
+    // check 12: mishro "ab LF cd CR" (6 bait) -- LF line 2, next 3;
+    // shesh line CR strip kore 2, next 6
+    x = st2cr_put(buf, 2, 10);
+    x = st2cr_put(buf, 3, 99);
+    x = st2cr_put(buf, 4, 100);
+    x = st2cr_put(buf, 5, 13);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 6, 0), 2);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 6, 0), 3);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 6, 3), 2);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 6, 3), 6);
+
+    // check 13: pos sheshe ba baire -- line 0, next len
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 6, 6), 0);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 6, 99), 0);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 6, 6), 6);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 6, 99), 6);
+
+    // check 14: negative pos 0 theke shuru, buf 0 hole nirapod
+    kharap = st2cr_jachai(kharap, st2cr_line_len(buf, 6, 0 - 5), 2);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(buf, 6, 0 - 5), 3);
+    kharap = st2cr_jachai(kharap, st2cr_line_len(0, 6, 0), 0);
+    kharap = st2cr_jachai(kharap, st2cr_next_pos(0, 6, 0), 6);
+
+    mukto(buf);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

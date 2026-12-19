@@ -1,0 +1,577 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st2_wordbound.prr -- selftest: word-boundary niyom (Banglish).
+// Word bait holo ASCII [A-Za-z0-9_] : boro hater 65-90, chhoto
+// hater 97-122, digit 48-57, underscore 95. Er baire sob bait
+// non-word: space, biram-chinho, 128 ba tar beshi bait-o tai.
+// Tai boundary ASCII hisabe hoy, UTF-8 kromer majhkhaneo porte pare.
+//
+// Dui rokom jachai ekhane model kora hoyeche:
+// 1. Zero-width boundary: ekta obosthane baam diker bait ar daan
+//    diker bait er modhye thik ekta word hole boundary ache.
+//    Line er dui pranto non-word dhora hoy. Dui dik eki rokom
+//    hole boundary nai, setai non-boundary obosthan.
+// 2. Puro shobdo (-w): regex pothe span er dui prantei boundary
+//    thakte hoy. Fixed-string pothe span er thik age ar thik pore
+//    word bait thaka cholbe na. Shobder pranto word bait hole
+//    (jemon cat) dui niyom eki fol dey; pranto non-word hole
+//    (jemon tinte dot) fol alada hote pare, niche dekha hoyeche.
+//
+// Sob helper er prefix st2wb_, entry holo st2_wordbound.
+// Ferot 1 jodi sob check thik hoy, nahole 0.
+
+onirapod kaj st2wb_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+onirapod kaj st2wb_put(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// buf[off] theke porpor char bait boshao.
+onirapod kaj st2wb_put4(buf: songkhya, off: songkhya, a: songkhya, b: songkhya, c: songkhya, d: songkhya) -> songkhya {
+    dhoro x1: songkhya = st2wb_put(buf, off, a);
+    dhoro x2: songkhya = st2wb_put(buf, off + 1, b);
+    dhoro x3: songkhya = st2wb_put(buf, off + 2, c);
+    dhoro x4: songkhya = st2wb_put(buf, off + 3, d);
+    ferot 4;
+}
+
+// Word bait hole 1, nahole 0. Range er baire man kokhonoi word noy.
+onirapod kaj st2wb_is_word(c: songkhya) -> songkhya {
+    jodi c >= 65 {
+        jodi c <= 90 {
+            ferot 1;
+        }
+    }
+    jodi c >= 97 {
+        jodi c <= 122 {
+            ferot 1;
+        }
+    }
+    jodi c >= 48 {
+        jodi c <= 57 {
+            ferot 1;
+        }
+    }
+    jodi c == 95 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Obosthan boidho kina: buffer ache, lomba negative noy,
+// ar obosthan 0 theke lomba porjonto (dui pranto shoho).
+onirapod kaj st2wb_boidho(buf: songkhya, lomba: songkhya, obosthan: songkhya) -> songkhya {
+    jodi buf == 0 {
+        ferot 0;
+    }
+    jodi lomba < 0 {
+        ferot 0;
+    }
+    jodi obosthan < 0 {
+        ferot 0;
+    }
+    jodi obosthan > lomba {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Zero-width boundary: baam ar daan diker word-ness alada hole 1.
+// Prante baire dikta non-word. Oboidho obosthane 0.
+onirapod kaj st2wb_boundary(buf: songkhya, lomba: songkhya, obosthan: songkhya) -> songkhya {
+    jodi st2wb_boidho(buf, lomba, obosthan) == 0 {
+        ferot 0;
+    }
+    dhoro bodlano baam: songkhya = 0;
+    dhoro bodlano daan: songkhya = 0;
+    jodi obosthan > 0 {
+        baam = st2wb_is_word(st2wb_byte(buf, obosthan - 1));
+    }
+    jodi obosthan < lomba {
+        daan = st2wb_is_word(st2wb_byte(buf, obosthan));
+    }
+    jodi baam == daan {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Non-boundary: boidho obosthane boundary na thaklei 1.
+// Oboidho obosthane 0, jate bhul jayga non-boundary bole na chole.
+onirapod kaj st2wb_nonboundary(buf: songkhya, lomba: songkhya, obosthan: songkhya) -> songkhya {
+    jodi st2wb_boidho(buf, lomba, obosthan) == 0 {
+        ferot 0;
+    }
+    ferot 1 - st2wb_boundary(buf, lomba, obosthan);
+}
+
+// Span boidho kina: 0 theke shuru, shuru theke shesh, shesh lomba porjonto.
+onirapod kaj st2wb_span_boidho(buf: songkhya, lomba: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi st2wb_boidho(buf, lomba, shuru) == 0 {
+        ferot 0;
+    }
+    jodi st2wb_boidho(buf, lomba, shesh) == 0 {
+        ferot 0;
+    }
+    jodi shesh < shuru {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Regex -w niyom: span er dui prantei boundary thakte hobe.
+onirapod kaj st2wb_boundary_span(buf: songkhya, lomba: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi st2wb_span_boidho(buf, lomba, shuru, shesh) == 0 {
+        ferot 0;
+    }
+    jodi st2wb_boundary(buf, lomba, shuru) == 0 {
+        ferot 0;
+    }
+    jodi st2wb_boundary(buf, lomba, shesh) == 0 {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Fixed-string -w niyom: span er thik age ba thik pore word bait
+// thakle cholbe na. Khali span-eo eki protibeshi jachai chole.
+onirapod kaj st2wb_word_ok(buf: songkhya, lomba: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi st2wb_span_boidho(buf, lomba, shuru, shesh) == 0 {
+        ferot 0;
+    }
+    jodi shuru > 0 {
+        jodi st2wb_is_word(st2wb_byte(buf, shuru - 1)) == 1 {
+            ferot 0;
+        }
+    }
+    jodi shesh < lomba {
+        jodi st2wb_is_word(st2wb_byte(buf, shesh)) == 1 {
+            ferot 0;
+        }
+    }
+    ferot 1;
+}
+
+// Mot koyta obosthane boundary ache, 0 theke lomba porjonto.
+onirapod kaj st2wb_count_boundary(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi buf == 0 {
+        ferot 0;
+    }
+    jodi lomba < 0 {
+        ferot 0;
+    }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i <= lomba {
+        mot = mot + st2wb_boundary(buf, lomba, i);
+        i = i + 1;
+    }
+    ferot mot;
+}
+
+// shuru jaygay pat hubehu mile kina. Case alada kore dekha hoy:
+// boro hater ar chhoto hater ek noy.
+onirapod kaj st2wb_eq_at(buf: songkhya, lomba: songkhya, shuru: songkhya, pat: songkhya, plomba: songkhya) -> songkhya {
+    jodi buf == 0 {
+        ferot 0;
+    }
+    jodi pat == 0 {
+        ferot 0;
+    }
+    jodi plomba <= 0 {
+        ferot 0;
+    }
+    jodi shuru < 0 {
+        ferot 0;
+    }
+    jodi shuru + plomba > lomba {
+        ferot 0;
+    }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < plomba {
+        jodi st2wb_byte(buf, shuru + i) != st2wb_byte(pat, i) {
+            ferot 0;
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// khonja_shuru theke prothom puro-shobdo mil er shuru jayga,
+// na paile 0 - 1. Boro shobder bhetore thaka mil bad diye egoy.
+// khonja_shuru negative hole 0 theke khonja hoy.
+onirapod kaj st2wb_find_word(buf: songkhya, lomba: songkhya, pat: songkhya, plomba: songkhya, khonja_shuru: songkhya) -> songkhya {
+    jodi buf == 0 {
+        ferot 0 - 1;
+    }
+    jodi pat == 0 {
+        ferot 0 - 1;
+    }
+    jodi plomba <= 0 {
+        ferot 0 - 1;
+    }
+    dhoro bodlano i: songkhya = khonja_shuru;
+    jodi i < 0 {
+        i = 0;
+    }
+    jotokkhon i + plomba <= lomba {
+        jodi st2wb_eq_at(buf, lomba, i, pat, plomba) == 1 {
+            jodi st2wb_word_ok(buf, lomba, i, i + plomba) == 1 {
+                ferot i;
+            }
+        }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Mot koyta puro-shobdo mil ache. Protek prarthi jaygar por ek
+// ghor egiye khonja hoy, tai pasapashi mil alada kore gona hoy.
+onirapod kaj st2wb_count_word(buf: songkhya, lomba: songkhya, pat: songkhya, plomba: songkhya) -> songkhya {
+    jodi buf == 0 {
+        ferot 0;
+    }
+    jodi pat == 0 {
+        ferot 0;
+    }
+    jodi plomba <= 0 {
+        ferot 0;
+    }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i + plomba <= lomba {
+        jodi st2wb_eq_at(buf, lomba, i, pat, plomba) == 1 {
+            jodi st2wb_word_ok(buf, lomba, i, i + plomba) == 1 {
+                mot = mot + 1;
+            }
+        }
+        i = i + 1;
+    }
+    ferot mot;
+}
+
+// Pawa man chaowa man er soman na hole kharap ek bare.
+onirapod kaj st2wb_jachai(kharap: songkhya, peyechi: songkhya, chai: songkhya) -> songkhya {
+    jodi peyechi == chai {
+        ferot kharap;
+    }
+    ferot kharap + 1;
+}
+
+onirapod kaj st2_wordbound() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro pat: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano jog: songkhya = 0;
+
+    // 1: word bait er shreni, prottek range er dui pranto shoho.
+    //    64 non-word, 65-90 word, 91 non-word.
+    kharap = st2wb_jachai(kharap, st2wb_is_word(64), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(65), 1);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(90), 1);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(91), 0);
+    //    96 non-word, 97-122 word, 123 non-word.
+    kharap = st2wb_jachai(kharap, st2wb_is_word(96), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(97), 1);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(122), 1);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(123), 0);
+    //    47 non-word, 48-57 digit word, 58 non-word, 95 underscore word.
+    kharap = st2wb_jachai(kharap, st2wb_is_word(47), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(48), 1);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(57), 1);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(58), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(94), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(95), 1);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(96), 0);
+    //    Space, tab, LF, CR, hyphen, apostrophe, dot: sob non-word.
+    kharap = st2wb_jachai(kharap, st2wb_is_word(32), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(9), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(10), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(13), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(45), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(39), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(46), 0);
+    //    NUL, DEL, 128 theke upore, negative, 256: kokhonoi word noy.
+    kharap = st2wb_jachai(kharap, st2wb_is_word(0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(127), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(128), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(200), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(255), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(0 - 1), 0);
+    kharap = st2wb_jachai(kharap, st2wb_is_word(256), 0);
+    //    Puro range gune dekha: chhoto 26, boro 26, digit 10.
+    jog = 0;
+    i = 97;
+    jotokkhon i <= 122 {
+        jog = jog + st2wb_is_word(i);
+        i = i + 1;
+    }
+    kharap = st2wb_jachai(kharap, jog, 26);
+    jog = 0;
+    i = 65;
+    jotokkhon i <= 90 {
+        jog = jog + st2wb_is_word(i);
+        i = i + 1;
+    }
+    kharap = st2wb_jachai(kharap, jog, 26);
+    jog = 0;
+    i = 48;
+    jotokkhon i <= 57 {
+        jog = jog + st2wb_is_word(i);
+        i = i + 1;
+    }
+    kharap = st2wb_jachai(kharap, jog, 10);
+
+    // Pattern holo cat: c=99, a=97, t=116.
+    x = st2wb_put4(pat, 0, 99, 97, 116, 0);
+
+    // 2: eka shobdo cat, lomba 3. Boundary shudhu dui prante.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 0), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 1), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 2), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 3, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 3, 1), 1);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 3, 2), 1);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 3, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_count_boundary(buf, 3), 2);
+    //    Puro span thik, angshik span noy: pore ba age word bait thake.
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 0, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary_span(buf, 3, 0, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 0, 2), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 1, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 1, 2), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary_span(buf, 3, 0, 2), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary_span(buf, 3, 1, 3), 0);
+    //    Khali span shobder gaye lagle thik noy.
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 0, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 3, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 3, pat, 3, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 3, pat, 3), 1);
+
+    // 3: a cat sat, lomba 9. Boundary 0, 1, 2, 5, 6, 9 jaygay: mot 6.
+    x = st2wb_put4(buf, 0, 97, 32, 99, 97);
+    x = st2wb_put4(buf, 4, 116, 32, 115, 97);
+    x = st2wb_put(buf, 8, 116);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 0), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 1), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 2), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 5), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 6), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 7), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 8), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 9, 9), 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_boundary(buf, 9), 6);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 9, 2, 5), 1);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 9, 0, 1), 1);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 9, 6, 9), 1);
+    //    cat er bhetorer a, sat er shesher at: puro shobdo noy.
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 9, 3, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 9, 7, 9), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 9, pat, 3, 0), 2);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 9, pat, 3, 3), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 9, pat, 3), 1);
+    //    Eka a khujle shudhu prothomta puro shobdo, baki duita bhetore.
+    x = st2wb_put(pat, 0, 97);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 9, pat, 1, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 9, pat, 1, 1), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 9, pat, 1), 1);
+    x = st2wb_put4(pat, 0, 99, 97, 116, 0);
+
+    // 4: catcat, lomba 6. Majhkhane boundary nai, kono mil-i puro noy.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 99);
+    x = st2wb_put4(buf, 4, 97, 116, 0, 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 6, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 6, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_boundary(buf, 6), 2);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 6, 0, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 6, 3, 6), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 6, pat, 3, 0), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 6, pat, 3), 0);
+
+    // 5: scatter, lomba 7. cat ache 1 jaygay, kintu dui pashei word bait.
+    x = st2wb_put4(buf, 0, 115, 99, 97, 116);
+    x = st2wb_put4(buf, 4, 116, 101, 114, 0);
+    kharap = st2wb_jachai(kharap, st2wb_eq_at(buf, 7, 1, pat, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 7, 1, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 7, pat, 3, 0), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 7, pat, 3), 0);
+
+    // 6: cat-cat, lomba 7. Hyphen non-word, tai dui mil-i puro shobdo.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 45);
+    x = st2wb_put4(buf, 4, 99, 97, 116, 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 7, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 7, 4), 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_boundary(buf, 7), 4);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 7, 0, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 7, 4, 7), 1);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 7, pat, 3, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 7, pat, 3, 1), 4);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 7, pat, 3), 2);
+
+    // 7: cat_cat, lomba 7. Underscore word bait, tai ektai boro shobdo.
+    x = st2wb_put(buf, 3, 95);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 7, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 7, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_count_boundary(buf, 7), 2);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 7, 0, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 7, 4, 7), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 7, pat, 3, 0), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 7, pat, 3), 0);
+
+    // 8: digit ba underscore gaye lagle puro shobdo hoy na.
+    //    cat1, lomba 4.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 49);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 4, 0, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 4, pat, 3, 0), 0 - 1);
+    //    1cat, lomba 4.
+    x = st2wb_put4(buf, 0, 49, 99, 97, 116);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 4, 1, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 4, pat, 3, 0), 0 - 1);
+    //    cat underscore, lomba 4.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 95);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 4, 0, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 4, pat, 3, 0), 0 - 1);
+    //    underscore cat, lomba 4.
+    x = st2wb_put4(buf, 0, 95, 99, 97, 116);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 4, 1, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 4, pat, 3, 0), 0 - 1);
+
+    // 9: biram-chinho gaye lagle puro shobdo thake.
+    //    cat dot, dot cat, bondhoni te cat, cat apostrophe s.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 46);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 4, 0, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 4, pat, 3, 0), 0);
+    x = st2wb_put4(buf, 0, 46, 99, 97, 116);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 4, 1, 4), 1);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 4, pat, 3, 0), 1);
+    x = st2wb_put4(buf, 0, 40, 99, 97, 116);
+    x = st2wb_put(buf, 4, 41);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 5, 1, 4), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary_span(buf, 5, 1, 4), 1);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 5, pat, 3, 0), 1);
+    x = st2wb_put4(buf, 0, 99, 97, 116, 39);
+    x = st2wb_put(buf, 4, 115);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 5, 0, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 5, pat, 3, 0), 0);
+
+    // 10: cat cat cat, lomba 11. Tin mil, jayga 0, 4, 8.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 32);
+    x = st2wb_put4(buf, 4, 99, 97, 116, 32);
+    x = st2wb_put4(buf, 8, 99, 97, 116, 0);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 11, pat, 3), 3);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 11, pat, 3, 1), 4);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 11, pat, 3, 5), 8);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 11, pat, 3, 9), 0 - 1);
+    //    Negative khonja_shuru 0 theke dhora hoy.
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 11, pat, 3, 0 - 5), 0);
+
+    // 11: boro shobder bhetore mil bad diye porer puro mil paowa.
+    //     catcat cat, lomba 10: prothom duita bad, seshta 7 jaygay.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 99);
+    x = st2wb_put4(buf, 4, 97, 116, 32, 99);
+    x = st2wb_put4(buf, 8, 97, 116, 0, 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 10, pat, 3, 0), 7);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 10, pat, 3), 1);
+
+    // 12: boro hater CAT, lomba 3. Boundary eki, kintu mil case-sensitive.
+    x = st2wb_put4(buf, 0, 67, 65, 84, 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 0), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 0, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_eq_at(buf, 3, 0, pat, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 3, pat, 3, 0), 0 - 1);
+
+    // 13: khali text, lomba 0. Boundary nai, non-boundary ache,
+    //     khali span er protibeshi nai bole word_ok 1.
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 0, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 0, 0), 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_boundary(buf, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 0, 0, 0), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary_span(buf, 0, 0, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 0, pat, 3, 0), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 0, pat, 3), 0);
+
+    // 14: shudhu non-word, tinte dot, lomba 3.
+    //     Kono obosthanei boundary nai, sob jaygay non-boundary.
+    x = st2wb_put4(buf, 0, 46, 46, 46, 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 1), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 3, 0), 1);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 3, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_boundary(buf, 3), 0);
+    //     Non-word pranter span-e dui niyom alada: protibeshi nai
+    //     bole word_ok 1, kintu prante boundary nai bole span 0.
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 0, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary_span(buf, 3, 0, 3), 0);
+
+    // 15: a dot dot dot b, lomba 5. Dot span 1 theke 4.
+    //     Dui prantei boundary ache, kintu protibeshi word bait.
+    x = st2wb_put4(buf, 0, 97, 46, 46, 46);
+    x = st2wb_put(buf, 4, 98);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 5, 1), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 5, 4), 1);
+    kharap = st2wb_jachai(kharap, st2wb_boundary_span(buf, 5, 1, 4), 1);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 5, 1, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_count_boundary(buf, 5), 4);
+
+    // 16: 128 er uporer bait non-word. 195, 169 tarpor cat, lomba 5.
+    x = st2wb_put4(buf, 0, 195, 169, 99, 97);
+    x = st2wb_put(buf, 4, 116);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 5, 2), 1);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 5, 2, 5), 1);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 5, pat, 3, 0), 2);
+    //     cat tarpor 195, 169, lomba 5: porer bait non-word.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 195);
+    x = st2wb_put(buf, 4, 169);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 5, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 5, 0, 3), 1);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 5, pat, 3, 0), 0);
+
+    // 17: oboidho obosthan ar span kokhonoi thik bole chole na.
+    x = st2wb_put4(buf, 0, 99, 97, 116, 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 0 - 1), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(buf, 3, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 3, 0 - 1), 0);
+    kharap = st2wb_jachai(kharap, st2wb_nonboundary(buf, 3, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 3, 2), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 0, 4), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(buf, 3, 0 - 1, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary_span(buf, 3, 3, 2), 0);
+    kharap = st2wb_jachai(kharap, st2wb_boundary(0, 3, 0), 0);
+    kharap = st2wb_jachai(kharap, st2wb_word_ok(0, 3, 0, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_count_boundary(0, 3), 0);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(0, 3, pat, 3, 0), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 3, 0, 3, 0), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 3, 0, 3), 0);
+    //     Khali pattern diye puro-shobdo khonja hoy na.
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 3, pat, 0, 0), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_count_word(buf, 3, pat, 0), 0);
+    //     Pattern text er cheye lomba hole mil nai.
+    kharap = st2wb_jachai(kharap, st2wb_find_word(buf, 3, pat, 4, 0), 0 - 1);
+    kharap = st2wb_jachai(kharap, st2wb_eq_at(buf, 3, 1, pat, 3), 0);
+
+    mukto(pat);
+    mukto(buf);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

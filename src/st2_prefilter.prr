@@ -1,0 +1,676 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st2_prefilter.prr -- Step 2 selftest: required-literal prefilter model.
+// Regex chalanor age pattern theke emon ekta literal run ber kora hoy
+// jeta prottek match e thaktei hobe. Sei run text e na thakle regex
+// chalanoi lage na (gate 0). Run khali hole gate 1, mane regex cholbe.
+// Model rokkhonshil (conservative): sondeho hole run chhoto ba khali hoy,
+// kintu bhul run kokhono ber hoy na. Niyom gulo:
+//   - literal byte porpor jome run bane; sobcheye lomba run jite,
+//     soman lomba hole prothom tai thake.
+//   - '.' class \d\w\s jatiyo atom run bhenge dey; [a] o bhenge dey.
+//   - '*' ba '?' ager literal ke oichhik kore: run theke sei byte baad
+//     diye run shesh hoy. '+' ager literal rakhe, kintu run shesh kore.
+//     Lazy '?' (jemon foo*?) alada quantifier noy.
+//   - ^ $ \b \B zero-width: run bhenge dey.
+//   - Escaped punctuation literal; \n \t \r \f \v \0 literal byte;
+//     ojana alphanumeric escape, {m,n} brace, bhanga pattern: run khali.
+//     '{' diye {m,n} na hole seta literal byte.
+//   - Uporer store '|' thakle kono run e abosshok noy: run khali.
+//     Group er bhetore '|' thakle shudhu group er bairer run gona hoy.
+//   - Oichhik group (foo)* ba (foo)? puro baad; abosshok group er
+//     bhetorer run gona hoy, kintu group seemana run bhenge dey.
+//   - (?i) jekhanei thakuk, case-sensitive run nirapod noy: run khali.
+// Pattern ar text byte buffer: lekha_thikana diye thikana, poro8 diye
+// byte pora hoy onirapod block er bhetore. Sob helper er prefix st2pf_.
+
+// Buffer er i-tomo byte poro.
+onirapod kaj st2pf_byte(addr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(addr, i);
+    }
+    ferot v;
+}
+
+// Buffer er i-tomo jaygay byte lekho.
+onirapod kaj st2pf_put(addr: songkhya, i: songkhya, v: songkhya) -> songkhya {
+    onirapod {
+        lekho8(addr, i, v);
+    }
+    ferot v;
+}
+
+// State buffer er idx-tomo word poro.
+onirapod kaj st2pf_ld(sbuf: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro64(sbuf, idx);
+    }
+    ferot v;
+}
+
+// State buffer er idx-tomo word e maan lekho.
+onirapod kaj st2pf_st(sbuf: songkhya, idx: songkhya, v: songkhya) -> songkhya {
+    onirapod {
+        lekho64(sbuf, idx, v);
+    }
+    ferot v;
+}
+
+// State sajao. Word map: 0 pat, 1 plen, 2 i, 3 cur buf, 4 cur len,
+// 5 best buf, 6 best len, 7 depth, 8 has_alt, 9 last_kind, 10 bad.
+// last_kind: 0 nai, 1 cur-e literal, 2 onno atom, 3 assertion,
+// 4 quantifier hoye geche.
+onirapod kaj st2pf_init(sbuf: songkhya, pat: songkhya, plen: songkhya, cur: songkhya, best: songkhya, has_alt: songkhya) -> songkhya {
+    st2pf_st(sbuf, 0, pat);
+    st2pf_st(sbuf, 1, plen);
+    st2pf_st(sbuf, 2, 0);
+    st2pf_st(sbuf, 3, cur);
+    st2pf_st(sbuf, 4, 0);
+    st2pf_st(sbuf, 5, best);
+    st2pf_st(sbuf, 6, 0);
+    st2pf_st(sbuf, 7, 0);
+    st2pf_st(sbuf, 8, has_alt);
+    st2pf_st(sbuf, 9, 0);
+    st2pf_st(sbuf, 10, 0);
+    ferot 0;
+}
+
+// Scan obosthan theke off dure byte, seemanar baire hole -1.
+onirapod kaj st2pf_peek(sbuf: songkhya, off: songkhya) -> songkhya {
+    dhoro pos: songkhya = st2pf_ld(sbuf, 2) + off;
+    jodi pos >= st2pf_ld(sbuf, 1) {
+        ferot 0 - 1;
+    }
+    ferot st2pf_byte(st2pf_ld(sbuf, 0), pos);
+}
+
+// Scan obosthan n byte egiye nao.
+onirapod kaj st2pf_adv(sbuf: songkhya, n: songkhya) -> songkhya {
+    ferot st2pf_st(sbuf, 2, st2pf_ld(sbuf, 2) + n);
+}
+
+// Pattern bhul ba onupojukto: bad flag boshao, run khali ferot jabe.
+onirapod kaj st2pf_fail(sbuf: songkhya) -> songkhya {
+    ferot st2pf_st(sbuf, 10, 1);
+}
+
+onirapod kaj st2pf_is_digit(c: songkhya) -> songkhya {
+    jodi c >= 48 {
+        jodi c <= 57 {
+            ferot 1;
+        }
+    }
+    ferot 0;
+}
+
+// rx_engine er word byte: digit, letter, underscore.
+onirapod kaj st2pf_is_word(c: songkhya) -> songkhya {
+    jodi st2pf_is_digit(c) == 1 {
+        ferot 1;
+    }
+    jodi c >= 65 {
+        jodi c <= 90 {
+            ferot 1;
+        }
+    }
+    jodi c >= 97 {
+        jodi c <= 122 {
+            ferot 1;
+        }
+    }
+    jodi c == 95 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// pat[i] '[' dhore class er shesh er porer obosthan, bhanga hole -1.
+// Prothom ']' class er sodossho, escape kora byte sodossho.
+onirapod kaj st2pf_class_end(pat: songkhya, plen: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano j: songkhya = i + 1;
+    jodi j < plen {
+        jodi st2pf_byte(pat, j) == 94 {
+            j = j + 1;
+        }
+    }
+    jodi j < plen {
+        jodi st2pf_byte(pat, j) == 93 {
+            j = j + 1;
+        }
+    }
+    jotokkhon j < plen {
+        dhoro c: songkhya = st2pf_byte(pat, j);
+        jodi c == 92 {
+            j = j + 2;
+        } nahole jodi c == 93 {
+            ferot j + 1;
+        } nahole {
+            j = j + 1;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// Age ekbar puro pattern dekho: 0 '|' nai, 1 group er bhetore '|',
+// 2 uporer store '|' (run khali), 3 (?i) ache (run khali).
+// Class ar escape er bhetorer '|' ba '(' gona hoy na.
+onirapod kaj st2pf_alt_scan(pat: songkhya, plen: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano depth: songkhya = 0;
+    dhoro bodlano has: songkhya = 0;
+    jotokkhon i < plen {
+        dhoro c: songkhya = st2pf_byte(pat, i);
+        jodi c == 92 {
+            i = i + 2;
+        } nahole jodi c == 91 {
+            dhoro e: songkhya = st2pf_class_end(pat, plen, i);
+            jodi e < 0 {
+                ferot has;
+            }
+            i = e;
+        } nahole jodi c == 40 {
+            jodi i + 2 < plen {
+                jodi st2pf_byte(pat, i + 1) == 63 {
+                    jodi st2pf_byte(pat, i + 2) == 105 {
+                        ferot 3;
+                    }
+                }
+            }
+            depth = depth + 1;
+            i = i + 1;
+        } nahole jodi c == 41 {
+            depth = depth - 1;
+            i = i + 1;
+        } nahole jodi c == 124 {
+            jodi depth <= 0 {
+                ferot 2;
+            }
+            has = 1;
+            i = i + 1;
+        } nahole {
+            i = i + 1;
+        }
+    }
+    ferot has;
+}
+
+// pat[i] '(' dhore miliye jawa ')' er obosthan, bhanga hole -1.
+onirapod kaj st2pf_group_end(pat: songkhya, plen: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano j: songkhya = i;
+    dhoro bodlano depth: songkhya = 0;
+    jotokkhon j < plen {
+        dhoro c: songkhya = st2pf_byte(pat, j);
+        jodi c == 92 {
+            j = j + 2;
+        } nahole jodi c == 91 {
+            dhoro e: songkhya = st2pf_class_end(pat, plen, j);
+            jodi e < 0 {
+                ferot 0 - 1;
+            }
+            j = e;
+        } nahole jodi c == 40 {
+            depth = depth + 1;
+            j = j + 1;
+        } nahole jodi c == 41 {
+            depth = depth - 1;
+            jodi depth == 0 {
+                ferot j;
+            }
+            j = j + 1;
+        } nahole {
+            j = j + 1;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// n byte ek buffer theke onno buffer e kopii koro.
+onirapod kaj st2pf_copy(dst: songkhya, src: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < n {
+        st2pf_put(dst, k, st2pf_byte(src, k));
+        k = k + 1;
+    }
+    ferot n;
+}
+
+// Cholti run best er cheye lomba hole best baniye nao, cur khali koro.
+onirapod kaj st2pf_flush(sbuf: songkhya) -> songkhya {
+    jodi st2pf_ld(sbuf, 4) > st2pf_ld(sbuf, 6) {
+        st2pf_copy(st2pf_ld(sbuf, 5), st2pf_ld(sbuf, 3), st2pf_ld(sbuf, 4));
+        st2pf_st(sbuf, 6, st2pf_ld(sbuf, 4));
+    }
+    ferot st2pf_st(sbuf, 4, 0);
+}
+
+// Literal byte cur run e jog koro. Group er bhetore '|' thakle
+// bhetorer byte abosshok noy, tai jog hoy na.
+onirapod kaj st2pf_append(sbuf: songkhya, c: songkhya) -> songkhya {
+    dhoro bodlano joggo: songkhya = 0;
+    jodi st2pf_ld(sbuf, 8) == 0 {
+        joggo = 1;
+    }
+    jodi st2pf_ld(sbuf, 7) == 0 {
+        joggo = 1;
+    }
+    jodi joggo == 0 {
+        ferot st2pf_st(sbuf, 9, 2);
+    }
+    st2pf_put(st2pf_ld(sbuf, 3), st2pf_ld(sbuf, 4), c);
+    st2pf_st(sbuf, 4, st2pf_ld(sbuf, 4) + 1);
+    ferot st2pf_st(sbuf, 9, 1);
+}
+
+// Run bhenge deya atom: flush kore last_kind boshao.
+onirapod kaj st2pf_break_atom(sbuf: songkhya, kind: songkhya) -> songkhya {
+    st2pf_flush(sbuf);
+    ferot st2pf_st(sbuf, 9, kind);
+}
+
+// Escape er porer byte theke fol: >=0 literal byte, -2 class atom,
+// -3 assertion, -1 bhul escape.
+onirapod kaj st2pf_escape_byte(c: songkhya) -> songkhya {
+    jodi c == 100 { ferot 0 - 2; }
+    jodi c == 68 { ferot 0 - 2; }
+    jodi c == 119 { ferot 0 - 2; }
+    jodi c == 87 { ferot 0 - 2; }
+    jodi c == 115 { ferot 0 - 2; }
+    jodi c == 83 { ferot 0 - 2; }
+    jodi c == 98 { ferot 0 - 3; }
+    jodi c == 66 { ferot 0 - 3; }
+    jodi c == 65 { ferot 0 - 3; }
+    jodi c == 122 { ferot 0 - 3; }
+    jodi c == 110 { ferot 10; }
+    jodi c == 116 { ferot 9; }
+    jodi c == 114 { ferot 13; }
+    jodi c == 102 { ferot 12; }
+    jodi c == 118 { ferot 11; }
+    jodi c == 48 { ferot 0; }
+    jodi st2pf_is_word(c) == 1 { ferot 0 - 1; }
+    ferot c;
+}
+
+// Ekta escape token khao, obosthan backslash e ache.
+onirapod kaj st2pf_step_escape(sbuf: songkhya) -> songkhya {
+    jodi st2pf_peek(sbuf, 1) < 0 {
+        ferot st2pf_fail(sbuf);
+    }
+    dhoro code: songkhya = st2pf_escape_byte(st2pf_peek(sbuf, 1));
+    jodi code == 0 - 1 {
+        ferot st2pf_fail(sbuf);
+    }
+    jodi code == 0 - 2 {
+        st2pf_break_atom(sbuf, 2);
+    }
+    jodi code == 0 - 3 {
+        st2pf_break_atom(sbuf, 3);
+    }
+    jodi code >= 0 {
+        st2pf_append(sbuf, code);
+    }
+    ferot st2pf_adv(sbuf, 2);
+}
+
+// Ekta character class token khao, obosthan '[' e ache.
+onirapod kaj st2pf_step_class(sbuf: songkhya) -> songkhya {
+    dhoro e: songkhya = st2pf_class_end(st2pf_ld(sbuf, 0), st2pf_ld(sbuf, 1), st2pf_ld(sbuf, 2));
+    jodi e < 0 {
+        ferot st2pf_fail(sbuf);
+    }
+    st2pf_break_atom(sbuf, 2);
+    ferot st2pf_st(sbuf, 2, e);
+}
+
+// '{' diye {m,n} ba {,n} shuru hole 1, literal brace hole 0.
+// rx_engine eki niyome {m,n} ke bhul bole.
+onirapod kaj st2pf_brace_bad(sbuf: songkhya) -> songkhya {
+    jodi st2pf_is_digit(st2pf_peek(sbuf, 1)) == 1 {
+        ferot 1;
+    }
+    jodi st2pf_peek(sbuf, 1) == 44 {
+        jodi st2pf_is_digit(st2pf_peek(sbuf, 2)) == 1 {
+            ferot 1;
+        }
+    }
+    ferot 0;
+}
+
+// Ekta group shuru khao, obosthan '(' e ache. Oichhik group puro
+// laf diye par hoy; abosshok group e dhuke depth bare.
+onirapod kaj st2pf_step_group(sbuf: songkhya) -> songkhya {
+    dhoro bodlano prefix: songkhya = 1;
+    jodi st2pf_peek(sbuf, 1) == 63 {
+        jodi st2pf_peek(sbuf, 2) == 58 {
+            prefix = 3;
+        } nahole {
+            ferot st2pf_fail(sbuf);
+        }
+    }
+    dhoro e: songkhya = st2pf_group_end(st2pf_ld(sbuf, 0), st2pf_ld(sbuf, 1), st2pf_ld(sbuf, 2));
+    jodi e < 0 {
+        ferot st2pf_fail(sbuf);
+    }
+    dhoro bodlano q: songkhya = 0 - 1;
+    jodi e + 1 < st2pf_ld(sbuf, 1) {
+        q = st2pf_byte(st2pf_ld(sbuf, 0), e + 1);
+    }
+    dhoro bodlano oichhik: songkhya = 0;
+    jodi q == 42 { oichhik = 1; }
+    jodi q == 63 { oichhik = 1; }
+    jodi oichhik == 1 {
+        st2pf_flush(sbuf);
+        st2pf_st(sbuf, 2, e + 2);
+        jodi st2pf_peek(sbuf, 0) == 63 {
+            st2pf_adv(sbuf, 1);
+        }
+        ferot st2pf_st(sbuf, 9, 4);
+    }
+    st2pf_flush(sbuf);
+    st2pf_st(sbuf, 7, st2pf_ld(sbuf, 7) + 1);
+    st2pf_adv(sbuf, prefix);
+    ferot st2pf_st(sbuf, 9, 0);
+}
+
+// Group shesh khao, obosthan ')' e ache.
+onirapod kaj st2pf_step_close(sbuf: songkhya) -> songkhya {
+    jodi st2pf_ld(sbuf, 7) <= 0 {
+        ferot st2pf_fail(sbuf);
+    }
+    st2pf_flush(sbuf);
+    st2pf_st(sbuf, 7, st2pf_ld(sbuf, 7) - 1);
+    st2pf_adv(sbuf, 1);
+    ferot st2pf_st(sbuf, 9, 2);
+}
+
+// Ekta quantifier token khao: '*' '+' ba '?' obosthane ache.
+// Lazy '?' thakle setao ekshathe khawa hoy.
+onirapod kaj st2pf_step_quant(sbuf: songkhya) -> songkhya {
+    dhoro kind: songkhya = st2pf_ld(sbuf, 9);
+    jodi kind == 0 { ferot st2pf_fail(sbuf); }
+    jodi kind == 3 { ferot st2pf_fail(sbuf); }
+    jodi kind == 4 { ferot st2pf_fail(sbuf); }
+    dhoro c: songkhya = st2pf_peek(sbuf, 0);
+    jodi kind == 1 {
+        jodi c != 43 {
+            jodi st2pf_ld(sbuf, 4) > 0 {
+                st2pf_st(sbuf, 4, st2pf_ld(sbuf, 4) - 1);
+            }
+        }
+    }
+    st2pf_flush(sbuf);
+    st2pf_adv(sbuf, 1);
+    jodi st2pf_peek(sbuf, 0) == 63 {
+        st2pf_adv(sbuf, 1);
+    }
+    ferot st2pf_st(sbuf, 9, 4);
+}
+
+// Ekta token khao, byte dekhe sothik step e pathao.
+onirapod kaj st2pf_step(sbuf: songkhya) -> songkhya {
+    dhoro c: songkhya = st2pf_peek(sbuf, 0);
+    jodi c == 92 {
+        ferot st2pf_step_escape(sbuf);
+    } nahole jodi c == 91 {
+        ferot st2pf_step_class(sbuf);
+    } nahole jodi c == 40 {
+        ferot st2pf_step_group(sbuf);
+    } nahole jodi c == 41 {
+        ferot st2pf_step_close(sbuf);
+    } nahole jodi c == 124 {
+        st2pf_flush(sbuf);
+        st2pf_adv(sbuf, 1);
+        ferot st2pf_st(sbuf, 9, 0);
+    } nahole jodi c == 42 {
+        ferot st2pf_step_quant(sbuf);
+    } nahole jodi c == 43 {
+        ferot st2pf_step_quant(sbuf);
+    } nahole jodi c == 63 {
+        ferot st2pf_step_quant(sbuf);
+    } nahole jodi c == 46 {
+        st2pf_break_atom(sbuf, 2);
+        ferot st2pf_adv(sbuf, 1);
+    } nahole jodi c == 94 {
+        st2pf_break_atom(sbuf, 3);
+        ferot st2pf_adv(sbuf, 1);
+    } nahole jodi c == 36 {
+        st2pf_break_atom(sbuf, 3);
+        ferot st2pf_adv(sbuf, 1);
+    } nahole jodi c == 123 {
+        jodi st2pf_brace_bad(sbuf) == 1 {
+            ferot st2pf_fail(sbuf);
+        }
+        st2pf_append(sbuf, c);
+        ferot st2pf_adv(sbuf, 1);
+    } nahole {
+        st2pf_append(sbuf, c);
+        ferot st2pf_adv(sbuf, 1);
+    }
+    ferot 0;
+}
+
+// Pattern buffer theke abosshok literal run dest e lekho, run er
+// lomba ferot dao. Run na thakle ba pattern bhanga hole 0.
+onirapod kaj st2pf_extract_buf(pat: songkhya, plen: songkhya, dest: songkhya) -> songkhya {
+    jodi plen <= 0 { ferot 0; }
+    jodi pat == 0 { ferot 0; }
+    jodi dest == 0 { ferot 0; }
+    dhoro alt: songkhya = st2pf_alt_scan(pat, plen);
+    jodi alt >= 2 { ferot 0; }
+    dhoro sbuf: songkhya = boraddo(128);
+    jodi sbuf == 0 { ferot 0; }
+    dhoro cur: songkhya = boraddo(plen + 1);
+    jodi cur == 0 {
+        mukto(sbuf);
+        ferot 0;
+    }
+    dhoro best: songkhya = boraddo(plen + 1);
+    jodi best == 0 {
+        mukto(cur);
+        mukto(sbuf);
+        ferot 0;
+    }
+    st2pf_init(sbuf, pat, plen, cur, best, alt);
+    dhoro bodlano done: songkhya = 0;
+    jotokkhon done == 0 {
+        jodi st2pf_ld(sbuf, 2) >= plen {
+            done = 1;
+        } nahole jodi st2pf_ld(sbuf, 10) == 1 {
+            done = 1;
+        } nahole {
+            st2pf_step(sbuf);
+        }
+    }
+    jodi st2pf_ld(sbuf, 7) != 0 {
+        st2pf_fail(sbuf);
+    }
+    dhoro bodlano fol: songkhya = 0;
+    jodi st2pf_ld(sbuf, 10) == 0 {
+        st2pf_flush(sbuf);
+        fol = st2pf_ld(sbuf, 6);
+        st2pf_copy(dest, best, fol);
+    }
+    mukto(best);
+    mukto(cur);
+    mukto(sbuf);
+    ferot fol;
+}
+
+// lekha pattern theke run ber koro, plen byte gona hoy.
+onirapod kaj st2pf_extract(pat: &lekha, plen: songkhya, dest: songkhya) -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    onirapod {
+        pat_ptr = lekha_thikana(pat);
+    }
+    ferot st2pf_extract_buf(pat_ptr, plen, dest);
+}
+
+// Text er pos theke needle mile kina.
+onirapod kaj st2pf_match_at(text: songkhya, needle: songkhya, nlen: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < nlen {
+        jodi st2pf_byte(text, pos + k) != st2pf_byte(needle, k) {
+            ferot 0;
+        }
+        k = k + 1;
+    }
+    ferot 1;
+}
+
+// Needle text e ache kina. Khali needle sob jaygay ache bole gona hoy,
+// tai prefilter gate khola thake.
+onirapod kaj st2pf_contains(text: songkhya, tlen: songkhya, needle: songkhya, nlen: songkhya) -> songkhya {
+    jodi nlen <= 0 { ferot 1; }
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos + nlen <= tlen {
+        jodi st2pf_match_at(text, needle, nlen, pos) == 1 {
+            ferot 1;
+        }
+        pos = pos + 1;
+    }
+    ferot 0;
+}
+
+// Prefilter gate: 1 hole regex chalate hobe, 0 hole match osombhob.
+onirapod kaj st2pf_gate(pat: &lekha, plen: songkhya, text: &lekha, tlen: songkhya) -> songkhya {
+    jodi plen < 0 { ferot 1; }
+    dhoro dest: songkhya = boraddo(plen + 1);
+    jodi dest == 0 { ferot 1; }
+    dhoro nlen: songkhya = st2pf_extract(pat, plen, dest);
+    dhoro bodlano text_ptr: songkhya = 0;
+    onirapod {
+        text_ptr = lekha_thikana(text);
+    }
+    dhoro fol: songkhya = st2pf_contains(text_ptr, tlen, dest, nlen);
+    mukto(dest);
+    ferot fol;
+}
+
+// Ekta check: ber kora run want er soman hole 1, nahole 0.
+onirapod kaj st2pf_expect_run(pat: &lekha, plen: songkhya, want: &lekha, wantlen: songkhya) -> songkhya {
+    dhoro dest: songkhya = boraddo(plen + 1);
+    jodi dest == 0 { ferot 0; }
+    dhoro gotlen: songkhya = st2pf_extract(pat, plen, dest);
+    dhoro bodlano want_ptr: songkhya = 0;
+    onirapod {
+        want_ptr = lekha_thikana(want);
+    }
+    dhoro bodlano fol: songkhya = 1;
+    jodi gotlen != wantlen {
+        fol = 0;
+    }
+    jodi fol == 1 {
+        fol = st2pf_match_at(dest, want_ptr, wantlen, 0);
+    }
+    mukto(dest);
+    ferot fol;
+}
+
+// Ekta check: gate er fol want er soman hole 1, nahole 0.
+onirapod kaj st2pf_expect_gate(pat: &lekha, plen: songkhya, text: &lekha, tlen: songkhya, want: songkhya) -> songkhya {
+    jodi st2pf_gate(pat, plen, text, tlen) == want {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Selftest: sob check pass hole 1, jekono ekta bhul hole 0.
+onirapod kaj st2_prefilter() -> songkhya {
+    // Soja literal, anchor, faka jayga shoho literal.
+    jodi st2pf_expect_run("hello", 5, "hello", 5) == 0 { ferot 0; }
+    jodi st2pf_expect_run("^hello$", 7, "hello", 5) == 0 { ferot 0; }
+    jodi st2pf_expect_run("hello world", 11, "hello world", 11) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo-bar_baz", 11, "foo-bar_baz", 11) == 0 { ferot 0; }
+    jodi st2pf_expect_run("", 0, "", 0) == 0 { ferot 0; }
+
+    // Dot run bhenge dey, lomba dik jite, soman hole prothom.
+    jodi st2pf_expect_run("h.llo", 5, "llo", 3) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo.*bar", 8, "foo", 3) == 0 { ferot 0; }
+    jodi st2pf_expect_run(".*foobar", 8, "foobar", 6) == 0 { ferot 0; }
+    jodi st2pf_expect_run(".abc.", 5, "abc", 3) == 0 { ferot 0; }
+    jodi st2pf_expect_run(".*", 2, "", 0) == 0 { ferot 0; }
+
+    // Quantifier: oichhik byte baad, '+' byte rakhe, lazy alada noy.
+    jodi st2pf_expect_run("colou?r", 7, "colo", 4) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foobar*baz", 10, "fooba", 5) == 0 { ferot 0; }
+    jodi st2pf_expect_run("ab?cdef", 7, "cdef", 4) == 0 { ferot 0; }
+    jodi st2pf_expect_run("a+bcd", 5, "bcd", 3) == 0 { ferot 0; }
+    jodi st2pf_expect_run("ab+cd", 5, "ab", 2) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo*?", 5, "fo", 2) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo+?", 5, "foo", 3) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo??", 5, "fo", 2) == 0 { ferot 0; }
+
+    // Class ar escape-class run bhenge dey.
+    jodi st2pf_expect_run("[0-9]+foobar", 12, "foobar", 6) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo[0-9]bar", 11, "foo", 3) == 0 { ferot 0; }
+    jodi st2pf_expect_run("[0-9]+", 6, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("\\d+foobar", 9, "foobar", 6) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo\\dbarbaz", 11, "barbaz", 6) == 0 { ferot 0; }
+    jodi st2pf_expect_run("\\d\\w\\s", 6, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("x[|]foobar", 10, "foobar", 6) == 0 { ferot 0; }
+
+    // Escaped punctuation literal, assertion run bhenge dey.
+    jodi st2pf_expect_run("foo\\.prr$", 9, "foo.prr", 7) == 0 { ferot 0; }
+    jodi st2pf_expect_run("\\.prr", 5, ".prr", 4) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo\\|bar", 8, "foo|bar", 7) == 0 { ferot 0; }
+    jodi st2pf_expect_run("\\bcat\\b", 7, "cat", 3) == 0 { ferot 0; }
+
+    // Alternation: upore hole khali, group er bhetore hole bairer run.
+    jodi st2pf_expect_run("cat|dog", 7, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("(cat|dog)food", 13, "food", 4) == 0 { ferot 0; }
+    jodi st2pf_expect_run("x(cat|dog)foobar", 16, "foobar", 6) == 0 { ferot 0; }
+    jodi st2pf_expect_run("x(foo|bar)yz", 12, "yz", 2) == 0 { ferot 0; }
+    jodi st2pf_expect_run("(foo|bar)*baz", 13, "baz", 3) == 0 { ferot 0; }
+
+    // Group: oichhik puro baad, abosshok bhetorer run gona hoy.
+    jodi st2pf_expect_run("(foo)*bar", 9, "bar", 3) == 0 { ferot 0; }
+    jodi st2pf_expect_run("(foo)?bar", 9, "bar", 3) == 0 { ferot 0; }
+    jodi st2pf_expect_run("(foobar)+baz", 12, "foobar", 6) == 0 { ferot 0; }
+    jodi st2pf_expect_run("(foo)barbaz", 11, "barbaz", 6) == 0 { ferot 0; }
+    jodi st2pf_expect_run("(?:foo)barbaz", 13, "barbaz", 6) == 0 { ferot 0; }
+    jodi st2pf_expect_run("(?:foobar)*baz", 14, "baz", 3) == 0 { ferot 0; }
+    jodi st2pf_expect_run("((foo)bar)*bazqux", 17, "bazqux", 6) == 0 { ferot 0; }
+    jodi st2pf_expect_run("((foobar))baz", 13, "foobar", 6) == 0 { ferot 0; }
+
+    // (?i) thakle case-sensitive run nirapod noy.
+    jodi st2pf_expect_run("(?i)foo", 7, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo(?i)bar", 10, "", 0) == 0 { ferot 0; }
+
+    // Brace: {m,n} bhul, onno '{' literal.
+    jodi st2pf_expect_run("a{2}", 4, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo{bar}", 8, "foo{bar}", 8) == 0 { ferot 0; }
+    jodi st2pf_expect_run("a{", 2, "a{", 2) == 0 { ferot 0; }
+
+    // Bhanga pattern: run khali, gate khola.
+    jodi st2pf_expect_run("*foo", 4, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo**", 5, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo???", 6, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("^*foo", 5, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("[abc", 4, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("(foo", 4, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo)", 4, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("foo\\", 4, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("\\yfoo", 5, "", 0) == 0 { ferot 0; }
+    jodi st2pf_expect_run("\\1foo", 5, "", 0) == 0 { ferot 0; }
+
+    // Gate: run thakle regex cholbe, run na thakle match osombhob.
+    jodi st2pf_expect_gate(".*foobar", 8, "xxfoobar", 8, 1) == 0 { ferot 0; }
+    jodi st2pf_expect_gate(".*foobar", 8, "xxfoo", 5, 0) == 0 { ferot 0; }
+    jodi st2pf_expect_gate(".*foobar", 8, "FOOBAR", 6, 0) == 0 { ferot 0; }
+    jodi st2pf_expect_gate("^hello$", 7, "say hello", 9, 1) == 0 { ferot 0; }
+    jodi st2pf_expect_gate("^hello$", 7, "say hell", 8, 0) == 0 { ferot 0; }
+    jodi st2pf_expect_gate("colou?r", 7, "color", 5, 1) == 0 { ferot 0; }
+    jodi st2pf_expect_gate("colou?r", 7, "colr", 4, 0) == 0 { ferot 0; }
+    jodi st2pf_expect_gate("(foo)*bar", 9, "bar", 3, 1) == 0 { ferot 0; }
+    jodi st2pf_expect_gate("(foo)*bar", 9, "foo", 3, 0) == 0 { ferot 0; }
+
+    // Gate khola: run khali hole regex kei siddhanto nite hoy.
+    jodi st2pf_expect_gate("cat|dog", 7, "bird", 4, 1) == 0 { ferot 0; }
+    jodi st2pf_expect_gate("[0-9]+", 6, "abc", 3, 1) == 0 { ferot 0; }
+    jodi st2pf_expect_gate("", 0, "abc", 3, 1) == 0 { ferot 0; }
+
+    ferot 1;
+}
