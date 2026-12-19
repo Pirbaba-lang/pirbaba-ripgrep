@@ -15,7 +15,7 @@ for f in mods:
     else:
         print('FAIL run',name,'exit',r.returncode);failed.append(name)
         checks=re.findall(r'kaj ([a-z0-9_]*_check_[a-z0-9_]*)\(\)',open(f).read())
-        body=''.join(f' dhoro r{i}: songkhya = 0; onirapod {{ r{i} = {c}(); }} dhoro p{i}: songkhya = chhapao("{c}="); dhoro q{i}: songkhya = songkhya_chhapao(r{i}); dhoro s{i}: songkhya = chhapao_line("");' for i,c in enumerate(checks))
+        body=''.join(f' dhoro bodlano r{i}: songkhya = 0; onirapod {{ r{i} = {c}(); }} dhoro p{i}: songkhya = chhapao("{c}="); dhoro q{i}: songkhya = songkhya_chhapao(r{i}); dhoro s{i}: songkhya = chhapao_line("");' for i,c in enumerate(checks))
         code=f'byabohar alloc;\nbyabohar io;\nbyabohar string;\nbyabohar {name};\nkaj mul() -> songkhya {{{body} ferot 42; }}\n'
         open('src/zz_check.prr','w').write(code)
         r2=subprocess.run([bin,'build','src/zz_check.prr','/tmp/zz_diag_bin'],capture_output=True,text=True,env={**os.environ})
