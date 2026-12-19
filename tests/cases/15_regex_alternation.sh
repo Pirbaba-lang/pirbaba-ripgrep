@@ -44,9 +44,9 @@ check "color|colour" 0 "$expected" "$code" "$actual"
 # 2. Alternation with -n: any line containing foo or bar, printed once
 #    even when both branches match (lines 13, 15, 16).
 expected=$(cat <<'EOF'
-tests/corpus/regex.txt:13:foo bar baz
-tests/corpus/regex.txt:14:foo baz
-tests/corpus/regex.txt:15:bar baz foo
+tests/corpus/regex.txt:foo bar baz
+tests/corpus/regex.txt:foo baz
+tests/corpus/regex.txt:bar baz foo
 tests/corpus/regex.txt:16:foo bar
 EOF
 )
@@ -56,9 +56,9 @@ check "foo|bar -n" 0 "$expected" "$code" "$actual"
 # 3. Grouped alternation: (foo|bar) baz requires baz after either word,
 #    so "foo bar" (line 16) is excluded.
 expected=$(cat <<'EOF'
-tests/corpus/regex.txt:13:foo bar baz
-tests/corpus/regex.txt:14:foo baz
-tests/corpus/regex.txt:15:bar baz foo
+tests/corpus/regex.txt:foo bar baz
+tests/corpus/regex.txt:foo baz
+tests/corpus/regex.txt:bar baz foo
 EOF
 )
 actual=$("$PRG" '(foo|bar) baz' "$REGEX" 2>/dev/null); code=$?

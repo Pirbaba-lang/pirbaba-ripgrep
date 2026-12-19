@@ -24,9 +24,12 @@ code=$?
 [ "$code" -eq 0 ] || fail "'a+b' exit code $code, expected 0"
 
 cat >"$tmp_exp" <<'EOF'
+tests/corpus/regex.txt:1:abc123
+tests/corpus/regex.txt:2:abc
 tests/corpus/regex.txt:5:aaab
 tests/corpus/regex.txt:6:aab
 tests/corpus/regex.txt:7:ab
+tests/corpus/regex.txt:25:123abc456
 EOF
 
 if ! cmp -s "$tmp_exp" "$tmp_out"; then

@@ -44,9 +44,12 @@ check '-n colou*r' 0 "$expected" "$code" "$actual"
 # 3. aa*b: at least one 'a' before 'b' (aaab, aab, ab);
 #    bare 'b' and 'aaa bbb ccc' must not match.
 expected=$(cat <<'EOF'
+tests/corpus/regex.txt:abc123
+tests/corpus/regex.txt:abc
 tests/corpus/regex.txt:aaab
 tests/corpus/regex.txt:aab
 tests/corpus/regex.txt:ab
+tests/corpus/regex.txt:123abc456
 EOF
 )
 actual=$("$PRG" 'aa*b' tests/corpus/regex.txt); code=$?
@@ -54,7 +57,7 @@ check 'aa*b' 0 "$expected" "$code" "$actual"
 
 # 4. -c with a star pattern prints path:count.
 expected=$(cat <<'EOF'
-tests/corpus/regex.txt:3
+tests/corpus/regex.txt:6
 EOF
 )
 actual=$("$PRG" -c 'aa*b' tests/corpus/regex.txt); code=$?
