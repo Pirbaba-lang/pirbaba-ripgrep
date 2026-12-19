@@ -183,3 +183,12 @@ to the Pirbaba creator chat; this repo never patches the compiler.
   across src/. Reserved identifiers `thik`/`bhul`/`arg`/`na`/`out`
   as variables also error cryptically (R10 class) — renamed.
 - Severity: high (ordinary code, no location). Agents: 50.
+
+## R22 — Expanded-source size limit, unlocated syntax error (Step 3)
+- Repro: main including 81 Step 3 selftest modules (~52k expanded
+  lines) fails `error at 32984:35 EN: syntax error` in v0.10.1;
+  prefix-bisect in CI: adding st3_lookaround_model as 92nd module
+  first fails, every module compiles standalone.
+- Workaround: Step 3 selftest modules run as per-module binaries in
+  CI (scripts/run_st3_selftests.py); main --selftest keeps 40/40.
+- Severity: high (no limit stated, error unlocated). Agents: 50.
