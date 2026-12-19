@@ -1,0 +1,115 @@
+# Parity Matrix — pirbaba-ripgrep vs ripgrep
+
+> **Honest status, Step 1.** This is **not** a parity claim. pirbaba-ripgrep
+> is a Step 1 clone written in Pirbaba Banglish (`.prr`): literal/file search,
+> a regex-subset engine, and a directory-recursion probe. ripgrep is a mature,
+> heavily optimized tool; most of its surface is **missing** here, and several
+> features that exist exist only as a **subset**.
+>
+> Nothing in this document is a verified-working claim. Written is not
+> working: every `done` below means "in Step 1 scope and intended complete
+> for the narrow case named", and it stays **unverified until CI is green**
+> on the exact commit (CI is the judge; no local build is proof).
+
+## How to read this matrix
+
+| Status | Meaning |
+|---|---|
+| `done` | In Step 1 scope, intended complete for the narrow case in the notes. Still unverified until CI passes. |
+| `subset` | A deliberately reduced version exists or is probed; ripgrep semantics are only partly covered. The notes name what is left out. |
+| `missing` | Not implemented in Step 1. Do not rely on it; the flag/behaviour either does not exist or must error. |
+
+The "ripgrep" column describes upstream ripgrep's behaviour (default Rust
+regex engine unless `-P`/PCRE2 is named). The "Step 1" column describes this
+project only.
+
+## Main matrix
+
+| Feature | ripgrep | pirbaba-ripgrep Step 1 | Notes |
+|---|---|---|---|
+| Recursive directory search | Yes, default; fast parallel walker | `subset` | Recursion is a probe. Pirbaba std has no `readdir`, so walking depends on a raw `getdents64` syscall route that is unproven. No parallel walk, no symlink-loop handling parity, no `--max-depth`/`--follow` parity claimed. |
+| Regex syntax (default engine) | Full Rust `regex` crate syntax, linear-time, Unicode-aware | `subset` | Small hand-written subset engine only — see the regex sub-matrix below. No Unicode classes, no counted repetitions parity, no lazy/greedy parity claimed. |
+| `.gitignore` / ignore files | Yes: `.gitignore`, `.ignore`, global gitignore, `.git/info/exclude`, negations, directory rules, precedence | `subset` | At most simple ignore-pattern handling. Nested ignore files, global/exclude files, negation (`!`) precedence, and git-repo detection semantics are not covered. Do not treat search results as gitignore-correct. |
+| Hidden files | Skipped by default; `--hidden` to include | `subset` | Hidden entries are skipped during recursion (Step 1 test scope). `--hidden` flag parity and explicit-hidden-path semantics are not claimed. |
+| Binary files | Detected and skipped in recursion with a `Binary file … matches` notice; `-a`/`--text` forces text search | `subset` | Basic NUL/binary detection and explicit-binary-file handling only. The exact ripgrep notice wording, `--binary` modes, and `-a`/`--text` parity are not claimed. |
+| `-n` / `--line-number` | Yes | `done` | Narrow case: 1-based line numbers on matches. Column numbers (`--column`) and byte offsets (`-b`) are `missing`. |
+| `-i` / `--ignore-case` | Yes, Unicode-aware case folding; also `-S`/`--smart-case` | `subset` | ASCII case folding only. Unicode folding (e.g. accented/Turkish cases) and `--smart-case` are `missing`. |
+| `-F` / `--fixed-strings` | Yes, literal search, multiple patterns | `done` | Narrow case: single literal pattern treated literally, not as regex. Multiple `-e` patterns / `-f` pattern files are `missing`. |
+| `-c` / `--count` | Yes, per-file match counts (matching lines; `--count-matches` for occurrences) | `done` | Narrow case: per-file count of matching lines. `--count-matches` (occurrence count) is `missing`. |
+| `-l` / `--files-with-matches` | Yes; also `--files-without-match` | `done` | Narrow case: list files with at least one match. `--files-without-match` is `missing`. |
+| Context `-A` / `-B` / `-C` | Yes, before/after context with `--` separators | `missing` | No context lines in Step 1. Any `-A`/`-B`/`-C` support is future work. |
+| File types `-t` / `-T` | Yes, large built-in type registry, `--type-list`, custom `--type-add` | `missing` | No type registry, no `-t`/`-T`, no `--type-list`. |
+| Glob filter `-g` / `--glob` | Yes, include/exclude globs, `--iglob` | `missing` | No `-g` CLI filtering in Step 1. An internal glob-matcher probe, if present, is not CLI parity. |
+| Parallel search | Yes, multithreaded walk + search (`-j`/`--threads`) | `missing` | Single-threaded only. No `-j` flag, no work-stealing walker, no output-ordering guarantees under parallelism to match. |
+| mmap | Yes, memory-mapped files when beneficial | `missing` | Pirbaba std has no `mmap`. Files are read through ordinary file reads into memory; large-file behaviour will differ from ripgrep. |
+| PCRE2 (`-P`) | Optional build feature: lookaround, backreferences, etc. | `missing` | No PCRE2, no lookaround, no backreferences. (Upstream default engine also lacks lookaround/backreferences; only `-P` adds them.) |
+| Replace (`-r` / `--replace`) | Yes, replacement with capture-group expansion | `missing` | Search-and-print only. No `-r`, no in-place editing (ripgrep itself never edits in place). |
+| JSON output (`--json`) | Yes, structured begin/match/context/end/summary messages | `missing` | Plain text output only. No `--json` event stream. |
+| Exit codes | `0` match, `1` no match, `2` error | `subset` | The basic 0/1/2 contract is Step 1 scope (match / no match / usage-or-file error such as no args, bad flag, missing file). Full ripgrep error semantics — partial errors during a walk, broken-pipe behaviour, error message wording — are not covered. |
+| Sort (`--sort` / `--sortr`) | Yes, by path/modified/accessed/created | `missing` | Output order is walk order. No `--sort`, `--sortr`, or deterministic-order guarantee. |
+
+## Regex sub-matrix
+
+Step 1's engine is a subset written from scratch in Pirbaba (std has no
+regex). Anything not listed as `subset`/`done` here should be assumed
+`missing`.
+
+| Syntax | ripgrep (default engine) | Step 1 | Notes |
+|---|---|---|---|
+| Literal characters | Yes | `subset` | Plain literal matching is the core path; escaping rules are only partly covered. |
+| `.` (any char) | Yes, not newline by default; Unicode scalar | `subset` | Byte/ASCII-oriented; Unicode-scalar semantics not claimed. |
+| `*`, `+`, `?` | Yes, greedy; `*?` etc. lazy forms | `subset` | Basic repetition only; lazy quantifiers and possessive forms not claimed. |
+| `{m,n}` counted repetition | Yes | `missing` | Not in Step 1 scope. |
+| `[...]` character class | Yes, ranges, negation, nested classes, POSIX classes | `subset` | Simple classes/ranges and `[^...]` negation only. POSIX classes (`[:alpha:]` etc.) and set operations are `missing`. |
+| `^`, `$` anchors | Yes; `-U`/`--multiline` for multiline mode | `subset` | Line start/end anchoring only. `\A`, `\z`, `\b` word boundaries and multiline mode are `missing`. |
+| `\|` alternation, `(...)` groups | Yes, capturing and `(?:...)` non-capturing | `subset` | Basic alternation/grouping only. Named groups, flags `(?i)` etc., and capture reporting (`-o` with groups) are `missing`. |
+| `\d`, `\w`, `\s` escapes | Yes, Unicode-aware by default | `subset` | ASCII digit/word/space classes only. Unicode properties (`\p{...}`) are `missing`. |
+| Lookaround, backreferences | No in default engine; yes with `-P` (PCRE2) | `missing` | Missing here too, and there is no `-P` escape hatch. |
+| Case-insensitive regex | Yes, `(?i)` and `-i`, Unicode folding | `subset` | Via `-i` ASCII folding only; inline `(?i)` not claimed. |
+
+## Other ripgrep surface not in Step 1
+
+All of the following are `missing` unless a future step names them:
+`-v`/`--invert-match`, `-w`/`--word-regexp`, `-x`/`--line-regexp`,
+`-o`/`--only-matching`, `-m`/`--max-count`, `-e` multiple patterns,
+`-f` pattern file, `--files` listing mode, `--pre` preprocessor,
+`-z`/`--search-zip`, `--encoding`, `--crlf`, `--no-ignore` family,
+`--follow`, `--max-filesize`, `--max-columns`, colour output
+(`--color`, `--colors`), `--heading`/`--with-filename` formatting parity,
+`--vimgrep`, `--stats`, config file (`RIPGREP_CONFIG_PATH`), shell
+completions, and man-page parity. Stdin searching, if it works at all in
+Step 1, is unproven and not claimed here.
+
+## Why the gaps are where they are
+
+These are Pirbaba platform gaps, not just unfinished flags. They are logged
+for the Pirbaba creator chat rather than worked around silently:
+
+- **No `readdir` in std** — recursion needs a raw `getdents64` syscall
+  probe; until that is proven, recursive search is `subset` at best.
+- **No regex in std** — the subset engine is hand-written in Banglish;
+  full Rust-regex syntax is out of reach for Step 1.
+- **No `mmap` in std** — file reading is plain reads; ripgrep's
+  memory-mapped fast path cannot be matched yet.
+- **argv is raw** (`jukti_gona`/`jukti` pointers) — CLI parsing is manual,
+  which is why flag coverage is a small named set, not ripgrep's full CLI.
+
+## Suggested order for closing gaps (future steps, not promises)
+
+1. Prove the recursion route (readdir/getdents64) and gitignore semantics —
+   wrong file selection silently corrupts every other result.
+2. Context (`-A`/`-B`/`-C`), `-v`, `-w`, `-o`, `-m` — the most-used
+   day-to-day flags after the Step 1 set.
+3. `-g` globs and `-t` file types — needs the glob matcher wired to the CLI
+   plus a type registry.
+4. `--sort` for deterministic output; then `--json` for tooling.
+5. Performance work last: parallel walk/search and mmap, both blocked on
+   Pirbaba std/runtime support, and only measurable against ripgrep with
+   real benchmarks — none are claimed here.
+
+## Verification note
+
+Statuses above describe Step 1 **scope**, not measured results. The proof
+gate is CI on the exact commit; until it is green, treat every `done` and
+`subset` row as unverified, and treat this file as a map of intent and
+known gaps — not evidence of parity with ripgrep in behaviour or speed.

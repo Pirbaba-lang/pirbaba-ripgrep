@@ -1,0 +1,42 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  pirbaba-ripgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install latest released Pirbaba
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/turjaun985123/pirbaba-lang/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Pirbaba version (state which release CI got)
+        run: |
+          PIRBABA_BIN=$(ls "$HOME"/.local/share/pirbaba/*/pirbaba | head -n 1)
+          echo "PIRBABA_BIN=$PIRBABA_BIN" >> "$GITHUB_ENV"
+          "$PIRBABA_BIN" version || "$PIRBABA_BIN" -V || "$PIRBABA_BIN" --help | head -n 3
+      - name: Build pirbaba-ripgrep (Banglish source)
+        run: |
+          PIRBABA_DEST=$(dirname "$PIRBABA_BIN")
+          cp -r "$PIRBABA_DEST/std" std
+          PIRBABA_HOME="$PIRBABA_DEST" "$PIRBABA_BIN" build src/main.prr pirbaba-ripgrep
+          ls -l pirbaba-ripgrep
+      - name: Selftest (20 modules)
+        run: PRG=./pirbaba-ripgrep sh scripts/selftest.sh
+      - name: Test cases (30)
+        run: PRG=./pirbaba-ripgrep sh scripts/run_cases.sh
+      - name: Docs check
+        run: sh scripts/check_docs.sh
+      - name: Corpus stats
+        run: sh scripts/corpus_stats.sh
+      - name: Diff vs reference ripgrep
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+          rg --version | head -n 1
+          PRG=./pirbaba-ripgrep sh scripts/rg_diff.sh
+      - name: Benchmark vs reference rg (measured ratio, honest)
+        run: |
+          sh bench/gen_corpus.sh /tmp/bench-corpus
+          PRG=./pirbaba-ripgrep sh bench/run_bench.sh /tmp/bench-corpus needle || true

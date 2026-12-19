@@ -1,0 +1,239 @@
+byabohar std;
+
+// st_ringbuf.prr -- selftest: chhoto ring buffer (circular queue) logic.
+// Niyom (policy): cap slot, head = porar jayga, tail = lekhar jayga,
+// count = ekhon koyta ache. Full hole notun push purano-take overwrite
+// kore ebong head egiye jay. Khali hole pop kichu ferot dey na (guard).
+// Sob function chhoto, prefix st9_.
+
+// Porer index, cap perole ghure 0 te fire ashe (wrap).
+kaj st9_next(idx: songkhya, cap: songkhya) -> songkhya {
+    jodi idx + 1 < cap {
+        ferot idx + 1;
+    }
+    ferot 0;
+}
+
+// Khali kina: 1 hole khali, 0 hole na.
+kaj st9_is_empty(count: songkhya) -> songkhya {
+    jodi count == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Full kina: 1 hole full, 0 hole na.
+kaj st9_is_full(count: songkhya, cap: songkhya) -> songkhya {
+    jodi count == cap {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Push er por count: cap er beshi hobe na (overwrite hole eki thake).
+kaj st9_count_after_push(count: songkhya, cap: songkhya) -> songkhya {
+    jodi count < cap {
+        ferot count + 1;
+    }
+    ferot cap;
+}
+
+// Pop er por count: 0 er niche nambe na.
+kaj st9_count_after_pop(count: songkhya) -> songkhya {
+    jodi count == 0 {
+        ferot 0;
+    }
+    ferot count - 1;
+}
+
+// Overwrite push e head: full thakle head egiye jay, nahole eki thake.
+kaj st9_head_after_push(head: songkhya, count: songkhya, cap: songkhya) -> songkhya {
+    jodi count == cap {
+        ferot st9_next(head, cap);
+    }
+    ferot head;
+}
+
+// Check 1: basic FIFO -- ja order e push, sei order e pop.
+kaj st9_check_fifo() -> songkhya {
+    dhoro bodlano buf: [songkhya; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+    dhoro bodlano head: songkhya = 0;
+    dhoro bodlano tail: songkhya = 0;
+    dhoro bodlano count: songkhya = 0;
+    dhoro cap: songkhya = 4;
+    dhoro bodlano ok: songkhya = 1;
+    // push 10, 20, 30
+    buf[tail] = 10;
+    head = st9_head_after_push(head, count, cap);
+    tail = st9_next(tail, cap);
+    count = st9_count_after_push(count, cap);
+    buf[tail] = 20;
+    head = st9_head_after_push(head, count, cap);
+    tail = st9_next(tail, cap);
+    count = st9_count_after_push(count, cap);
+    buf[tail] = 30;
+    head = st9_head_after_push(head, count, cap);
+    tail = st9_next(tail, cap);
+    count = st9_count_after_push(count, cap);
+    jodi count == 3 { } nahole { ok = 0; }
+    // pop: 10, 20, 30 ashar kotha
+    jodi buf[head] == 10 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    count = st9_count_after_pop(count);
+    jodi buf[head] == 20 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    count = st9_count_after_pop(count);
+    jodi buf[head] == 30 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    count = st9_count_after_pop(count);
+    jodi count == 0 { } nahole { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: wrap-around -- tail/head cap periye 0 te ghure ashe.
+kaj st9_check_wrap() -> songkhya {
+    dhoro bodlano buf: [songkhya; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+    dhoro bodlano head: songkhya = 0;
+    dhoro bodlano tail: songkhya = 0;
+    dhoro bodlano count: songkhya = 0;
+    dhoro cap: songkhya = 4;
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    // 4 ta push kore full, tarpor 2 ta pop: head = 2, tail = 0
+    jotokkhon i < 4 {
+        buf[tail] = i + 1;
+        head = st9_head_after_push(head, count, cap);
+        tail = st9_next(tail, cap);
+        count = st9_count_after_push(count, cap);
+        i = i + 1;
+    }
+    jodi tail == 0 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    count = st9_count_after_pop(count);
+    head = st9_next(head, cap);
+    count = st9_count_after_pop(count);
+    // ekhon slot 0 ar 1 e 50, 60 push (wrap kore lekha)
+    buf[tail] = 50;
+    head = st9_head_after_push(head, count, cap);
+    tail = st9_next(tail, cap);
+    count = st9_count_after_push(count, cap);
+    buf[tail] = 60;
+    head = st9_head_after_push(head, count, cap);
+    tail = st9_next(tail, cap);
+    count = st9_count_after_push(count, cap);
+    jodi count == 4 { } nahole { ok = 0; }
+    // pop order: 3, 4, 50, 60
+    jodi buf[head] == 3 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    jodi buf[head] == 4 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    jodi head == 0 { } nahole { ok = 0; }
+    jodi buf[head] == 50 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    jodi buf[head] == 60 { } nahole { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: full / empty flag thikmoto bodlay.
+kaj st9_check_full_empty() -> songkhya {
+    dhoro bodlano count: songkhya = 0;
+    dhoro cap: songkhya = 4;
+    dhoro bodlano ok: songkhya = 1;
+    jodi st9_is_empty(count) == 1 { } nahole { ok = 0; }
+    jodi st9_is_full(count, cap) == 0 { } nahole { ok = 0; }
+    count = st9_count_after_push(count, cap);
+    jodi st9_is_empty(count) == 0 { } nahole { ok = 0; }
+    jodi st9_is_full(count, cap) == 0 { } nahole { ok = 0; }
+    count = st9_count_after_push(count, cap);
+    count = st9_count_after_push(count, cap);
+    count = st9_count_after_push(count, cap);
+    jodi count == 4 { } nahole { ok = 0; }
+    jodi st9_is_full(count, cap) == 1 { } nahole { ok = 0; }
+    count = st9_count_after_pop(count);
+    jodi st9_is_full(count, cap) == 0 { } nahole { ok = 0; }
+    count = st9_count_after_pop(count);
+    count = st9_count_after_pop(count);
+    count = st9_count_after_pop(count);
+    jodi st9_is_empty(count) == 1 { } nahole { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: full obosthay push korle sobcheye purano-ta overwrite hoy.
+kaj st9_check_overwrite() -> songkhya {
+    dhoro bodlano buf: [songkhya; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+    dhoro bodlano head: songkhya = 0;
+    dhoro bodlano tail: songkhya = 0;
+    dhoro bodlano count: songkhya = 0;
+    dhoro cap: songkhya = 4;
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    // push 1, 2, 3, 4 (full), tarpor 5 ar 6 (1 ar 2 hariye jabe)
+    jotokkhon i < 6 {
+        buf[tail] = i + 1;
+        head = st9_head_after_push(head, count, cap);
+        tail = st9_next(tail, cap);
+        count = st9_count_after_push(count, cap);
+        i = i + 1;
+    }
+    jodi count == 4 { } nahole { ok = 0; }
+    jodi head == 2 { } nahole { ok = 0; }
+    // baki thakar kotha: 3, 4, 5, 6
+    jodi buf[head] == 3 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    jodi buf[head] == 4 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    jodi buf[head] == 5 { } nahole { ok = 0; }
+    head = st9_next(head, cap);
+    jodi buf[head] == 6 { } nahole { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: khali buffer e pop guard -- count 0 er niche name na,
+// head o bodlay na (caller is_empty dekhe pop korbe na).
+kaj st9_check_empty_pop() -> songkhya {
+    dhoro bodlano count: songkhya = 0;
+    dhoro cap: songkhya = 4;
+    dhoro bodlano ok: songkhya = 1;
+    count = st9_count_after_pop(count);
+    jodi count == 0 { } nahole { ok = 0; }
+    count = st9_count_after_pop(count);
+    jodi count == 0 { } nahole { ok = 0; }
+    jodi st9_is_empty(count) == 1 { } nahole { ok = 0; }
+    // ekta push-pop er por abar khali, abar guard
+    count = st9_count_after_push(count, cap);
+    jodi count == 1 { } nahole { ok = 0; }
+    count = st9_count_after_pop(count);
+    count = st9_count_after_pop(count);
+    jodi count == 0 { } nahole { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: index helper er pranto (edge) -- sesh slot theke 0,
+// cap 1 hole sobsomoy 0, majhkhane soja egoy.
+kaj st9_check_next_edge() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st9_next(0, 4) == 1 { } nahole { ok = 0; }
+    jodi st9_next(2, 4) == 3 { } nahole { ok = 0; }
+    jodi st9_next(3, 4) == 0 { } nahole { ok = 0; }
+    jodi st9_next(0, 1) == 0 { } nahole { ok = 0; }
+    jodi st9_next(7, 8) == 0 { } nahole { ok = 0; }
+    // cap 1: push e count 1 ei atke thake, head eki slot e thake
+    jodi st9_count_after_push(1, 1) == 1 { } nahole { ok = 0; }
+    jodi st9_head_after_push(0, 1, 1) == 0 { } nahole { ok = 0; }
+    ferot ok;
+}
+
+// Sob check pass korle 1, ekta fail korlei 0.
+kaj st_ringbuf() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st9_check_fifo();
+    passed = passed + st9_check_wrap();
+    passed = passed + st9_check_full_empty();
+    passed = passed + st9_check_overwrite();
+    passed = passed + st9_check_empty_pop();
+    passed = passed + st9_check_next_edge();
+    jodi passed == 6 {
+        ferot 1;
+    }
+    ferot 0;
+}

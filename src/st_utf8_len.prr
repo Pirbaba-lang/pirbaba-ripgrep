@@ -1,0 +1,165 @@
+byabohar std;
+
+// st_utf8_len: UTF-8 codepoint counting selftest.
+// st7_lead_len: prothom bait dekhe codepoint koto bait lomba.
+//   0xxxxxxx -> 1, 110xxxxx -> 2, 1110xxxx -> 3, 11110xxx -> 4
+//   continuation bait (10xxxxxx) ba oboidho lead -> 0
+kaj st7_lead_len(b: songkhya) -> songkhya {
+    jodi b < 128 {
+        ferot 1;
+    }
+    jodi b < 194 {
+        ferot 0;
+    }
+    jodi b < 224 {
+        ferot 2;
+    }
+    jodi b < 240 {
+        ferot 3;
+    }
+    jodi b < 245 {
+        ferot 4;
+    }
+    ferot 0;
+}
+
+// continuation bait kina: 128..191 hole 1, nahole 0
+kaj st7_is_cont(b: songkhya) -> songkhya {
+    jodi b < 128 {
+        ferot 0;
+    }
+    jodi b > 191 {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// buf thikana theke i number bait poro
+kaj st7_get(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// buf thikana te i number jaigai bait lekho
+kaj st7_put(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// buf[0..n) e koto codepoint ache; oboidho hole -1
+kaj st7_count(buf: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gonona: songkhya = 0;
+    jotokkhon i < n {
+        dhoro lomba: songkhya = st7_lead_len(st7_get(buf, i));
+        jodi lomba == 0 {
+            ferot 0 - 1;
+        }
+        jodi i + lomba > n {
+            ferot 0 - 1;
+        }
+        dhoro bodlano k: songkhya = 1;
+        jotokkhon k < lomba {
+            jodi st7_is_cont(st7_get(buf, i + k)) == 0 {
+                ferot 0 - 1;
+            }
+            k = k + 1;
+        }
+        gonona = gonona + 1;
+        i = i + lomba;
+    }
+    ferot gonona;
+}
+
+// boidho UTF-8 hole 1, nahole 0
+kaj st7_boidho(buf: songkhya, n: songkhya) -> songkhya {
+    jodi st7_count(buf, n) < 0 {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// got == want hole kharap oporibortito, nahole kharap + 1
+kaj st7_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want {
+        ferot kharap;
+    }
+    ferot kharap + 1;
+}
+
+kaj st_utf8_len() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+
+    // check 1: lead_len er moulik man
+    kharap = st7_jachai(kharap, st7_lead_len(97), 1);
+    kharap = st7_jachai(kharap, st7_lead_len(195), 2);
+    kharap = st7_jachai(kharap, st7_lead_len(224), 3);
+    kharap = st7_jachai(kharap, st7_lead_len(240), 4);
+    kharap = st7_jachai(kharap, st7_lead_len(128), 0);
+    kharap = st7_jachai(kharap, st7_lead_len(255), 0);
+
+    // check 2: khali input -> 0 codepoint, boidho
+    kharap = st7_jachai(kharap, st7_count(buf, 0), 0);
+    kharap = st7_jachai(kharap, st7_boidho(buf, 0), 1);
+
+    // check 3: shudhu ASCII "abc" -> 3 codepoint
+    x = st7_put(buf, 0, 97);
+    x = st7_put(buf, 1, 98);
+    x = st7_put(buf, 2, 99);
+    kharap = st7_jachai(kharap, st7_count(buf, 3), 3);
+
+    // check 4: 2-bait codepoint (195,169) + 'a' -> 2 codepoint
+    x = st7_put(buf, 0, 195);
+    x = st7_put(buf, 1, 169);
+    x = st7_put(buf, 2, 97);
+    kharap = st7_jachai(kharap, st7_count(buf, 3), 2);
+    kharap = st7_jachai(kharap, st7_boidho(buf, 3), 1);
+
+    // check 5: 3-bait Bangla codepoint (224,166,133) -> 1 codepoint
+    x = st7_put(buf, 0, 224);
+    x = st7_put(buf, 1, 166);
+    x = st7_put(buf, 2, 133);
+    kharap = st7_jachai(kharap, st7_count(buf, 3), 1);
+
+    // check 6: 4-bait emoji (240,159,152,128) -> 1 codepoint
+    x = st7_put(buf, 0, 240);
+    x = st7_put(buf, 1, 159);
+    x = st7_put(buf, 2, 152);
+    x = st7_put(buf, 3, 128);
+    kharap = st7_jachai(kharap, st7_count(buf, 4), 1);
+
+    // check 7: mishro "a" + 3-bait + "b" -> 3 codepoint, 5 bait
+    x = st7_put(buf, 0, 97);
+    x = st7_put(buf, 1, 224);
+    x = st7_put(buf, 2, 166);
+    x = st7_put(buf, 3, 133);
+    x = st7_put(buf, 4, 98);
+    kharap = st7_jachai(kharap, st7_count(buf, 5), 3);
+
+    // check 8: eka continuation bait oboidho
+    x = st7_put(buf, 0, 128);
+    kharap = st7_jachai(kharap, st7_count(buf, 1), 0 - 1);
+    kharap = st7_jachai(kharap, st7_boidho(buf, 1), 0);
+
+    // check 9: kata (truncated) 2-bait sequence oboidho
+    x = st7_put(buf, 0, 195);
+    kharap = st7_jachai(kharap, st7_count(buf, 1), 0 - 1);
+
+    // check 10: lead er pore continuation na thakle oboidho
+    x = st7_put(buf, 0, 195);
+    x = st7_put(buf, 1, 97);
+    kharap = st7_jachai(kharap, st7_count(buf, 2), 0 - 1);
+
+    mukto(buf);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

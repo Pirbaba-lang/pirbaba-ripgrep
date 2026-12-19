@@ -1,0 +1,163 @@
+byabohar std;
+
+// st_fnv_hash.prr - selftest: FNV-1a 32-bit hash logic (Banglish)
+// Ripgrep e hash dorkar hoy file-set / dedup / cache key er jonno.
+// Bitwise xor operator er upor nirbhor na kore, xor ar 32-bit mask
+// shudhu jog/biyog/gun/bhag/bhagshesh diye kora hoyeche.
+// Hash man sobsomoy 0 .. 4294967295 er moddhe thake (songkhya te positive).
+// Sob function er prefix st19_ , prottek function chhoto.
+
+// FNV-1a 32-bit offset basis.
+kaj st19_basis() -> songkhya {
+    ferot 2166136261;
+}
+
+// FNV-1a 32-bit prime.
+kaj st19_prime() -> songkhya {
+    ferot 16777619;
+}
+
+// 2^32, mask er bodle bhagshesh diye use hoy.
+kaj st19_modulus() -> songkhya {
+    ferot 4294967296;
+}
+
+// Dui byte (0..255) er xor, bit dhore dhore.
+kaj st19_xor8(a: songkhya, b: songkhya) -> songkhya {
+    dhoro bodlano fol: songkhya = 0;
+    dhoro bodlano bit: songkhya = 1;
+    dhoro bodlano x: songkhya = a % 256;
+    dhoro bodlano y: songkhya = b % 256;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 8 {
+        jodi x % 2 != y % 2 {
+            fol = fol + bit;
+        }
+        x = x / 2;
+        y = y / 2;
+        bit = bit * 2;
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// Ek byte diye hash ek dhap egiye ney: age xor, pore prime diye gun,
+// sheshe 32-bit e namiye ana. Gun fol 2^56 er niche thake, tai
+// songkhya (i64) overflow hoy na.
+kaj st19_step(h: songkhya, bait: songkhya) -> songkhya {
+    dhoro bodlano low: songkhya = h % 256;
+    dhoro bodlano high: songkhya = h - low;
+    dhoro bodlano mixed: songkhya = high + st19_xor8(low, bait);
+    ferot (mixed * st19_prime()) % st19_modulus();
+}
+
+// Buffer er len byte er FNV-1a hash. buf holo boraddo() ba lekha address.
+kaj st19_hash_buf(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano h: songkhya = st19_basis();
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano bait: songkhya = 0;
+    jotokkhon i < len {
+        onirapod {
+            bait = poro8(buf, i);
+        }
+        h = st19_step(h, bait);
+        i = i + 1;
+    }
+    ferot h;
+}
+
+// lekha (str) er FNV-1a hash.
+kaj st19_hash(s: lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    ferot st19_hash_buf(ptr, s.doirgho());
+}
+
+// Ager hash theke chaliye jawa: tukro tukro kore hash korle
+// ekbare hash korar soman fol ashte hobe.
+kaj st19_hash_more(h: songkhya, s: lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    dhoro bodlano fol: songkhya = h;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano bait: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    jotokkhon i < s.doirgho() {
+        onirapod {
+            bait = poro8(ptr, i);
+        }
+        fol = st19_step(fol, bait);
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// Hash man thik range e ache kina: 0 <= h < 2^32 hole 1.
+kaj st19_in_range(h: songkhya) -> songkhya {
+    jodi h < 0 {
+        ferot 0;
+    }
+    jodi h >= st19_modulus() {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Selftest: sob check thik hole 1, nahole 0.
+kaj st_fnv_hash() -> songkhya {
+    // Check 1: khali lekha mane shudhu offset basis.
+    jodi st19_hash("") != 2166136261 {
+        ferot 0;
+    }
+    // Check 2: porichito FNV-1a man, "a" = 0xe40c292c.
+    jodi st19_hash("a") != 3826002220 {
+        ferot 0;
+    }
+    // Check 3: porichito FNV-1a man, "foobar" = 0xbf9cf968.
+    jodi st19_hash("foobar") != 3214735720 {
+        ferot 0;
+    }
+    // Check 4: krom matter kore, "ab" ar "ba" alada ebong man thik.
+    jodi st19_hash("ab") != 1294271946 {
+        ferot 0;
+    }
+    jodi st19_hash("ba") != 1009493708 {
+        ferot 0;
+    }
+    jodi st19_hash("ab") == st19_hash("ba") {
+        ferot 0;
+    }
+    // Check 5: eki input e eki hash (deterministic), man-o thik.
+    jodi st19_hash("ripgrep") != 371946924 {
+        ferot 0;
+    }
+    jodi st19_hash("ripgrep") != st19_hash("ripgrep") {
+        ferot 0;
+    }
+    // Check 6: tukro kore hash = ekbare hash ("rip" + "grep").
+    jodi st19_hash_more(st19_hash("rip"), "grep") != st19_hash("ripgrep") {
+        ferot 0;
+    }
+    // Check 7: byte dhore dhore step = puro lekha hash ("ab": 97, 98).
+    jodi st19_step(st19_step(st19_basis(), 97), 98) != st19_hash("ab") {
+        ferot 0;
+    }
+    // Check 8: xor8 er sadharon man.
+    jodi st19_xor8(255, 15) != 240 {
+        ferot 0;
+    }
+    jodi st19_xor8(0, 0) != 0 {
+        ferot 0;
+    }
+    // Check 9: fol sobsomoy 32-bit range er moddhe.
+    jodi st19_in_range(st19_hash("foobar")) != 1 {
+        ferot 0;
+    }
+    jodi st19_in_range(st19_hash("")) != 1 {
+        ferot 0;
+    }
+    ferot 1;
+}

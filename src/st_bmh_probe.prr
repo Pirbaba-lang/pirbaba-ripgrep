@@ -1,0 +1,180 @@
+byabohar std;
+
+// st_bmh_probe.prr - selftest: Boyer-Moore-Horspool search probe (Banglish)
+// Text ar pattern boraddo() buffer e byte hishebe thake. Horspool niyom:
+// window er sesh byte dekhe skip table onujayi laf dey, tai onek jayga
+// na dekhei bad jay - ripgrep er literal search er mool kaushol eta.
+// Sob function er prefix st11_ , chhoto function, buffer address pass hoy.
+
+kaj st11_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(buf, i);
+    }
+    ferot v;
+}
+
+kaj st11_set(buf: songkhya, i: songkhya, v: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, v);
+    }
+    ferot 1;
+}
+
+// buf[off..off+3] = a b c d
+kaj st11_fill4(buf: songkhya, off: songkhya, a: songkhya, b: songkhya, c: songkhya, d: songkhya) -> songkhya {
+    st11_set(buf, off, a);
+    st11_set(buf, off + 1, b);
+    st11_set(buf, off + 2, c);
+    st11_set(buf, off + 3, d);
+    ferot 4;
+}
+
+// buf[off..off+2] = a b c
+kaj st11_fill3(buf: songkhya, off: songkhya, a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    st11_set(buf, off, a);
+    st11_set(buf, off + 1, b);
+    st11_set(buf, off + 2, c);
+    ferot 3;
+}
+
+kaj st11_expect(got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot 1; }
+    ferot 0;
+}
+
+// Horspool skip: byte c pattern er sesh char bad diye (0..plen-2) sesh
+// kothay ache. Thakle shift = plen-1-last, na thakle puro plen laf.
+kaj st11_skip(pat: songkhya, plen: songkhya, c: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano last: songkhya = 0 - 1;
+    jotokkhon i < plen - 1 {
+        jodi st11_byte(pat, i) == c { last = i; }
+        i = i + 1;
+    }
+    jodi last < 0 { ferot plen; }
+    ferot plen - 1 - last;
+}
+
+// text[pos..pos+plen] pattern er shathe mile kina. Mile 1, na mile 0.
+kaj st11_match(text: songkhya, pos: songkhya, pat: songkhya, plen: songkhya) -> songkhya {
+    dhoro bodlano j: songkhya = 0;
+    jotokkhon j < plen {
+        jodi st11_byte(text, pos + j) != st11_byte(pat, j) { ferot 0; }
+        j = j + 1;
+    }
+    ferot 1;
+}
+
+// BMH search: prothom match er index, na paile -1. Khali pattern 0 te mile.
+kaj st11_search(text: songkhya, tlen: songkhya, pat: songkhya, plen: songkhya) -> songkhya {
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano c: songkhya = 0;
+    jodi plen == 0 { ferot 0; }
+    jotokkhon pos + plen <= tlen {
+        jodi st11_match(text, pos, pat, plen) == 1 { ferot pos; }
+        c = st11_byte(text, pos + plen - 1);
+        pos = pos + st11_skip(pat, plen, c);
+    }
+    ferot 0 - 1;
+}
+
+// Check 1: "hello world" e "world" khujle index 6.
+// h=104 e=101 l=108 o=111 space=32 w=119 r=114 d=100
+kaj st11_check_world(text: songkhya, pat: songkhya) -> songkhya {
+    st11_fill4(text, 0, 104, 101, 108, 108);
+    st11_fill4(text, 4, 111, 32, 119, 111);
+    st11_fill3(text, 8, 114, 108, 100);
+    st11_fill4(pat, 0, 119, 111, 114, 108);
+    st11_set(pat, 4, 100);
+    ferot st11_expect(st11_search(text, 11, pat, 5), 6);
+}
+
+// Check 2: skip table er maan - pattern "world" (plen 5).
+// w(119) index 0 -> 4, o(111) index 1 -> 3, l(108) index 3 -> 1,
+// d(100) sesh char, hishebe nai -> 5, x(120) nai -> 5.
+kaj st11_check_skip(pat: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st11_fill4(pat, 0, 119, 111, 114, 108);
+    st11_set(pat, 4, 100);
+    jodi st11_expect(st11_skip(pat, 5, 119), 4) == 0 { ok = 0; }
+    jodi st11_expect(st11_skip(pat, 5, 111), 3) == 0 { ok = 0; }
+    jodi st11_expect(st11_skip(pat, 5, 108), 1) == 0 { ok = 0; }
+    jodi st11_expect(st11_skip(pat, 5, 100), 5) == 0 { ok = 0; }
+    jodi st11_expect(st11_skip(pat, 5, 120), 5) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: "abcdef" e "gh" nai -> -1, kintu "cde" index 2 te ache.
+// a=97 b=98 c=99 d=100 e=101 f=102 g=103 h=104
+kaj st11_check_notfound(text: songkhya, pat: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st11_fill4(text, 0, 97, 98, 99, 100);
+    st11_set(text, 4, 101);
+    st11_set(text, 5, 102);
+    st11_set(pat, 0, 103);
+    st11_set(pat, 1, 104);
+    jodi st11_expect(st11_search(text, 6, pat, 2), 0 - 1) == 0 { ok = 0; }
+    st11_fill3(pat, 0, 99, 100, 101);
+    jodi st11_expect(st11_search(text, 6, pat, 3), 2) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: repeat wala text - "ababab" e "bab" index 1,
+// "aaaaa" e "aaa" index 0 (prothom match tai ferot).
+kaj st11_check_repeat(text: songkhya, pat: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st11_fill4(text, 0, 97, 98, 97, 98);
+    st11_set(text, 4, 97);
+    st11_set(text, 5, 98);
+    st11_fill3(pat, 0, 98, 97, 98);
+    jodi st11_expect(st11_search(text, 6, pat, 3), 1) == 0 { ok = 0; }
+    st11_fill4(text, 0, 97, 97, 97, 97);
+    st11_set(text, 4, 97);
+    st11_fill3(pat, 0, 97, 97, 97);
+    jodi st11_expect(st11_search(text, 5, pat, 3), 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: ek char er pattern - "xyz" e y(121) index 1, x(120) index 0,
+// q(113) nai -> -1. plen 1 hole skip sobsomoy 1.
+kaj st11_check_single(text: songkhya, pat: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st11_fill3(text, 0, 120, 121, 122);
+    st11_set(pat, 0, 121);
+    jodi st11_expect(st11_search(text, 3, pat, 1), 1) == 0 { ok = 0; }
+    st11_set(pat, 0, 120);
+    jodi st11_expect(st11_search(text, 3, pat, 1), 0) == 0 { ok = 0; }
+    st11_set(pat, 0, 113);
+    jodi st11_expect(st11_search(text, 3, pat, 1), 0 - 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: pattern text er cheye lomba hole -1, seshe giye match hole
+// sei index - "ab" e "abc" nai, "xabc" e "abc" index 1.
+kaj st11_check_edges(text: songkhya, pat: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st11_fill3(pat, 0, 97, 98, 99);
+    st11_set(text, 0, 97);
+    st11_set(text, 1, 98);
+    jodi st11_expect(st11_search(text, 2, pat, 3), 0 - 1) == 0 { ok = 0; }
+    st11_fill4(text, 0, 120, 97, 98, 99);
+    jodi st11_expect(st11_search(text, 4, pat, 3), 1) == 0 { ok = 0; }
+    jodi st11_expect(st11_search(text, 4, pat, 0), 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+kaj st_bmh_probe() -> songkhya {
+    dhoro text: songkhya = boraddo(64);
+    dhoro pat: songkhya = boraddo(64);
+    dhoro bodlano ok: songkhya = 1;
+    jodi st11_check_world(text, pat) == 0 { ok = 0; }
+    jodi st11_check_skip(pat) == 0 { ok = 0; }
+    jodi st11_check_notfound(text, pat) == 0 { ok = 0; }
+    jodi st11_check_repeat(text, pat) == 0 { ok = 0; }
+    jodi st11_check_single(text, pat) == 0 { ok = 0; }
+    jodi st11_check_edges(text, pat) == 0 { ok = 0; }
+    mukto(text);
+    mukto(pat);
+    ferot ok;
+}

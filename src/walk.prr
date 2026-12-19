@@ -1,0 +1,228 @@
+// walk.prr -- directory iterator (pirbaba-ripgrep, Step 1)
+//
+// Raw Linux x86_64 syscalls, no std readdir (std has none):
+//   open(2) with O_RDONLY|O_DIRECTORY = 0|65536
+//   getdents64(217) fills the caller buffer chunk by chunk
+//   close(3)
+//
+// Caller state buffer `st` must be >= 16384 bytes. Layout (byte offsets):
+//   st+0     fd        (songkhya, -1 when closed)
+//   st+8     pos       (offset of next dirent in the getdents buffer)
+//   st+16    len       (valid bytes in the getdents buffer)
+//   st+24    name_len  (length of current entry name)
+//   st+32    type      (mapped type of current entry, same as return value)
+//   st+64    name      (current entry name bytes, NUL-terminated, max 512)
+//   st+600   scratch   (NUL-terminated copy of the path, max 423 bytes)
+//   st+1024  getdents buffer, 8192 bytes
+//
+// linux_dirent64 record: d_ino[0..8) d_off[8..16) d_reclen u16 at 16,
+// d_type u8 at 18, d_name at 19 (NUL-terminated). d_type values used here:
+// DT_REG=8 -> 1 (file), DT_DIR=4 -> 2 (dir), anything else -> 3 (other).
+//
+// Note: poro64/lekho64 take a WORD index as second argument, so fields are
+// addressed as poro64(st + off, 0) to keep the byte layout above exact.
+
+byabohar std;
+
+// ---- chhoto helper: state field pora/lekha, ekta bait pora ----
+
+kaj walk_pao(st: songkhya, off: songkhya) -> songkhya {
+  onirapod { ferot poro64(st + off, 0); }
+}
+
+kaj walk_rakho(st: songkhya, off: songkhya, val: songkhya) -> songkhya {
+  onirapod { lekho64(st + off, 0, val); }
+  ferot 0;
+}
+
+kaj walk_bait(ptr: songkhya, off: songkhya) -> songkhya {
+  onirapod { ferot poro8(ptr, off); }
+}
+
+// d_type -> 1 file, 2 dir, 3 other (symlink/fifo/socket/unknown sob 3)
+kaj walk_type_map(dtype: songkhya) -> songkhya {
+  jodi dtype == 8 { ferot 1; }
+  jodi dtype == 4 { ferot 2; }
+  ferot 3;
+}
+
+// dirent-er nam st+64 te copy kore, NUL bosay, doirgho ferot dey.
+// maxname = reclen - 19 (record-er bhetore namer jonno jayga).
+kaj walk_nam_copy(st: songkhya, buf: songkhya, maxname: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  dhoro bodlano go: songkhya = 1;
+  dhoro bodlano b: songkhya = 0;
+  jotokkhon go == 1 {
+    jodi i >= maxname { go = 0; }
+    jodi i >= 511 { go = 0; }
+    jodi go == 1 {
+      onirapod { b = poro8(buf, 19 + i); }
+      jodi b == 0 { go = 0; }
+      jodi b != 0 {
+        onirapod { lekho8(st + 64, i, b); }
+        i = i + 1;
+      }
+    }
+  }
+  onirapod { lekho8(st + 64, i, 0); }
+  ferot i;
+}
+
+// nam "." ba ".." hole 1, nahole 0 (egulo skip korte hoy)
+kaj walk_dot(st: songkhya, nlen: songkhya) -> songkhya {
+  jodi nlen == 1 {
+    jodi walk_bait(st + 64, 0) == 46 { ferot 1; }
+  }
+  jodi nlen == 2 {
+    jodi walk_bait(st + 64, 0) == 46 {
+      jodi walk_bait(st + 64, 1) == 46 { ferot 1; }
+    }
+  }
+  ferot 0;
+}
+
+// getdents buffer notun kore bhore. 1 = data ache, 0 = shesh ba bhul.
+kaj walk_bhoro(st: songkhya) -> songkhya {
+  dhoro fd: songkhya = walk_pao(st, 0);
+  jodi fd < 0 { ferot 0; }
+  dhoro bodlano got: songkhya = 0 - 4;
+  jotokkhon got == 0 - 4 {
+    onirapod { got = systemcall(217, fd, st + 1024, 8192); }
+  }
+  jodi got <= 0 {
+    dhoro a: songkhya = walk_rakho(st, 8, 0);
+    dhoro b: songkhya = walk_rakho(st, 16, 0);
+    dhoro c: songkhya = walk_rakho(st, 24, 0);
+    dhoro d: songkhya = walk_rakho(st, 32, 0);
+    ferot 0;
+  }
+  dhoro e: songkhya = walk_rakho(st, 8, 0);
+  dhoro f: songkhya = walk_rakho(st, 16, got);
+  ferot 1;
+}
+
+// ---- mul API ----
+
+// Directory khole. path holo ptr+len, NUL-terminated noy; st+600 scratch-e
+// copy kore NUL bosano hoy, tai pathlen sorbochcho 423. Khali path (len 0)
+// mane "." dhora hoy. Ferot: 0 thik, -1 bhul.
+kaj walk_shuru(st: songkhya, path: songkhya, pathlen: songkhya) -> songkhya {
+  jodi st == 0 { ferot 0 - 1; }
+  dhoro a: songkhya = walk_rakho(st, 0, 0 - 1);
+  dhoro b: songkhya = walk_rakho(st, 8, 0);
+  dhoro c: songkhya = walk_rakho(st, 16, 0);
+  dhoro d: songkhya = walk_rakho(st, 24, 0);
+  dhoro e: songkhya = walk_rakho(st, 32, 0);
+  onirapod { lekho8(st + 64, 0, 0); }
+  jodi pathlen < 0 { ferot 0 - 1; }
+  jodi pathlen > 423 { ferot 0 - 1; }
+  jodi pathlen > 0 {
+    jodi path == 0 { ferot 0 - 1; }
+  }
+  dhoro bodlano bad: songkhya = 0;
+  jodi pathlen == 0 {
+    onirapod { lekho8(st + 600, 0, 46); }
+    onirapod { lekho8(st + 600, 1, 0); }
+  }
+  jodi pathlen > 0 {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano go: songkhya = 1;
+    dhoro bodlano byt: songkhya = 0;
+    jotokkhon go == 1 {
+      jodi i >= pathlen { go = 0; }
+      jodi go == 1 {
+        onirapod { byt = poro8(path, i); }
+        jodi byt == 0 { bad = 1; go = 0; }
+        jodi byt != 0 {
+          onirapod { lekho8(st + 600, i, byt); }
+          i = i + 1;
+        }
+      }
+    }
+    onirapod { lekho8(st + 600, pathlen, 0); }
+  }
+  jodi bad == 1 { ferot 0 - 1; }
+  dhoro bodlano fd: songkhya = 0 - 4;
+  jotokkhon fd == 0 - 4 {
+    onirapod { fd = systemcall(2, st + 600, 65536, 0); }
+  }
+  jodi fd < 0 {
+    dhoro g: songkhya = walk_rakho(st, 0, 0 - 1);
+    ferot 0 - 1;
+  }
+  dhoro h: songkhya = walk_rakho(st, 0, fd);
+  ferot 0;
+}
+
+// Poroborti entry. Ferot: 0 shesh, 1 file, 2 dir, 3 other.
+// Nam st+64 te, doirgho st+24 e, mapped type st+32 te boshe.
+// "." ar ".." skip kore.
+kaj walk_poroborti(st: songkhya) -> songkhya {
+  jodi st == 0 { ferot 0; }
+  dhoro bodlano fol: songkhya = 0 - 1;
+  dhoro bodlano fd: songkhya = 0;
+  dhoro bodlano pos: songkhya = 0;
+  dhoro bodlano len: songkhya = 0;
+  dhoro bodlano buf: songkhya = 0;
+  dhoro bodlano reclen: songkhya = 0;
+  dhoro bodlano dtype: songkhya = 0;
+  dhoro bodlano nlen: songkhya = 0;
+  dhoro bodlano bad: songkhya = 0;
+  dhoro bodlano mapped: songkhya = 0;
+  dhoro bodlano tmp: songkhya = 0;
+  jotokkhon fol < 0 {
+    fd = walk_pao(st, 0);
+    jodi fd < 0 { fol = 0; }
+    jodi fd >= 0 {
+      pos = walk_pao(st, 8);
+      len = walk_pao(st, 16);
+      jodi pos >= len {
+        jodi walk_bhoro(st) == 0 { fol = 0; }
+      }
+      jodi pos < len {
+        buf = st + 1024 + pos;
+        reclen = walk_bait(buf, 16) + walk_bait(buf, 17) * 256;
+        bad = 0;
+        jodi reclen < 20 { bad = 1; }
+        jodi pos + reclen > len { bad = 1; }
+        jodi bad == 1 {
+          // noshto record: buffer-er baki ongsho fele diye notun chunk ano,
+          // nahole reclen 0 hole ekhanei ghurchi ghurchi atke jeto
+          tmp = walk_rakho(st, 8, len);
+        }
+        jodi bad == 0 {
+          dtype = walk_bait(buf, 18);
+          nlen = walk_nam_copy(st, buf, reclen - 19);
+          tmp = walk_rakho(st, 8, pos + reclen);
+          bad = 0;
+          jodi nlen == 0 { bad = 1; }
+          jodi walk_dot(st, nlen) == 1 { bad = 1; }
+          jodi bad == 0 {
+            mapped = walk_type_map(dtype);
+            tmp = walk_rakho(st, 24, nlen);
+            tmp = walk_rakho(st, 32, mapped);
+            fol = mapped;
+          }
+        }
+      }
+    }
+  }
+  ferot fol;
+}
+
+// fd bondho kore, state porishkar kore. Ferot: close-er fol (0 thik),
+// agei bondho thakle 0, st 0 hole -1.
+kaj walk_shesh(st: songkhya) -> songkhya {
+  jodi st == 0 { ferot 0 - 1; }
+  dhoro fd: songkhya = walk_pao(st, 0);
+  dhoro a: songkhya = walk_rakho(st, 0, 0 - 1);
+  dhoro b: songkhya = walk_rakho(st, 8, 0);
+  dhoro c: songkhya = walk_rakho(st, 16, 0);
+  dhoro d: songkhya = walk_rakho(st, 24, 0);
+  dhoro e: songkhya = walk_rakho(st, 32, 0);
+  onirapod { lekho8(st + 64, 0, 0); }
+  jodi fd < 0 { ferot 0; }
+  dhoro bodlano r: songkhya = 0;
+  onirapod { r = systemcall(3, fd, 0, 0); }
+  ferot r;
+}

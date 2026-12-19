@@ -1,0 +1,229 @@
+byabohar std;
+
+// st_path_split: path ke dirname / basename / extension e bhag korar
+// selftest. Path buf[0..n) bait hishebe thake; "/" = 47, "." = 46.
+// Split logic offset ferot dey, notun lekha banay na:
+//   basename_off = shesh "/" er porer offset (slash na thakle 0)
+//   dirname_len  = basename er ager ongsho, shesh slash baade
+//                  ("/a" hole dirname "/" tai doirgho 1)
+//   ext_off      = basename er bhitore shesh "." er offset,
+//                  na thakle -1; basename er prothom bait "." hole
+//                  seta hidden file er dot, extension na
+
+// buf thikana theke i number bait poro
+kaj st15_get(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// buf thikana te i number jaigai bait lekho
+kaj st15_put(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// shesh "/" er porer offset; slash na thakle 0
+// "a/b/c.txt" -> 4, "c.txt" -> 0, "a/b/" -> 4 (= n)
+kaj st15_basename_off(buf: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano off: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < n {
+        jodi st15_get(buf, i) == 47 {
+            off = i + 1;
+        }
+        i = i + 1;
+    }
+    ferot off;
+}
+
+// dirname er doirgho: basename er age porjonto, majher slash baade
+// "a/b/c" -> 3 ("a/b"), "/a" -> 1 ("/"), "c" -> 0, "/" -> 1
+kaj st15_dirname_len(buf: songkhya, n: songkhya) -> songkhya {
+    dhoro base: songkhya = st15_basename_off(buf, n);
+    jodi base == 0 {
+        ferot 0;
+    }
+    jodi base == 1 {
+        ferot 1;
+    }
+    ferot base - 1;
+}
+
+// basename er doirgho
+kaj st15_basename_len(buf: songkhya, n: songkhya) -> songkhya {
+    ferot n - st15_basename_off(buf, n);
+}
+
+// extension dot er offset, na thakle -1.
+// Dot basename er bhitore ebong basename shurur pore thakte hobe,
+// tai ".gitignore" ebong "dir.rs/file" er extension nei.
+kaj st15_ext_off(buf: songkhya, n: songkhya) -> songkhya {
+    dhoro base: songkhya = st15_basename_off(buf, n);
+    dhoro bodlano off: songkhya = 0 - 1;
+    dhoro bodlano i: songkhya = base + 1;
+    jotokkhon i < n {
+        jodi st15_get(buf, i) == 46 {
+            off = i;
+        }
+        i = i + 1;
+    }
+    ferot off;
+}
+
+// stem (extension baade basename) er doirgho
+// "c.txt" -> 1, "hosts" -> 5, ".gitignore" -> 10
+kaj st15_stem_len(buf: songkhya, n: songkhya) -> songkhya {
+    dhoro base: songkhya = st15_basename_off(buf, n);
+    dhoro ext: songkhya = st15_ext_off(buf, n);
+    jodi ext < 0 {
+        ferot n - base;
+    }
+    ferot ext - base;
+}
+
+// path "/" diye shuru hole 1 (absolute), nahole 0
+kaj st15_is_absolute(buf: songkhya, n: songkhya) -> songkhya {
+    jodi n == 0 {
+        ferot 0;
+    }
+    jodi st15_get(buf, 0) == 47 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// got == want hole kharap oporibortito, nahole kharap + 1
+kaj st15_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want {
+        ferot kharap;
+    }
+    ferot kharap + 1;
+}
+
+kaj st_path_split() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+
+    // check 1: "a/b/c.txt" (9 bait)
+    x = st15_put(buf, 0, 97);
+    x = st15_put(buf, 1, 47);
+    x = st15_put(buf, 2, 98);
+    x = st15_put(buf, 3, 47);
+    x = st15_put(buf, 4, 99);
+    x = st15_put(buf, 5, 46);
+    x = st15_put(buf, 6, 116);
+    x = st15_put(buf, 7, 120);
+    x = st15_put(buf, 8, 116);
+    kharap = st15_jachai(kharap, st15_basename_off(buf, 9), 4);
+    kharap = st15_jachai(kharap, st15_dirname_len(buf, 9), 3);
+    kharap = st15_jachai(kharap, st15_basename_len(buf, 9), 5);
+    kharap = st15_jachai(kharap, st15_ext_off(buf, 9), 5);
+    kharap = st15_jachai(kharap, st15_stem_len(buf, 9), 1);
+    kharap = st15_jachai(kharap, st15_is_absolute(buf, 9), 0);
+
+    // check 2: "file.rs" -- slash nei, dirname khali
+    x = st15_put(buf, 0, 102);
+    x = st15_put(buf, 1, 105);
+    x = st15_put(buf, 2, 108);
+    x = st15_put(buf, 3, 101);
+    x = st15_put(buf, 4, 46);
+    x = st15_put(buf, 5, 114);
+    x = st15_put(buf, 6, 115);
+    kharap = st15_jachai(kharap, st15_basename_off(buf, 7), 0);
+    kharap = st15_jachai(kharap, st15_dirname_len(buf, 7), 0);
+    kharap = st15_jachai(kharap, st15_ext_off(buf, 7), 4);
+    kharap = st15_jachai(kharap, st15_stem_len(buf, 7), 4);
+
+    // check 3: "/etc/hosts" -- absolute, extension nei
+    x = st15_put(buf, 0, 47);
+    x = st15_put(buf, 1, 101);
+    x = st15_put(buf, 2, 116);
+    x = st15_put(buf, 3, 99);
+    x = st15_put(buf, 4, 47);
+    x = st15_put(buf, 5, 104);
+    x = st15_put(buf, 6, 111);
+    x = st15_put(buf, 7, 115);
+    x = st15_put(buf, 8, 116);
+    x = st15_put(buf, 9, 115);
+    kharap = st15_jachai(kharap, st15_is_absolute(buf, 10), 1);
+    kharap = st15_jachai(kharap, st15_basename_off(buf, 10), 5);
+    kharap = st15_jachai(kharap, st15_dirname_len(buf, 10), 4);
+    kharap = st15_jachai(kharap, st15_ext_off(buf, 10), 0 - 1);
+    kharap = st15_jachai(kharap, st15_stem_len(buf, 10), 5);
+
+    // check 4: ".gitignore" -- hidden dot extension na
+    x = st15_put(buf, 0, 46);
+    x = st15_put(buf, 1, 103);
+    x = st15_put(buf, 2, 105);
+    x = st15_put(buf, 3, 116);
+    x = st15_put(buf, 4, 105);
+    x = st15_put(buf, 5, 103);
+    x = st15_put(buf, 6, 110);
+    x = st15_put(buf, 7, 111);
+    x = st15_put(buf, 8, 114);
+    x = st15_put(buf, 9, 101);
+    kharap = st15_jachai(kharap, st15_basename_off(buf, 10), 0);
+    kharap = st15_jachai(kharap, st15_ext_off(buf, 10), 0 - 1);
+    kharap = st15_jachai(kharap, st15_stem_len(buf, 10), 10);
+
+    // check 5: "dir/" -- trailing slash, basename khali
+    x = st15_put(buf, 0, 100);
+    x = st15_put(buf, 1, 105);
+    x = st15_put(buf, 2, 114);
+    x = st15_put(buf, 3, 47);
+    kharap = st15_jachai(kharap, st15_basename_off(buf, 4), 4);
+    kharap = st15_jachai(kharap, st15_basename_len(buf, 4), 0);
+    kharap = st15_jachai(kharap, st15_dirname_len(buf, 4), 3);
+    kharap = st15_jachai(kharap, st15_ext_off(buf, 4), 0 - 1);
+
+    // check 6: khali path ebong shudhu "/"
+    kharap = st15_jachai(kharap, st15_basename_off(buf, 0), 0);
+    kharap = st15_jachai(kharap, st15_dirname_len(buf, 0), 0);
+    kharap = st15_jachai(kharap, st15_ext_off(buf, 0), 0 - 1);
+    kharap = st15_jachai(kharap, st15_is_absolute(buf, 0), 0);
+    x = st15_put(buf, 0, 47);
+    kharap = st15_jachai(kharap, st15_basename_off(buf, 1), 1);
+    kharap = st15_jachai(kharap, st15_dirname_len(buf, 1), 1);
+    kharap = st15_jachai(kharap, st15_is_absolute(buf, 1), 1);
+
+    // check 7: "a.tar.gz" -- shesh dot-i extension
+    x = st15_put(buf, 0, 97);
+    x = st15_put(buf, 1, 46);
+    x = st15_put(buf, 2, 116);
+    x = st15_put(buf, 3, 97);
+    x = st15_put(buf, 4, 114);
+    x = st15_put(buf, 5, 46);
+    x = st15_put(buf, 6, 103);
+    x = st15_put(buf, 7, 122);
+    kharap = st15_jachai(kharap, st15_ext_off(buf, 8), 5);
+    kharap = st15_jachai(kharap, st15_stem_len(buf, 8), 5);
+
+    // check 8: "dir.rs/file" -- dirname er dot extension na
+    x = st15_put(buf, 0, 100);
+    x = st15_put(buf, 1, 105);
+    x = st15_put(buf, 2, 114);
+    x = st15_put(buf, 3, 46);
+    x = st15_put(buf, 4, 114);
+    x = st15_put(buf, 5, 115);
+    x = st15_put(buf, 6, 47);
+    x = st15_put(buf, 7, 102);
+    x = st15_put(buf, 8, 105);
+    x = st15_put(buf, 9, 108);
+    x = st15_put(buf, 10, 101);
+    kharap = st15_jachai(kharap, st15_basename_off(buf, 11), 7);
+    kharap = st15_jachai(kharap, st15_dirname_len(buf, 11), 6);
+    kharap = st15_jachai(kharap, st15_ext_off(buf, 11), 0 - 1);
+    kharap = st15_jachai(kharap, st15_stem_len(buf, 11), 4);
+
+    mukto(buf);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

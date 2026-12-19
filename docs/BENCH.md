@@ -1,0 +1,354 @@
+# Benchmark Method — pirbaba-rg vs ripgrep (`rg`)
+
+> Step 1 benchmark plan. This document defines *how* we measure. It contains
+> no results. A number that was not produced by this method is not a
+> pirbaba-ripgrep benchmark result, and no speed claim may be made from it.
+
+## 1. Purpose
+
+Answer one narrow question honestly:
+
+> On the same machine, on the same corpus, for the same query, with output
+> verified equal (or the difference explained), how long does `pirbaba-rg`
+> take compared with upstream `rg`?
+
+Everything else — feature parity, correctness, regex completeness — is
+measured elsewhere (parity matrix, tests). Speed without equal output is
+not speed; it is doing less work. Every timing in this project is therefore
+paired with a correctness check on the identical invocation.
+
+## 2. What Step 1 does not claim
+
+Read this before quoting any number from this project.
+
+- **No parity claim.** Step 1 is a literal / file-search slice plus a
+  regex-subset engine and a directory-recursion probe. It is not a
+  feature-complete ripgrep, and a timing ratio on a Step 1 workload says
+  nothing about workloads Step 1 cannot run.
+- **No "fast as ripgrep" claim.** Not at Step 1, not implied, not by
+  cherry-picking one query. If the ratio is 10× slower, we publish 10×.
+- **No regex-speed claim** beyond the exact subset patterns actually run.
+  Upstream `rg` uses a finite-automaton regex engine with literal
+  prefiltering, SIMD-accelerated search, memory mapping, and parallel
+  directory walking. Step 1 has none of those unless a measured slice
+  proves otherwise; known std gaps at Step 1 include no readdir, no
+  regex, and no mmap in the standard library.
+- **No parallel / large-tree claim.** If Step 1 walks one thread, or
+  cannot yet recurse a real tree end-to-end, large-tree timings are
+  reported as *not run*, never extrapolated from a single file.
+- **No cross-machine claim.** A ratio measured on one machine is a ratio
+  on that machine. Absolute times do not travel; even ratios move with
+  CPU, storage, page-cache state, and filesystem.
+- **No CI timing claim.** CI is the judge for correctness (build, tests).
+  Shared CI runners are noisy, throttled, and variable; timings taken
+  there are smoke checks at best and must be labelled as such. A
+  publishable ratio is measured on a named, quiet machine (see §6).
+- **No claim from a single run.** One run is an anecdote. See §7 for the
+  minimum repetition and reporting rules.
+- **No claim with different output.** If match counts, matched lines, or
+  exit codes differ, the timing pair is invalid until the difference is
+  understood and written down next to the number.
+
+## 3. Corpus generation
+
+### 3.1 Principles
+
+1. **Deterministic.** A corpus is generated from a fixed seed by a script
+   kept in the repo. Anyone re-running the script with the same seed gets
+   byte-identical files. Hand-assembled corpora that cannot be regenerated
+   are not benchmark corpora.
+2. **Described, not just named.** Every result records: generator script
+   and seed, file count, total bytes, line count, mean/max line length,
+   match density for the query, and whether files are text, binary-ish,
+   or mixed.
+3. **Realistic and adversarial, separately.** A corpus of only random
+   bytes flatters literal search and punishes nothing; a corpus of only
+   near-matches does the opposite. Keep the shapes separate and report
+   them separately — never average them into one number.
+4. **Generated outside the repo.** Corpora are build artefacts. They are
+   generated into a scratch directory (e.g. `/tmp/pirbaba-rg-bench/`),
+   never committed. The generator and its seed are committed; the bytes
+   are not.
+
+### 3.2 Corpus shapes (Step 1 minimum set)
+
+| Corpus | Shape | What it stresses |
+|---|---|---|
+| `small-tree` | ~100 files, ~1–10 KB each, source-code-like lines | Startup cost, per-file overhead, walking |
+| `one-big-file` | One file, ~100 MB, lines ~80 bytes | Raw scan throughput, line handling |
+| `many-lines` | One file, short lines (~20 bytes), many lines | Per-line overhead |
+| `long-lines` | One file, long lines (~1 KB+) | Buffer handling, match-position cost |
+| `sparse-match` | Needle occurs ~1 per 10,000 lines | Prefilter / skip behaviour |
+| `dense-match` | Needle occurs on ~10–50% of lines | Output cost, match reporting |
+| `no-match` | Needle absent entirely | Pure scan, worst case for naive search |
+| `near-match` | Many partial prefixes of the needle, few full matches | Backtracking / partial-match cost |
+| `binary-mixed` | Text files plus files with NUL bytes | Binary detection behaviour (must match `rg` semantics or be flagged) |
+
+Sizes are targets for the generator, not results. If a machine cannot hold
+`one-big-file` comfortably in page cache, shrink it and record the actual
+size — a smaller honest corpus beats a swapped, meaningless one.
+
+### 3.3 Generation rules
+
+- Fixed seed per corpus, recorded in the results file.
+- Line endings: LF by default. A CRLF variant is a separate corpus, named
+  as such; never silently mixed in.
+- Encoding: ASCII/UTF-8 text by default. Invalid-UTF-8 content is a
+  separate, named variant.
+- The needle (search term) is chosen *after* generation from the recorded
+  parameters, and its true match count is computed independently
+  (e.g. `rg -c` / `grep -c`) and recorded before timing begins.
+- Regenerate, don't mutate: if the generator changes, bump the corpus
+  version in its name/seed and re-baseline. Old and new corpus numbers are
+  never compared as if they were the same workload.
+
+## 4. Queries (workloads)
+
+Each corpus is paired with explicit queries. A workload is the triple
+*(corpus, query, flags)* — change any one and it is a new workload.
+
+Step 1 minimum query set, restricted to what Step 1 actually implements:
+
+1. **Literal, sparse:** a rare literal string.
+2. **Literal, dense:** a common literal string.
+3. **Literal, absent:** a string that does not occur.
+4. **Literal, near-match:** a string whose prefixes occur often.
+5. **Case-insensitive literal** — only if Step 1 implements it; otherwise
+   listed as *not run*.
+6. **Regex-subset patterns** — only patterns inside the implemented
+   subset, each named exactly (e.g. `foo.*bar`, `^[a-z]+_[0-9]+$`).
+   A pattern outside the subset is *not run*, never approximated by a
+   different pattern for `pirbaba-rg` than for `rg`.
+7. **Single file vs directory** variants, where recursion works; where it
+   does not, the directory variant is *not run* and the reason is stated.
+
+Flags must be equivalent on both sides. If `rg` is run with its defaults
+(respecting `.gitignore`, skipping hidden/binary files, parallel walk),
+and `pirbaba-rg` does not implement those behaviours, that is **not** an
+equivalent invocation. Either:
+
+- pass flags to `rg` that disable the behaviours Step 1 lacks
+  (e.g. `--no-ignore --hidden --threads 1` as applicable), and say so; or
+- run both with defaults and label the result *behaviour differs — not a
+  like-for-like ratio*.
+
+The first is preferred for Step 1. The exact command lines for both
+binaries are recorded verbatim in every results file. No exceptions.
+
+## 5. Correctness gate (before any timing)
+
+For each workload, before timing:
+
+1. Run both binaries once, capturing stdout, stderr, and exit code.
+2. Compare **match count** and, where output format permits, the sorted
+   set of matched lines (sorting removes walk-order differences, which
+   are a separate parity item, not a speed item).
+3. Record exit codes. Note: `rg` exits `0` on match, `1` on no match,
+   `2` on error. If `pirbaba-rg` differs, that is a parity bug to log —
+   and the timing pair is flagged until fixed or explicitly waived in
+   writing next to the number.
+4. Only workloads that pass, or whose difference is written down, proceed
+   to timing.
+
+Output handling during timing: redirect stdout to `/dev/null` for both
+binaries (or capture to a file for both — but the same for both). Never
+time one binary writing to a terminal and the other to `/dev/null`;
+terminal rendering would dominate dense-match workloads. State which was
+used. Dense-match numbers with output discarded measure search + formatting
+up to the write; they do not measure terminal display, and must not be
+described as if they do.
+
+## 6. Environment record
+
+Every results file starts with:
+
+- Date, machine (CPU model, core count, RAM), OS and kernel, filesystem
+  and storage type for the corpus directory.
+- `rg --version` output, verbatim.
+- `pirbaba-rg` version / commit hash, and the Pirbaba compiler version /
+  commit used to build it, plus build flags if any.
+- Corpus generator version + seed per corpus (§3).
+- Whether the machine was otherwise idle. If it was not, say what else was
+  running; better, re-run when it is.
+- Power state for laptops (plugged in, performance mode) if applicable.
+- CPU frequency scaling / turbo state if known; "unknown" is an
+  acceptable entry, guessing is not.
+
+If any field is unknown, write `unknown`. A blank field looks like it was
+checked; `unknown` is honest.
+
+## 7. Timing procedure
+
+### 7.1 Warmup
+
+- **Warmup runs are mandatory and never counted.** Minimum 3 warmup runs
+  of each binary on each workload before timed runs begin. Warmup brings
+  the corpus into page cache, warms CPU frequency scaling, and surfaces
+  first-run effects (dynamic linking, filesystem metadata) that are not
+  the steady-state cost being compared.
+- **Warm-cache is the default and must be labelled as such.** Both
+  binaries get the same warm cache. A cold-cache measurement is a
+  different experiment: it requires dropping caches between runs
+  (privileged, disruptive) and must be named `cold-cache` in the results.
+  Never mix warm and cold runs in one set, and never compare a warm
+  `rg` against a cold `pirbaba-rg` or vice versa.
+- Interleave warmups too: warm up both binaries before timing either, so
+  neither inherits a colder cache.
+
+### 7.2 Timed runs
+
+- Minimum **10 timed runs** per binary per workload; 20+ preferred for
+  sub-100 ms workloads, where timer resolution and scheduler noise are a
+  large fraction of the measurement. Very fast workloads (< ~10 ms) should
+  be scaled up (bigger corpus or repeated invocation inside one timed
+  loop, stated explicitly) rather than reported with false precision.
+- **Interleave the binaries** (ABABAB…), not all-A-then-all-B. Machine
+  state drifts over minutes (thermals, background jobs); interleaving
+  spreads that drift across both binaries instead of gifting it to one.
+- Use a proper timing tool where available (e.g. `hyperfine`, which does
+  warmup, interleaving-adjacent repetition, and statistics), or
+  `time`/`/usr/bin/time -v` in a script. Record which tool and its exact
+  invocation. If `hyperfine` is used, its `--warmup` and `--runs` values
+  are recorded and meet the minimums above.
+- Nothing else heavy runs during timing. No builds, no other benchmarks,
+  no browser sync storms if avoidable. If something intrudes mid-set,
+  discard the set and re-run; do not delete individual slow runs to make
+  the numbers prettier (see §8).
+- Timeout guard: if a workload takes minutes per run for `pirbaba-rg`,
+  reduce corpus size for that workload and record the reduction. A
+  benchmark nobody can re-run will not be re-run, and then it rots.
+
+### 7.3 What is timed
+
+Wall-clock time of the whole process invocation, including startup.
+Startup is part of what a user waits for, and Step 1 does not get to
+exclude it. If a separate "scan-only" figure is ever reported (e.g. from
+internal instrumentation), it is reported *in addition to*, never
+*instead of*, whole-process time, and labelled as internal.
+
+## 8. Statistics and honest ratio reporting
+
+### 8.1 Per-workload reporting
+
+For each workload, report for each binary:
+
+- number of timed runs `n`,
+- **median** wall time (primary figure — robust to outliers),
+- minimum and maximum,
+- mean and standard deviation (secondary; useful, but one scheduler hiccup
+  moves a mean and barely moves a median).
+
+Then the ratio, defined once and used everywhere:
+
+```
+ratio = median(pirbaba-rg) / median(rg)
+```
+
+- `ratio = 1.0` means equal median time.
+- `ratio = 5.0` means pirbaba-rg took five times as long (slower).
+- `ratio = 0.5` means pirbaba-rg took half as long (faster) — a claim
+  that requires the correctness gate (§5) to have passed and the flags
+  to be equivalent (§4) before it may be stated anywhere outside the
+  results file.
+
+Always state the direction in words next to the number the first time it
+appears in any document ("3.2× slower", not a bare "3.2×"). Bare ratios
+get quoted out of context; words travel with them.
+
+### 8.2 Rules against self-deception
+
+1. **Report every workload run, including the embarrassing ones.** A
+   results file that omits `no-match` because the ratio was ugly is
+   marketing, not measurement. Workloads not run are listed as *not run*
+   with the reason.
+2. **No outlier deletion** except a documented external intrusion
+   (§7.2), which invalidates the whole set, not single runs. The median
+   already protects against ordinary noise; trimming beyond that is
+   editing.
+3. **No best-run ratios.** `min(pirbaba-rg) / min(rg)` may be shown as a
+   secondary figure if labelled, but the headline ratio is median/median.
+   Best runs measure the machine's best mood, not the program.
+4. **No averaging ratios across workloads into one score** at Step 1.
+   Workloads stress different things; a single blended number hides
+   exactly the information needed to decide what to fix next. If a
+   summary is needed, list the per-workload ratios and name the worst
+   and best explicitly. (A geometric mean across a fixed, named workload
+   set may be introduced later, with the set frozen and the per-workload
+   table always shown beside it.)
+5. **Precision matches measurement.** Report times to at most 3
+   significant figures, ratios to at most 2 decimal places. `1.234567 s`
+   from a wall clock on a shared machine is fiction with decimal points.
+6. **Variance is part of the result.** If standard deviation is a large
+   fraction of the median, say so and treat small ratio differences
+   (e.g. 1.05 vs 1.00) as *indistinguishable*, not as wins or losses.
+7. **Regressions are reported the same way as improvements**, in the same
+   place, with the same prominence. A change that makes one workload
+   faster and another slower reports both.
+8. **Baseline changes re-baseline everything.** New `rg` version, new
+   corpus version, new machine: old ratios are historical, marked with
+   their environment, and never silently compared against new ones.
+
+### 8.3 Results file format
+
+One file per benchmark session, e.g. `bench/results-YYYY-MM-DD-<machine>.md`
+(committed; corpora are not). Structure:
+
+```markdown
+# Benchmark results — YYYY-MM-DD — <machine>
+
+## Environment
+<§6 fields, verbatim versions>
+
+## Commands
+<exact command line per binary per workload, including flags>
+
+## Correctness gate
+<per workload: match counts both sides, exit codes, pass / flagged + why>
+
+## Results
+| Workload | Corpus (seed, bytes, files) | Query | n | rg median | pirbaba-rg median | ratio | In words |
+|---|---|---|---|---|---|---|---|
+| ... | ... | ... | ... | ... | ... | ... | ...× slower/faster |
+
+<per-workload min/max/mean/stddev below the table>
+
+## Not run
+<workloads skipped and why>
+
+## Notes
+<anything that could move the numbers: thermals, background load, cache state>
+```
+
+## 9. Reproducing a result
+
+A result is reproducible if a second person, given only the repo and the
+results file, can:
+
+1. regenerate the corpus byte-identically (generator + seed, §3),
+2. build `pirbaba-rg` at the recorded commit with the recorded compiler,
+3. install or locate `rg` at the recorded version,
+4. run the recorded commands with the recorded warmup/run counts,
+5. and land within the reported variance.
+
+If any step needs knowledge that lives only in the author's head or shell
+history, the results file is incomplete. Fix the file, not the reader.
+
+## 10. Step 1 acceptance for benchmarking itself
+
+Step 1 benchmarking is done when:
+
+- [ ] The corpus generator exists, is seeded/deterministic, and covers at
+      least `small-tree`, `one-big-file`, `sparse-match`, `dense-match`,
+      and `no-match`.
+- [ ] At least the literal workloads (§4 items 1–4) have passed the
+      correctness gate and been timed by this method on a named machine.
+- [ ] One results file in the §8.3 format is committed, including the
+      *not run* list.
+- [ ] Every ratio in it follows §8 (median/median, direction in words,
+      all workloads shown).
+- [ ] No document in the repo states or implies a speed claim beyond what
+      that results file supports (§2).
+
+Until then, the honest status line is: **benchmark method defined;
+results pending.** Written is not measured, and measured once is not
+proven.

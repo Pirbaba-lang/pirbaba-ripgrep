@@ -1,0 +1,254 @@
+byabohar std;
+
+// st_arena.prr -- chhoto bump arena selftest, Banglish.
+// State buffer layout (boraddo diye neya, songkhya address):
+//   offset 0  : capacity = mot koto bait jayga ache (songkhya)
+//   offset 8  : used = koto bait boraddo hoye geche (songkhya)
+//   offset 16 : data shuru; alloc offset ekhan theke gona hoy
+// Capacity 256, tai buffer = 16 + 256 = 272 bait.
+// Prottek alloc 8-bait aligned offset e shuru hoy; alada kore
+// mukto kora jay na, reset/rewind diye jayga abar babohar hoy.
+
+kaj st13_cap() -> songkhya {
+    ferot 256;
+}
+
+kaj st13_init(base: songkhya) -> songkhya {
+    onirapod {
+        lekho64(base, 0, st13_cap());
+        lekho64(base, 8, 0);
+    }
+    ferot 1;
+}
+
+kaj st13_used(base: songkhya) -> songkhya {
+    dhoro bodlano used: songkhya = 0;
+    onirapod {
+        used = poro64(base, 8);
+    }
+    ferot used;
+}
+
+kaj st13_baki(base: songkhya) -> songkhya {
+    ferot st13_cap() - st13_used(base);
+}
+
+kaj st13_align_up(man: songkhya) -> songkhya {
+    ferot ((man + 7) / 8) * 8;
+}
+
+// n bait boraddo kore data offset ferot dey; jayga na thakle -1.
+kaj st13_alloc(base: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano shuru: songkhya = 0;
+    jodi n <= 0 {
+        ferot 0 - 1;
+    }
+    shuru = st13_align_up(st13_used(base));
+    jodi shuru + n > st13_cap() {
+        ferot 0 - 1;
+    }
+    onirapod {
+        lekho64(base, 8, shuru + n);
+    }
+    ferot shuru;
+}
+
+// Data offset theke ashol address.
+kaj st13_ptr(base: songkhya, offset: songkhya) -> songkhya {
+    ferot base + 16 + offset;
+}
+
+kaj st13_lekho(base: songkhya, offset: songkhya, man: songkhya) -> songkhya {
+    jodi offset < 0 {
+        ferot 0;
+    }
+    jodi offset >= st13_used(base) {
+        ferot 0;
+    }
+    onirapod {
+        lekho8(st13_ptr(base, offset), 0, man);
+    }
+    ferot 1;
+}
+
+kaj st13_poro(base: songkhya, offset: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0 - 1;
+    jodi offset < 0 {
+        ferot man;
+    }
+    jodi offset >= st13_used(base) {
+        ferot man;
+    }
+    onirapod {
+        man = poro8(st13_ptr(base, offset), 0);
+    }
+    ferot man;
+}
+
+// Ekhonkar used mone rakha, pore ekhane fire asha jay.
+kaj st13_mark(base: songkhya) -> songkhya {
+    ferot st13_used(base);
+}
+
+kaj st13_rewind(base: songkhya, mark: songkhya) -> songkhya {
+    jodi mark < 0 {
+        ferot 0;
+    }
+    jodi mark > st13_used(base) {
+        ferot 0;
+    }
+    onirapod {
+        lekho64(base, 8, mark);
+    }
+    ferot 1;
+}
+
+kaj st13_reset(base: songkhya) -> songkhya {
+    onirapod {
+        lekho64(base, 8, 0);
+    }
+    ferot 1;
+}
+
+kaj st_arena() -> songkhya {
+    dhoro bodlano base: songkhya = boraddo(272);
+    dhoro bodlano bhul_gona: songkhya = 0;
+    dhoro bodlano prothom: songkhya = 0;
+    dhoro bodlano ditiyo: songkhya = 0;
+    dhoro bodlano mark: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+
+    st13_init(base);
+
+    // Check 1: notun arena khali -- used 0, baki puro capacity.
+    jodi st13_used(base) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_baki(base) != st13_cap() {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_poro(base, 0) != 0 - 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 2: 10 bait alloc offset 0 te, bait lekha/pora jay.
+    prothom = st13_alloc(base, 10);
+    jodi prothom != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_used(base) != 10 {
+        bhul_gona = bhul_gona + 1;
+    }
+    i = 0;
+    jotokkhon i < 10 {
+        jodi st13_lekho(base, prothom + i, 65 + i) != 1 {
+            bhul_gona = bhul_gona + 1;
+        }
+        i = i + 1;
+    }
+    i = 0;
+    jotokkhon i < 10 {
+        jodi st13_poro(base, prothom + i) != 65 + i {
+            bhul_gona = bhul_gona + 1;
+        }
+        i = i + 1;
+    }
+
+    // Check 3: porer alloc 8-aligned (10 -> 16), ager data noshto hoy na.
+    ditiyo = st13_alloc(base, 5);
+    jodi ditiyo != 16 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi ditiyo % 8 != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_used(base) != 21 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_lekho(base, ditiyo, 90) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_poro(base, ditiyo) != 90 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_poro(base, prothom) != 65 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_poro(base, prothom + 9) != 74 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 4: 0 ba negative alloc fail kore, used bodlay na.
+    jodi st13_alloc(base, 0) != 0 - 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_alloc(base, 0 - 8) != 0 - 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_used(base) != 21 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_lekho(base, 21, 1) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 5: capacityr beshi alloc fail kore, used bodlay na.
+    jodi st13_alloc(base, st13_cap()) != 0 - 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_used(base) != 21 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_baki(base) != st13_cap() - 21 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 6: mark/rewind -- rewind er por eki offset abar pawa jay.
+    mark = st13_mark(base);
+    jodi mark != 21 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_alloc(base, 32) != 24 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_rewind(base, mark) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_used(base) != 21 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_alloc(base, 32) != 24 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_rewind(base, st13_cap()) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 7: reset kore puro capacity ekbare neya jay, tarpor bhora.
+    st13_reset(base);
+    jodi st13_used(base) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_alloc(base, st13_cap()) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_baki(base) != 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_alloc(base, 1) != 0 - 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_lekho(base, st13_cap() - 1, 42) != 1 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st13_poro(base, st13_cap() - 1) != 42 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    mukto(base);
+
+    jodi bhul_gona == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

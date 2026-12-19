@@ -1,0 +1,314 @@
+byabohar std;
+
+// st_glob_probe: chhoto glob matcher selftest.
+// Supported: '*' (jekono doirgho, '/' shoho; '**' mane ekhane '*' er motoi),
+// '?' (ekta byte), '[...]' class, '[!...]' / '[^...]' negation,
+// '[a-z]' range, class er bhetore prothom ']' literal.
+// Bondho na howa '[' (malformed class) literal '[' hishebe match kore.
+// Pattern/text raw buffer address (songkhya) + doirgho diye pass hoy,
+// jate lekha/nijlekha type er upor nirbhor na korte hoy.
+
+// Buffer theke ekta byte poro.
+kaj st16_byte(addr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(addr, i);
+    }
+    ferot v;
+}
+
+// Buffer e ekta byte lekho.
+kaj st16_set(addr: songkhya, i: songkhya, v: songkhya) -> songkhya {
+    onirapod {
+        lekho8(addr, i, v);
+    }
+    ferot 1;
+}
+
+// pat[p] == '[' dhore class er mot doirgho ferot dao.
+// Malformed (bondho ']' nei) hole 0.
+kaj st16_class_adv(pat: songkhya, p: songkhya, plen: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = p + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano first: songkhya = 1;
+    dhoro bodlano is_range: songkhya = 0;
+    jodi i < plen {
+        c = st16_byte(pat, i);
+        jodi c == 94 {
+            i = i + 1;
+        } nahole {
+            jodi c == 33 {
+                i = i + 1;
+            }
+        }
+    }
+    jotokkhon i < plen {
+        c = st16_byte(pat, i);
+        jodi c == 93 {
+            jodi first == 0 {
+                ferot i - p + 1;
+            }
+        }
+        is_range = 0;
+        jodi i + 2 < plen {
+            jodi st16_byte(pat, i + 1) == 45 {
+                jodi st16_byte(pat, i + 2) == 93 {
+                    is_range = 0;
+                } nahole {
+                    is_range = 1;
+                }
+            }
+        }
+        jodi is_range == 1 {
+            i = i + 3;
+        } nahole {
+            i = i + 1;
+        }
+        first = 0;
+    }
+    ferot 0;
+}
+
+// pat[p] == '[' dhore tc class e ache kina (negation shoho) bolo.
+// Malformed hole 0.
+kaj st16_class_hit(pat: songkhya, p: songkhya, plen: songkhya, tc: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = p + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano first: songkhya = 1;
+    dhoro bodlano neg: songkhya = 0;
+    dhoro bodlano hit: songkhya = 0;
+    dhoro bodlano is_range: songkhya = 0;
+    dhoro bodlano hi: songkhya = 0;
+    jodi i < plen {
+        c = st16_byte(pat, i);
+        jodi c == 94 {
+            neg = 1;
+            i = i + 1;
+        } nahole {
+            jodi c == 33 {
+                neg = 1;
+                i = i + 1;
+            }
+        }
+    }
+    jotokkhon i < plen {
+        c = st16_byte(pat, i);
+        jodi c == 93 {
+            jodi first == 0 {
+                jodi neg == 1 {
+                    jodi hit == 1 {
+                        ferot 0;
+                    }
+                    ferot 1;
+                }
+                ferot hit;
+            }
+        }
+        is_range = 0;
+        jodi i + 2 < plen {
+            jodi st16_byte(pat, i + 1) == 45 {
+                jodi st16_byte(pat, i + 2) == 93 {
+                    is_range = 0;
+                } nahole {
+                    is_range = 1;
+                }
+            }
+        }
+        jodi is_range == 1 {
+            hi = st16_byte(pat, i + 2);
+            jodi tc < c {
+                hit = hit;
+            } nahole {
+                jodi hi < tc {
+                    hit = hit;
+                } nahole {
+                    hit = 1;
+                }
+            }
+            i = i + 3;
+        } nahole {
+            jodi c == tc {
+                hit = 1;
+            }
+            i = i + 1;
+        }
+        first = 0;
+    }
+    ferot 0;
+}
+
+// Iterative glob match, '*' er jonno ekta backtrack point rekhe.
+// Match hole 1, nahole 0.
+kaj st16_match(pat: songkhya, plen: songkhya, txt: songkhya, tlen: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano t: songkhya = 0;
+    dhoro bodlano star_p: songkhya = 0 - 1;
+    dhoro bodlano star_t: songkhya = 0;
+    dhoro bodlano pc: songkhya = 0;
+    dhoro bodlano tc: songkhya = 0;
+    dhoro bodlano adv: songkhya = 0;
+    dhoro bodlano hit: songkhya = 0;
+    dhoro bodlano advanced: songkhya = 0;
+    jotokkhon t < tlen {
+        advanced = 0;
+        tc = st16_byte(txt, t);
+        jodi p < plen {
+            pc = st16_byte(pat, p);
+            jodi pc == 42 {
+                star_p = p;
+                star_t = t;
+                p = p + 1;
+                advanced = 1;
+            } nahole {
+                adv = 1;
+                hit = 0;
+                jodi pc == 63 {
+                    hit = 1;
+                } nahole {
+                    jodi pc == 91 {
+                        adv = st16_class_adv(pat, p, plen);
+                        jodi adv == 0 {
+                            adv = 1;
+                            jodi tc == 91 {
+                                hit = 1;
+                            }
+                        } nahole {
+                            hit = st16_class_hit(pat, p, plen, tc);
+                        }
+                    } nahole {
+                        jodi pc == tc {
+                            hit = 1;
+                        }
+                    }
+                }
+                jodi hit == 1 {
+                    p = p + adv;
+                    t = t + 1;
+                    advanced = 1;
+                }
+            }
+        }
+        jodi advanced == 0 {
+            jodi star_p < 0 {
+                ferot 0;
+            }
+            p = star_p + 1;
+            star_t = star_t + 1;
+            t = star_t;
+        }
+    }
+    jotokkhon p < plen {
+        jodi st16_byte(pat, p) == 42 {
+            p = p + 1;
+        } nahole {
+            ferot 0;
+        }
+    }
+    ferot 1;
+}
+
+// Ekta check: match er folafol want er shoman hole 1, nahole 0.
+kaj st16_expect(pat: songkhya, plen: songkhya, txt: songkhya, tlen: songkhya, want: songkhya) -> songkhya {
+    dhoro bodlano got: songkhya = st16_match(pat, plen, txt, tlen);
+    jodi got == want {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Sob check thik hole 1, jekono ekta bhul hole 0.
+kaj st_glob_probe() -> songkhya {
+    dhoro bodlano pat: songkhya = boraddo(64);
+    dhoro bodlano txt: songkhya = boraddo(64);
+    dhoro bodlano ok: songkhya = 1;
+
+    // Check 1: "*.txt" ~ "main.txt" hya, "main.rs" na.
+    st16_set(pat, 0, 42); st16_set(pat, 1, 46); st16_set(pat, 2, 116);
+    st16_set(pat, 3, 120); st16_set(pat, 4, 116);
+    st16_set(txt, 0, 109); st16_set(txt, 1, 97); st16_set(txt, 2, 105);
+    st16_set(txt, 3, 110); st16_set(txt, 4, 46); st16_set(txt, 5, 116);
+    st16_set(txt, 6, 120); st16_set(txt, 7, 116);
+    jodi st16_expect(pat, 5, txt, 8, 1) == 0 { ok = 0; }
+    st16_set(txt, 5, 114); st16_set(txt, 6, 115);
+    jodi st16_expect(pat, 5, txt, 7, 0) == 0 { ok = 0; }
+
+    // Check 2: "src/?.prr" ~ "src/a.prr" hya, "src/ab.prr" na.
+    st16_set(pat, 0, 115); st16_set(pat, 1, 114); st16_set(pat, 2, 99);
+    st16_set(pat, 3, 47); st16_set(pat, 4, 63); st16_set(pat, 5, 46);
+    st16_set(pat, 6, 112); st16_set(pat, 7, 114); st16_set(pat, 8, 114);
+    st16_set(txt, 0, 115); st16_set(txt, 1, 114); st16_set(txt, 2, 99);
+    st16_set(txt, 3, 47); st16_set(txt, 4, 97); st16_set(txt, 5, 46);
+    st16_set(txt, 6, 112); st16_set(txt, 7, 114); st16_set(txt, 8, 114);
+    jodi st16_expect(pat, 9, txt, 9, 1) == 0 { ok = 0; }
+    st16_set(txt, 5, 98); st16_set(txt, 6, 46); st16_set(txt, 7, 112);
+    st16_set(txt, 8, 114); st16_set(txt, 9, 114);
+    jodi st16_expect(pat, 9, txt, 10, 0) == 0 { ok = 0; }
+
+    // Check 3: "[a-z]*.prr" ~ "glob.prr" hya, "9glob.prr" na.
+    st16_set(pat, 0, 91); st16_set(pat, 1, 97); st16_set(pat, 2, 45);
+    st16_set(pat, 3, 122); st16_set(pat, 4, 93); st16_set(pat, 5, 42);
+    st16_set(pat, 6, 46); st16_set(pat, 7, 112); st16_set(pat, 8, 114);
+    st16_set(pat, 9, 114);
+    st16_set(txt, 0, 103); st16_set(txt, 1, 108); st16_set(txt, 2, 111);
+    st16_set(txt, 3, 98); st16_set(txt, 4, 46); st16_set(txt, 5, 112);
+    st16_set(txt, 6, 114); st16_set(txt, 7, 114);
+    jodi st16_expect(pat, 10, txt, 8, 1) == 0 { ok = 0; }
+    st16_set(txt, 0, 57); st16_set(txt, 1, 103); st16_set(txt, 2, 108);
+    st16_set(txt, 3, 111); st16_set(txt, 4, 98); st16_set(txt, 5, 46);
+    st16_set(txt, 6, 112); st16_set(txt, 7, 114); st16_set(txt, 8, 114);
+    jodi st16_expect(pat, 10, txt, 9, 0) == 0 { ok = 0; }
+
+    // Check 4: "[!0-9]?" ~ "a1" hya, "11" na.
+    st16_set(pat, 0, 91); st16_set(pat, 1, 33); st16_set(pat, 2, 48);
+    st16_set(pat, 3, 45); st16_set(pat, 4, 57); st16_set(pat, 5, 93);
+    st16_set(pat, 6, 63);
+    st16_set(txt, 0, 97); st16_set(txt, 1, 49);
+    jodi st16_expect(pat, 7, txt, 2, 1) == 0 { ok = 0; }
+    st16_set(txt, 0, 49);
+    jodi st16_expect(pat, 7, txt, 2, 0) == 0 { ok = 0; }
+
+    // Check 5: "a*b*c" backtracking ~ "axxbyyc" hya, "acb" na.
+    st16_set(pat, 0, 97); st16_set(pat, 1, 42); st16_set(pat, 2, 98);
+    st16_set(pat, 3, 42); st16_set(pat, 4, 99);
+    st16_set(txt, 0, 97); st16_set(txt, 1, 120); st16_set(txt, 2, 120);
+    st16_set(txt, 3, 98); st16_set(txt, 4, 121); st16_set(txt, 5, 121);
+    st16_set(txt, 6, 99);
+    jodi st16_expect(pat, 5, txt, 7, 1) == 0 { ok = 0; }
+    st16_set(txt, 1, 99); st16_set(txt, 2, 98);
+    jodi st16_expect(pat, 5, txt, 3, 0) == 0 { ok = 0; }
+
+    // Check 6: khali text: "*" hya, "?" na.
+    st16_set(pat, 0, 42);
+    jodi st16_expect(pat, 1, txt, 0, 1) == 0 { ok = 0; }
+    st16_set(pat, 0, 63);
+    jodi st16_expect(pat, 1, txt, 0, 0) == 0 { ok = 0; }
+
+    // Check 7: literal "ripgrep" hya, chhoto "ripgre" na.
+    st16_set(pat, 0, 114); st16_set(pat, 1, 105); st16_set(pat, 2, 112);
+    st16_set(pat, 3, 103); st16_set(pat, 4, 114); st16_set(pat, 5, 101);
+    st16_set(pat, 6, 112);
+    st16_set(txt, 0, 114); st16_set(txt, 1, 105); st16_set(txt, 2, 112);
+    st16_set(txt, 3, 103); st16_set(txt, 4, 114); st16_set(txt, 5, 101);
+    st16_set(txt, 6, 112);
+    jodi st16_expect(pat, 7, txt, 7, 1) == 0 { ok = 0; }
+    jodi st16_expect(pat, 7, txt, 6, 0) == 0 { ok = 0; }
+
+    // Check 8: malformed "[abc" literal hishebe "[abc" er shathe mile.
+    st16_set(pat, 0, 91); st16_set(pat, 1, 97); st16_set(pat, 2, 98);
+    st16_set(pat, 3, 99);
+    st16_set(txt, 0, 91); st16_set(txt, 1, 97); st16_set(txt, 2, 98);
+    st16_set(txt, 3, 99);
+    jodi st16_expect(pat, 4, txt, 4, 1) == 0 { ok = 0; }
+
+    // Check 9: "**/*.rs" ('**' = '*') ~ "a/b.rs" hya.
+    st16_set(pat, 0, 42); st16_set(pat, 1, 42); st16_set(pat, 2, 47);
+    st16_set(pat, 3, 42); st16_set(pat, 4, 46); st16_set(pat, 5, 114);
+    st16_set(pat, 6, 115);
+    st16_set(txt, 0, 97); st16_set(txt, 1, 47); st16_set(txt, 2, 98);
+    st16_set(txt, 3, 46); st16_set(txt, 4, 114); st16_set(txt, 5, 115);
+    jodi st16_expect(pat, 7, txt, 6, 1) == 0 { ok = 0; }
+
+    mukto(pat);
+    mukto(txt);
+    ferot ok;
+}

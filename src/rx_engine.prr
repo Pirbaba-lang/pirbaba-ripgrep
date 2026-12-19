@@ -1,0 +1,701 @@
+byabohar std;
+// rx_engine.prr -- Thompson NFA regex engine (Pike VM), byte-oriented.
+// API: rx_compile(pat, patlen) -> prog addr (boraddo) ba 0 parse bhul-e;
+//      rx_search(prog, text, textlen, icase) -> 1 match (jekono jaygay), 0 na.
+// Support: literal, ., *, +, ?, [abc], [^abc], [a-z], ^, $, |, (),
+//          \d \w \s \D \W \S \. \* \\ \n \t \r, \b \B, (?:...), (?i).
+// {m,n} support nai: rx_compile 0 ferot dey. ^ line-er shuru, $ line-er shesh
+// (text-e \n thakle tar age/poreo), . \n match kore na.
+//
+// Prog buffer (songkhya word): header 24 word, tarpor state-gulo,
+// tarpor scratch (visited / clist / nlist / stack).
+// Header: 0 magic, 1 nstates, 2 start, 3 maxstates, 4 pat, 5 patlen,
+//   6 pos (parse), 7 err, 8 scratch_off, 9 gen, 10 ast, 11 nnodes,
+//   12 maxnodes, 13 text, 14 textlen, 15 pat_icase, 16 eff_icase.
+// State/node: 12 word -- 0 op/type, 1 out/left, 2 out2/right, 3 arg,
+//   4..11 class bitmap (8 x 32 bit = 256 byte).
+// Op/type: 1 CHAR, 2 ANY, 3 CLASS, 4 BOL, 5 EOL, 6 WB, 7 NWB,
+//   8 EMPTY, 9 CONCAT, 10 ALT, 11 STAR, 12 PLUS, 13 QUEST,
+//   20 SPLIT, 21 JMP, 22 MATCH.
+
+ghoshona kaj rx_parse_alt(p: songkhya) -> songkhya;
+ghoshona kaj rx_parse_atom(p: songkhya) -> songkhya;
+
+// ---- kancha memory access (onirapod bhitore) ----
+kaj rx_ld(p: songkhya, i: songkhya) -> songkhya {
+  onirapod { ferot poro64(p, i); }
+}
+kaj rx_st(p: songkhya, i: songkhya, v: songkhya) -> songkhya {
+  onirapod { dhoro t: songkhya = lekho64(p, i, v); }
+  ferot v;
+}
+kaj rx_byte(ptr: songkhya, i: songkhya) -> songkhya {
+  onirapod { ferot poro8(ptr, i); }
+}
+kaj rx_zero(p: songkhya, off: songkhya, n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < n {
+    dhoro t: songkhya = rx_st(p, off + i, 0);
+    i = i + 1;
+  }
+  ferot 0;
+}
+
+// ---- state access ----
+kaj rx_sget(p: songkhya, s: songkhya, f: songkhya) -> songkhya {
+  ferot rx_ld(p, 24 + s * 12 + f);
+}
+kaj rx_sset(p: songkhya, s: songkhya, f: songkhya, v: songkhya) -> songkhya {
+  ferot rx_st(p, 24 + s * 12 + f, v);
+}
+kaj rx_new_state(p: songkhya, op: songkhya, out: songkhya, out2: songkhya, arg: songkhya) -> songkhya {
+  dhoro n: songkhya = rx_ld(p, 1);
+  jodi n >= rx_ld(p, 3) {
+    dhoro t: songkhya = rx_st(p, 7, 1);
+    ferot 0 - 1;
+  }
+  dhoro z: songkhya = rx_zero(p, 24 + n * 12, 12);
+  dhoro a: songkhya = rx_sset(p, n, 0, op);
+  dhoro b: songkhya = rx_sset(p, n, 1, out);
+  dhoro c: songkhya = rx_sset(p, n, 2, out2);
+  dhoro d: songkhya = rx_sset(p, n, 3, arg);
+  dhoro e: songkhya = rx_st(p, 1, n + 1);
+  ferot n;
+}
+
+// ---- AST node access (ast buffer header 10-e) ----
+kaj rx_nget(p: songkhya, s: songkhya, f: songkhya) -> songkhya {
+  ferot rx_ld(rx_ld(p, 10), s * 12 + f);
+}
+kaj rx_nset(p: songkhya, s: songkhya, f: songkhya, v: songkhya) -> songkhya {
+  ferot rx_st(rx_ld(p, 10), s * 12 + f, v);
+}
+kaj rx_node(p: songkhya, ty: songkhya, left: songkhya, right: songkhya, arg: songkhya) -> songkhya {
+  dhoro n: songkhya = rx_ld(p, 11);
+  jodi n >= rx_ld(p, 12) {
+    dhoro t: songkhya = rx_st(p, 7, 1);
+    ferot 0 - 1;
+  }
+  dhoro z: songkhya = rx_zero(rx_ld(p, 10), n * 12, 12);
+  dhoro a: songkhya = rx_nset(p, n, 0, ty);
+  dhoro b: songkhya = rx_nset(p, n, 1, left);
+  dhoro c: songkhya = rx_nset(p, n, 2, right);
+  dhoro d: songkhya = rx_nset(p, n, 3, arg);
+  dhoro e: songkhya = rx_st(p, 11, n + 1);
+  ferot n;
+}
+kaj rx_err(p: songkhya) -> songkhya {
+  dhoro t: songkhya = rx_st(p, 7, 1);
+  ferot 0 - 1;
+}
+
+// ---- byte shreni (class) ----
+kaj rx_is_digit(c: songkhya) -> songkhya {
+  jodi c >= 48 { jodi c <= 57 { ferot 1; } }
+  ferot 0;
+}
+kaj rx_is_word(c: songkhya) -> songkhya {
+  jodi rx_is_digit(c) == 1 { ferot 1; }
+  jodi c >= 65 { jodi c <= 90 { ferot 1; } }
+  jodi c >= 97 { jodi c <= 122 { ferot 1; } }
+  jodi c == 95 { ferot 1; }
+  ferot 0;
+}
+kaj rx_is_space(c: songkhya) -> songkhya {
+  jodi c == 32 { ferot 1; }
+  jodi c >= 9 { jodi c <= 13 { ferot 1; } }
+  ferot 0;
+}
+// kind: d/w/s/D/W/S (100/119/115/68/87/83)
+kaj rx_class_match(kind: songkhya, c: songkhya) -> songkhya {
+  dhoro bodlano m: songkhya = 0;
+  jodi kind == 100 { m = rx_is_digit(c); }
+  jodi kind == 68 { m = rx_is_digit(c); }
+  jodi kind == 119 { m = rx_is_word(c); }
+  jodi kind == 87 { m = rx_is_word(c); }
+  jodi kind == 115 { m = rx_is_space(c); }
+  jodi kind == 83 { m = rx_is_space(c); }
+  jodi kind < 97 { ferot 1 - m; }
+  ferot m;
+}
+kaj rx_is_class_kind(c: songkhya) -> songkhya {
+  jodi c == 100 { ferot 1; }
+  jodi c == 68 { ferot 1; }
+  jodi c == 119 { ferot 1; }
+  jodi c == 87 { ferot 1; }
+  jodi c == 115 { ferot 1; }
+  jodi c == 83 { ferot 1; }
+  ferot 0;
+}
+// escape akkhor -> byte, ba -1 (ojana alphanumeric escape)
+kaj rx_escape_char(c: songkhya) -> songkhya {
+  jodi c == 110 { ferot 10; }
+  jodi c == 116 { ferot 9; }
+  jodi c == 114 { ferot 13; }
+  jodi c == 102 { ferot 12; }
+  jodi c == 118 { ferot 11; }
+  jodi c == 48 { ferot 0; }
+  jodi rx_is_word(c) == 1 { ferot 0 - 1; }
+  ferot c;
+}
+kaj rx_fold(c: songkhya) -> songkhya {
+  jodi c >= 65 { jodi c <= 90 { ferot c + 32; } }
+  ferot c;
+}
+kaj rx_swap_case(c: songkhya) -> songkhya {
+  jodi c >= 65 { jodi c <= 90 { ferot c + 32; } }
+  jodi c >= 97 { jodi c <= 122 { ferot c - 32; } }
+  ferot c;
+}
+
+// ---- class bitmap (AST node-e) ----
+kaj rx_bm_set(p: songkhya, node: songkhya, c: songkhya) -> songkhya {
+  dhoro w: songkhya = 4 + c / 32;
+  dhoro old: songkhya = rx_nget(p, node, w);
+  ferot rx_nset(p, node, w, old | (1 << (c % 32)));
+}
+kaj rx_bm_range(p: songkhya, node: songkhya, lo: songkhya, hi: songkhya) -> songkhya {
+  dhoro bodlano c: songkhya = lo;
+  jotokkhon c <= hi {
+    dhoro t: songkhya = rx_bm_set(p, node, c);
+    c = c + 1;
+  }
+  ferot 0;
+}
+kaj rx_bm_class(p: songkhya, node: songkhya, kind: songkhya) -> songkhya {
+  dhoro bodlano c: songkhya = 0;
+  jotokkhon c < 256 {
+    jodi rx_class_match(kind, c) == 1 {
+      dhoro t: songkhya = rx_bm_set(p, node, c);
+    }
+    c = c + 1;
+  }
+  ferot 0;
+}
+kaj rx_bm_negate(p: songkhya, node: songkhya) -> songkhya {
+  dhoro bodlano w: songkhya = 0;
+  jotokkhon w < 8 {
+    dhoro old: songkhya = rx_nget(p, node, 4 + w);
+    dhoro t: songkhya = rx_nset(p, node, 4 + w, 4294967295 ^ old);
+    w = w + 1;
+  }
+  ferot 0;
+}
+
+// ---- parser sahajjo ----
+kaj rx_peek_at(p: songkhya, off: songkhya) -> songkhya {
+  dhoro pos: songkhya = rx_ld(p, 6) + off;
+  jodi pos >= rx_ld(p, 5) { ferot 0 - 1; }
+  ferot rx_byte(rx_ld(p, 4), pos);
+}
+kaj rx_peek(p: songkhya) -> songkhya {
+  ferot rx_peek_at(p, 0);
+}
+kaj rx_next(p: songkhya) -> songkhya {
+  dhoro c: songkhya = rx_peek(p);
+  jodi c >= 0 {
+    dhoro t: songkhya = rx_st(p, 6, rx_ld(p, 6) + 1);
+  }
+  ferot c;
+}
+// ekhane {m,n} dhoroner brace ache kina (thakle compile 0)
+kaj rx_brace_quant(p: songkhya) -> songkhya {
+  jodi rx_peek(p) != 123 { ferot 0; }
+  jodi rx_is_digit(rx_peek_at(p, 1)) == 1 { ferot 1; }
+  jodi rx_peek_at(p, 1) == 44 {
+    jodi rx_is_digit(rx_peek_at(p, 2)) == 1 { ferot 1; }
+  }
+  ferot 0;
+}
+
+// class-er ekta item: >=0 byte, -2 \d jatiyo merge hoyeche, -1 bhul
+kaj rx_class_item(p: songkhya, node: songkhya) -> songkhya {
+  dhoro c: songkhya = rx_next(p);
+  jodi c < 0 { ferot rx_err(p); }
+  jodi c != 92 { ferot c; }
+  dhoro e: songkhya = rx_next(p);
+  jodi e < 0 { ferot rx_err(p); }
+  jodi rx_is_class_kind(e) == 1 {
+    dhoro t: songkhya = rx_bm_class(p, node, e);
+    ferot 0 - 2;
+  }
+  jodi e == 98 { ferot 8; }
+  dhoro d: songkhya = rx_escape_char(e);
+  jodi d < 0 { ferot rx_err(p); }
+  ferot d;
+}
+// [ ... ] parse; dhukte peek '['
+kaj rx_parse_class(p: songkhya) -> songkhya {
+  dhoro bodlano negate: songkhya = 0;
+  dhoro bodlano first: songkhya = 1;
+  dhoro bodlano done: songkhya = 0;
+  dhoro open: songkhya = rx_next(p);
+  jodi rx_peek(p) == 94 {
+    dhoro t: songkhya = rx_next(p);
+    negate = 1;
+  }
+  dhoro node: songkhya = rx_node(p, 3, 0 - 1, 0 - 1, 0);
+  jodi node < 0 { ferot 0 - 1; }
+  jotokkhon done == 0 {
+    dhoro c: songkhya = rx_peek(p);
+    jodi c < 0 { ferot rx_err(p); }
+    jodi c == 93 {
+      jodi first == 0 {
+        dhoro t: songkhya = rx_next(p);
+        done = 1;
+      }
+    }
+    jodi done == 0 {
+      dhoro lo: songkhya = rx_class_item(p, node);
+      jodi lo == 0 - 1 { ferot 0 - 1; }
+      jodi lo >= 0 {
+        dhoro bodlano ranged: songkhya = 0;
+        jodi rx_peek(p) == 45 {
+          jodi rx_peek_at(p, 1) >= 0 {
+            jodi rx_peek_at(p, 1) != 93 {
+              dhoro dash: songkhya = rx_next(p);
+              dhoro hi: songkhya = rx_class_item(p, node);
+              jodi hi < 0 { ferot rx_err(p); }
+              jodi hi < lo { ferot rx_err(p); }
+              dhoro r: songkhya = rx_bm_range(p, node, lo, hi);
+              ranged = 1;
+            }
+          }
+        }
+        jodi ranged == 0 {
+          dhoro s: songkhya = rx_bm_set(p, node, lo);
+        }
+      }
+      first = 0;
+    }
+  }
+  jodi negate == 1 {
+    dhoro t: songkhya = rx_bm_negate(p, node);
+  }
+  // arg = negate flag: icase-e [^a] jeno 'A'-o na match kore
+  dhoro na: songkhya = rx_nset(p, node, 3, negate);
+  ferot node;
+}
+// \ er porer akkhor e theke node
+kaj rx_escape_node(p: songkhya, e: songkhya) -> songkhya {
+  jodi rx_is_class_kind(e) == 1 {
+    dhoro node: songkhya = rx_node(p, 3, 0 - 1, 0 - 1, 0);
+    jodi node < 0 { ferot 0 - 1; }
+    dhoro t: songkhya = rx_bm_class(p, node, e);
+    ferot node;
+  }
+  jodi e == 98 { ferot rx_node(p, 6, 0 - 1, 0 - 1, 0); }
+  jodi e == 66 { ferot rx_node(p, 7, 0 - 1, 0 - 1, 0); }
+  jodi e == 65 { ferot rx_node(p, 4, 0 - 1, 0 - 1, 0); }
+  jodi e == 122 { ferot rx_node(p, 5, 0 - 1, 0 - 1, 0); }
+  dhoro c: songkhya = rx_escape_char(e);
+  jodi c < 0 { ferot rx_err(p); }
+  ferot rx_node(p, 1, 0 - 1, 0 - 1, c);
+}
+// ( er pore (?...) ongsho; ferot 1 group, 0 khali (?i), -1 bhul
+kaj rx_group_prefix(p: songkhya) -> songkhya {
+  jodi rx_peek(p) != 63 { ferot 1; }
+  dhoro q: songkhya = rx_next(p);
+  jodi rx_peek(p) == 58 {
+    dhoro t: songkhya = rx_next(p);
+    ferot 1;
+  }
+  jodi rx_peek(p) == 105 {
+    dhoro t: songkhya = rx_next(p);
+    dhoro s: songkhya = rx_st(p, 15, 1);
+    jodi rx_peek(p) == 58 {
+      dhoro u: songkhya = rx_next(p);
+      ferot 1;
+    }
+    jodi rx_peek(p) == 41 {
+      dhoro u: songkhya = rx_next(p);
+      ferot 0;
+    }
+  }
+  ferot rx_err(p);
+}
+kaj rx_parse_atom(p: songkhya) -> songkhya {
+  dhoro c: songkhya = rx_peek(p);
+  jodi c == 40 {
+    dhoro t: songkhya = rx_next(p);
+    dhoro g: songkhya = rx_group_prefix(p);
+    jodi g < 0 { ferot 0 - 1; }
+    jodi g == 0 { ferot rx_node(p, 8, 0 - 1, 0 - 1, 0); }
+    dhoro node: songkhya = rx_parse_alt(p);
+    jodi node < 0 { ferot 0 - 1; }
+    jodi rx_peek(p) != 41 { ferot rx_err(p); }
+    dhoro u: songkhya = rx_next(p);
+    ferot node;
+  }
+  jodi c == 91 { ferot rx_parse_class(p); }
+  jodi c == 46 {
+    dhoro t: songkhya = rx_next(p);
+    ferot rx_node(p, 2, 0 - 1, 0 - 1, 0);
+  }
+  jodi c == 94 {
+    dhoro t: songkhya = rx_next(p);
+    ferot rx_node(p, 4, 0 - 1, 0 - 1, 0);
+  }
+  jodi c == 36 {
+    dhoro t: songkhya = rx_next(p);
+    ferot rx_node(p, 5, 0 - 1, 0 - 1, 0);
+  }
+  jodi c == 92 {
+    dhoro t: songkhya = rx_next(p);
+    dhoro e: songkhya = rx_next(p);
+    jodi e < 0 { ferot rx_err(p); }
+    ferot rx_escape_node(p, e);
+  }
+  jodi c == 42 { ferot rx_err(p); }
+  jodi c == 43 { ferot rx_err(p); }
+  jodi c == 63 { ferot rx_err(p); }
+  jodi rx_brace_quant(p) == 1 { ferot rx_err(p); }
+  dhoro t: songkhya = rx_next(p);
+  ferot rx_node(p, 1, 0 - 1, 0 - 1, c);
+}
+kaj rx_parse_concat(p: songkhya) -> songkhya {
+  dhoro bodlano left: songkhya = 0 - 1;
+  dhoro bodlano have: songkhya = 0;
+  dhoro bodlano done: songkhya = 0;
+  jotokkhon done == 0 {
+    dhoro c: songkhya = rx_peek(p);
+    jodi c < 0 { done = 1; }
+    jodi c == 124 { done = 1; }
+    jodi c == 41 { done = 1; }
+    jodi done == 0 {
+      dhoro bodlano atom: songkhya = rx_parse_atom(p);
+      jodi atom < 0 { ferot 0 - 1; }
+      dhoro bodlano qdone: songkhya = 0;
+      jotokkhon qdone == 0 {
+        dhoro q: songkhya = rx_peek(p);
+        dhoro bodlano ty: songkhya = 0;
+        jodi q == 42 { ty = 11; }
+        jodi q == 43 { ty = 12; }
+        jodi q == 63 { ty = 13; }
+        jodi ty == 0 { qdone = 1; }
+        jodi ty != 0 {
+          dhoro t: songkhya = rx_next(p);
+          jodi rx_peek(p) == 63 {
+            dhoro lazy: songkhya = rx_next(p);
+          }
+          atom = rx_node(p, ty, atom, 0 - 1, 0);
+          jodi atom < 0 { ferot 0 - 1; }
+        }
+      }
+      jodi have == 0 {
+        left = atom;
+        have = 1;
+      } nahole {
+        left = rx_node(p, 9, left, atom, 0);
+        jodi left < 0 { ferot 0 - 1; }
+      }
+    }
+  }
+  jodi have == 0 { ferot rx_node(p, 8, 0 - 1, 0 - 1, 0); }
+  ferot left;
+}
+kaj rx_parse_alt(p: songkhya) -> songkhya {
+  dhoro bodlano left: songkhya = rx_parse_concat(p);
+  jodi left < 0 { ferot 0 - 1; }
+  jotokkhon rx_peek(p) == 124 {
+    dhoro t: songkhya = rx_next(p);
+    dhoro right: songkhya = rx_parse_concat(p);
+    jodi right < 0 { ferot 0 - 1; }
+    left = rx_node(p, 10, left, right, 0);
+    jodi left < 0 { ferot 0 - 1; }
+  }
+  ferot left;
+}
+
+// ---- AST theke NFA (continuation: next state jana) ----
+kaj rx_emit_leaf(p: songkhya, node: songkhya, next: songkhya) -> songkhya {
+  dhoro ty: songkhya = rx_nget(p, node, 0);
+  dhoro s: songkhya = rx_new_state(p, ty, next, 0 - 1, rx_nget(p, node, 3));
+  jodi s < 0 { ferot 0 - 1; }
+  jodi ty == 3 {
+    dhoro bodlano w: songkhya = 0;
+    jotokkhon w < 8 {
+      dhoro t: songkhya = rx_sset(p, s, 4 + w, rx_nget(p, node, 4 + w));
+      w = w + 1;
+    }
+  }
+  ferot s;
+}
+kaj rx_emit(p: songkhya, node: songkhya, next: songkhya) -> songkhya {
+  dhoro ty: songkhya = rx_nget(p, node, 0);
+  dhoro left: songkhya = rx_nget(p, node, 1);
+  dhoro right: songkhya = rx_nget(p, node, 2);
+  jodi ty == 8 { ferot next; }
+  jodi ty == 9 {
+    dhoro mid: songkhya = rx_emit(p, right, next);
+    jodi mid < 0 { ferot 0 - 1; }
+    ferot rx_emit(p, left, mid);
+  }
+  jodi ty == 10 {
+    dhoro a: songkhya = rx_emit(p, left, next);
+    jodi a < 0 { ferot 0 - 1; }
+    dhoro b: songkhya = rx_emit(p, right, next);
+    jodi b < 0 { ferot 0 - 1; }
+    ferot rx_new_state(p, 20, a, b, 0);
+  }
+  jodi ty == 11 {
+    dhoro s: songkhya = rx_new_state(p, 20, 0 - 1, next, 0);
+    jodi s < 0 { ferot 0 - 1; }
+    dhoro a: songkhya = rx_emit(p, left, s);
+    jodi a < 0 { ferot 0 - 1; }
+    dhoro t: songkhya = rx_sset(p, s, 1, a);
+    ferot s;
+  }
+  jodi ty == 12 {
+    dhoro s: songkhya = rx_new_state(p, 20, 0 - 1, next, 0);
+    jodi s < 0 { ferot 0 - 1; }
+    dhoro a: songkhya = rx_emit(p, left, s);
+    jodi a < 0 { ferot 0 - 1; }
+    dhoro t: songkhya = rx_sset(p, s, 1, a);
+    ferot a;
+  }
+  jodi ty == 13 {
+    dhoro a: songkhya = rx_emit(p, left, next);
+    jodi a < 0 { ferot 0 - 1; }
+    ferot rx_new_state(p, 20, a, next, 0);
+  }
+  ferot rx_emit_leaf(p, node, next);
+}
+
+// ---- compile ----
+kaj rx_compile(pat: songkhya, patlen: songkhya) -> songkhya {
+  jodi patlen < 0 { ferot 0; }
+  jodi patlen > 8192 { ferot 0; }
+  jodi patlen > 0 {
+    jodi pat == 0 { ferot 0; }
+  }
+  dhoro max: songkhya = patlen * 3 + 16;
+  dhoro scratch: songkhya = 24 + max * 12;
+  dhoro total: songkhya = scratch + max * 5 + 16;
+  dhoro p: songkhya = boraddo(total * 8);
+  jodi p == 0 { ferot 0; }
+  dhoro ast: songkhya = boraddo(max * 96);
+  jodi ast == 0 {
+    dhoro f: songkhya = mukto(p);
+    ferot 0;
+  }
+  dhoro z1: songkhya = rx_zero(p, 0, 24);
+  dhoro z2: songkhya = rx_zero(p, scratch, max);
+  dhoro h0: songkhya = rx_st(p, 0, 827364501);
+  dhoro h3: songkhya = rx_st(p, 3, max);
+  dhoro h4: songkhya = rx_st(p, 4, pat);
+  dhoro h5: songkhya = rx_st(p, 5, patlen);
+  dhoro h8: songkhya = rx_st(p, 8, scratch);
+  dhoro h10: songkhya = rx_st(p, 10, ast);
+  dhoro h12: songkhya = rx_st(p, 12, max);
+  dhoro root: songkhya = rx_parse_alt(p);
+  dhoro bodlano bad: songkhya = 0;
+  jodi root < 0 { bad = 1; }
+  jodi rx_ld(p, 7) != 0 { bad = 1; }
+  jodi rx_ld(p, 6) != patlen { bad = 1; }
+  dhoro bodlano start: songkhya = 0 - 1;
+  jodi bad == 0 {
+    dhoro m: songkhya = rx_new_state(p, 22, 0 - 1, 0 - 1, 0);
+    jodi m < 0 { bad = 1; }
+    jodi bad == 0 {
+      start = rx_emit(p, root, m);
+      jodi start < 0 { bad = 1; }
+    }
+  }
+  dhoro fa: songkhya = mukto(ast);
+  jodi bad == 1 {
+    dhoro fp: songkhya = mukto(p);
+    ferot 0;
+  }
+  dhoro h2: songkhya = rx_st(p, 2, start);
+  dhoro h9: songkhya = rx_st(p, 9, 0);
+  ferot p;
+}
+
+// ---- search: Pike VM ----
+kaj rx_at_bol(p: songkhya, pos: songkhya) -> songkhya {
+  jodi pos == 0 { ferot 1; }
+  jodi rx_byte(rx_ld(p, 13), pos - 1) == 10 { ferot 1; }
+  ferot 0;
+}
+kaj rx_at_eol(p: songkhya, pos: songkhya) -> songkhya {
+  dhoro len: songkhya = rx_ld(p, 14);
+  jodi pos >= len { ferot 1; }
+  dhoro c: songkhya = rx_byte(rx_ld(p, 13), pos);
+  jodi c == 10 { ferot 1; }
+  jodi c == 13 {
+    jodi pos + 1 >= len { ferot 1; }
+    jodi rx_byte(rx_ld(p, 13), pos + 1) == 10 { ferot 1; }
+  }
+  ferot 0;
+}
+kaj rx_at_wb(p: songkhya, pos: songkhya) -> songkhya {
+  dhoro bodlano lw: songkhya = 0;
+  dhoro bodlano rw: songkhya = 0;
+  jodi pos > 0 {
+    lw = rx_is_word(rx_byte(rx_ld(p, 13), pos - 1));
+  }
+  jodi pos < rx_ld(p, 14) {
+    rw = rx_is_word(rx_byte(rx_ld(p, 13), pos));
+  }
+  jodi lw != rw { ferot 1; }
+  ferot 0;
+}
+kaj rx_next_gen(p: songkhya) -> songkhya {
+  dhoro bodlano g: songkhya = rx_ld(p, 9) + 1;
+  jodi g > 1000000000 {
+    dhoro z: songkhya = rx_zero(p, rx_ld(p, 8), rx_ld(p, 3));
+    g = 1;
+  }
+  dhoro t: songkhya = rx_st(p, 9, g);
+  ferot g;
+}
+// epsilon closure: state list-e jog, notun count ferot.
+// visited generation mark diye loop atkay; stack scratch-e.
+kaj rx_add(p: songkhya, list_off: songkhya, count: songkhya, state: songkhya, pos: songkhya, gen: songkhya) -> songkhya {
+  dhoro scratch: songkhya = rx_ld(p, 8);
+  dhoro stack_off: songkhya = scratch + rx_ld(p, 3) * 3;
+  dhoro bodlano sp: songkhya = 0;
+  dhoro bodlano n: songkhya = count;
+  dhoro push0: songkhya = rx_st(p, stack_off, state);
+  sp = 1;
+  jotokkhon sp > 0 {
+    sp = sp - 1;
+    dhoro s: songkhya = rx_ld(p, stack_off + sp);
+    jodi s >= 0 {
+      jodi rx_ld(p, scratch + s) != gen {
+        dhoro mark: songkhya = rx_st(p, scratch + s, gen);
+        dhoro op: songkhya = rx_sget(p, s, 0);
+        dhoro bodlano follow: songkhya = 0 - 1;
+        dhoro bodlano follow2: songkhya = 0 - 1;
+        jodi op == 20 {
+          follow = rx_sget(p, s, 1);
+          follow2 = rx_sget(p, s, 2);
+        }
+        jodi op == 21 { follow = rx_sget(p, s, 1); }
+        jodi op == 4 {
+          jodi rx_at_bol(p, pos) == 1 { follow = rx_sget(p, s, 1); }
+        }
+        jodi op == 5 {
+          jodi rx_at_eol(p, pos) == 1 { follow = rx_sget(p, s, 1); }
+        }
+        jodi op == 6 {
+          jodi rx_at_wb(p, pos) == 1 { follow = rx_sget(p, s, 1); }
+        }
+        jodi op == 7 {
+          jodi rx_at_wb(p, pos) == 0 { follow = rx_sget(p, s, 1); }
+        }
+        jodi op == 20 {
+          dhoro q1: songkhya = rx_st(p, stack_off + sp, follow);
+          sp = sp + 1;
+          dhoro q2: songkhya = rx_st(p, stack_off + sp, follow2);
+          sp = sp + 1;
+        } nahole jodi op == 21 {
+          dhoro q1: songkhya = rx_st(p, stack_off + sp, follow);
+          sp = sp + 1;
+        } nahole jodi op >= 4 {
+          jodi op <= 7 {
+            jodi follow >= 0 {
+              dhoro q1: songkhya = rx_st(p, stack_off + sp, follow);
+              sp = sp + 1;
+            }
+          }
+        }
+        jodi op <= 3 {
+          dhoro put: songkhya = rx_st(p, list_off + n, s);
+          n = n + 1;
+        }
+        jodi op == 22 {
+          dhoro put: songkhya = rx_st(p, list_off + n, s);
+          n = n + 1;
+        }
+      }
+    }
+  }
+  ferot n;
+}
+kaj rx_bm_test(p: songkhya, s: songkhya, c: songkhya) -> songkhya {
+  dhoro w: songkhya = rx_sget(p, s, 4 + c / 32);
+  jodi (w & (1 << (c % 32))) != 0 { ferot 1; }
+  ferot 0;
+}
+kaj rx_state_matches(p: songkhya, s: songkhya, c: songkhya) -> songkhya {
+  dhoro op: songkhya = rx_sget(p, s, 0);
+  jodi op == 1 {
+    dhoro arg: songkhya = rx_sget(p, s, 3);
+    jodi arg == c { ferot 1; }
+    jodi rx_ld(p, 16) == 1 {
+      jodi rx_fold(arg) == rx_fold(c) { ferot 1; }
+    }
+    ferot 0;
+  }
+  jodi op == 2 {
+    jodi c == 10 { ferot 0; }
+    ferot 1;
+  }
+  jodi op == 3 {
+    jodi rx_ld(p, 16) == 0 { ferot rx_bm_test(p, s, c); }
+    jodi rx_sget(p, s, 3) == 1 {
+      // negated class: duita case-i bitmap-e thakte hobe
+      jodi rx_bm_test(p, s, c) == 0 { ferot 0; }
+      ferot rx_bm_test(p, s, rx_swap_case(c));
+    }
+    jodi rx_bm_test(p, s, c) == 1 { ferot 1; }
+    ferot rx_bm_test(p, s, rx_swap_case(c));
+  }
+  ferot 0;
+}
+kaj rx_list_has_match(p: songkhya, list_off: songkhya, n: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < n {
+    dhoro s: songkhya = rx_ld(p, list_off + i);
+    jodi rx_sget(p, s, 0) == 22 { ferot 1; }
+    i = i + 1;
+  }
+  ferot 0;
+}
+kaj rx_search(prog: songkhya, text: songkhya, textlen: songkhya, icase: songkhya) -> songkhya {
+  jodi prog == 0 { ferot 0; }
+  jodi rx_ld(prog, 0) != 827364501 { ferot 0; }
+  jodi textlen < 0 { ferot 0; }
+  jodi textlen > 0 {
+    jodi text == 0 { ferot 0; }
+  }
+  dhoro max: songkhya = rx_ld(prog, 3);
+  dhoro scratch: songkhya = rx_ld(prog, 8);
+  dhoro bodlano clist_off: songkhya = scratch + max;
+  dhoro bodlano nlist_off: songkhya = scratch + max * 2;
+  dhoro bodlano clist_n: songkhya = 0;
+  dhoro bodlano nlist_n: songkhya = 0;
+  dhoro bodlano eff: songkhya = rx_ld(prog, 15);
+  jodi icase != 0 { eff = 1; }
+  dhoro c13: songkhya = rx_st(prog, 13, text);
+  dhoro c14: songkhya = rx_st(prog, 14, textlen);
+  dhoro c16: songkhya = rx_st(prog, 16, eff);
+  dhoro bodlano clist_gen: songkhya = rx_next_gen(prog);
+  dhoro bodlano nlist_gen: songkhya = 0;
+  dhoro bodlano pos: songkhya = 0;
+  jotokkhon pos <= textlen {
+    clist_n = rx_add(prog, clist_off, clist_n, rx_ld(prog, 2), pos, clist_gen);
+    jodi rx_list_has_match(prog, clist_off, clist_n) == 1 { ferot 1; }
+    jodi pos == textlen { ferot 0; }
+    dhoro c: songkhya = rx_byte(text, pos);
+    nlist_n = 0;
+    nlist_gen = rx_next_gen(prog);
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < clist_n {
+      dhoro s: songkhya = rx_ld(prog, clist_off + i);
+      jodi rx_state_matches(prog, s, c) == 1 {
+        nlist_n = rx_add(prog, nlist_off, nlist_n, rx_sget(prog, s, 1), pos + 1, nlist_gen);
+      }
+      i = i + 1;
+    }
+    dhoro tmp_off: songkhya = clist_off;
+    clist_off = nlist_off;
+    nlist_off = tmp_off;
+    clist_n = nlist_n;
+    clist_gen = nlist_gen;
+    pos = pos + 1;
+  }
+  ferot 0;
+}

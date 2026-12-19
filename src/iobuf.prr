@@ -1,0 +1,114 @@
+// iobuf.prr -- output helpers via raw systemcall write (Linux write = 1).
+// Ferot (return): mot lekha bait (total bytes written), ba prothom
+// bhul hole rinattok errno (negative errno if the first write fails).
+// Aangshik lekha (partial writes) loop kore shesh kora hoy; EINTR (-4)
+// hole abar cheshta kora hoy.
+
+byabohar std;
+
+// Shadharon sahajjokari: fd te ptr theke len bait lekho.
+kaj out_write_fd(fd: songkhya, ptr: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano done: songkhya = 0;
+    jodi len < 1 {
+        ferot 0;
+    }
+    jodi ptr == 0 {
+        ferot 0 - 14;
+    }
+    jotokkhon done < len {
+        dhoro bodlano n: songkhya = 0;
+        onirapod {
+            n = systemcall(1, fd, ptr + done, len - done);
+        }
+        jodi 0 < n {
+            done = done + n;
+        } nahole {
+            jodi n == 0 - 4 {
+                // EINTR: badha esheche, abar cheshta koro.
+                done = done + 0;
+            } nahole {
+                jodi 0 < done {
+                    ferot done;
+                }
+                ferot n;
+            }
+        }
+    }
+    ferot done;
+}
+
+// stdout (fd 1) e lekho.
+kaj out_write(ptr: songkhya, len: songkhya) -> songkhya {
+    ferot out_write_fd(1, ptr, len);
+}
+
+// stderr (fd 2) e lekho.
+kaj err_write(ptr: songkhya, len: songkhya) -> songkhya {
+    ferot out_write_fd(2, ptr, len);
+}
+
+// Ekta okkhor (low byte) stdout e lekho.
+kaj out_ch(c: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = boraddo(8);
+    jodi buf == 0 {
+        ferot 0 - 12;
+    }
+    onirapod {
+        lekho8(buf, 0, c);
+    }
+    dhoro bodlano n: songkhya = out_write(buf, 1);
+    mukto(buf);
+    ferot n;
+}
+
+// songkhya ke dashamik (decimal) akare stdout e lekho.
+// Rinattok man thekeo onko ber kora hoy, tai sobcheye chhoto
+// man (i64 min) ultano charai thik thake.
+kaj out_i64(x: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = boraddo(32);
+    jodi buf == 0 {
+        ferot 0 - 12;
+    }
+    dhoro bodlano pos: songkhya = 32;
+    dhoro bodlano val: songkhya = x;
+    jodi val == 0 {
+        pos = 31;
+        onirapod {
+            lekho8(buf, pos, 48);
+        }
+    }
+    dhoro bodlano cholbe: bul = sotto;
+    jotokkhon cholbe {
+        jodi val == 0 {
+            cholbe = mittha;
+        } nahole {
+            dhoro bodlano rem: songkhya = val % 10;
+            jodi rem < 0 {
+                rem = 0 - rem;
+            }
+            pos = pos - 1;
+            onirapod {
+                lekho8(buf, pos, 48 + rem);
+            }
+            val = val / 10;
+        }
+    }
+    jodi x < 0 {
+        pos = pos - 1;
+        onirapod {
+            lekho8(buf, pos, 45);
+        }
+    }
+    dhoro bodlano n: songkhya = out_write(buf + pos, 32 - pos);
+    mukto(buf);
+    ferot n;
+}
+
+// lekha (string slice) stdout e lekho, notun line chara.
+kaj out_str(s: &lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    ferot out_write(ptr, s.doirgho());
+}

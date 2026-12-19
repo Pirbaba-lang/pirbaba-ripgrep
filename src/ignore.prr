@@ -1,0 +1,391 @@
+// ignore.prr -- gitignore-subset match API (standalone, no glob_match call).
+//
+// ignore_match(pat, patlen, path, pathlen, isdir) -> 1 if ignored, else 0.
+// pat/path are byte-buffer addresses (songkhya) with explicit lengths;
+// they need not be NUL-terminated. isdir != 0 means path is a directory.
+//
+// Rules implemented:
+//   - trailing '/' in the pattern: directory-only match
+//   - pattern with no '/' (other than a trailing one): matches a path
+//     segment (basename) at any depth
+//   - leading '/' anchors to the root; a '/' in the middle also anchors
+//     (standard gitignore behaviour)
+//   - '*' and '?' match within one segment only, never across '/'
+//   - a whole '**' segment crosses segments: '**/foo', 'foo/**',
+//     'a/**/b' (zero or more directories); '**' inside a segment is
+//     just two ordinary '*'s
+//   - matching a parent directory ignores everything under it, so a
+//     pattern may match a proper prefix of the path
+//   - blank patterns and '#' comments never match ('\#' is a literal '#',
+//     '\x' in general escapes x); trailing CR/LF/spaces are stripped
+// Negation ('!foo') and character classes ('[a-z]') are out of subset:
+// the caller handles '!' ordering across patterns.
+
+byabohar std;
+
+// Ekta bait poro (read one byte from a raw buffer).
+kaj ign_byte(ptr: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(ptr, idx);
+    }
+    ferot v;
+}
+
+// Prothom segment-er doirgho: bytes up to the first '/' or the end.
+kaj ign_seg_len(ptr: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        jodi ign_byte(ptr, i) == 47 {
+            ferot i;
+        }
+        i = i + 1;
+    }
+    ferot len;
+}
+
+kaj ign_has_slash(ptr: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        jodi ign_byte(ptr, i) == 47 {
+            ferot 1;
+        }
+        i = i + 1;
+    }
+    ferot 0;
+}
+
+// Ek segment match: '*' (any run) ar '?' (one byte), '/' par hoy na.
+// Iterative with star backtracking, so no recursion blow-up on '*a*a*a*'.
+kaj ign_seg_match(pat: songkhya, plen: songkhya, txt: songkhya, tlen: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano t: songkhya = 0;
+    dhoro bodlano star_p: songkhya = 0 - 1;
+    dhoro bodlano star_t: songkhya = 0;
+    dhoro bodlano handled: songkhya = 0;
+    dhoro bodlano pc: songkhya = 0;
+    dhoro bodlano tc: songkhya = 0;
+    jotokkhon t < tlen {
+        handled = 0;
+        tc = ign_byte(txt, t);
+        jodi p < plen {
+            pc = ign_byte(pat, p);
+            // '\x' escape: porer bait-ta literally match kore.
+            jodi pc == 92 {
+                jodi p + 1 < plen {
+                    jodi ign_byte(pat, p + 1) == tc {
+                        jodi tc != 47 {
+                            p = p + 2;
+                            t = t + 1;
+                            handled = 1;
+                        }
+                    }
+                }
+            }
+            jodi handled == 0 {
+                jodi pc == 63 {
+                    jodi tc != 47 {
+                        p = p + 1;
+                        t = t + 1;
+                        handled = 1;
+                    }
+                }
+            }
+            jodi handled == 0 {
+                jodi pc == 42 {
+                    star_p = p;
+                    star_t = t;
+                    p = p + 1;
+                    handled = 1;
+                }
+            }
+            jodi handled == 0 {
+                jodi pc == tc {
+                    jodi tc != 47 {
+                        p = p + 1;
+                        t = t + 1;
+                        handled = 1;
+                    }
+                }
+            }
+        }
+        jodi handled == 0 {
+            jodi star_p == 0 - 1 {
+                ferot 0;
+            }
+            // Star '/' khete parbe na (star must not swallow a slash).
+            jodi ign_byte(txt, star_t) == 47 {
+                ferot 0;
+            }
+            p = star_p + 1;
+            star_t = star_t + 1;
+            t = star_t;
+        }
+    }
+    // Baki pattern shudhu '*' holei match (only trailing stars may remain).
+    jotokkhon p < plen {
+        jodi ign_byte(pat, p) == 42 {
+            p = p + 1;
+        } nahole {
+            ferot 0;
+        }
+    }
+    ferot 1;
+}
+
+// Anchored match: pattern segments match a prefix of the path segments.
+// A proper-prefix match means a parent directory matched, which ignores
+// everything under it (dir-only is then satisfied by construction).
+kaj ign_match_here(pat: songkhya, plen: songkhya, path: songkhya, tlen: songkhya, dironly: songkhya, isdir: songkhya) -> songkhya {
+    dhoro bodlano pseg: songkhya = 0;
+    dhoro bodlano tseg: songkhya = 0;
+    dhoro bodlano isds: songkhya = 0;
+    dhoro bodlano off: songkhya = 0;
+    dhoro bodlano seg: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi plen == 0 {
+        jodi tlen == 0 {
+            jodi dironly == 1 {
+                ferot isdir;
+            }
+            ferot 1;
+        }
+        ferot 1;
+    }
+    jodi tlen == 0 {
+        ferot 0;
+    }
+    // Khali segment ('//') skip koro.
+    jodi ign_byte(pat, 0) == 47 {
+        ferot ign_match_here(pat + 1, plen - 1, path, tlen, dironly, isdir);
+    }
+    jodi ign_byte(path, 0) == 47 {
+        ferot ign_match_here(pat, plen, path + 1, tlen - 1, dironly, isdir);
+    }
+    pseg = ign_seg_len(pat, plen);
+    tseg = ign_seg_len(path, tlen);
+    jodi pseg == 2 {
+        jodi ign_byte(pat, 0) == 42 {
+            jodi ign_byte(pat, 1) == 42 {
+                isds = 1;
+            }
+        }
+    }
+    jodi isds == 1 {
+        jodi pseg == plen {
+            // Shesh '**': baki path-er ontoto ek segment lagbe, tai
+            // 'abc/**' shudhu 'abc'-ke match kore na, bhitorer sob kore.
+            jodi dironly == 0 {
+                ferot 1;
+            }
+            jodi isdir == 1 {
+                ferot 1;
+            }
+            jodi ign_has_slash(path, tlen) == 1 {
+                ferot 1;
+            }
+            ferot 0;
+        }
+        // Majher '**/rest': rest-ke prottek suffix-e try koro
+        // (** zero ba beshi segment khete pare).
+        off = 0;
+        jotokkhon off < tlen {
+            r = ign_match_here(pat + pseg + 1, plen - pseg - 1, path + off, tlen - off, dironly, isdir);
+            jodi r == 1 {
+                ferot 1;
+            }
+            seg = ign_seg_len(path + off, tlen - off);
+            jodi off + seg == tlen {
+                ferot 0;
+            }
+            off = off + seg + 1;
+        }
+        ferot 0;
+    }
+    jodi ign_seg_match(pat, pseg, path, tseg) == 0 {
+        ferot 0;
+    }
+    jodi pseg == plen {
+        jodi tseg == tlen {
+            jodi dironly == 1 {
+                ferot isdir;
+            }
+            ferot 1;
+        }
+        // Parent directory match: nicher sob ignore.
+        ferot 1;
+    }
+    jodi tseg == tlen {
+        ferot 0;
+    }
+    ferot ign_match_here(pat + pseg + 1, plen - pseg - 1, path + tseg + 1, tlen - tseg - 1, dironly, isdir);
+}
+
+// Unanchored match: ek-segment pattern path-er jekono segment-e match
+// korte pare (basename at any depth; parent-dir match-o cholbe).
+kaj ign_match_any(pat: songkhya, plen: songkhya, path: songkhya, tlen: songkhya, dironly: songkhya, isdir: songkhya) -> songkhya {
+    dhoro bodlano off: songkhya = 0;
+    dhoro bodlano seg: songkhya = 0;
+    jotokkhon off < tlen {
+        seg = ign_seg_len(path + off, tlen - off);
+        jodi ign_seg_match(pat, plen, path + off, seg) == 1 {
+            jodi off + seg == tlen {
+                jodi dironly == 1 {
+                    ferot isdir;
+                }
+                ferot 1;
+            }
+            ferot 1;
+        }
+        jodi off + seg == tlen {
+            ferot 0;
+        }
+        off = off + seg + 1;
+    }
+    ferot 0;
+}
+
+// Mul API (main entry point).
+kaj ignore_match(pat: songkhya, patlen: songkhya, path: songkhya, pathlen: songkhya, isdir: songkhya) -> songkhya {
+    dhoro bodlano pp: songkhya = pat;
+    dhoro bodlano pl: songkhya = patlen;
+    dhoro bodlano tp: songkhya = path;
+    dhoro bodlano tl: songkhya = pathlen;
+    dhoro bodlano dironly: songkhya = 0;
+    dhoro bodlano anchored: songkhya = 0;
+    dhoro bodlano effdir: songkhya = 0;
+    dhoro bodlano go: songkhya = 1;
+    dhoro bodlano b: songkhya = 0;
+    jodi isdir != 0 {
+        effdir = 1;
+    }
+    jodi pl == 0 {
+        ferot 0;
+    }
+    jodi tl == 0 {
+        ferot 0;
+    }
+    // Line-ending (CR/LF) bad dao, caller raw .gitignore line dileo cholbe.
+    jotokkhon go == 1 {
+        go = 0;
+        jodi pl > 0 {
+            b = ign_byte(pp, pl - 1);
+            jodi b == 10 {
+                pl = pl - 1;
+                go = 1;
+            }
+            jodi b == 13 {
+                pl = pl - 1;
+                go = 1;
+            }
+        }
+    }
+    // Shesher space bad dao, kintu '\ ' (escaped space) na.
+    go = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi pl > 0 {
+            jodi ign_byte(pp, pl - 1) == 32 {
+                jodi pl == 1 {
+                    pl = 0;
+                    go = 1;
+                }
+                jodi pl > 1 {
+                    jodi ign_byte(pp, pl - 2) != 92 {
+                        pl = pl - 1;
+                        go = 1;
+                    }
+                }
+            }
+        }
+    }
+    // Shesher '/': dir-only.
+    go = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi pl > 0 {
+            jodi ign_byte(pp, pl - 1) == 47 {
+                dironly = 1;
+                pl = pl - 1;
+                go = 1;
+            }
+        }
+    }
+    jodi pl == 0 {
+        ferot 0;
+    }
+    // '#' comment kokhono match kore na.
+    jodi ign_byte(pp, 0) == 35 {
+        ferot 0;
+    }
+    // Shurur '/' ba './': root-e anchored.
+    go = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi pl > 0 {
+            jodi ign_byte(pp, 0) == 47 {
+                anchored = 1;
+                pp = pp + 1;
+                pl = pl - 1;
+                go = 1;
+            }
+        }
+        jodi pl > 1 {
+            jodi ign_byte(pp, 0) == 46 {
+                jodi ign_byte(pp, 1) == 47 {
+                    anchored = 1;
+                    pp = pp + 2;
+                    pl = pl - 2;
+                    go = 1;
+                }
+            }
+        }
+    }
+    jodi pl == 0 {
+        ferot 0;
+    }
+    // Majhe '/' thakleo anchored (gitignore niyom).
+    jodi ign_has_slash(pp, pl) == 1 {
+        anchored = 1;
+    }
+    // Path normalize: shesher '/' mane directory.
+    go = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi tl > 0 {
+            jodi ign_byte(tp, tl - 1) == 47 {
+                effdir = 1;
+                tl = tl - 1;
+                go = 1;
+            }
+        }
+    }
+    // Path-er shurur '/' ar './' bad dao.
+    go = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi tl > 0 {
+            jodi ign_byte(tp, 0) == 47 {
+                tp = tp + 1;
+                tl = tl - 1;
+                go = 1;
+            }
+        }
+        jodi tl > 1 {
+            jodi ign_byte(tp, 0) == 46 {
+                jodi ign_byte(tp, 1) == 47 {
+                    tp = tp + 2;
+                    tl = tl - 2;
+                    go = 1;
+                }
+            }
+        }
+    }
+    jodi tl == 0 {
+        ferot 0;
+    }
+    jodi anchored == 1 {
+        ferot ign_match_here(pp, pl, tp, tl, dironly, effdir);
+    }
+    ferot ign_match_any(pp, pl, tp, tl, dironly, effdir);
+}

@@ -1,0 +1,341 @@
+byabohar std;
+
+// st_rpn_calc.prr -- chhoto RPN (Reverse Polish Notation) calculator
+// selftest, Banglish. Lekha theke token pore: songkhya stack e othe,
+// operator (+ - * / %) upor er duto man niye fol abar stack e rakhe.
+// Jemon "3 4 +" = 7, "3 4 * 5 +" = 17.
+// '-' er pore onko thakle seta rinattok songkhya, nahole biyog operator.
+// Bhul hole (stack kom, shunno diye vag, ajana chinho, seshe ekta
+// beshi man) eval 0 ferot dey.
+// State buffer layout (boraddo diye neya, songkhya address):
+//   offset 0          : top = kotogulo item ache (songkhya)
+//   offset 8 + i * 8  : i-tomo slot er man (songkhya)
+// Capacity 16, tai buffer = 8 + 16 * 8 = 136 bait.
+
+kaj st17_cap() -> songkhya {
+    ferot 16;
+}
+
+kaj st17_init(base: songkhya) -> songkhya {
+    onirapod {
+        lekho64(base, 0, 0);
+    }
+    ferot 1;
+}
+
+kaj st17_size(base: songkhya) -> songkhya {
+    dhoro bodlano top: songkhya = 0;
+    onirapod {
+        top = poro64(base, 0);
+    }
+    ferot top;
+}
+
+kaj st17_push(base: songkhya, man: songkhya) -> songkhya {
+    dhoro bodlano top: songkhya = st17_size(base);
+    jodi top >= st17_cap() {
+        ferot 0;
+    }
+    onirapod {
+        lekho64(base, 8 + top * 8, man);
+        lekho64(base, 0, top + 1);
+    }
+    ferot 1;
+}
+
+kaj st17_pop(base: songkhya) -> songkhya {
+    dhoro bodlano top: songkhya = st17_size(base);
+    dhoro bodlano man: songkhya = 0;
+    jodi top == 0 {
+        ferot 0;
+    }
+    onirapod {
+        man = poro64(base, 8 + (top - 1) * 8);
+        lekho64(base, 0, top - 1);
+    }
+    ferot man;
+}
+
+kaj st17_peek(base: songkhya) -> songkhya {
+    dhoro bodlano top: songkhya = st17_size(base);
+    dhoro bodlano man: songkhya = 0;
+    jodi top == 0 {
+        ferot 0;
+    }
+    onirapod {
+        man = poro64(base, 8 + (top - 1) * 8);
+    }
+    ferot man;
+}
+
+// Operator er ASCII code: '+' 43, '-' 45, '*' 42, '/' 47, '%' 37.
+kaj st17_op_ki(c: songkhya) -> songkhya {
+    jodi c == 43 {
+        ferot 1;
+    }
+    jodi c == 45 {
+        ferot 1;
+    }
+    jodi c == 42 {
+        ferot 1;
+    }
+    jodi c == 47 {
+        ferot 1;
+    }
+    jodi c == 37 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+kaj st17_onko_ki(c: songkhya) -> songkhya {
+    jodi c >= 48 {
+        jodi c <= 57 {
+            ferot 1;
+        }
+    }
+    ferot 0;
+}
+
+kaj st17_faka_ki(c: songkhya) -> songkhya {
+    jodi c == 32 {
+        ferot 1;
+    }
+    jodi c == 9 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// a op b hisab kore. Dak-kari age nishchit kore vag er khetre b != 0.
+kaj st17_apply(op: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    jodi op == 43 {
+        ferot a + b;
+    }
+    jodi op == 45 {
+        ferot a - b;
+    }
+    jodi op == 42 {
+        ferot a * b;
+    }
+    jodi op == 47 {
+        ferot a / b;
+    }
+    ferot a % b;
+}
+
+// Upor er duto man niye operator chalao, fol push koro.
+// Stack e duto na thakle ba shunno diye vag hole 0, stack bodlay na.
+kaj st17_exec(base: songkhya, op: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    dhoro bodlano a: songkhya = 0;
+    jodi st17_size(base) < 2 {
+        ferot 0;
+    }
+    b = st17_peek(base);
+    jodi op == 47 {
+        jodi b == 0 {
+            ferot 0;
+        }
+    }
+    jodi op == 37 {
+        jodi b == 0 {
+            ferot 0;
+        }
+    }
+    b = st17_pop(base);
+    a = st17_pop(base);
+    ferot st17_push(base, st17_apply(op, a, b));
+}
+
+// Puro RPN lekha hisab koro. Thik hole 1 (stack e thik ekta fol),
+// bhul hole 0.
+kaj st17_eval(base: songkhya, s: &lekha) -> songkhya {
+    dhoro bodlano t: nijlekha = nijlekha_notun();
+    lekha_jog(&bodlano t, s);
+    dhoro bodlano n: songkhya = nijlekha_doirgho(&t);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano man: songkhya = 0;
+    dhoro bodlano chinho: songkhya = 1;
+    dhoro bodlano cholbe: songkhya = 1;
+    dhoro bodlano rin: songkhya = 0;
+    st17_init(base);
+    jotokkhon i < n {
+        c = nijlekha_bait(&t, i);
+        jodi st17_faka_ki(c) == 1 {
+            i = i + 1;
+        } nahole {
+            jodi st17_onko_ki(c) == 1 {
+                man = 0;
+                chinho = 1;
+                cholbe = 1;
+                jotokkhon cholbe == 1 {
+                    jodi i >= n {
+                        cholbe = 0;
+                    } nahole {
+                        c = nijlekha_bait(&t, i);
+                        jodi st17_onko_ki(c) == 1 {
+                            man = man * 10 + (c - 48);
+                            i = i + 1;
+                        } nahole {
+                            cholbe = 0;
+                        }
+                    }
+                }
+                jodi st17_push(base, chinho * man) == 0 {
+                    ferot 0;
+                }
+            } nahole {
+                rin = 0;
+                jodi c == 45 {
+                    jodi i + 1 < n {
+                        rin = st17_onko_ki(nijlekha_bait(&t, i + 1));
+                    }
+                }
+                jodi rin == 1 {
+                    i = i + 1;
+                    man = 0;
+                    chinho = 0 - 1;
+                    cholbe = 1;
+                    jotokkhon cholbe == 1 {
+                        jodi i >= n {
+                            cholbe = 0;
+                        } nahole {
+                            c = nijlekha_bait(&t, i);
+                            jodi st17_onko_ki(c) == 1 {
+                                man = man * 10 + (c - 48);
+                                i = i + 1;
+                            } nahole {
+                                cholbe = 0;
+                            }
+                        }
+                    }
+                    jodi st17_push(base, chinho * man) == 0 {
+                        ferot 0;
+                    }
+                } nahole {
+                    jodi st17_op_ki(c) == 1 {
+                        jodi st17_exec(base, c) == 0 {
+                            ferot 0;
+                        }
+                        i = i + 1;
+                    } nahole {
+                        ferot 0;
+                    }
+                }
+            }
+        }
+    }
+    jodi st17_size(base) == 1 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+kaj st17_jachai(base: songkhya, s: &lekha, asha: songkhya) -> songkhya {
+    jodi st17_eval(base, s) == 0 {
+        ferot 0;
+    }
+    jodi st17_peek(base) == asha {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+kaj st17_bhul_jachai(base: songkhya, s: &lekha) -> songkhya {
+    jodi st17_eval(base, s) == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+kaj st_rpn_calc() -> songkhya {
+    dhoro bodlano base: songkhya = boraddo(136);
+    dhoro bodlano bhul_gona: songkhya = 0;
+
+    // Check 1: jog -- "3 4 +" = 7, boro songkhya o chole.
+    jodi st17_jachai(base, "3 4 +", 7) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_jachai(base, "100 250 +", 350) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 2: biyog er krom -- a b - mane a - b, ulta noy.
+    jodi st17_jachai(base, "10 3 -", 7) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_jachai(base, "3 10 -", 0 - 7) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 3: gun ar mishro hisab -- RPN e bondhoni lage na.
+    jodi st17_jachai(base, "3 4 * 5 +", 17) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_jachai(base, "2 3 4 * +", 14) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 4: vag (purno ongsho) ar vagsesh.
+    jodi st17_jachai(base, "20 4 /", 5) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_jachai(base, "17 5 /", 3) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_jachai(base, "17 5 %", 2) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 5: rinattok songkhya ar beshi faka jayga.
+    jodi st17_jachai(base, "-5 3 +", 0 - 2) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_jachai(base, "5 -3 *", 0 - 15) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_jachai(base, "  6   7  *  ", 42) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 6: lomba hisab -- 5 + ((1 + 2) * 4) - 3 = 14.
+    jodi st17_jachai(base, "5 1 2 + 4 * + 3 -", 14) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_jachai(base, "10 2 3 * + 4 -", 12) == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    // Check 7: bhul lekha dhora pore -- kom man, shunno diye vag,
+    // seshe beshi man, khali lekha, ajana chinho.
+    jodi st17_bhul_jachai(base, "3 +") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_bhul_jachai(base, "+") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_bhul_jachai(base, "4 0 /") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_bhul_jachai(base, "4 0 %") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_bhul_jachai(base, "3 4") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_bhul_jachai(base, "") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+    jodi st17_bhul_jachai(base, "3 4 &") == 0 {
+        bhul_gona = bhul_gona + 1;
+    }
+
+    mukto(base);
+
+    jodi bhul_gona == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,313 @@
+byabohar std;
+
+// st_class_bitmap.prr -- character class bitmap selftest, Banglish.
+// Ripgrep-er [a-z], \d, \w, \s class match korar jonno 256-bait bitmap:
+//   offset b (0..255) : bait b class-e ache kina (1 = ache, 0 = nai)
+// Buffer boraddo(256) diye neya, address songkhya hishebe pass kora hoy
+// (mutable global nai). Shob helper-er prefix st12_; entry st_class_bitmap.
+
+kaj st12_size() -> songkhya {
+    ferot 256;
+}
+
+kaj st12_valid(b: songkhya) -> songkhya {
+    jodi b < 0 {
+        ferot 0;
+    }
+    jodi b > 255 {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Sob bit 0 kore khali class banay.
+kaj st12_init(base: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < st12_size() {
+        onirapod {
+            lekho8(base, i, 0);
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+kaj st12_clear(base: songkhya) -> songkhya {
+    ferot st12_init(base);
+}
+
+// Ekta bait class-e jog kore. Simar baire hole 0, thik hole 1.
+kaj st12_set(base: songkhya, b: songkhya) -> songkhya {
+    jodi st12_valid(b) == 0 {
+        ferot 0;
+    }
+    onirapod {
+        lekho8(base, b, 1);
+    }
+    ferot 1;
+}
+
+// Ekta bait class theke bad dey. Simar baire hole 0, thik hole 1.
+kaj st12_unset(base: songkhya, b: songkhya) -> songkhya {
+    jodi st12_valid(b) == 0 {
+        ferot 0;
+    }
+    onirapod {
+        lekho8(base, b, 0);
+    }
+    ferot 1;
+}
+
+// Bait class-e thakle 1, na thakle 0, simar baire hole -1.
+kaj st12_get(base: songkhya, b: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    jodi st12_valid(b) == 0 {
+        ferot 0 - 1;
+    }
+    onirapod {
+        man = poro8(base, b);
+    }
+    ferot man;
+}
+
+// lo..hi (du-tai shoho) range jog kore; pranto 0..255-e clamp hoy.
+// Ulto range (lo > hi) hole kichui bodlay na, 0 ferot dey.
+kaj st12_add_range(base: songkhya, lo: songkhya, hi: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = lo;
+    dhoro bodlano shesh: songkhya = hi;
+    jodi lo > hi {
+        ferot 0;
+    }
+    jodi i < 0 {
+        i = 0;
+    }
+    jodi shesh > 255 {
+        shesh = 255;
+    }
+    jotokkhon i <= shesh {
+        st12_set(base, i);
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Class-e kotogulo bait ache.
+kaj st12_count(base: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon i < st12_size() {
+        gona = gona + st12_get(base, i);
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+kaj st12_is_empty(base: songkhya) -> songkhya {
+    jodi st12_count(base) == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Sob bit ulta kore: [^...] negated class-er jonno.
+kaj st12_negate(base: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < st12_size() {
+        jodi st12_get(base, i) == 1 {
+            st12_unset(base, i);
+        } nahole {
+            st12_set(base, i);
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// dst = dst union src (class jog: [a-c] + [c-e] = [a-e]).
+kaj st12_union_into(dst: songkhya, src: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < st12_size() {
+        jodi st12_get(src, i) == 1 {
+            st12_set(dst, i);
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// dst = dst intersect src (shudhu du-tatei ache emon bait thake).
+kaj st12_intersect_into(dst: songkhya, src: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < st12_size() {
+        jodi st12_get(src, i) == 0 {
+            st12_unset(dst, i);
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Duita class hubohu ek kina: ek hole 1, na hole 0.
+kaj st12_equals(a: songkhya, b: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < st12_size() {
+        jodi st12_get(a, i) != st12_get(b, i) {
+            ferot 0;
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// \d : 0-9 (48..57)
+kaj st12_add_digits(base: songkhya) -> songkhya {
+    ferot st12_add_range(base, 48, 57);
+}
+
+// \w : a-z, A-Z, 0-9 ar underscore (95) -- mot 63 bait.
+kaj st12_add_word(base: songkhya) -> songkhya {
+    st12_add_range(base, 97, 122);
+    st12_add_range(base, 65, 90);
+    st12_add_digits(base);
+    st12_set(base, 95);
+    ferot 1;
+}
+
+// \s : tab (9), newline (10), carriage return (13), space (32).
+kaj st12_add_space(base: songkhya) -> songkhya {
+    st12_set(base, 9);
+    st12_set(base, 10);
+    st12_set(base, 13);
+    st12_set(base, 32);
+    ferot 1;
+}
+
+kaj st_class_bitmap() -> songkhya {
+    dhoro bodlano a: songkhya = boraddo(256);
+    dhoro bodlano b: songkhya = boraddo(256);
+    dhoro bodlano c: songkhya = boraddo(256);
+    dhoro bodlano bhul_gona: songkhya = 0;
+
+    // Check 1: notun class khali; simar bairer bait -1 dey, set hoy na.
+    st12_init(a);
+    st12_init(b);
+    st12_init(c);
+    jodi st12_is_empty(a) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_count(a) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 97) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 256) != 0 - 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 0 - 1) != 0 - 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_set(a, 256) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_count(a) != 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 2: ekok set/unset; eki bait dubar set korle gona bare na.
+    jodi st12_set(a, 97) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_set(a, 65) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_set(a, 97) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_count(a) != 2 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 97) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 98) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_unset(a, 65) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_count(a) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 65) != 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 3: [a-z] range -- 26 bait, pranter baire (96, 123) nai.
+    // Ulto range 0 ferot dey ar class bodlay na.
+    st12_clear(a);
+    jodi st12_add_range(a, 97, 122) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_count(a) != 26 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 96) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 97) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 122) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 123) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_add_range(a, 122, 97) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_count(a) != 26 { bhul_gona = bhul_gona + 1; }
+
+    // Check 4: range clamp -- -10..2 mane 0,1,2; 250..999 mane 250..255.
+    st12_clear(a);
+    jodi st12_add_range(a, 0 - 10, 2) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_count(a) != 3 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 0) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 2) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 3) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_add_range(a, 250, 999) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_count(a) != 9 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 255) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 249) != 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 5: \w class -- 63 bait; underscore ache, hyphen (45) nai.
+    st12_clear(a);
+    st12_add_word(a);
+    jodi st12_count(a) != 63 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 95) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 48) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 57) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 65) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 90) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 97) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 122) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 45) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 32) != 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 6: union -- [a-c] union [c-e] = [a-e], 5 bait, c dubar gonay na.
+    st12_clear(a);
+    st12_clear(b);
+    st12_clear(c);
+    st12_add_range(a, 97, 99);
+    st12_add_range(b, 99, 101);
+    st12_union_into(a, b);
+    st12_add_range(c, 97, 101);
+    jodi st12_count(a) != 5 { bhul_gona = bhul_gona + 1; }
+    jodi st12_equals(a, c) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_equals(a, b) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 102) != 0 { bhul_gona = bhul_gona + 1; }
+
+    // Check 7: intersect -- [a-z] intersect [m-z] = [m-z], 14 bait.
+    st12_clear(a);
+    st12_clear(b);
+    st12_add_range(a, 97, 122);
+    st12_add_range(b, 109, 122);
+    st12_intersect_into(a, b);
+    jodi st12_count(a) != 14 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 108) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 109) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 122) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_equals(a, b) != 1 { bhul_gona = bhul_gona + 1; }
+
+    // Check 8: negate -- [^0-9] 246 bait; abar negate korle \d fire ashe.
+    st12_clear(a);
+    st12_clear(b);
+    st12_add_digits(a);
+    st12_add_digits(b);
+    jodi st12_count(a) != 10 { bhul_gona = bhul_gona + 1; }
+    st12_negate(a);
+    jodi st12_count(a) != 246 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 48) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 57) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 97) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 0) != 1 { bhul_gona = bhul_gona + 1; }
+    st12_negate(a);
+    jodi st12_equals(a, b) != 1 { bhul_gona = bhul_gona + 1; }
+
+    // Check 9: \s class -- 4 bait (9, 10, 13, 32); 11, 12 nai. Clear khali kore.
+    st12_clear(a);
+    st12_add_space(a);
+    jodi st12_count(a) != 4 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 9) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 10) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 13) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 32) != 1 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 11) != 0 { bhul_gona = bhul_gona + 1; }
+    jodi st12_get(a, 12) != 0 { bhul_gona = bhul_gona + 1; }
+    st12_clear(a);
+    jodi st12_is_empty(a) != 1 { bhul_gona = bhul_gona + 1; }
+
+    mukto(a);
+    mukto(b);
+    mukto(c);
+
+    jodi bhul_gona == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}
