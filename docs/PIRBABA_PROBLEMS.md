@@ -62,3 +62,41 @@ to the Pirbaba creator chat; this repo never patches the compiler.
   large functions with many locals are risky, state buffer helps).
 - Workaround: state buffer pattern, small functions.
 - Agents: 3 triage to confirm intended design, then 10–20 if feature.
+
+## R7 — Bitwise/shift operators are a syntax error (v0.10.1)
+- Repro: `dhoro x: songkhya = old | (1 << (c % 32));` in a Banglish
+  program; also `a ^ b`, `a & b`.
+- Expected: LANGUAGE.md §2 lists bitwise/shift in the target subset.
+- Actual: `error at ... EN: syntax error`, no hint which operator.
+- Severity: medium. Workaround: arithmetic bit set/test via pow2
+  division/modulo; xor-with-all-ones via subtraction.
+- Recommended agents: 20 (compiler bug class), triage 3 first.
+
+## R8 — Assembler error on two ordinary while-loop functions (v0.10.1)
+- Repro: function-level bisect in CI (scripts/bisect_asm.py) isolated
+  `bahir_lekho_fd` (while loop + nested nahole + ferot inside loop +
+  systemcall) and `st6x_ongko_gona` (while 9 < n { n = n / 10 }).
+  Each alone with stubs: `EN: assembler error`, no location.
+- Expected: compile, or a located diagnostic.
+- Actual: unlocated assembler error. Recursive rewrites of both
+  functions compile and pass all tests.
+- Severity: high (silent codegen failure class; cf. P9).
+- Recommended agents: 50 (miscompile/codegen class), triage 3 first
+  with the two repro functions from git history (pre-40de2cb).
+
+## R9 — Error positions are expanded-source line:col, unmapped (v0.10.1)
+- Repro: any error in a spliced module reports e.g. `error at 1629:43`
+  in the post-splice source; no file name, no source snippet.
+- Expected: original file:line:col.
+- Actual: coordinator had to simulate the splice and add a CI
+  per-module compile-check step to locate errors.
+- Severity: medium (DX). Workaround: scripts/check_modules.sh.
+- Recommended agents: 10-20.
+
+## R10 — Keyword/builtin names as identifiers fail cryptically
+- Repro: variables/params named `arg`, `argc`, `na`, `thik`, `doirgho`,
+  `out`, `left`, `right` produced syntax/type errors at unrelated
+  positions; `thik` is Ok, `na` is not, `doirgho` is len in Banglish.
+- Expected: "reserved word" diagnostic naming the identifier.
+- Actual: generic syntax error. Workaround: rename.
+- Severity: low-medium. Recommended agents: 10.
