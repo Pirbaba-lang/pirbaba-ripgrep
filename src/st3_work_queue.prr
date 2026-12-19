@@ -1,0 +1,478 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_work_queue.prr -- Step 3 selftest: parallel work queue-er
+// hisab model (Banglish). Ekta atomic counter thake: counter holo
+// porer daabi-nahowa kaj-er index. Worker fetch_add kore purono
+// man pay, shetai tar daabi kora index; purono man mot (mot kaj)
+// periye gele kaj shesh, daabi boidho noy. Batch daabi-te ekbare
+// ek dol index ney, dol-er akaar baki kaj onujayi kome (guided
+// self-scheduling). Shob daabi shesh mane-i shob kaj shesh noy:
+// choloman kaj thakle opekkha ba churi (work stealing) cholte
+// pare. Churi-te onner sarir ordhek ney, hisab mile kina dekha
+// hoy: nijer daabi + churi daabi + baki = mot.
+// Shob helper-er prefix: st3wq_ (st3_work_queue chara, entry point).
+
+// Baki daabi-nahowa kaj: mot - daabi. Counter mot periye geleo
+// (beshi worker ekshathe daabi korle) baki 0, rinattok noy.
+// Oboidho man (mot ba daabi rinattok) hole -1.
+onirapod kaj st3wq_baki(mot: songkhya, daabi: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi daabi < 0 { ferot 0 - 1; }
+    jodi mot <= daabi { ferot 0; }
+    ferot mot - daabi;
+}
+
+// Porer daabi: atomic fetch_add-er purono man-i daabi kora index.
+// Counter mot-e pouche gele ba periye gele -1, mane daabi korar
+// moto kaj nai. Oboidho man holeo -1.
+onirapod kaj st3wq_daabi_poroborti(counter: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi counter < 0 { ferot 0 - 1; }
+    jodi mot <= counter { ferot 0 - 1; }
+    ferot counter;
+}
+
+// Kacha counter: khali fetch_add(1), kono seema nai. Shesh periye
+// daabi korleo counter bare, tai counter mot-er beshi hote pare;
+// baki tokhon 0 dhora hoy (st3wq_baki). Oboidho hole -1.
+onirapod kaj st3wq_counter_pore_kacha(counter: songkhya) -> songkhya {
+    jodi counter < 0 { ferot 0 - 1; }
+    ferot counter + 1;
+}
+
+// Seemito counter: batch daabi-r por counter, mot peroy noy.
+// Hisab porishkar rakhe: counter kokhono mot-er beshi noy.
+// Dol rinattok ba oboidho man hole -1.
+onirapod kaj st3wq_counter_pore_seemito(counter: songkhya, dol: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi counter < 0 { ferot 0 - 1; }
+    jodi dol < 0 { ferot 0 - 1; }
+    jodi mot <= counter + dol { ferot mot; }
+    ferot counter + dol;
+}
+
+// Batch daabi-r shesh (baad thake): dol holo [counter, shesh).
+// Shesh mot peroy noy. Counter mot periye thakle shesh mot,
+// mane khali dol. Oboidho man hole -1.
+onirapod kaj st3wq_dol_shesh(counter: songkhya, dol: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi counter < 0 { ferot 0 - 1; }
+    jodi dol < 0 { ferot 0 - 1; }
+    jodi mot <= counter { ferot mot; }
+    jodi mot <= counter + dol { ferot mot; }
+    ferot counter + dol;
+}
+
+// Batch daabi-te ashole koyta kaj pelo: shesh - counter, kintu
+// counter mot periye thakle 0. Shesher dol chhoto hote pare.
+// Oboidho man hole -1.
+onirapod kaj st3wq_dol_gona(counter: songkhya, dol: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi counter < 0 { ferot 0 - 1; }
+    jodi dol < 0 { ferot 0 - 1; }
+    jodi mot <= counter { ferot 0; }
+    ferot st3wq_dol_shesh(counter, dol, mot) - counter;
+}
+
+// Dol-er akaar (guided self-scheduling): baki kaj-er bhag
+// ceil(baki / (2 * kormi)), 1 theke sorbochcho seemar modhye.
+// Shurute dol boro, shesher dike chhoto, tai shesh worker ekta
+// bishal dol niye atke thake noy. Baki 0 hole dol 0.
+// Oboidho man (baki rinattok, kormi ba seema 1-er kom) hole -1.
+onirapod kaj st3wq_dol_akaar(baki: songkhya, kormi: songkhya, sorbochcho: songkhya) -> songkhya {
+    jodi baki < 0 { ferot 0 - 1; }
+    jodi kormi < 1 { ferot 0 - 1; }
+    jodi sorbochcho < 1 { ferot 0 - 1; }
+    jodi baki == 0 { ferot 0; }
+    dhoro bhag: songkhya = 2 * kormi;
+    dhoro bodlano akaar: songkhya = (baki + bhag - 1) / bhag;
+    jodi akaar < 1 { akaar = 1; }
+    jodi sorbochcho < akaar { akaar = sorbochcho; }
+    ferot akaar;
+}
+
+// Shob kaj daabi shesh kina: counter mot-e poucheche ba periyeche.
+// Khali queue (mot 0, counter 0) shuru thekei daabi-shesh.
+// Oboidho man hole 0.
+onirapod kaj st3wq_daabi_shesh_kina(counter: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi counter < 0 { ferot 0; }
+    jodi mot <= counter { ferot 1; }
+    ferot 0;
+}
+
+// Shob kaj sotti shesh kina: shesh-howa kaj mot-er shoman ar
+// choloman kaj ektao nai. Daabi shesh holeo choloman thakle
+// shesh noy. Oboidho man hole 0.
+onirapod kaj st3wq_shob_shesh_kina(mot: songkhya, shesh_howa: songkhya, choloman: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi shesh_howa < 0 { ferot 0; }
+    jodi choloman < 0 { ferot 0; }
+    jodi choloman != 0 { ferot 0; }
+    jodi mot <= shesh_howa { ferot 1; }
+    ferot 0;
+}
+
+// Opekkha korte hobe kina: daabi korar kaj nai, kintu choloman
+// kaj ache -- worker ghumabe ba churi khujbe, beriye jabe noy,
+// karon choloman kaj theke notun kaj ashte pare. Daabi baki
+// thakle opekkha noy, daabi-i korbe. Shob shesh holeo noy.
+onirapod kaj st3wq_opekkha_kina(counter: songkhya, mot: songkhya, choloman: songkhya) -> songkhya {
+    jodi choloman < 1 { ferot 0; }
+    jodi st3wq_daabi_shesh_kina(counter, mot) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Churi-te koyta kaj ney: onner sarite thaka kaj-er ordhek,
+// uporer dike round (ceil). Ekta thakle shetai ney, khali
+// sari theke 0. Rinattok hole -1.
+onirapod kaj st3wq_churi_gona(onner_baki: songkhya) -> songkhya {
+    jodi onner_baki < 0 { ferot 0 - 1; }
+    jodi onner_baki == 0 { ferot 0; }
+    ferot (onner_baki + 1) / 2;
+}
+
+// Churi-r por onner sarite koyta thake: baki - churi.
+// Dui ba tar beshi thakle onner kache ontoto ekta thakei.
+// Rinattok hole -1.
+onirapod kaj st3wq_churi_pore_baki(onner_baki: songkhya) -> songkhya {
+    jodi onner_baki < 0 { ferot 0 - 1; }
+    ferot onner_baki - st3wq_churi_gona(onner_baki);
+}
+
+// Churi dorkar kina: nijer sari khali ar onner sarite seemar
+// beshi kaj ache. Nijer kaj thakle churi noy, onner kache
+// seema ba tar kom thakle churi kore labh nai.
+onirapod kaj st3wq_churi_dorkar_kina(nijer_baki: songkhya, onner_baki: songkhya, seema: songkhya) -> songkhya {
+    jodi nijer_baki < 0 { ferot 0; }
+    jodi onner_baki < 0 { ferot 0; }
+    jodi seema < 0 { ferot 0; }
+    jodi nijer_baki != 0 { ferot 0; }
+    jodi seema < onner_baki { ferot 1; }
+    ferot 0;
+}
+
+// Hisab mile kina: nijer daabi + churi daabi + baki = mot.
+// Ekta kaj-o hariye gele ba dubar daabi hole hisab mile noy.
+// Rinattok ongsho thakle mile noy.
+onirapod kaj st3wq_hisab_mile_kina(mot: songkhya, nijer_daabi: songkhya, churi_daabi: songkhya, baki: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi nijer_daabi < 0 { ferot 0; }
+    jodi churi_daabi < 0 { ferot 0; }
+    jodi baki < 0 { ferot 0; }
+    jodi nijer_daabi + churi_daabi + baki == mot { ferot 1; }
+    ferot 0;
+}
+
+// Churi-r haar shotangsho: churi * 100 / mot, niche round.
+// Mot 0 hole haar 0. Oboidho man hole -1.
+onirapod kaj st3wq_churi_haar(churi_daabi: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi churi_daabi < 0 { ferot 0 - 1; }
+    jodi mot == 0 { ferot 0; }
+    ferot churi_daabi * 100 / mot;
+}
+
+// Bhar-er byabodhan: shobcheye beshi bhar - shobcheye kom bhar.
+// Byabodhan boro hole churi diye shamyo ana jay. Kom bhar beshi
+// bhar-er cheye boro hole ba rinattok hole -1.
+onirapod kaj st3wq_bhar_byabodhan(beshi_bhar: songkhya, kom_bhar: songkhya) -> songkhya {
+    jodi beshi_bhar < 0 { ferot 0 - 1; }
+    jodi kom_bhar < 0 { ferot 0 - 1; }
+    jodi beshi_bhar < kom_bhar { ferot 0 - 1; }
+    ferot beshi_bhar - kom_bhar;
+}
+
+// Najjo bhag: shamyo thakle ekjon worker shorbochcho koyta pay,
+// ceil(mot / kormi). Oboidho man hole -1.
+onirapod kaj st3wq_najjo_bhag(mot: songkhya, kormi: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi kormi < 1 { ferot 0 - 1; }
+    ferot (mot + kormi - 1) / kormi;
+}
+
+// Bhag-er baki: koyjon worker ekta kore beshi pay, mot % kormi.
+// Oboidho man hole -1.
+onirapod kaj st3wq_bhag_baki(mot: songkhya, kormi: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi kormi < 1 { ferot 0 - 1; }
+    ferot mot % kormi;
+}
+
+// Simulation: ekta ekta kore daabi kore mot kaj shesh porjonto,
+// mot daabi pawa gelo ta ferot. Thikthak hole ferot mot-i hobe,
+// ektao beshi noy. Dhap-er seema perole -1, oshesh loop dhora pore.
+onirapod kaj st3wq_simul_daabi(mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    dhoro bodlano counter: songkhya = 0;
+    dhoro bodlano pawa: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon st3wq_daabi_shesh_kina(counter, mot) == 0 {
+        dhoro idx: songkhya = st3wq_daabi_poroborti(counter, mot);
+        jodi 0 <= idx { pawa = pawa + 1; }
+        counter = st3wq_counter_pore_kacha(counter);
+        dhap = dhap + 1;
+        jodi mot + 2 < dhap { counter = mot + 1; pawa = 0 - 1; }
+    }
+    ferot pawa;
+}
+
+// Simulation: batch daabi kore mot kaj shesh, mot pawa ferot.
+// Dol akaar guided niyome, counter seemito. Ferot mot howa uchit.
+onirapod kaj st3wq_simul_dol_pawa(mot: songkhya, kormi: songkhya, sorbochcho: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi kormi < 1 { ferot 0 - 1; }
+    jodi sorbochcho < 1 { ferot 0 - 1; }
+    dhoro bodlano counter: songkhya = 0;
+    dhoro bodlano pawa: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon st3wq_daabi_shesh_kina(counter, mot) == 0 {
+        dhoro dol: songkhya = st3wq_dol_akaar(st3wq_baki(mot, counter), kormi, sorbochcho);
+        pawa = pawa + st3wq_dol_gona(counter, dol, mot);
+        counter = st3wq_counter_pore_seemito(counter, dol, mot);
+        dhap = dhap + 1;
+        jodi mot + 2 < dhap { counter = mot + 1; pawa = 0 - 1; }
+    }
+    ferot pawa;
+}
+
+// Simulation: batch daabi-te koyta dol laglo. Dol boro hole
+// dol kom, kormi beshi hole dol chhoto bole dol beshi.
+onirapod kaj st3wq_simul_dol_gona(mot: songkhya, kormi: songkhya, sorbochcho: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi kormi < 1 { ferot 0 - 1; }
+    jodi sorbochcho < 1 { ferot 0 - 1; }
+    dhoro bodlano counter: songkhya = 0;
+    dhoro bodlano dol_gona: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon st3wq_daabi_shesh_kina(counter, mot) == 0 {
+        dhoro dol: songkhya = st3wq_dol_akaar(st3wq_baki(mot, counter), kormi, sorbochcho);
+        dol_gona = dol_gona + 1;
+        counter = st3wq_counter_pore_seemito(counter, dol, mot);
+        dhap = dhap + 1;
+        jodi mot + 2 < dhap { counter = mot + 1; dol_gona = 0 - 1; }
+    }
+    ferot dol_gona;
+}
+
+// Simulation: duijon worker, shob kaj prothom jon-er kache,
+// ditiyo jon ordhek kore churi kore jotokkhon bhar-er byabodhan
+// 1-er beshi thake. Mot churi ferot. Shamyo ele churi thame.
+onirapod kaj st3wq_simul_churi(mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    dhoro bodlano bhar_a: songkhya = mot;
+    dhoro bodlano bhar_b: songkhya = 0;
+    dhoro bodlano mot_churi: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon 1 < bhar_a - bhar_b {
+        dhoro churi: songkhya = st3wq_churi_gona(bhar_a);
+        bhar_a = bhar_a - churi;
+        bhar_b = bhar_b + churi;
+        mot_churi = mot_churi + churi;
+        dhap = dhap + 1;
+        jodi mot + 2 < dhap { bhar_a = 0; bhar_b = 0; mot_churi = 0 - 1; }
+    }
+    ferot mot_churi;
+}
+
+// Check 1: baki ar daabi-poroborti -- shuru, majh, shesh, periye.
+onirapod kaj st3wq_check_daabi() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wq_baki(10, 0) != 10 { ok = 0; }
+    jodi st3wq_baki(10, 3) != 7 { ok = 0; }
+    jodi st3wq_baki(10, 10) != 0 { ok = 0; }
+    jodi st3wq_baki(10, 13) != 0 { ok = 0; }
+    jodi st3wq_baki(0, 0) != 0 { ok = 0; }
+    jodi st3wq_baki(0 - 1, 0) != 0 - 1 { ok = 0; }
+    jodi st3wq_baki(10, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3wq_daabi_poroborti(0, 10) != 0 { ok = 0; }
+    jodi st3wq_daabi_poroborti(9, 10) != 9 { ok = 0; }
+    jodi st3wq_daabi_poroborti(10, 10) != 0 - 1 { ok = 0; }
+    jodi st3wq_daabi_poroborti(13, 10) != 0 - 1 { ok = 0; }
+    jodi st3wq_daabi_poroborti(0, 0) != 0 - 1 { ok = 0; }
+    jodi st3wq_daabi_poroborti(0 - 1, 10) != 0 - 1 { ok = 0; }
+    jodi st3wq_counter_pore_kacha(0) != 1 { ok = 0; }
+    jodi st3wq_counter_pore_kacha(10) != 11 { ok = 0; }
+    jodi st3wq_counter_pore_kacha(0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: seemito counter, dol-er shesh ar ashol gona --
+// shesher dol chhoto, periye gele khali dol.
+onirapod kaj st3wq_check_dol() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wq_counter_pore_seemito(0, 4, 10) != 4 { ok = 0; }
+    jodi st3wq_counter_pore_seemito(8, 4, 10) != 10 { ok = 0; }
+    jodi st3wq_counter_pore_seemito(10, 4, 10) != 10 { ok = 0; }
+    jodi st3wq_counter_pore_seemito(12, 4, 10) != 10 { ok = 0; }
+    jodi st3wq_counter_pore_seemito(0, 0, 10) != 0 { ok = 0; }
+    jodi st3wq_counter_pore_seemito(0, 0 - 1, 10) != 0 - 1 { ok = 0; }
+    jodi st3wq_dol_shesh(0, 4, 10) != 4 { ok = 0; }
+    jodi st3wq_dol_shesh(8, 4, 10) != 10 { ok = 0; }
+    jodi st3wq_dol_shesh(10, 4, 10) != 10 { ok = 0; }
+    jodi st3wq_dol_shesh(12, 4, 10) != 10 { ok = 0; }
+    jodi st3wq_dol_gona(0, 4, 10) != 4 { ok = 0; }
+    jodi st3wq_dol_gona(8, 4, 10) != 2 { ok = 0; }
+    jodi st3wq_dol_gona(9, 4, 10) != 1 { ok = 0; }
+    jodi st3wq_dol_gona(10, 4, 10) != 0 { ok = 0; }
+    jodi st3wq_dol_gona(12, 4, 10) != 0 { ok = 0; }
+    jodi st3wq_dol_gona(0, 4, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: dol akaar -- guided niyom, seema, khali baki.
+onirapod kaj st3wq_check_akaar() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wq_dol_akaar(100, 4, 16) != 13 { ok = 0; }
+    jodi st3wq_dol_akaar(100, 1, 16) != 16 { ok = 0; }
+    jodi st3wq_dol_akaar(100, 1, 64) != 50 { ok = 0; }
+    jodi st3wq_dol_akaar(5, 4, 16) != 1 { ok = 0; }
+    jodi st3wq_dol_akaar(8, 4, 16) != 1 { ok = 0; }
+    jodi st3wq_dol_akaar(9, 4, 16) != 2 { ok = 0; }
+    jodi st3wq_dol_akaar(1, 8, 16) != 1 { ok = 0; }
+    jodi st3wq_dol_akaar(0, 4, 16) != 0 { ok = 0; }
+    jodi st3wq_dol_akaar(0 - 1, 4, 16) != 0 - 1 { ok = 0; }
+    jodi st3wq_dol_akaar(10, 0, 16) != 0 - 1 { ok = 0; }
+    jodi st3wq_dol_akaar(10, 4, 0) != 0 - 1 { ok = 0; }
+    // Baki komle dol bare noy: 100 theke 10 porjonto akaar komte thake.
+    jodi st3wq_dol_akaar(100, 4, 16) <= st3wq_dol_akaar(10, 4, 16) { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: shesh dhora -- daabi shesh, shob shesh, opekkha.
+onirapod kaj st3wq_check_shesh() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wq_daabi_shesh_kina(0, 10) != 0 { ok = 0; }
+    jodi st3wq_daabi_shesh_kina(9, 10) != 0 { ok = 0; }
+    jodi st3wq_daabi_shesh_kina(10, 10) != 1 { ok = 0; }
+    jodi st3wq_daabi_shesh_kina(13, 10) != 1 { ok = 0; }
+    jodi st3wq_daabi_shesh_kina(0, 0) != 1 { ok = 0; }
+    jodi st3wq_shob_shesh_kina(10, 10, 0) != 1 { ok = 0; }
+    jodi st3wq_shob_shesh_kina(10, 9, 1) != 0 { ok = 0; }
+    jodi st3wq_shob_shesh_kina(10, 10, 1) != 0 { ok = 0; }
+    jodi st3wq_shob_shesh_kina(10, 5, 0) != 0 { ok = 0; }
+    jodi st3wq_shob_shesh_kina(0, 0, 0) != 1 { ok = 0; }
+    jodi st3wq_opekkha_kina(10, 10, 2) != 1 { ok = 0; }
+    jodi st3wq_opekkha_kina(10, 10, 0) != 0 { ok = 0; }
+    jodi st3wq_opekkha_kina(5, 10, 2) != 0 { ok = 0; }
+    jodi st3wq_opekkha_kina(0, 0, 1) != 1 { ok = 0; }
+    jodi st3wq_opekkha_kina(0, 0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: churi -- ordhek ney, baki thake, dorkar kina.
+onirapod kaj st3wq_check_churi() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wq_churi_gona(0) != 0 { ok = 0; }
+    jodi st3wq_churi_gona(1) != 1 { ok = 0; }
+    jodi st3wq_churi_gona(2) != 1 { ok = 0; }
+    jodi st3wq_churi_gona(3) != 2 { ok = 0; }
+    jodi st3wq_churi_gona(4) != 2 { ok = 0; }
+    jodi st3wq_churi_gona(5) != 3 { ok = 0; }
+    jodi st3wq_churi_gona(10) != 5 { ok = 0; }
+    jodi st3wq_churi_gona(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3wq_churi_pore_baki(1) != 0 { ok = 0; }
+    jodi st3wq_churi_pore_baki(2) != 1 { ok = 0; }
+    jodi st3wq_churi_pore_baki(3) != 1 { ok = 0; }
+    jodi st3wq_churi_pore_baki(5) != 2 { ok = 0; }
+    jodi st3wq_churi_pore_baki(10) != 5 { ok = 0; }
+    jodi st3wq_churi_dorkar_kina(0, 5, 1) != 1 { ok = 0; }
+    jodi st3wq_churi_dorkar_kina(0, 1, 1) != 0 { ok = 0; }
+    jodi st3wq_churi_dorkar_kina(0, 2, 1) != 1 { ok = 0; }
+    jodi st3wq_churi_dorkar_kina(3, 9, 1) != 0 { ok = 0; }
+    jodi st3wq_churi_dorkar_kina(0, 0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: hisab -- mile kina, churi haar, bhar byabodhan,
+// najjo bhag ar bhag baki.
+onirapod kaj st3wq_check_hisab() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wq_hisab_mile_kina(100, 60, 25, 15) != 1 { ok = 0; }
+    jodi st3wq_hisab_mile_kina(100, 100, 0, 0) != 1 { ok = 0; }
+    jodi st3wq_hisab_mile_kina(0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st3wq_hisab_mile_kina(100, 60, 25, 14) != 0 { ok = 0; }
+    jodi st3wq_hisab_mile_kina(100, 60, 25, 16) != 0 { ok = 0; }
+    jodi st3wq_hisab_mile_kina(100, 0 - 1, 50, 51) != 0 { ok = 0; }
+    jodi st3wq_churi_haar(25, 200) != 12 { ok = 0; }
+    jodi st3wq_churi_haar(50, 100) != 50 { ok = 0; }
+    jodi st3wq_churi_haar(0, 100) != 0 { ok = 0; }
+    jodi st3wq_churi_haar(0, 0) != 0 { ok = 0; }
+    jodi st3wq_churi_haar(1, 3) != 33 { ok = 0; }
+    jodi st3wq_bhar_byabodhan(30, 10) != 20 { ok = 0; }
+    jodi st3wq_bhar_byabodhan(10, 10) != 0 { ok = 0; }
+    jodi st3wq_bhar_byabodhan(10, 30) != 0 - 1 { ok = 0; }
+    jodi st3wq_najjo_bhag(10, 4) != 3 { ok = 0; }
+    jodi st3wq_bhag_baki(10, 4) != 2 { ok = 0; }
+    jodi st3wq_najjo_bhag(12, 4) != 3 { ok = 0; }
+    jodi st3wq_bhag_baki(12, 4) != 0 { ok = 0; }
+    jodi st3wq_najjo_bhag(0, 4) != 0 { ok = 0; }
+    jodi st3wq_najjo_bhag(10, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: simulation daabi ar batch -- pawa mot-i, dol gona
+// haate gonar shathe mile.
+onirapod kaj st3wq_check_simul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wq_simul_daabi(0) != 0 { ok = 0; }
+    jodi st3wq_simul_daabi(1) != 1 { ok = 0; }
+    jodi st3wq_simul_daabi(10) != 10 { ok = 0; }
+    jodi st3wq_simul_daabi(100) != 100 { ok = 0; }
+    jodi st3wq_simul_daabi(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3wq_simul_dol_pawa(0, 4, 16) != 0 { ok = 0; }
+    jodi st3wq_simul_dol_pawa(10, 1, 3) != 10 { ok = 0; }
+    jodi st3wq_simul_dol_pawa(100, 4, 16) != 100 { ok = 0; }
+    jodi st3wq_simul_dol_pawa(7, 8, 16) != 7 { ok = 0; }
+    jodi st3wq_simul_dol_gona(0, 4, 16) != 0 { ok = 0; }
+    jodi st3wq_simul_dol_gona(10, 1, 3) != 5 { ok = 0; }
+    jodi st3wq_simul_dol_gona(5, 10, 16) != 5 { ok = 0; }
+    jodi st3wq_simul_dol_gona(16, 1, 16) != 5 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: simulation churi ar ghure dekha -- prottek mot-e
+// daabi/batch pawa mot, churi + baki = mot, dol akaar seemay.
+onirapod kaj st3wq_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wq_simul_churi(0) != 0 { ok = 0; }
+    jodi st3wq_simul_churi(1) != 1 { ok = 0; }
+    jodi st3wq_simul_churi(7) != 4 { ok = 0; }
+    jodi st3wq_simul_churi(9) != 5 { ok = 0; }
+    jodi st3wq_simul_churi(10) != 5 { ok = 0; }
+    jodi st3wq_simul_churi(16) != 8 { ok = 0; }
+    jodi st3wq_simul_churi(100) != 50 { ok = 0; }
+    dhoro bodlano mot: songkhya = 0;
+    jotokkhon mot <= 20 {
+        jodi st3wq_simul_daabi(mot) != mot { ok = 0; }
+        jodi st3wq_simul_dol_pawa(mot, 3, 4) != mot { ok = 0; }
+        jodi st3wq_hisab_mile_kina(mot, mot - st3wq_simul_churi(mot), st3wq_simul_churi(mot), 0) != 1 { ok = 0; }
+        jodi 1 <= mot {
+            dhoro akaar: songkhya = st3wq_dol_akaar(mot, 3, 4);
+            jodi akaar < 1 { ok = 0; }
+            jodi 4 < akaar { ok = 0; }
+            jodi mot < akaar { ok = 0; }
+        }
+        mot = mot + 1;
+    }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_work_queue() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3wq_check_daabi();
+    passed = passed + st3wq_check_dol();
+    passed = passed + st3wq_check_akaar();
+    passed = passed + st3wq_check_shesh();
+    passed = passed + st3wq_check_churi();
+    passed = passed + st3wq_check_hisab();
+    passed = passed + st3wq_check_simul();
+    passed = passed + st3wq_check_ghure();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

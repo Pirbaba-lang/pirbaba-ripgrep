@@ -1,0 +1,364 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_mmap_probe.prr -- Step 3 selftest: mmap probe-er siddhanto
+// model (Banglish). Eta shudhu logic model, ashol syscall ekhane
+// daka hoy na; probe plan niche lekha ache.
+//
+// R3 (docs/PIRBABA_PROBLEMS.md): Pirbaba std-te mmap nai, tai boro
+// file ekhon puro-ta read kore memory-te ana hoy (growing buffer).
+// Raw-syscall probe plan: walk.prr-er getdents64 poth-er moto
+// onirapod block-e systemcall diye Linux x86_64 mmap (nr 9) daka:
+//   addr = 0 (kernel bachbe), lomba = file-er lomba,
+//   prot = PROT_READ (1), flags = MAP_PRIVATE (2),
+//   fd = khola file, offset = 0 (page-sajano hotei hobe).
+// Folafol dhonattok thikana hole shei pointer theke-i search,
+// sheshe munmap (nr 11) eki sajano lomba diye. Folafol -errno
+// (raw syscall) ba MAP_FAILED (-1) hole chupchap read pothe
+// fallback -- mmap kokhonoi badhyotamulok noy, shudhu druto poth.
+// Khali file-e mmap daka-i hobe na: lomba 0 dile mmap EINVAL dey,
+// ar khali file-e match-o nai, tai soja khali folafol.
+// Probe CI-te proman na howa porjonto eta model-i thakbe; proman
+// hole R3-te folafol lekha hobe, na hole gap hishebei thakbe.
+//
+// Shob helper-er prefix: st3mm_ (st3_mmap_probe chara, entry point).
+// Poth-er code: 1 = mmap, 0 = read fallback, 2 = khali file,
+// -1 = oboidho input (stat bhul / rinaattok lomba).
+
+// ---- syscall dhrubok (Linux x86_64) ----
+
+onirapod kaj st3mm_nr_mmap() -> songkhya {
+    ferot 9;
+}
+
+onirapod kaj st3mm_nr_munmap() -> songkhya {
+    ferot 11;
+}
+
+// PROT_READ: shudhu pora jabe, lekha noy -- search-er jonno jothesto.
+onirapod kaj st3mm_prot_read() -> songkhya {
+    ferot 1;
+}
+
+// MAP_PRIVATE: poriborton file-e ferot jabe na, copy-on-write.
+onirapod kaj st3mm_map_private() -> songkhya {
+    ferot 2;
+}
+
+// MAP_FAILED: libc wrapper-er byarthotar chinno; raw syscall
+// byartho hole -errno ferot dey, dutoi ekhane byartho dhora hoy.
+onirapod kaj st3mm_map_failed() -> songkhya {
+    ferot 0 - 1;
+}
+
+// Page-er map: x86_64-e sadharonoto 4096 bait.
+onirapod kaj st3mm_page_map() -> songkhya {
+    ferot 4096;
+}
+
+// mmap lavjonok howar sima: er niche read + alloc sosta, karon
+// mmap/munmap jora ar page-fault-er khoroch chhoto file-e poshay
+// na. 64 KiB theke copy bachano ar syscall komano jite jay.
+onirapod kaj st3mm_sima() -> songkhya {
+    ferot 65536;
+}
+
+// Read pother chunk map, syscall gona tulonar jonno.
+onirapod kaj st3mm_read_chunk() -> songkhya {
+    ferot 32768;
+}
+
+// ---- page sajano ----
+
+// Lomba-ke porer page-simay tule neya: 1 -> 4096, 4096 -> 4096,
+// 4097 -> 8192. Khali (0) hole 0, rinaattok hole -1. Obastob boro
+// lomba (1 TiB-er beshi) holeo -1, jate jog overflow na kore.
+onirapod kaj st3mm_page_sajano(lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi lomba == 0 { ferot 0; }
+    jodi 1099511627776 < lomba { ferot 0 - 1; }
+    dhoro page: songkhya = st3mm_page_map();
+    ferot ((lomba + page - 1) / page) * page;
+}
+
+// Koyta page lagbe: khali hole 0, oboidho hole -1.
+onirapod kaj st3mm_page_gona(lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi lomba == 0 { ferot 0; }
+    jodi 1099511627776 < lomba { ferot 0 - 1; }
+    dhoro page: songkhya = st3mm_page_map();
+    ferot (lomba + page - 1) / page;
+}
+
+// Offset-ke ager page-simay namano: mmap-er offset page-sajano
+// hotei hoy, tai angshik map chaile ekhan theke shuru korte hoy.
+onirapod kaj st3mm_offset_sajano(offset: songkhya) -> songkhya {
+    jodi offset < 0 { ferot 0 - 1; }
+    dhoro page: songkhya = st3mm_page_map();
+    ferot (offset / page) * page;
+}
+
+// Sajano offset theke ashol shuru kotodur bhitore: search-er
+// pointer hobe map_thikana + ei poriman.
+onirapod kaj st3mm_bhitore_offset(offset: songkhya) -> songkhya {
+    jodi offset < 0 { ferot 0 - 1; }
+    ferot offset % st3mm_page_map();
+}
+
+// ---- poth bachai ----
+
+// mmap lavjonok kina: sima perolei kebol. Khali ba chhoto file-e
+// kokhonoi noy.
+onirapod kaj st3mm_lav_kina(lomba: songkhya) -> songkhya {
+    jodi lomba < st3mm_sima() { ferot 0; }
+    ferot 1;
+}
+
+// Prothom siddhanto: 1 mmap chesta, 0 soja read, 2 khali file,
+// -1 oboidho. fd oboidho hole boro file-o read pothe jabe,
+// karon mmap-er fd lagbei.
+onirapod kaj st3mm_poth_bachai(lomba: songkhya, fd: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi lomba == 0 { ferot 2; }
+    jodi fd < 0 { ferot 0; }
+    jodi st3mm_lav_kina(lomba) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// mmap-er jukti boidho kina: prot/flags thik, fd ache, offset
+// page-sajano, lomba dhonattok. Ekta bhul holei syscall EINVAL
+// debe, tai agei dhora bhalo.
+onirapod kaj st3mm_jukti_boidho(prot: songkhya, flags: songkhya, fd: songkhya, offset: songkhya, lomba: songkhya) -> songkhya {
+    jodi prot != st3mm_prot_read() { ferot 0; }
+    jodi flags != st3mm_map_private() { ferot 0; }
+    jodi fd < 0 { ferot 0; }
+    jodi lomba < 1 { ferot 0; }
+    jodi offset < 0 { ferot 0; }
+    jodi offset % st3mm_page_map() != 0 { ferot 0; }
+    ferot 1;
+}
+
+// ---- folafol bichar ar fallback ----
+
+// Syscall-er folafol sofol kina: dhonattok thikana holei kebol.
+// 0 (NULL), MAP_FAILED (-1) ar -errno shob-i byartho.
+onirapod kaj st3mm_sofol_kina(fol: songkhya) -> songkhya {
+    jodi 0 < fol { ferot 1; }
+    ferot 0;
+}
+
+// Shesh siddhanto, chesta-r por: sofol hole mmap (1), byartho
+// hole read fallback (0) -- byarthota kokhonoi file bad dey na.
+// Khali file-e chesta-i hoy ni, folafol 2. Chesta na hole prothom
+// siddhanto-i shesh kotha.
+onirapod kaj st3mm_shesh_poth(lomba: songkhya, fd: songkhya, chesta: songkhya, fol: songkhya) -> songkhya {
+    dhoro prothom: songkhya = st3mm_poth_bachai(lomba, fd);
+    jodi prothom != 1 { ferot prothom; }
+    jodi chesta == 0 { ferot 1; }
+    jodi st3mm_sofol_kina(fol) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// ---- munmap ----
+
+// munmap lagbe kina: kebol sofol map-er jonnoi. Byartho ba na-kora
+// map-e munmap daka bhul.
+onirapod kaj st3mm_munmap_lagbe_kina(fol: songkhya) -> songkhya {
+    ferot st3mm_sofol_kina(fol);
+}
+
+// munmap-er lomba: mmap-e dewa sajano lomba-i ferot dite hoy,
+// jate jora hishab mile. Khali/oboidho hole 0 (daka hobe na).
+onirapod kaj st3mm_munmap_lomba(lomba: songkhya) -> songkhya {
+    dhoro sajano: songkhya = st3mm_page_sajano(lomba);
+    jodi sajano < 0 { ferot 0; }
+    ferot sajano;
+}
+
+// ---- khoroch tulona (sima-r jukti) ----
+
+// Read pothe koyta read syscall: chunk proti ekta, sheshe EOF
+// jante aro ekta. Khali file-e ekta-i (prothom read-ei EOF).
+onirapod kaj st3mm_read_syscall_gona(lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi lomba == 0 { ferot 1; }
+    dhoro chunk: songkhya = st3mm_read_chunk();
+    ferot (lomba + chunk - 1) / chunk + 1;
+}
+
+// mmap pothe syscall: mmap ekta, munmap ekta -- file jotoi boro
+// hok, gona bare na. Etai sima perole mmap jitar karon.
+onirapod kaj st3mm_mmap_syscall_gona() -> songkhya {
+    ferot 2;
+}
+
+// mmap hole koy bait copy bache: puro file-tai, karon page-gulo
+// soja file thekei ashe. Read pothe bachano 0.
+onirapod kaj st3mm_copy_bachano(lomba: songkhya, poth: songkhya) -> songkhya {
+    jodi poth != 1 { ferot 0; }
+    jodi lomba < 0 { ferot 0; }
+    ferot lomba;
+}
+
+// ---- check ----
+
+// Check 1: dhrubok-gulo -- nr, prot, flags, page, sima.
+onirapod kaj st3mm_check_dhrubok() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3mm_nr_mmap() != 9 { ok = 0; }
+    jodi st3mm_nr_munmap() != 11 { ok = 0; }
+    jodi st3mm_prot_read() != 1 { ok = 0; }
+    jodi st3mm_map_private() != 2 { ok = 0; }
+    jodi st3mm_map_failed() != 0 - 1 { ok = 0; }
+    jodi st3mm_page_map() != 4096 { ok = 0; }
+    jodi st3mm_sima() != 65536 { ok = 0; }
+    jodi st3mm_sima() % st3mm_page_map() != 0 { ok = 0; }
+    jodi st3mm_read_chunk() != 32768 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: page sajano -- pranto shoho, khali ar oboidho.
+onirapod kaj st3mm_check_sajano() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3mm_page_sajano(0) != 0 { ok = 0; }
+    jodi st3mm_page_sajano(1) != 4096 { ok = 0; }
+    jodi st3mm_page_sajano(4095) != 4096 { ok = 0; }
+    jodi st3mm_page_sajano(4096) != 4096 { ok = 0; }
+    jodi st3mm_page_sajano(4097) != 8192 { ok = 0; }
+    jodi st3mm_page_sajano(65536) != 65536 { ok = 0; }
+    jodi st3mm_page_sajano(65537) != 69632 { ok = 0; }
+    jodi st3mm_page_sajano(100000) != 102400 { ok = 0; }
+    jodi st3mm_page_sajano(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3mm_page_gona(0) != 0 { ok = 0; }
+    jodi st3mm_page_gona(1) != 1 { ok = 0; }
+    jodi st3mm_page_gona(4096) != 1 { ok = 0; }
+    jodi st3mm_page_gona(4097) != 2 { ok = 0; }
+    jodi st3mm_page_gona(65536) != 16 { ok = 0; }
+    jodi st3mm_page_gona(0 - 5) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: offset sajano -- niche namano ar bhitore durotto,
+// duto jog korlei ashol offset fire ashe.
+onirapod kaj st3mm_check_offset() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3mm_offset_sajano(0) != 0 { ok = 0; }
+    jodi st3mm_offset_sajano(4096) != 4096 { ok = 0; }
+    jodi st3mm_offset_sajano(5000) != 4096 { ok = 0; }
+    jodi st3mm_offset_sajano(8191) != 4096 { ok = 0; }
+    jodi st3mm_offset_sajano(8192) != 8192 { ok = 0; }
+    jodi st3mm_offset_sajano(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3mm_bhitore_offset(0) != 0 { ok = 0; }
+    jodi st3mm_bhitore_offset(5000) != 904 { ok = 0; }
+    jodi st3mm_bhitore_offset(4096) != 0 { ok = 0; }
+    jodi st3mm_bhitore_offset(0 - 1) != 0 - 1 { ok = 0; }
+    dhoro bodlano offset: songkhya = 0;
+    jotokkhon offset <= 20000 {
+        jodi st3mm_offset_sajano(offset) + st3mm_bhitore_offset(offset) != offset { ok = 0; }
+        jodi st3mm_offset_sajano(offset) % st3mm_page_map() != 0 { ok = 0; }
+        offset = offset + 997;
+    }
+    ferot ok;
+}
+
+// Check 4: poth bachai -- sima-r thik niche/upore, khali file,
+// oboidho fd, rinaattok lomba.
+onirapod kaj st3mm_check_poth() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3mm_lav_kina(0) != 0 { ok = 0; }
+    jodi st3mm_lav_kina(65535) != 0 { ok = 0; }
+    jodi st3mm_lav_kina(65536) != 1 { ok = 0; }
+    jodi st3mm_lav_kina(1000000) != 1 { ok = 0; }
+    jodi st3mm_poth_bachai(0, 3) != 2 { ok = 0; }
+    jodi st3mm_poth_bachai(0, 0 - 1) != 2 { ok = 0; }
+    jodi st3mm_poth_bachai(100, 3) != 0 { ok = 0; }
+    jodi st3mm_poth_bachai(65535, 3) != 0 { ok = 0; }
+    jodi st3mm_poth_bachai(65536, 3) != 1 { ok = 0; }
+    jodi st3mm_poth_bachai(1000000, 0) != 1 { ok = 0; }
+    jodi st3mm_poth_bachai(1000000, 0 - 1) != 0 { ok = 0; }
+    jodi st3mm_poth_bachai(0 - 1, 3) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: jukti boidho -- prot/flags/fd/offset/lomba prottektai.
+onirapod kaj st3mm_check_jukti() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3mm_jukti_boidho(1, 2, 3, 0, 65536) != 1 { ok = 0; }
+    jodi st3mm_jukti_boidho(1, 2, 3, 4096, 100) != 1 { ok = 0; }
+    jodi st3mm_jukti_boidho(0, 2, 3, 0, 65536) != 0 { ok = 0; }
+    jodi st3mm_jukti_boidho(3, 2, 3, 0, 65536) != 0 { ok = 0; }
+    jodi st3mm_jukti_boidho(1, 1, 3, 0, 65536) != 0 { ok = 0; }
+    jodi st3mm_jukti_boidho(1, 2, 0 - 1, 0, 65536) != 0 { ok = 0; }
+    jodi st3mm_jukti_boidho(1, 2, 3, 100, 65536) != 0 { ok = 0; }
+    jodi st3mm_jukti_boidho(1, 2, 3, 0 - 4096, 65536) != 0 { ok = 0; }
+    jodi st3mm_jukti_boidho(1, 2, 3, 0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: folafol ar fallback -- sofol hole mmap, MAP_FAILED ba
+// -errno hole read, khali file-e chesta-i noy.
+onirapod kaj st3mm_check_fallback() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3mm_sofol_kina(140000000000) != 1 { ok = 0; }
+    jodi st3mm_sofol_kina(4096) != 1 { ok = 0; }
+    jodi st3mm_sofol_kina(0) != 0 { ok = 0; }
+    jodi st3mm_sofol_kina(st3mm_map_failed()) != 0 { ok = 0; }
+    jodi st3mm_sofol_kina(0 - 22) != 0 { ok = 0; }
+    jodi st3mm_sofol_kina(0 - 12) != 0 { ok = 0; }
+    jodi st3mm_shesh_poth(100000, 3, 1, 140000000000) != 1 { ok = 0; }
+    jodi st3mm_shesh_poth(100000, 3, 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3mm_shesh_poth(100000, 3, 1, 0 - 12) != 0 { ok = 0; }
+    jodi st3mm_shesh_poth(100000, 3, 1, 0) != 0 { ok = 0; }
+    jodi st3mm_shesh_poth(100000, 3, 0, 0) != 1 { ok = 0; }
+    jodi st3mm_shesh_poth(100, 3, 0, 0) != 0 { ok = 0; }
+    jodi st3mm_shesh_poth(0, 3, 0, 0) != 2 { ok = 0; }
+    jodi st3mm_shesh_poth(0, 3, 1, 0 - 22) != 2 { ok = 0; }
+    jodi st3mm_shesh_poth(0 - 1, 3, 0, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: munmap jora ar khoroch tulona -- munmap lomba sajano
+// lomba-i, read syscall bare, mmap syscall sthir 2.
+onirapod kaj st3mm_check_munmap_khoroch() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3mm_munmap_lagbe_kina(140000000000) != 1 { ok = 0; }
+    jodi st3mm_munmap_lagbe_kina(0 - 1) != 0 { ok = 0; }
+    jodi st3mm_munmap_lagbe_kina(0) != 0 { ok = 0; }
+    jodi st3mm_munmap_lomba(65536) != 65536 { ok = 0; }
+    jodi st3mm_munmap_lomba(65537) != 69632 { ok = 0; }
+    jodi st3mm_munmap_lomba(100000) != 102400 { ok = 0; }
+    jodi st3mm_munmap_lomba(0) != 0 { ok = 0; }
+    jodi st3mm_munmap_lomba(0 - 1) != 0 { ok = 0; }
+    jodi st3mm_read_syscall_gona(0) != 1 { ok = 0; }
+    jodi st3mm_read_syscall_gona(100) != 2 { ok = 0; }
+    jodi st3mm_read_syscall_gona(32768) != 2 { ok = 0; }
+    jodi st3mm_read_syscall_gona(32769) != 3 { ok = 0; }
+    jodi st3mm_read_syscall_gona(65536) != 3 { ok = 0; }
+    jodi st3mm_read_syscall_gona(1048576) != 33 { ok = 0; }
+    jodi st3mm_read_syscall_gona(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3mm_mmap_syscall_gona() != 2 { ok = 0; }
+    // Sima perole mmap syscall-e jite, sima-r niche read soman ba
+    // kom -- sima-r jukti ekhanei promanito model-e.
+    jodi st3mm_read_syscall_gona(st3mm_sima()) <= st3mm_mmap_syscall_gona() { ok = 0; }
+    jodi st3mm_copy_bachano(100000, 1) != 100000 { ok = 0; }
+    jodi st3mm_copy_bachano(100000, 0) != 0 { ok = 0; }
+    jodi st3mm_copy_bachano(100000, 2) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_mmap_probe() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3mm_check_dhrubok();
+    passed = passed + st3mm_check_sajano();
+    passed = passed + st3mm_check_offset();
+    passed = passed + st3mm_check_poth();
+    passed = passed + st3mm_check_jukti();
+    passed = passed + st3mm_check_fallback();
+    passed = passed + st3mm_check_munmap_khoroch();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

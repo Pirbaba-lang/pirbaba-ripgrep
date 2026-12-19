@@ -1,0 +1,388 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_pattern_file.prr -- Step 3 selftest: -f / --file pattern
+// file er niyom model (Banglish). Proti line ekta kore pattern.
+// Line bhag hoy shudhu LF (10) diye; eka CR (13) line bhag kore
+// noy, majhkhane thakle pattern-er ongsho. Line-er sheshe CRLF
+// thakle ekta matro CR strip hoy, shesh line-e LF na thakleo
+// shesher ekta CR strip hoy; porpor dui CR thakle ekta theke jay.
+// Khali line (strip-er por lomba 0, mane "" ba shudhu CR) bad
+// jay -- khali pattern jog hoy noy, tai khali line shob kichu
+// match kore noy. Kintu space/tab-ola line khali noy, ar '#'
+// diye shuru line comment noy -- duitai hubohu pattern. Shuru/shesh
+// space-o kata hoy noy. Shesh line-e LF na thakleo sheta pattern;
+// shesher LF-er por bhuter khali line hoy noy. Ek-i pattern
+// dubar thakle dubari gona hoy (mane ek-i, gona alada).
+// "-f -" hole pattern ashe stdin theke; tokhon khonjar jaygao
+// stdin hote pare noy, karon stdin ekbari pora jay. Shudhu khali
+// pattern file hole kono pattern-i thake noy (bhul), kintu -e diye
+// onno pattern thakle cholbe. Ekadhik -f er pattern jog hoy.
+// Shob helper-er prefix: st3pfile_ (entry st3_pattern_file bade).
+
+onirapod kaj st3pfile_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+onirapod kaj st3pfile_put(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// obosthan theke line-er kancha shesh: LF-er index, ba LF na
+// thakle mot. buf 0 ba obosthan baire hole mot.
+onirapod kaj st3pfile_line_shesh(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    jodi buf == 0 { ferot mot; }
+    jodi obosthan < 0 { ferot mot; }
+    jodi mot <= obosthan { ferot mot; }
+    dhoro bodlano i: songkhya = obosthan;
+    dhoro bodlano shesh_hoise: songkhya = 0;
+    jotokkhon shesh_hoise == 0 {
+        jodi mot <= i {
+            shesh_hoise = 1;
+        } nahole {
+            jodi st3pfile_byte(buf, i) == 10 {
+                shesh_hoise = 1;
+            } nahole {
+                i = i + 1;
+            }
+        }
+    }
+    ferot i;
+}
+
+// Porer line kotha theke: LF-er thik por theke, LF na thakle mot.
+// obosthan mot-er bhitore thakle fol obosthan-er cheye boro hobei,
+// tai gona loop oshesh hobe noy.
+onirapod kaj st3pfile_porer(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    dhoro kancha_shesh: songkhya = st3pfile_line_shesh(buf, mot, obosthan);
+    jodi kancha_shesh < mot { ferot kancha_shesh + 1; }
+    ferot mot;
+}
+
+// Line-er pattern lomba: LF baad, shesher ekta CR-o baad.
+// Khali line hole 0.
+onirapod kaj st3pfile_pattern_lomba(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi obosthan < 0 { ferot 0; }
+    jodi mot <= obosthan { ferot 0; }
+    dhoro kancha_shesh: songkhya = st3pfile_line_shesh(buf, mot, obosthan);
+    dhoro bodlano lomba: songkhya = kancha_shesh - obosthan;
+    jodi 0 < lomba {
+        jodi st3pfile_byte(buf, kancha_shesh - 1) == 13 {
+            lomba = lomba - 1;
+        }
+    }
+    ferot lomba;
+}
+
+// Line khali kina (bad jabe kina): strip-er por lomba 0 hole 1.
+onirapod kaj st3pfile_khali_kina(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    jodi st3pfile_pattern_lomba(buf, mot, obosthan) == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Mot line gona: "" hole 0, "a\n" hole 1 (bhuter line nai),
+// "a" hole 1, "\n" hole 1, "a\n\n" hole 2.
+onirapod kaj st3pfile_mot_line(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan < mot {
+        gona = gona + 1;
+        obosthan = st3pfile_porer(buf, mot, obosthan);
+    }
+    ferot gona;
+}
+
+// Rakha pattern gona: khali line bad diye.
+onirapod kaj st3pfile_pattern_gona(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan < mot {
+        jodi st3pfile_khali_kina(buf, mot, obosthan) == 0 {
+            gona = gona + 1;
+        }
+        obosthan = st3pfile_porer(buf, mot, obosthan);
+    }
+    ferot gona;
+}
+
+// Bad jawa khali line gona.
+onirapod kaj st3pfile_khali_gona(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan < mot {
+        jodi st3pfile_khali_kina(buf, mot, obosthan) == 1 {
+            gona = gona + 1;
+        }
+        obosthan = st3pfile_porer(buf, mot, obosthan);
+    }
+    ferot gona;
+}
+
+// n-tomo (0 theke) rakha pattern-er shuru obosthan; na thakle -1.
+onirapod kaj st3pfile_n_tomo_shuru(buf: songkhya, mot: songkhya, n: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi n < 0 { ferot 0 - 1; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0 - 1;
+    jotokkhon obosthan < mot {
+        jodi st3pfile_khali_kina(buf, mot, obosthan) == 0 {
+            jodi gona == n { fol = obosthan; }
+            gona = gona + 1;
+        }
+        obosthan = st3pfile_porer(buf, mot, obosthan);
+    }
+    ferot fol;
+}
+
+// n-tomo rakha pattern-er lomba (CR strip shoho); na thakle -1.
+onirapod kaj st3pfile_n_tomo_lomba(buf: songkhya, mot: songkhya, n: songkhya) -> songkhya {
+    dhoro shuru: songkhya = st3pfile_n_tomo_shuru(buf, mot, n);
+    jodi shuru < 0 { ferot 0 - 1; }
+    ferot st3pfile_pattern_lomba(buf, mot, shuru);
+}
+
+// n-tomo rakha pattern-er k-tomo byte; simar baire hole -1.
+onirapod kaj st3pfile_n_tomo_byte(buf: songkhya, mot: songkhya, n: songkhya, k: songkhya) -> songkhya {
+    dhoro shuru: songkhya = st3pfile_n_tomo_shuru(buf, mot, n);
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi k < 0 { ferot 0 - 1; }
+    jodi st3pfile_pattern_lomba(buf, mot, shuru) <= k { ferot 0 - 1; }
+    ferot st3pfile_byte(buf, shuru + k);
+}
+
+// -f er jukti theke utso: shudhu "-" (lomba 1, byte 45) hole
+// stdin = 1; onno jekono naam ("--" shoho) file = 0; khali
+// jukti oboidho = -1.
+onirapod kaj st3pfile_utso(prothom_byte: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba <= 0 { ferot 0 - 1; }
+    jodi lomba == 1 {
+        jodi prothom_byte == 45 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Dwando kina: pattern stdin theke ar khonjar jaygao stdin hole 1
+// (stdin dubar pora jay noy). Oboidho utso hole -1.
+onirapod kaj st3pfile_dwando_kina(utso: songkhya, khonja_stdin: songkhya) -> songkhya {
+    jodi utso < 0 { ferot 0 - 1; }
+    jodi 1 < utso { ferot 0 - 1; }
+    jodi utso == 1 {
+        jodi khonja_stdin == 1 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Ekadhik -f (ba -f ar -e) er pattern gona jog; negative hole -1.
+onirapod kaj st3pfile_jog_gona(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < 0 { ferot 0 - 1; }
+    jodi b < 0 { ferot 0 - 1; }
+    ferot a + b;
+}
+
+// Shesh porjonto pattern ache kina: file theke ba -e theke mot
+// 0 hole 0 (khali file ekai bhul), beshi hole 1.
+onirapod kaj st3pfile_pattern_ache_kina(file_gona: songkhya, e_gona: songkhya) -> songkhya {
+    dhoro mot: songkhya = st3pfile_jog_gona(file_gona, e_gona);
+    jodi mot <= 0 { ferot 0; }
+    ferot 1;
+}
+
+// got == want hole kharap oporibortito, nahole kharap + 1.
+onirapod kaj st3pfile_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+onirapod kaj st3_pattern_file() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+
+    // Check 1: "foo\nbar\n" (8) -- 2 line, 2 pattern, lomba 3/3,
+    // shuru 0/4, byte thik, 2-tomo (3rd) pattern nai.
+    x = st3pfile_put(buf, 0, 102);
+    x = st3pfile_put(buf, 1, 111);
+    x = st3pfile_put(buf, 2, 111);
+    x = st3pfile_put(buf, 3, 10);
+    x = st3pfile_put(buf, 4, 98);
+    x = st3pfile_put(buf, 5, 97);
+    x = st3pfile_put(buf, 6, 114);
+    x = st3pfile_put(buf, 7, 10);
+    kharap = st3pfile_jachai(kharap, st3pfile_mot_line(buf, 8), 2);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 8), 2);
+    kharap = st3pfile_jachai(kharap, st3pfile_khali_gona(buf, 8), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 8, 0), 3);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 8, 1), 3);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_shuru(buf, 8, 1), 4);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 8, 0, 0), 102);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 8, 1, 2), 114);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 8, 2), 0 - 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 8, 0, 3), 0 - 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 8, 0 - 1), 0 - 1);
+
+    // Check 2: shesh LF nai "foo\nbar" (7) -- tobuo 2 pattern.
+    kharap = st3pfile_jachai(kharap, st3pfile_mot_line(buf, 7), 2);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 7), 2);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 7, 1), 3);
+    // Shudhu "foo\n" (4): 1 line, bhuter khali line nai.
+    kharap = st3pfile_jachai(kharap, st3pfile_mot_line(buf, 4), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_khali_gona(buf, 4), 0);
+
+    // Check 3: khali file (0) -- kichui nai, pattern-o nai;
+    // -e thakle pattern ache.
+    kharap = st3pfile_jachai(kharap, st3pfile_mot_line(buf, 0), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 0), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 0, 0), 0 - 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_ache_kina(0, 0), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_ache_kina(0, 1), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_ache_kina(2, 0), 1);
+
+    // Check 4: shudhu khali line "\n\n\n" (3) -- 3 line, 0 pattern,
+    // 3 bad; khali pattern jog hoy noy.
+    x = st3pfile_put(buf, 0, 10);
+    x = st3pfile_put(buf, 1, 10);
+    x = st3pfile_put(buf, 2, 10);
+    kharap = st3pfile_jachai(kharap, st3pfile_mot_line(buf, 3), 3);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 3), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_khali_gona(buf, 3), 3);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_ache_kina(st3pfile_pattern_gona(buf, 3), 0), 0);
+
+    // Check 5: "a\n\nb\n\n" (6) -- majhe ar sheshe khali line bad,
+    // pattern a (shuru 0) ar b (shuru 3).
+    x = st3pfile_put(buf, 0, 97);
+    x = st3pfile_put(buf, 1, 10);
+    x = st3pfile_put(buf, 2, 10);
+    x = st3pfile_put(buf, 3, 98);
+    x = st3pfile_put(buf, 4, 10);
+    x = st3pfile_put(buf, 5, 10);
+    kharap = st3pfile_jachai(kharap, st3pfile_mot_line(buf, 6), 4);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 6), 2);
+    kharap = st3pfile_jachai(kharap, st3pfile_khali_gona(buf, 6), 2);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_shuru(buf, 6, 1), 3);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 6, 1, 0), 98);
+
+    // Check 6: CRLF "foo\r\nbar\r\n" (10) -- CR strip, lomba 3/3,
+    // dwitiyo shuru 5.
+    x = st3pfile_put(buf, 0, 102);
+    x = st3pfile_put(buf, 1, 111);
+    x = st3pfile_put(buf, 2, 111);
+    x = st3pfile_put(buf, 3, 13);
+    x = st3pfile_put(buf, 4, 10);
+    x = st3pfile_put(buf, 5, 98);
+    x = st3pfile_put(buf, 6, 97);
+    x = st3pfile_put(buf, 7, 114);
+    x = st3pfile_put(buf, 8, 13);
+    x = st3pfile_put(buf, 9, 10);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 10), 2);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 10, 0), 3);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 10, 1), 3);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_shuru(buf, 10, 1), 5);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 10, 0, 3), 0 - 1);
+
+    // Check 7: khali CRLF line "\r\n" (2) bad jay; "a\r\r\n" (4)
+    // lomba 2, dwitiyo byte CR theke jay (ekta matro strip).
+    x = st3pfile_put(buf, 0, 13);
+    x = st3pfile_put(buf, 1, 10);
+    kharap = st3pfile_jachai(kharap, st3pfile_mot_line(buf, 2), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 2), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_khali_gona(buf, 2), 1);
+    x = st3pfile_put(buf, 0, 97);
+    x = st3pfile_put(buf, 1, 13);
+    x = st3pfile_put(buf, 2, 13);
+    x = st3pfile_put(buf, 3, 10);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 4), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 4, 0), 2);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 4, 0, 1), 13);
+
+    // Check 8: eka CR line bhag kore noy "a\rb\n" (4): 1 line,
+    // lomba 3, majher byte CR. Shesh line "abc\r" (4, LF nai):
+    // shesher CR strip, lomba 3.
+    x = st3pfile_put(buf, 1, 13);
+    x = st3pfile_put(buf, 2, 98);
+    x = st3pfile_put(buf, 3, 10);
+    kharap = st3pfile_jachai(kharap, st3pfile_mot_line(buf, 4), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 4, 0), 3);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 4, 0, 1), 13);
+    x = st3pfile_put(buf, 0, 97);
+    x = st3pfile_put(buf, 1, 98);
+    x = st3pfile_put(buf, 2, 99);
+    x = st3pfile_put(buf, 3, 13);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 4), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 4, 0), 3);
+
+    // Check 9: space/tab/# hubohu pattern: " \n#x\n x \n\t\n" (11)
+    // -- 4 pattern, lomba 1/2/3/1, space kata hoy noy.
+    x = st3pfile_put(buf, 0, 32);
+    x = st3pfile_put(buf, 1, 10);
+    x = st3pfile_put(buf, 2, 35);
+    x = st3pfile_put(buf, 3, 120);
+    x = st3pfile_put(buf, 4, 10);
+    x = st3pfile_put(buf, 5, 32);
+    x = st3pfile_put(buf, 6, 120);
+    x = st3pfile_put(buf, 7, 32);
+    x = st3pfile_put(buf, 8, 10);
+    x = st3pfile_put(buf, 9, 9);
+    x = st3pfile_put(buf, 10, 10);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 11), 4);
+    kharap = st3pfile_jachai(kharap, st3pfile_khali_gona(buf, 11), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 11, 0), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 11, 1), 2);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 11, 2), 3);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(buf, 11, 3), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 11, 1, 0), 35);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 11, 2, 0), 32);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_byte(buf, 11, 2, 2), 32);
+
+    // Check 10: ek-i pattern dubar "a\na\n" (4) -- gona 2.
+    x = st3pfile_put(buf, 0, 97);
+    x = st3pfile_put(buf, 1, 10);
+    x = st3pfile_put(buf, 2, 97);
+    x = st3pfile_put(buf, 3, 10);
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(buf, 4), 2);
+
+    // Check 11: "-f -" stdin; "--" file-er naam; khali jukti bhul.
+    kharap = st3pfile_jachai(kharap, st3pfile_utso(45, 1), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_utso(45, 2), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_utso(112, 8), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_utso(0, 0), 0 - 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_utso(45, 0), 0 - 1);
+
+    // Check 12: stdin dwando -- pattern-o stdin, khonjao stdin
+    // holei dwando; file pattern + stdin khonja thik ache.
+    kharap = st3pfile_jachai(kharap, st3pfile_dwando_kina(1, 1), 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_dwando_kina(1, 0), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_dwando_kina(0, 1), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_dwando_kina(0, 0), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_dwando_kina(0 - 1, 0), 0 - 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_dwando_kina(2, 0), 0 - 1);
+
+    // Check 13: ekadhik -f jog; negative oboidho.
+    kharap = st3pfile_jachai(kharap, st3pfile_jog_gona(2, 3), 5);
+    kharap = st3pfile_jachai(kharap, st3pfile_jog_gona(0, 0), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_jog_gona(0 - 1, 2), 0 - 1);
+    kharap = st3pfile_jachai(kharap, st3pfile_jog_gona(2, 0 - 1), 0 - 1);
+
+    // Check 14: buf 0 nirapod -- gona 0, n-tomo -1.
+    kharap = st3pfile_jachai(kharap, st3pfile_pattern_gona(0, 8), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_mot_line(0, 8), 0);
+    kharap = st3pfile_jachai(kharap, st3pfile_n_tomo_lomba(0, 8, 0), 0 - 1);
+
+    mukto(buf);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

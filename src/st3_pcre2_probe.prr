@@ -1,0 +1,511 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_pcre2_probe.prr -- Step 3 selftest: -P (PCRE2) paowa jabe
+// kina tar probe-er siddhanto model (Banglish). Eta shudhu logic
+// model, ashol dlopen ekhane daka hoy na; probe plan niche lekha.
+//
+// Keno PCRE2: lookaround ar backreference default engine-e nai,
+// tai -P chaile PCRE2-i lagbe. PCRE2 na paowa gele chupchap
+// default engine diye khonja cholbe na -- folafol-er ortho bodle
+// jeto, sheta bhua (fake) hoto. Sothik achoron ripgrep-er moto:
+// sposhto bhul barta stderr-e, exit code 2, khonja shuru-i noy.
+// Mil paowa / na-paowa (exit 0 / 1) ekhane ashei na, karon
+// probe khonja-r agei hoy.
+//
+// FFI probe plan (CI-te proman na howa porjonto plan-i, proman noy):
+//   extern "C" dlopen(name_ptr, flags) -> handle_ptr
+//   extern "C" dlsym(handle_ptr, name_ptr) -> fn_ptr
+//   extern "C" dlerror() -> char_ptr
+//   extern "C" dlclose(handle_ptr) -> songkhya
+// glibc 2.34 theke dlopen libc-tei ache, ager glibc-e -ldl lage;
+// static/musl build-e dlopen nao thakte pare -- tokhon sothik
+// folafol "paowa jay ni", kokhonoi banano "ache" noy. Pirbaba
+// FFI diye fn_ptr daka jay kina shetao ei probe-ei proman hobe;
+// na gele sheta Pirbaba problem hishebe log hobe, ghapla noy.
+//
+// Soname chesta-r krom (Linux prothome):
+//   0: libpcre2-8.so.0  (runtime soname, ashol target)
+//   1: libpcre2-8.so    (dev symlink, thakle)
+// libpcre2-16 / libpcre2-32 noy (bhul width), libpcre.so noy
+// (sheta PCRE1, alada ABI). macOS .dylib / Windows .dll ekhane
+// dabi kora hoy na; shei OS-e probe na howa porjonto -P unavailable.
+// Flags: RTLD_NOW (2) jog RTLD_LOCAL (0). RTLD_LAZY noy, karon
+// symbol nai sheta pore crash hishebe asto, probe-e dhora porto na.
+//
+// Proyojonio symbol (8-bit, _8 shesh-e), ekta na thaklei unavailable:
+//   0 pcre2_compile_8
+//   1 pcre2_match_8
+//   2 pcre2_code_free_8
+//   3 pcre2_match_data_create_from_pattern_8
+//   4 pcre2_match_data_free_8
+//   5 pcre2_get_ovector_pointer_8
+//   6 pcre2_get_error_message_8
+//   7 pcre2_config_8
+// Oichhik symbol, na thakle shudhu shei subidha bondho, ortho ek-i:
+//   8 pcre2_jit_compile_8
+//   9 pcre2_pattern_info_8
+// dlsym-er age dlerror porishkar kore, pore dlerror dekhe nite hoy,
+// jate khali (NULL) folafol bhul na bojha hoy. JIT dabi kora hobe
+// kebol symbol ar pcre2_config_8(PCRE2_CONFIG_JIT = 2) du-toi
+// ha bolle; match/heap limit-er context ekhane dabi kora hoy na.
+//
+// Probe alosh (lazy): kebol -P ba --pcre2-version chailei cholbe,
+// tai library na thakleo default khonja bhangbe na. Folafol ekbar
+// cache hobe (proti file / pattern-e dlopen noy), handle process
+// shesh porjonto khola thakbe; dlclose kebol tokhon-i jokhon kono
+// compiled pattern baki nai. --pcre2-version-o eki probe diye
+// jabe: paowa gele version chhapiye exit 0, na gele exit 2.
+//
+// Bhul barta-r roop (stderr-e, stdout-e noy):
+//   error: PCRE2 is not available (libpcre2-8.so.0: dlerror lekha);
+//   install libpcre2-8 or remove -P
+// Symbol na thakle symbol-er naam, version kom hole paowa version
+// ar sorboneem version -- karon lukano hobe na.
+//
+// Shob helper-er prefix: st3p2_ (st3_pcre2_probe chara, entry).
+// Obostha code: 0 = probe dorkar nai (default engine),
+// 1 = PCRE2 paowa geche, byabohar joggo,
+// 2 = library khola jay ni, 3 = proyojonio symbol nai,
+// 4 = version sorboneem-er kom, 5 = 8-bit width proman nai,
+// -1 = oboidho input. 2 theke 5 porjonto shob-i exit 2.
+
+// ---- dhrubok ----
+
+// RTLD_NOW: symbol ekhoni miliye nao, pore crash noy.
+onirapod kaj st3p2_rtld_now() -> songkhya {
+    ferot 2;
+}
+
+// RTLD_LOCAL: symbol-gulo global jaygay choriye dio na.
+onirapod kaj st3p2_rtld_local() -> songkhya {
+    ferot 0;
+}
+
+// dlopen flags: duto man alada bit-e thake bole jogfol-i
+// milano man; ekhane bit-er kaj byabohar kora hoy na.
+onirapod kaj st3p2_dlopen_flags() -> songkhya {
+    ferot st3p2_rtld_now() + st3p2_rtld_local();
+}
+
+// Koyta soname chesta hobe: .so.0, tarpor .so.
+onirapod kaj st3p2_soname_gona() -> songkhya {
+    ferot 2;
+}
+
+// Proyojonio symbol-er gona (uporer talika 0 theke 7).
+onirapod kaj st3p2_proyojonio_gona() -> songkhya {
+    ferot 8;
+}
+
+// Oichhik symbol-er gona (jit_compile ar pattern_info).
+onirapod kaj st3p2_oichhik_gona() -> songkhya {
+    ferot 2;
+}
+
+// Mot symbol jachai hobe.
+onirapod kaj st3p2_mot_symbol_gona() -> songkhya {
+    ferot st3p2_proyojonio_gona() + st3p2_oichhik_gona();
+}
+
+// pcre2_config_8-er proshno code: VERSION.
+onirapod kaj st3p2_config_version() -> songkhya {
+    ferot 11;
+}
+
+// pcre2_config_8-er proshno code: COMPILED_WIDTHS.
+onirapod kaj st3p2_config_widths() -> songkhya {
+    ferot 13;
+}
+
+// pcre2_config_8-er proshno code: JIT ache kina.
+onirapod kaj st3p2_config_jit() -> songkhya {
+    ferot 2;
+}
+
+// Sorboneem PCRE2 version 10.32, code hishebe major * 100 + minor.
+onirapod kaj st3p2_sorboneem_version() -> songkhya {
+    ferot 1032;
+}
+
+// Bhul-er exit code; mil / mil-nai (0 / 1) probe theke ashe na.
+onirapod kaj st3p2_exit_bhul() -> songkhya {
+    ferot 2;
+}
+
+// ---- symbol talika ----
+
+// Symbol proyojonio kina: 0..7 hole 1, oichhik 8..9 hole 0,
+// talika-r baire hole -1.
+onirapod kaj st3p2_symbol_proyojonio_kina(idx: songkhya) -> songkhya {
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx < st3p2_proyojonio_gona() { ferot 1; }
+    jodi idx < st3p2_mot_symbol_gona() { ferot 0; }
+    ferot 0 - 1;
+}
+
+// ---- version ar width ----
+
+// Version code: major * 100 + minor. Minor 100 ba beshi hole
+// code-e golmal hobe, tai oboidho (-1); rinattok-o oboidho.
+onirapod kaj st3p2_version_code(major: songkhya, minor: songkhya) -> songkhya {
+    jodi major < 0 { ferot 0 - 1; }
+    jodi minor < 0 { ferot 0 - 1; }
+    jodi 99 < minor { ferot 0 - 1; }
+    ferot major * 100 + minor;
+}
+
+// Version jothesto kina: sorboneem 10.32 ba tar beshi.
+onirapod kaj st3p2_version_jothesto_kina(major: songkhya, minor: songkhya) -> songkhya {
+    dhoro code: songkhya = st3p2_version_code(major, minor);
+    jodi code < 0 { ferot 0; }
+    jodi code < st3p2_sorboneem_version() { ferot 0; }
+    ferot 1;
+}
+
+// 8-bit width ache kina: COMPILED_WIDTHS man-e 8-bit-er bit
+// holo 1, 16-bit-er 2, 32-bit-er 4; tai bijor man manei 8-bit
+// ache (1, 3, 5, 7). Jor ba khali man-e 8-bit proman nai.
+onirapod kaj st3p2_width_8_kina(widths: songkhya) -> songkhya {
+    jodi widths < 1 { ferot 0; }
+    jodi widths % 2 == 1 { ferot 1; }
+    ferot 0;
+}
+
+// ---- probe dorkar kina ----
+
+// Probe cholbe kina: -P chaowa hole ba --pcre2-version chaowa
+// hole. Duto input-i 0 / 1 hote hobe, nahole -1.
+onirapod kaj st3p2_probe_dorkar_kina(chaowa: songkhya, version_jiggasa: songkhya) -> songkhya {
+    jodi chaowa < 0 { ferot 0 - 1; }
+    jodi 1 < chaowa { ferot 0 - 1; }
+    jodi version_jiggasa < 0 { ferot 0 - 1; }
+    jodi 1 < version_jiggasa { ferot 0 - 1; }
+    jodi chaowa == 1 { ferot 1; }
+    jodi version_jiggasa == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Handle sofol kina: dlopen khali (NULL) na dilei sofol.
+// Model-e handle_ok 1 / 0 ashe, ashol pointer ekhane nai.
+onirapod kaj st3p2_handle_sofol_kina(handle_ok: songkhya) -> songkhya {
+    jodi handle_ok == 1 { ferot 1; }
+    ferot 0;
+}
+
+// ---- soname chesta-r krom ----
+
+// Chesta-r krom boidho kina: 0 prothom soname, 1 dwitiyo,
+// er baire ar chesta nai (-1).
+onirapod kaj st3p2_soname_krom(idx: songkhya) -> songkhya {
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx < st3p2_soname_gona() { ferot idx; }
+    ferot 0 - 1;
+}
+
+// Poroborti chesta: sofol hole theme jao (-1 mane ar noy),
+// byartho hole porer soname, talika shesh hole -1.
+onirapod kaj st3p2_poroborti_chesta(idx: songkhya, sofol: songkhya) -> songkhya {
+    jodi sofol == 1 { ferot 0 - 1; }
+    ferot st3p2_soname_krom(idx + 1);
+}
+
+// ---- mul siddhanto ----
+
+// Probe-er shesh obostha, dhap-e dhap-e theme giye:
+// -P na chaile probe-i noy (0), library na khulle 2, proyojonio
+// symbol kom hole 3, version kom hole 4, 8-bit width na thakle
+// 5, shob thik hole 1. Ag-er dhap byartho hole porer dhap-er
+// input orthohin, tai shegulo jachai-o hoy na -- jemon handle
+// na khulle version 0.0 holeo folafol 2-i, 4 noy.
+onirapod kaj st3p2_siddhanto(chaowa: songkhya, version_jiggasa: songkhya, handle_ok: songkhya, proyojonio_paowa: songkhya, major: songkhya, minor: songkhya, widths: songkhya) -> songkhya {
+    dhoro dorkar: songkhya = st3p2_probe_dorkar_kina(chaowa, version_jiggasa);
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi dorkar == 0 { ferot 0; }
+    jodi handle_ok < 0 { ferot 0 - 1; }
+    jodi 1 < handle_ok { ferot 0 - 1; }
+    jodi st3p2_handle_sofol_kina(handle_ok) == 0 { ferot 2; }
+    jodi proyojonio_paowa < 0 { ferot 0 - 1; }
+    jodi st3p2_proyojonio_gona() < proyojonio_paowa { ferot 0 - 1; }
+    jodi proyojonio_paowa < st3p2_proyojonio_gona() { ferot 3; }
+    jodi st3p2_version_jothesto_kina(major, minor) == 0 { ferot 4; }
+    jodi st3p2_width_8_kina(widths) == 0 { ferot 5; }
+    ferot 1;
+}
+
+// Khonja cholbe kina: default engine (0) ba PCRE2 paowa (1)
+// holei kebol. Unavailable obosthay khonja shuru-i hobe na.
+onirapod kaj st3p2_search_cholbe_kina(obostha: songkhya) -> songkhya {
+    jodi obostha == 0 { ferot 1; }
+    jodi obostha == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Default engine-e chupchap fallback hobe kina: kokhonoi noy.
+// -P chaowa mane lookaround / backreference chaowa; sheta
+// default engine diye chalano mane bhul folafol-ke thik bola.
+onirapod kaj st3p2_fallback_kina(obostha: songkhya) -> songkhya {
+    jodi obostha == 2 { ferot 0; }
+    jodi obostha == 3 { ferot 0; }
+    jodi obostha == 4 { ferot 0; }
+    jodi obostha == 5 { ferot 0; }
+    ferot 0;
+}
+
+// Probe theke exit code: unavailable (2..5) hole 2. Khonja
+// cholle (0 / 1) probe exit thik kore na, tai -1 chinno --
+// shesh code tokhon mil / mil-nai diye hobe. Oboidho obostha-o
+// bhul, tai 2.
+onirapod kaj st3p2_probe_exit(obostha: songkhya) -> songkhya {
+    jodi obostha == 0 { ferot 0 - 1; }
+    jodi obostha == 1 { ferot 0 - 1; }
+    ferot st3p2_exit_bhul();
+}
+
+// --pcre2-version-er exit: jiggasa na hole probe-er bishoy noy
+// (-1), paowa gele version chhapiye 0, na gele bhul 2.
+onirapod kaj st3p2_version_exit(version_jiggasa: songkhya, obostha: songkhya) -> songkhya {
+    jodi version_jiggasa == 0 { ferot 0 - 1; }
+    jodi obostha == 1 { ferot 0; }
+    ferot st3p2_exit_bhul();
+}
+
+// Bhul barta-r dhoron: 1 soname shoho dlerror, 2 na-paowa
+// symbol-er naam, 3 paowa version banam sorboneem, 4 width.
+// Bhul na hole barta nai (0).
+onirapod kaj st3p2_barta_code(obostha: songkhya) -> songkhya {
+    jodi obostha == 2 { ferot 1; }
+    jodi obostha == 3 { ferot 2; }
+    jodi obostha == 4 { ferot 3; }
+    jodi obostha == 5 { ferot 4; }
+    ferot 0;
+}
+
+// ---- JIT, cache, dlclose ----
+
+// JIT byabohar hobe kina: symbol-o thakte hobe, config-o ha
+// bolte hobe. Ekta na hole JIT charai cholbe -- folafol-er
+// ortho ek-i, shudhu goti kom; JIT ache bole dabi hobe na.
+onirapod kaj st3p2_jit_byabohar_kina(jit_symbol: songkhya, jit_config: songkhya) -> songkhya {
+    jodi jit_symbol != 1 { ferot 0; }
+    jodi jit_config != 1 { ferot 0; }
+    ferot 1;
+}
+
+// Folafol cache hobe kina: probe hoye gele (1..5) ha, jate
+// proti file-e dlopen na hoy. Probe na hole (0) cache noy --
+// pore -P ele tokhon probe hotei hobe. Oboidho hole -1.
+onirapod kaj st3p2_cache_kina(obostha: songkhya) -> songkhya {
+    jodi obostha == 0 { ferot 0; }
+    jodi obostha < 1 { ferot 0 - 1; }
+    jodi 5 < obostha { ferot 0 - 1; }
+    ferot 1;
+}
+
+// dlclose kora jabe kina: handle khola thakle (1, 3, 4, 5) ar
+// kono compiled pattern baki na thakle. Library kholei ni (2)
+// ba probe hoy ni (0) hole bondho korar kichu nai; pattern
+// baki thakle handle khola-i thakbe, nahole dangling fn_ptr.
+onirapod kaj st3p2_dlclose_kina(obostha: songkhya, pattern_baki: songkhya) -> songkhya {
+    jodi 0 < pattern_baki { ferot 0; }
+    jodi obostha == 1 { ferot 1; }
+    jodi obostha == 3 { ferot 1; }
+    jodi obostha == 4 { ferot 1; }
+    jodi obostha == 5 { ferot 1; }
+    ferot 0;
+}
+
+// ---- check ----
+
+// Check 1: dhrubok -- flags, gona, config code, sorboneem.
+onirapod kaj st3p2_check_dhrubok() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3p2_rtld_now() != 2 { ok = 0; }
+    jodi st3p2_rtld_local() != 0 { ok = 0; }
+    jodi st3p2_dlopen_flags() != 2 { ok = 0; }
+    jodi st3p2_soname_gona() != 2 { ok = 0; }
+    jodi st3p2_proyojonio_gona() != 8 { ok = 0; }
+    jodi st3p2_oichhik_gona() != 2 { ok = 0; }
+    jodi st3p2_mot_symbol_gona() != 10 { ok = 0; }
+    jodi st3p2_config_version() != 11 { ok = 0; }
+    jodi st3p2_config_widths() != 13 { ok = 0; }
+    jodi st3p2_config_jit() != 2 { ok = 0; }
+    jodi st3p2_sorboneem_version() != 1032 { ok = 0; }
+    jodi st3p2_exit_bhul() != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: symbol talika -- 8 proyojonio, 2 oichhik, baire oboidho.
+onirapod kaj st3p2_check_symbol() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano idx: songkhya = 0;
+    dhoro bodlano proyojonio: songkhya = 0;
+    dhoro bodlano oichhik: songkhya = 0;
+    jotokkhon idx < st3p2_mot_symbol_gona() {
+        jodi st3p2_symbol_proyojonio_kina(idx) == 1 { proyojonio = proyojonio + 1; }
+        jodi st3p2_symbol_proyojonio_kina(idx) == 0 { oichhik = oichhik + 1; }
+        idx = idx + 1;
+    }
+    jodi proyojonio != 8 { ok = 0; }
+    jodi oichhik != 2 { ok = 0; }
+    jodi st3p2_symbol_proyojonio_kina(0) != 1 { ok = 0; }
+    jodi st3p2_symbol_proyojonio_kina(7) != 1 { ok = 0; }
+    jodi st3p2_symbol_proyojonio_kina(8) != 0 { ok = 0; }
+    jodi st3p2_symbol_proyojonio_kina(9) != 0 { ok = 0; }
+    jodi st3p2_symbol_proyojonio_kina(10) != 0 - 1 { ok = 0; }
+    jodi st3p2_symbol_proyojonio_kina(0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: version ar width -- sorboneem-er thik niche / upore,
+// 8-bit bit shoho ar chara shob mil.
+onirapod kaj st3p2_check_version_width() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3p2_version_code(10, 32) != 1032 { ok = 0; }
+    jodi st3p2_version_code(10, 43) != 1043 { ok = 0; }
+    jodi st3p2_version_code(11, 0) != 1100 { ok = 0; }
+    jodi st3p2_version_code(10, 100) != 0 - 1 { ok = 0; }
+    jodi st3p2_version_code(0 - 1, 32) != 0 - 1 { ok = 0; }
+    jodi st3p2_version_jothesto_kina(10, 32) != 1 { ok = 0; }
+    jodi st3p2_version_jothesto_kina(10, 31) != 0 { ok = 0; }
+    jodi st3p2_version_jothesto_kina(10, 43) != 1 { ok = 0; }
+    jodi st3p2_version_jothesto_kina(11, 0) != 1 { ok = 0; }
+    jodi st3p2_version_jothesto_kina(9, 99) != 0 { ok = 0; }
+    jodi st3p2_version_jothesto_kina(0, 0) != 0 { ok = 0; }
+    jodi st3p2_width_8_kina(1) != 1 { ok = 0; }
+    jodi st3p2_width_8_kina(3) != 1 { ok = 0; }
+    jodi st3p2_width_8_kina(5) != 1 { ok = 0; }
+    jodi st3p2_width_8_kina(7) != 1 { ok = 0; }
+    jodi st3p2_width_8_kina(2) != 0 { ok = 0; }
+    jodi st3p2_width_8_kina(4) != 0 { ok = 0; }
+    jodi st3p2_width_8_kina(6) != 0 { ok = 0; }
+    jodi st3p2_width_8_kina(0) != 0 { ok = 0; }
+    jodi st3p2_width_8_kina(0 - 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: shubho poth -- -P na chaile library na thakleo
+// default khonja chole; -P chaile shob thik thakle PCRE2 chole.
+onirapod kaj st3p2_check_shubho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3p2_probe_dorkar_kina(0, 0) != 0 { ok = 0; }
+    jodi st3p2_probe_dorkar_kina(1, 0) != 1 { ok = 0; }
+    jodi st3p2_probe_dorkar_kina(0, 1) != 1 { ok = 0; }
+    jodi st3p2_probe_dorkar_kina(2, 0) != 0 - 1 { ok = 0; }
+    jodi st3p2_siddhanto(0, 0, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3p2_siddhanto(0, 0, 1, 8, 10, 43, 1) != 0 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 8, 10, 43, 1) != 1 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 8, 10, 32, 7) != 1 { ok = 0; }
+    jodi st3p2_siddhanto(0, 1, 1, 8, 10, 43, 3) != 1 { ok = 0; }
+    jodi st3p2_search_cholbe_kina(0) != 1 { ok = 0; }
+    jodi st3p2_search_cholbe_kina(1) != 1 { ok = 0; }
+    jodi st3p2_probe_exit(0) != 0 - 1 { ok = 0; }
+    jodi st3p2_probe_exit(1) != 0 - 1 { ok = 0; }
+    jodi st3p2_barta_code(0) != 0 { ok = 0; }
+    jodi st3p2_barta_code(1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: unavailable poth -- prottek karone exit 2, khonja
+// bondho, fallback kokhonoi noy, barta-r dhoron alada alada.
+onirapod kaj st3p2_check_unavailable() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3p2_siddhanto(1, 0, 0, 0, 0, 0, 0) != 2 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 7, 10, 43, 1) != 3 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 0, 10, 43, 1) != 3 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 8, 10, 31, 1) != 4 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 8, 10, 43, 6) != 5 { ok = 0; }
+    dhoro bodlano obostha: songkhya = 2;
+    jotokkhon obostha <= 5 {
+        jodi st3p2_probe_exit(obostha) != 2 { ok = 0; }
+        jodi st3p2_search_cholbe_kina(obostha) != 0 { ok = 0; }
+        jodi st3p2_fallback_kina(obostha) != 0 { ok = 0; }
+        jodi st3p2_barta_code(obostha) != obostha - 1 { ok = 0; }
+        jodi st3p2_version_exit(1, obostha) != 2 { ok = 0; }
+        obostha = obostha + 1;
+    }
+    ferot ok;
+}
+
+// Check 6: dhap theme jawa -- ager dhap byartho hole porer
+// dhap-er orthohin input folafol bodlay na; oboidho input -1.
+onirapod kaj st3p2_check_dhap() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3p2_siddhanto(1, 0, 0, 0, 0, 0, 0) != 2 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 0, 8, 10, 43, 1) != 2 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 3, 9, 0, 6) != 3 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 8, 9, 0, 6) != 4 { ok = 0; }
+    jodi st3p2_siddhanto(2, 0, 1, 8, 10, 43, 1) != 0 - 1 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0 - 1, 1, 8, 10, 43, 1) != 0 - 1 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 2, 8, 10, 43, 1) != 0 - 1 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 9, 10, 43, 1) != 0 - 1 { ok = 0; }
+    jodi st3p2_siddhanto(1, 0, 1, 0 - 1, 10, 43, 1) != 0 - 1 { ok = 0; }
+    jodi st3p2_probe_exit(0 - 1) != 2 { ok = 0; }
+    jodi st3p2_probe_exit(9) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: JIT, cache, dlclose, version jiggasa-r exit.
+onirapod kaj st3p2_check_jit_cache() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3p2_jit_byabohar_kina(1, 1) != 1 { ok = 0; }
+    jodi st3p2_jit_byabohar_kina(1, 0) != 0 { ok = 0; }
+    jodi st3p2_jit_byabohar_kina(0, 1) != 0 { ok = 0; }
+    jodi st3p2_jit_byabohar_kina(0, 0) != 0 { ok = 0; }
+    jodi st3p2_cache_kina(0) != 0 { ok = 0; }
+    jodi st3p2_cache_kina(1) != 1 { ok = 0; }
+    jodi st3p2_cache_kina(2) != 1 { ok = 0; }
+    jodi st3p2_cache_kina(5) != 1 { ok = 0; }
+    jodi st3p2_cache_kina(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3p2_cache_kina(6) != 0 - 1 { ok = 0; }
+    jodi st3p2_dlclose_kina(1, 0) != 1 { ok = 0; }
+    jodi st3p2_dlclose_kina(1, 1) != 0 { ok = 0; }
+    jodi st3p2_dlclose_kina(3, 0) != 1 { ok = 0; }
+    jodi st3p2_dlclose_kina(2, 0) != 0 { ok = 0; }
+    jodi st3p2_dlclose_kina(0, 0) != 0 { ok = 0; }
+    jodi st3p2_version_exit(1, 1) != 0 { ok = 0; }
+    jodi st3p2_version_exit(0, 1) != 0 - 1 { ok = 0; }
+    jodi st3p2_version_exit(0, 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: soname chesta -- prothome sofol hole ek chesta-i,
+// dwitiyo-te sofol hole dui, du-toi byartho hole dui chesta-r
+// por theme giye obostha 2.
+onirapod kaj st3p2_check_soname() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3p2_soname_krom(0) != 0 { ok = 0; }
+    jodi st3p2_soname_krom(1) != 1 { ok = 0; }
+    jodi st3p2_soname_krom(2) != 0 - 1 { ok = 0; }
+    jodi st3p2_soname_krom(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3p2_poroborti_chesta(0, 1) != 0 - 1 { ok = 0; }
+    jodi st3p2_poroborti_chesta(0, 0) != 1 { ok = 0; }
+    jodi st3p2_poroborti_chesta(1, 0) != 0 - 1 { ok = 0; }
+    jodi st3p2_poroborti_chesta(1, 1) != 0 - 1 { ok = 0; }
+    dhoro bodlano idx: songkhya = 0;
+    dhoro bodlano chesta: songkhya = 0;
+    jotokkhon idx != 0 - 1 {
+        chesta = chesta + 1;
+        idx = st3p2_poroborti_chesta(idx, 0);
+    }
+    jodi chesta != st3p2_soname_gona() { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_pcre2_probe() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3p2_check_dhrubok();
+    passed = passed + st3p2_check_symbol();
+    passed = passed + st3p2_check_version_width();
+    passed = passed + st3p2_check_shubho();
+    passed = passed + st3p2_check_unavailable();
+    passed = passed + st3p2_check_dhap();
+    passed = passed + st3p2_check_jit_cache();
+    passed = passed + st3p2_check_soname();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

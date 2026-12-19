@@ -1,0 +1,498 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_word_unicode.prr -- Step 3 selftest: Unicode \w banam ASCII
+// (?-u) word class, ar word boundary, bishesh kore Bangla okkhor
+// diye (Banglish). Eta ekta chhoto model: input holo codepoint
+// (songkhya), byte noy, tai UTF-8 decode ekhane nai.
+//
+// Unicode mode (unicode_kina == 1): \w er ekta subset model kora
+// hoyeche, puro Unicode table noy. Subset-e ache ASCII word
+// [A-Za-z0-9_], Latin-1 okkhor, Greek/Cyrillic chhoto hater,
+// combining mark (768-879), ZWNJ/ZWJ (8204/8205, Join_Control),
+// undertie (8255, connector punctuation), ar Bangla block-er
+// okkhor, vowel sign, virama, nukta o digit (niche range shoho).
+// Subset-er baire thaka kichu ashol Unicode word char ekhane
+// non-word dekhabe; seta model-er sima, ashol regex-er niyom noy.
+//
+// ASCII mode (unicode_kina == 0, mane (?-u)): shudhu ASCII word
+// char-i word; Bangla okkhor shoho 127-er uporer sob codepoint
+// non-word. Tai eki text-e boundary-er jayga mode onujayi bodlay:
+// Bangla shobder dui prante Unicode mode-e boundary, ASCII mode-e
+// nai; Bangla okkhor ar ASCII okkhor gaye gaye thakle Unicode
+// mode-e majhkhane boundary nai, ASCII mode-e ache.
+//
+// Boundary niyom: obosthan-er baam ar daan diker modhye thik ekta
+// word hole boundary. Text-er pranto non-word dhora hoy; ekhane
+// pranto bojhate codepoint -1 sentinel. Oboidho mode ba -1 er
+// cheye chhoto codepoint dile ferot -1, jate bhul input nirobe
+// boundary/non-boundary bole na chole.
+//
+// Sob helper-er prefix st3wu_, entry st3_word_unicode.
+// Ferot 1 jodi sob check thik hoy, nahole 0.
+
+// Codepoint shuru..shesh range-er bhitore kina (dui pranto shoho).
+onirapod kaj st3wu_range(cp: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi cp < shuru { ferot 0; }
+    jodi shesh < cp { ferot 0; }
+    ferot 1;
+}
+
+// ASCII word char: A-Z, a-z, 0-9, underscore. (?-u) mode-er \w.
+onirapod kaj st3wu_ascii_word(cp: songkhya) -> songkhya {
+    jodi st3wu_range(cp, 65, 90) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 97, 122) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 48, 57) == 1 { ferot 1; }
+    jodi cp == 95 { ferot 1; }
+    ferot 0;
+}
+
+// Bangla block-er word subset. Range gulo:
+//   2433-2435  chandrabindu, anusvara, visarga (mark)
+//   2437-2444  swarabarna a theke li
+//   2447-2448  e, ai;  2451-2452 o, au
+//   2453-2472  ka theke na;  2474-2480 pa theke ra;  2482 la
+//   2486-2489  sha, ssa, sa, ha
+//   2492       nukta;  2494-2500 vowel sign aa theke vocalic l
+//   2503-2504  e/oi sign;  2507-2509 o/ou sign, virama
+//   2510       khanda ta;  2524-2525 rra, rha;  2527 yya
+//   2528-2531  vocalic rr/ll okkhor o sign
+//   2534-2543  Bangla digit 0 theke 9
+//   2544-2545  ra with diagonal
+// Faka (unassigned) codepoint, jemon 2445, 2473, 2481, 2493,
+// subset-e nai, word-o noy. Taka chinho 2547 word noy.
+onirapod kaj st3wu_bangla_word(cp: songkhya) -> songkhya {
+    jodi st3wu_range(cp, 2433, 2435) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 2437, 2444) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 2447, 2448) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 2451, 2452) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 2453, 2472) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 2474, 2480) == 1 { ferot 1; }
+    jodi cp == 2482 { ferot 1; }
+    jodi st3wu_range(cp, 2486, 2489) == 1 { ferot 1; }
+    jodi cp == 2492 { ferot 1; }
+    jodi st3wu_range(cp, 2494, 2500) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 2503, 2504) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 2507, 2509) == 1 { ferot 1; }
+    jodi cp == 2510 { ferot 1; }
+    jodi st3wu_range(cp, 2524, 2525) == 1 { ferot 1; }
+    jodi cp == 2527 { ferot 1; }
+    jodi st3wu_range(cp, 2528, 2531) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 2534, 2543) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 2544, 2545) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Bangla chara baki Unicode subset: Latin-1 okkhor (gun/chinho
+// 215 ar 247 baad), Greek chhoto hater 945-969, Cyrillic chhoto
+// hater 1072-1103, combining mark 768-879, ZWNJ 8204, ZWJ 8205,
+// undertie 8255. Zero-width space 8203 ar em dash 8212 word noy.
+onirapod kaj st3wu_baki_word(cp: songkhya) -> songkhya {
+    jodi st3wu_range(cp, 192, 214) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 216, 246) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 248, 255) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 945, 969) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 1072, 1103) == 1 { ferot 1; }
+    jodi st3wu_range(cp, 768, 879) == 1 { ferot 1; }
+    jodi cp == 8204 { ferot 1; }
+    jodi cp == 8205 { ferot 1; }
+    jodi cp == 8255 { ferot 1; }
+    ferot 0;
+}
+
+// Unicode mode-er \w subset: ASCII, Bangla, ba baki subset.
+onirapod kaj st3wu_unicode_word(cp: songkhya) -> songkhya {
+    jodi st3wu_ascii_word(cp) == 1 { ferot 1; }
+    jodi st3wu_bangla_word(cp) == 1 { ferot 1; }
+    ferot st3wu_baki_word(cp);
+}
+
+// Mode onujayi word kina. unicode_kina 1 hole Unicode subset,
+// 0 hole shudhu ASCII (?-u). Onno mode oboidho, ferot -1.
+// Range-er baire codepoint (negative, surrogate 55296-57343,
+// 1114111-er beshi) kono mode-ei word noy.
+onirapod kaj st3wu_word_kina(cp: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi unicode_kina == 1 { ferot st3wu_unicode_word(cp); }
+    jodi unicode_kina == 0 { ferot st3wu_ascii_word(cp); }
+    ferot 0 - 1;
+}
+
+// Dui mode-e fol alada kina: Bangla/Latin-1 adi okkhore 1,
+// ASCII okkhore ar biram-chinhe 0.
+onirapod kaj st3wu_bhinno_kina(cp: songkhya) -> songkhya {
+    jodi st3wu_word_kina(cp, 1) == st3wu_word_kina(cp, 0) { ferot 0; }
+    ferot 1;
+}
+
+// Ek pasher word-ness: pranto (-1) non-word, nahole mode-er \w.
+onirapod kaj st3wu_pash_word(cp: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi cp == 0 - 1 { ferot 0; }
+    ferot st3wu_word_kina(cp, unicode_kina);
+}
+
+// Zero-width boundary: baam ar daan diker word-ness alada hole 1,
+// eki rokom hole 0. Pranto -1. Oboidho mode ba -1 er cheye
+// chhoto codepoint hole -1.
+onirapod kaj st3wu_boundary(baam: songkhya, daan: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi baam < 0 - 1 { ferot 0 - 1; }
+    jodi daan < 0 - 1 { ferot 0 - 1; }
+    dhoro baam_word: songkhya = st3wu_pash_word(baam, unicode_kina);
+    dhoro daan_word: songkhya = st3wu_pash_word(daan, unicode_kina);
+    jodi baam_word < 0 { ferot 0 - 1; }
+    jodi daan_word < 0 { ferot 0 - 1; }
+    jodi baam_word == daan_word { ferot 0; }
+    ferot 1;
+}
+
+// Non-boundary: boidho khetre boundary na thaklei 1; oboidho
+// input-e boundary-r -1-i ferot jay.
+onirapod kaj st3wu_nonboundary(baam: songkhya, daan: songkhya, unicode_kina: songkhya) -> songkhya {
+    dhoro fol: songkhya = st3wu_boundary(baam, daan, unicode_kina);
+    jodi fol < 0 { ferot 0 - 1; }
+    ferot 1 - fol;
+}
+
+// Puro-shobdo (-w) protibeshi jachai: span-er thik ager ar thik
+// porer codepoint word hole cholbe na. Pranto -1 thik ache.
+// Oboidho input-e -1.
+onirapod kaj st3wu_puro_shobdo_ok(ager: songkhya, porer: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi ager < 0 - 1 { ferot 0 - 1; }
+    jodi porer < 0 - 1 { ferot 0 - 1; }
+    dhoro ager_word: songkhya = st3wu_pash_word(ager, unicode_kina);
+    dhoro porer_word: songkhya = st3wu_pash_word(porer, unicode_kina);
+    jodi ager_word < 0 { ferot 0 - 1; }
+    jodi porer_word < 0 { ferot 0 - 1; }
+    jodi ager_word == 1 { ferot 0; }
+    jodi porer_word == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Nomuna text-er lomba (codepoint-e). Oboidho nomuna hole -1.
+//   0: a, space, ka (2453), kha (2454), space, b   lomba 6
+//   1: aa (2438), ma (2478), i-sign (2495)         lomba 3
+//   2: ka (2453), a                                lomba 2
+onirapod kaj st3wu_nomuna_lomba(nomuna: songkhya) -> songkhya {
+    jodi nomuna == 0 { ferot 6; }
+    jodi nomuna == 1 { ferot 3; }
+    jodi nomuna == 2 { ferot 2; }
+    ferot 0 - 1;
+}
+
+// Nomuna text-er i-tomo codepoint. Range-er baire -2, jate
+// pranto sentinel -1 er shathe guliye na jay.
+onirapod kaj st3wu_nomuna_cp(nomuna: songkhya, i: songkhya) -> songkhya {
+    jodi i < 0 { ferot 0 - 2; }
+    jodi st3wu_nomuna_lomba(nomuna) <= i { ferot 0 - 2; }
+    jodi nomuna == 0 {
+        jodi i == 0 { ferot 97; }
+        jodi i == 1 { ferot 32; }
+        jodi i == 2 { ferot 2453; }
+        jodi i == 3 { ferot 2454; }
+        jodi i == 4 { ferot 32; }
+        ferot 98;
+    }
+    jodi nomuna == 1 {
+        jodi i == 0 { ferot 2438; }
+        jodi i == 1 { ferot 2478; }
+        ferot 2495;
+    }
+    jodi i == 0 { ferot 2453; }
+    ferot 97;
+}
+
+// Nomuna text-er nirdishto obosthane (0 theke lomba porjonto)
+// boundary kina. Oboidho nomuna/obosthan/mode hole -1.
+onirapod kaj st3wu_boundary_at(nomuna: songkhya, obosthan: songkhya, unicode_kina: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st3wu_nomuna_lomba(nomuna);
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi lomba < obosthan { ferot 0 - 1; }
+    dhoro bodlano baam: songkhya = 0 - 1;
+    dhoro bodlano daan: songkhya = 0 - 1;
+    jodi 0 < obosthan { baam = st3wu_nomuna_cp(nomuna, obosthan - 1); }
+    jodi obosthan < lomba { daan = st3wu_nomuna_cp(nomuna, obosthan); }
+    ferot st3wu_boundary(baam, daan, unicode_kina);
+}
+
+// Nomuna text-e mot koyta obosthane boundary ache.
+// Oboidho nomuna ba mode hole -1.
+onirapod kaj st3wu_gona_boundary(nomuna: songkhya, unicode_kina: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st3wu_nomuna_lomba(nomuna);
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi st3wu_word_kina(97, unicode_kina) < 0 { ferot 0 - 1; }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i <= lomba {
+        mot = mot + st3wu_boundary_at(nomuna, i, unicode_kina);
+        i = i + 1;
+    }
+    ferot mot;
+}
+
+// Nomuna text-e mot koyta word codepoint ache mode onujayi.
+// Oboidho nomuna ba mode hole -1.
+onirapod kaj st3wu_gona_word(nomuna: songkhya, unicode_kina: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st3wu_nomuna_lomba(nomuna);
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi st3wu_word_kina(97, unicode_kina) < 0 { ferot 0 - 1; }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < lomba {
+        mot = mot + st3wu_word_kina(st3wu_nomuna_cp(nomuna, i), unicode_kina);
+        i = i + 1;
+    }
+    ferot mot;
+}
+
+// Check 1: ASCII \w dui mode-ei eki; pranto shoho.
+onirapod kaj st3wu_check_ascii() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wu_word_kina(64, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(65, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(90, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(91, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(96, 0) != 0 { ok = 0; }
+    jodi st3wu_word_kina(97, 0) != 1 { ok = 0; }
+    jodi st3wu_word_kina(122, 0) != 1 { ok = 0; }
+    jodi st3wu_word_kina(123, 0) != 0 { ok = 0; }
+    jodi st3wu_word_kina(47, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(48, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(57, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(58, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(95, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(95, 0) != 1 { ok = 0; }
+    jodi st3wu_word_kina(32, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(45, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(46, 0) != 0 { ok = 0; }
+    jodi st3wu_bhinno_kina(97) != 0 { ok = 0; }
+    jodi st3wu_bhinno_kina(95) != 0 { ok = 0; }
+    jodi st3wu_bhinno_kina(32) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: Bangla okkhor/sign/digit Unicode mode-e word,
+// ASCII (?-u) mode-e non-word; tai fol bhinno.
+onirapod kaj st3wu_check_bangla() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Swarabarna aa 2438, byanjan ka 2453, kha 2454, ma 2478, ha 2489.
+    jodi st3wu_word_kina(2438, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2453, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2454, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2478, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2489, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2453, 0) != 0 { ok = 0; }
+    jodi st3wu_word_kina(2438, 0) != 0 { ok = 0; }
+    jodi st3wu_bhinno_kina(2453) != 1 { ok = 0; }
+    // Vowel sign aa 2494, i 2495; virama 2509; nukta 2492.
+    jodi st3wu_word_kina(2494, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2495, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2509, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2492, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2495, 0) != 0 { ok = 0; }
+    // Bangla digit 2534 ar 2543 word, ASCII mode-e noy.
+    jodi st3wu_word_kina(2534, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2543, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(2534, 0) != 0 { ok = 0; }
+    // Range-er pranto: 2437, 2444, 2472, 2474, 2480, 2482, 2527.
+    jodi st3wu_bangla_word(2437) != 1 { ok = 0; }
+    jodi st3wu_bangla_word(2444) != 1 { ok = 0; }
+    jodi st3wu_bangla_word(2472) != 1 { ok = 0; }
+    jodi st3wu_bangla_word(2474) != 1 { ok = 0; }
+    jodi st3wu_bangla_word(2480) != 1 { ok = 0; }
+    jodi st3wu_bangla_word(2482) != 1 { ok = 0; }
+    jodi st3wu_bangla_word(2527) != 1 { ok = 0; }
+    // Faka codepoint ar taka chinho kono mode-ei word noy.
+    jodi st3wu_word_kina(2445, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(2473, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(2481, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(2493, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(2547, 1) != 0 { ok = 0; }
+    jodi st3wu_bhinno_kina(2547) != 0 { ok = 0; }
+    // Danda 2404 biram-chinho, word noy.
+    jodi st3wu_word_kina(2404, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: baki Unicode subset -- Latin-1, Greek, Cyrillic,
+// combining mark, Join_Control, undertie; (?-u) te sob non-word.
+onirapod kaj st3wu_check_baki() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // E-acute 233 word; gun 215 ar bhag 247 word noy.
+    jodi st3wu_word_kina(233, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(233, 0) != 0 { ok = 0; }
+    jodi st3wu_bhinno_kina(233) != 1 { ok = 0; }
+    jodi st3wu_word_kina(215, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(247, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(192, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(255, 1) != 1 { ok = 0; }
+    // Greek alpha 945, omega 969; Cyrillic a 1072, ya 1103.
+    jodi st3wu_word_kina(945, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(969, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(1072, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(1103, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(945, 0) != 0 { ok = 0; }
+    // Combining acute 769 mark bole word.
+    jodi st3wu_word_kina(769, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(769, 0) != 0 { ok = 0; }
+    // ZWNJ 8204, ZWJ 8205 word; zero-width space 8203 noy.
+    jodi st3wu_word_kina(8204, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(8205, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(8203, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(8205, 0) != 0 { ok = 0; }
+    // Undertie 8255 connector punctuation bole word; em dash noy.
+    jodi st3wu_word_kina(8255, 1) != 1 { ok = 0; }
+    jodi st3wu_word_kina(8212, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: Bangla shobder boundary Unicode mode-e. Eka ka (2453):
+// dui prante boundary, majhkhane bolte kichu nai. Ka-kha jora:
+// majhkhane boundary nai. Space diye ghera hole dui pashei ache.
+onirapod kaj st3wu_check_boundary_bangla() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wu_boundary(0 - 1, 2453, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary(2453, 0 - 1, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary(2453, 2454, 1) != 0 { ok = 0; }
+    jodi st3wu_nonboundary(2453, 2454, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary(32, 2453, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary(2454, 32, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary(32, 32, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary(0 - 1, 0 - 1, 1) != 0 { ok = 0; }
+    jodi st3wu_nonboundary(0 - 1, 0 - 1, 1) != 1 { ok = 0; }
+    // Vowel sign shobder ongsho: ma ar i-sign er majhe boundary nai,
+    // i-sign er pore prante boundary ache.
+    jodi st3wu_boundary(2478, 2495, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary(2495, 0 - 1, 1) != 1 { ok = 0; }
+    // Virama diye jukto: ka, virama, ka -- kothao majhe boundary nai.
+    jodi st3wu_boundary(2453, 2509, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary(2509, 2453, 1) != 0 { ok = 0; }
+    // Bangla digit-o word: digit ar okkhorer majhe boundary nai,
+    // digit ar space-er majhe ache.
+    jodi st3wu_boundary(2534, 2453, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary(2534, 32, 1) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: (?-u) ASCII mode-e eki jaygay fol ulta. Bangla okkhor
+// non-word bole tar prante boundary nai; Bangla-ASCII sangjog-e
+// Unicode mode-e boundary nai, ASCII mode-e ache.
+onirapod kaj st3wu_check_ascii_mode() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wu_boundary(0 - 1, 2453, 0) != 0 { ok = 0; }
+    jodi st3wu_boundary(2453, 0 - 1, 0) != 0 { ok = 0; }
+    jodi st3wu_boundary(32, 2453, 0) != 0 { ok = 0; }
+    jodi st3wu_boundary(2453, 2454, 0) != 0 { ok = 0; }
+    jodi st3wu_nonboundary(0 - 1, 2453, 0) != 1 { ok = 0; }
+    // Ka tarpor a: Unicode-e dui-i word, boundary nai;
+    // ASCII-te non-word theke word, boundary ache.
+    jodi st3wu_boundary(2453, 97, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary(2453, 97, 0) != 1 { ok = 0; }
+    // A tarpor ka: ulta dik-eo eki kotha.
+    jodi st3wu_boundary(97, 2453, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary(97, 2453, 0) != 1 { ok = 0; }
+    // ASCII shobder boundary dui mode-ei eki.
+    jodi st3wu_boundary(0 - 1, 97, 0) != 1 { ok = 0; }
+    jodi st3wu_boundary(0 - 1, 97, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary(97, 98, 0) != 0 { ok = 0; }
+    jodi st3wu_boundary(97, 32, 0) != 1 { ok = 0; }
+    // Puro-shobdo protibeshi: Bangla protibeshi Unicode mode-e
+    // badha, ASCII mode-e badha noy. Space/pranto dui mode-ei thik.
+    jodi st3wu_puro_shobdo_ok(2453, 32, 1) != 0 { ok = 0; }
+    jodi st3wu_puro_shobdo_ok(2453, 32, 0) != 1 { ok = 0; }
+    jodi st3wu_puro_shobdo_ok(32, 2454, 1) != 0 { ok = 0; }
+    jodi st3wu_puro_shobdo_ok(32, 2454, 0) != 1 { ok = 0; }
+    jodi st3wu_puro_shobdo_ok(32, 32, 1) != 1 { ok = 0; }
+    jodi st3wu_puro_shobdo_ok(0 - 1, 0 - 1, 1) != 1 { ok = 0; }
+    jodi st3wu_puro_shobdo_ok(97, 32, 0) != 0 { ok = 0; }
+    jodi st3wu_puro_shobdo_ok(32, 95, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: nomuna text ghure gona.
+// Nomuna 0 (a, space, ka, kha, space, b): Unicode mode-e boundary
+// 0,1,2,4,5,6 jaygay mot 6, word codepoint 4. ASCII mode-e Bangla
+// jora non-word bole boundary shudhu 0,1,5,6 jaygay mot 4, word 2.
+// Nomuna 1 (aa, ma, i-sign): Unicode-e boundary shudhu dui prante
+// mot 2, word 3; ASCII-te ektau word noy, boundary 0.
+// Nomuna 2 (ka, a): dui mode-ei mot 2, kintu jayga alada --
+// Unicode-e 0 ar 2, ASCII-te 1 ar 2.
+onirapod kaj st3wu_check_nomuna() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wu_nomuna_lomba(0) != 6 { ok = 0; }
+    jodi st3wu_nomuna_lomba(1) != 3 { ok = 0; }
+    jodi st3wu_nomuna_lomba(2) != 2 { ok = 0; }
+    jodi st3wu_gona_boundary(0, 1) != 6 { ok = 0; }
+    jodi st3wu_gona_boundary(0, 0) != 4 { ok = 0; }
+    jodi st3wu_gona_word(0, 1) != 4 { ok = 0; }
+    jodi st3wu_gona_word(0, 0) != 2 { ok = 0; }
+    jodi st3wu_boundary_at(0, 2, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary_at(0, 3, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary_at(0, 4, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary_at(0, 2, 0) != 0 { ok = 0; }
+    jodi st3wu_boundary_at(0, 4, 0) != 0 { ok = 0; }
+    jodi st3wu_gona_boundary(1, 1) != 2 { ok = 0; }
+    jodi st3wu_gona_boundary(1, 0) != 0 { ok = 0; }
+    jodi st3wu_gona_word(1, 1) != 3 { ok = 0; }
+    jodi st3wu_gona_word(1, 0) != 0 { ok = 0; }
+    jodi st3wu_boundary_at(1, 0, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary_at(1, 1, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary_at(1, 2, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary_at(1, 3, 1) != 1 { ok = 0; }
+    jodi st3wu_gona_boundary(2, 1) != 2 { ok = 0; }
+    jodi st3wu_gona_boundary(2, 0) != 2 { ok = 0; }
+    jodi st3wu_boundary_at(2, 0, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary_at(2, 1, 1) != 0 { ok = 0; }
+    jodi st3wu_boundary_at(2, 0, 0) != 0 { ok = 0; }
+    jodi st3wu_boundary_at(2, 1, 0) != 1 { ok = 0; }
+    jodi st3wu_boundary_at(2, 2, 1) != 1 { ok = 0; }
+    jodi st3wu_boundary_at(2, 2, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: oboidho input -- mode, codepoint, nomuna, obosthan.
+// Oboidho mode-e -1; range-er baire codepoint non-word;
+// oboidho nomuna/obosthan-e gona o boundary -1.
+onirapod kaj st3wu_check_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3wu_word_kina(97, 2) != 0 - 1 { ok = 0; }
+    jodi st3wu_word_kina(2453, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3wu_boundary(97, 32, 2) != 0 - 1 { ok = 0; }
+    jodi st3wu_nonboundary(97, 32, 2) != 0 - 1 { ok = 0; }
+    jodi st3wu_puro_shobdo_ok(32, 32, 2) != 0 - 1 { ok = 0; }
+    jodi st3wu_boundary(0 - 2, 97, 1) != 0 - 1 { ok = 0; }
+    jodi st3wu_boundary(97, 0 - 5, 1) != 0 - 1 { ok = 0; }
+    jodi st3wu_word_kina(0 - 1, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(55296, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(57343, 1) != 0 { ok = 0; }
+    jodi st3wu_word_kina(1114112, 1) != 0 { ok = 0; }
+    jodi st3wu_nomuna_lomba(3) != 0 - 1 { ok = 0; }
+    jodi st3wu_nomuna_lomba(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3wu_nomuna_cp(0, 6) != 0 - 2 { ok = 0; }
+    jodi st3wu_nomuna_cp(0, 0 - 1) != 0 - 2 { ok = 0; }
+    jodi st3wu_boundary_at(3, 0, 1) != 0 - 1 { ok = 0; }
+    jodi st3wu_boundary_at(0, 7, 1) != 0 - 1 { ok = 0; }
+    jodi st3wu_boundary_at(0, 0 - 1, 1) != 0 - 1 { ok = 0; }
+    jodi st3wu_boundary_at(0, 0, 2) != 0 - 1 { ok = 0; }
+    jodi st3wu_gona_boundary(3, 1) != 0 - 1 { ok = 0; }
+    jodi st3wu_gona_boundary(0, 2) != 0 - 1 { ok = 0; }
+    jodi st3wu_gona_word(3, 1) != 0 - 1 { ok = 0; }
+    jodi st3wu_gona_word(0, 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_word_unicode() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3wu_check_ascii();
+    passed = passed + st3wu_check_bangla();
+    passed = passed + st3wu_check_baki();
+    passed = passed + st3wu_check_boundary_bangla();
+    passed = passed + st3wu_check_ascii_mode();
+    passed = passed + st3wu_check_nomuna();
+    passed = passed + st3wu_check_oboidho();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

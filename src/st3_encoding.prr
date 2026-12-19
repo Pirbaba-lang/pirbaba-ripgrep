@@ -1,0 +1,378 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_encoding.prr -- Step 3 selftest: --encoding model (Banglish).
+// ripgrep-er niyom-er chhoto subset: default "auto" file-er shurute
+// BOM (byte order mark) khuje, paile shei encoding theke UTF-8-e
+// transcode kore, BOM-ta baad diye. "none" dile BOM dekha-o hoy
+// na, transcode-o noy, byte gulo jemon ache temon-i thake.
+// Shora-shori "utf-16le" / "utf-16be" / "utf-8" dile shei
+// encoding-i cholbe; mile jawa BOM baad jabe, na-mila BOM ekta
+// U+FEFF akkhor hishebe pora hobe. Onno encoding (shift_jis
+// ityadi) ei subset-e nai, oboidho bole ferot ashe.
+// Encoding kod: 0 = auto, 1 = none, 2 = utf-8, 3 = utf-16le,
+// 4 = utf-16be, -1 = oboidho. Shob helper-er prefix: st3enc_
+// (st3_encoding chara, jeta entry point).
+
+// Kod boidho kina: 0 theke 4 porjonto.
+onirapod kaj st3enc_boidho_kina(kod: songkhya) -> songkhya {
+    jodi kod < 0 { ferot 0; }
+    jodi 4 < kod { ferot 0; }
+    ferot 1;
+}
+
+// Ekta byte boidho kina: 0 theke 255.
+onirapod kaj st3enc_byte_kina(bait: songkhya) -> songkhya {
+    jodi bait < 0 { ferot 0; }
+    jodi 255 < bait { ferot 0; }
+    ferot 1;
+}
+
+// File-er prothom tin byte dekhe BOM shonakto kora. Lombata
+// jothesto na hole ba byte oboidho hole 0 (BOM nai).
+// UTF-8 BOM: EF BB BF. UTF-16LE: FF FE. UTF-16BE: FE FF.
+onirapod kaj st3enc_bom_kod(b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < 2 { ferot 0; }
+    jodi st3enc_byte_kina(b0) == 0 { ferot 0; }
+    jodi st3enc_byte_kina(b1) == 0 { ferot 0; }
+    jodi b0 == 255 {
+        jodi b1 == 254 { ferot 3; }
+    }
+    jodi b0 == 254 {
+        jodi b1 == 255 { ferot 4; }
+    }
+    jodi lomba < 3 { ferot 0; }
+    jodi st3enc_byte_kina(b2) == 0 { ferot 0; }
+    jodi b0 == 239 {
+        jodi b1 == 187 {
+            jodi b2 == 191 { ferot 2; }
+        }
+    }
+    ferot 0;
+}
+
+// Ekta encoding-er BOM koy byte lomba. Auto/none-er nijer BOM nai.
+onirapod kaj st3enc_bom_lomba(kod: songkhya) -> songkhya {
+    jodi kod == 2 { ferot 3; }
+    jodi kod == 3 { ferot 2; }
+    jodi kod == 4 { ferot 2; }
+    ferot 0;
+}
+
+// Chawa encoding ar BOM mile shesh porjonto konta cholbe.
+// Auto hole BOM-er encoding, BOM na thakle utf-8 (byte jemon
+// ache). None hole none-i. Shora-shori dile shetai. Oboidho
+// kod hole -1.
+onirapod kaj st3enc_karjokor(chaowa: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    jodi st3enc_boidho_kina(chaowa) == 0 { ferot 0 - 1; }
+    jodi chaowa == 1 { ferot 1; }
+    jodi chaowa == 0 {
+        dhoro bom: songkhya = st3enc_bom_kod(b0, b1, b2, lomba);
+        jodi bom == 0 { ferot 2; }
+        ferot bom;
+    }
+    ferot chaowa;
+}
+
+// Shuru theke koy byte baad jabe (BOM baad). Auto-te shonakto
+// BOM baad, none-e kichui baad noy, shora-shori encoding-e
+// shudhu mile jawa BOM baad; na-mila BOM akkhor hishebe thake.
+onirapod kaj st3enc_baad(chaowa: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    jodi st3enc_boidho_kina(chaowa) == 0 { ferot 0 - 1; }
+    jodi chaowa == 1 { ferot 0; }
+    dhoro bom: songkhya = st3enc_bom_kod(b0, b1, b2, lomba);
+    jodi chaowa == 0 { ferot st3enc_bom_lomba(bom); }
+    jodi bom == chaowa { ferot st3enc_bom_lomba(bom); }
+    ferot 0;
+}
+
+// Dui byte theke ekta UTF-16 unit pora. LE-te prothom byte
+// nichu ongsho, BE-te prothom byte uchu ongsho. UTF-16 na
+// hole ba byte oboidho hole -1.
+onirapod kaj st3enc_unit(b0: songkhya, b1: songkhya, kod: songkhya) -> songkhya {
+    jodi st3enc_byte_kina(b0) == 0 { ferot 0 - 1; }
+    jodi st3enc_byte_kina(b1) == 0 { ferot 0 - 1; }
+    jodi kod == 3 { ferot b0 + b1 * 256; }
+    jodi kod == 4 { ferot b0 * 256 + b1; }
+    ferot 0 - 1;
+}
+
+// Unit-ta uchu surrogate kina: D800 theke DBFF (55296..56319).
+onirapod kaj st3enc_uchu_kina(unit: songkhya) -> songkhya {
+    jodi unit < 55296 { ferot 0; }
+    jodi 56319 < unit { ferot 0; }
+    ferot 1;
+}
+
+// Unit-ta nichu surrogate kina: DC00 theke DFFF (56320..57343).
+onirapod kaj st3enc_nichu_kina(unit: songkhya) -> songkhya {
+    jodi unit < 56320 { ferot 0; }
+    jodi 57343 < unit { ferot 0; }
+    ferot 1;
+}
+
+// Ekta unit (ar dorkar hole porer unit) theke codepoint.
+// Sadharon unit nijei codepoint. Uchu + nichu jora mile boro
+// codepoint (65536-er upore). Eka surrogate hole bodli akkhor
+// U+FFFD (65533), jemon ashol transcoder kore.
+onirapod kaj st3enc_codepoint(unit: songkhya, porer: songkhya) -> songkhya {
+    jodi unit < 0 { ferot 0 - 1; }
+    jodi 65535 < unit { ferot 0 - 1; }
+    jodi st3enc_uchu_kina(unit) == 1 {
+        jodi st3enc_nichu_kina(porer) == 1 {
+            ferot 65536 + (unit - 55296) * 1024 + (porer - 56320);
+        }
+        ferot 65533;
+    }
+    jodi st3enc_nichu_kina(unit) == 1 { ferot 65533; }
+    ferot unit;
+}
+
+// Ei unit porte koy byte egote hobe: jora hole 4, nahole 2.
+// Oboidho unit hole -1.
+onirapod kaj st3enc_egono(unit: songkhya, porer: songkhya) -> songkhya {
+    jodi unit < 0 { ferot 0 - 1; }
+    jodi 65535 < unit { ferot 0 - 1; }
+    jodi st3enc_uchu_kina(unit) == 1 {
+        jodi st3enc_nichu_kina(porer) == 1 { ferot 4; }
+    }
+    ferot 2;
+}
+
+// Codepoint UTF-8-e koy byte hobe. Oboidho hole -1;
+// surrogate codepoint hishebe ashe na, tao oboidho.
+onirapod kaj st3enc_utf8_lomba(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0 - 1; }
+    jodi 1114111 < cp { ferot 0 - 1; }
+    jodi st3enc_uchu_kina(cp) == 1 { ferot 0 - 1; }
+    jodi st3enc_nichu_kina(cp) == 1 { ferot 0 - 1; }
+    jodi cp < 128 { ferot 1; }
+    jodi cp < 2048 { ferot 2; }
+    jodi cp < 65536 { ferot 3; }
+    ferot 4;
+}
+
+// Codepoint-er UTF-8 roop-er nirdishto obosthan-er byte.
+// Bhag ar bhagshesh diye hishab, bitwise nai. Obosthan
+// lomba perole -1.
+onirapod kaj st3enc_utf8_byte(cp: songkhya, obosthan: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st3enc_utf8_lomba(cp);
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi lomba <= obosthan { ferot 0 - 1; }
+    jodi lomba == 1 { ferot cp; }
+    jodi lomba == 2 {
+        jodi obosthan == 0 { ferot 192 + cp / 64; }
+        ferot 128 + cp % 64;
+    }
+    jodi lomba == 3 {
+        jodi obosthan == 0 { ferot 224 + cp / 4096; }
+        jodi obosthan == 1 { ferot 128 + (cp / 64) % 64; }
+        ferot 128 + cp % 64;
+    }
+    jodi obosthan == 0 { ferot 240 + cp / 262144; }
+    jodi obosthan == 1 { ferot 128 + (cp / 4096) % 64; }
+    jodi obosthan == 2 { ferot 128 + (cp / 64) % 64; }
+    ferot 128 + cp % 64;
+}
+
+// BOM baad deyar por jora-bijora: UTF-16-e bijora byte baki
+// thakle shesh byte-ta ordhek unit, sheta bodli akkhor hoy.
+// Baki byte-er shongkhya (0 ba 1); onno encoding-e 0.
+onirapod kaj st3enc_baki_byte(kod: songkhya, mot: songkhya, baad: songkhya) -> songkhya {
+    jodi mot < baad { ferot 0 - 1; }
+    jodi kod == 3 { ferot (mot - baad) % 2; }
+    jodi kod == 4 { ferot (mot - baad) % 2; }
+    ferot 0;
+}
+
+// Namuna text "A, e-acute, euro" UTF-16LE unit hishebe:
+// 65, 233, 8364. Obosthan perole -1.
+onirapod kaj st3enc_namuna_unit(obosthan: songkhya) -> songkhya {
+    jodi obosthan == 0 { ferot 65; }
+    jodi obosthan == 1 { ferot 233; }
+    jodi obosthan == 2 { ferot 8364; }
+    ferot 0 - 1;
+}
+
+// Check 1: BOM shonakto -- tin rokom BOM, BOM chara, chhoto file.
+onirapod kaj st3enc_check_bom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3enc_bom_kod(239, 187, 191, 10) != 2 { ok = 0; }
+    jodi st3enc_bom_kod(255, 254, 65, 10) != 3 { ok = 0; }
+    jodi st3enc_bom_kod(254, 255, 0, 10) != 4 { ok = 0; }
+    jodi st3enc_bom_kod(65, 66, 67, 10) != 0 { ok = 0; }
+    jodi st3enc_bom_kod(255, 254, 0, 2) != 3 { ok = 0; }
+    jodi st3enc_bom_kod(239, 187, 191, 2) != 0 { ok = 0; }
+    jodi st3enc_bom_kod(255, 254, 0, 1) != 0 { ok = 0; }
+    jodi st3enc_bom_kod(255, 254, 0, 0) != 0 { ok = 0; }
+    jodi st3enc_bom_kod(239, 187, 65, 10) != 0 { ok = 0; }
+    jodi st3enc_bom_kod(0 - 1, 254, 0, 10) != 0 { ok = 0; }
+    jodi st3enc_bom_lomba(2) != 3 { ok = 0; }
+    jodi st3enc_bom_lomba(3) != 2 { ok = 0; }
+    jodi st3enc_bom_lomba(4) != 2 { ok = 0; }
+    jodi st3enc_bom_lomba(0) != 0 { ok = 0; }
+    jodi st3enc_bom_lomba(1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: karjokor encoding -- auto BOM dhore, none shob
+// upekkha kore, shora-shori dile shetai, oboidho -1.
+onirapod kaj st3enc_check_karjokor() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3enc_karjokor(0, 255, 254, 65, 10) != 3 { ok = 0; }
+    jodi st3enc_karjokor(0, 254, 255, 0, 10) != 4 { ok = 0; }
+    jodi st3enc_karjokor(0, 239, 187, 191, 10) != 2 { ok = 0; }
+    jodi st3enc_karjokor(0, 65, 66, 67, 10) != 2 { ok = 0; }
+    jodi st3enc_karjokor(1, 255, 254, 65, 10) != 1 { ok = 0; }
+    jodi st3enc_karjokor(3, 65, 0, 66, 10) != 3 { ok = 0; }
+    jodi st3enc_karjokor(4, 255, 254, 65, 10) != 4 { ok = 0; }
+    jodi st3enc_karjokor(2, 255, 254, 65, 10) != 2 { ok = 0; }
+    jodi st3enc_karjokor(5, 65, 66, 67, 10) != 0 - 1 { ok = 0; }
+    jodi st3enc_karjokor(0 - 1, 65, 66, 67, 10) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: BOM baad -- auto-te baad, none-e noy, mile gele
+// baad, na mille baad noy (akkhor hishebe thake).
+onirapod kaj st3enc_check_baad() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3enc_baad(0, 255, 254, 65, 10) != 2 { ok = 0; }
+    jodi st3enc_baad(0, 239, 187, 191, 10) != 3 { ok = 0; }
+    jodi st3enc_baad(0, 65, 66, 67, 10) != 0 { ok = 0; }
+    jodi st3enc_baad(1, 255, 254, 65, 10) != 0 { ok = 0; }
+    jodi st3enc_baad(1, 239, 187, 191, 10) != 0 { ok = 0; }
+    jodi st3enc_baad(3, 255, 254, 65, 10) != 2 { ok = 0; }
+    jodi st3enc_baad(4, 254, 255, 0, 10) != 2 { ok = 0; }
+    jodi st3enc_baad(2, 239, 187, 191, 10) != 3 { ok = 0; }
+    jodi st3enc_baad(4, 255, 254, 65, 10) != 0 { ok = 0; }
+    jodi st3enc_baad(3, 65, 0, 66, 10) != 0 { ok = 0; }
+    jodi st3enc_baad(9, 65, 66, 67, 10) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: unit pora -- LE ar BE ulta-palta, pranto shoho.
+onirapod kaj st3enc_check_unit() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3enc_unit(65, 0, 3) != 65 { ok = 0; }
+    jodi st3enc_unit(0, 65, 4) != 65 { ok = 0; }
+    jodi st3enc_unit(233, 0, 3) != 233 { ok = 0; }
+    jodi st3enc_unit(0, 233, 4) != 233 { ok = 0; }
+    jodi st3enc_unit(172, 32, 3) != 8364 { ok = 0; }
+    jodi st3enc_unit(32, 172, 4) != 8364 { ok = 0; }
+    jodi st3enc_unit(255, 255, 3) != 65535 { ok = 0; }
+    jodi st3enc_unit(0, 0, 4) != 0 { ok = 0; }
+    jodi st3enc_unit(65, 0, 2) != 0 - 1 { ok = 0; }
+    jodi st3enc_unit(65, 0, 1) != 0 - 1 { ok = 0; }
+    jodi st3enc_unit(256, 0, 3) != 0 - 1 { ok = 0; }
+    jodi st3enc_unit(65, 0 - 1, 3) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: surrogate jora -- hashi mukh U+1F600 (128512)
+// D83D DE00 jora theke; eka surrogate bodli akkhor.
+onirapod kaj st3enc_check_surrogate() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3enc_uchu_kina(55357) != 1 { ok = 0; }
+    jodi st3enc_nichu_kina(56832) != 1 { ok = 0; }
+    jodi st3enc_uchu_kina(56832) != 0 { ok = 0; }
+    jodi st3enc_nichu_kina(55357) != 0 { ok = 0; }
+    jodi st3enc_uchu_kina(55296) != 1 { ok = 0; }
+    jodi st3enc_uchu_kina(56319) != 1 { ok = 0; }
+    jodi st3enc_nichu_kina(56320) != 1 { ok = 0; }
+    jodi st3enc_nichu_kina(57343) != 1 { ok = 0; }
+    jodi st3enc_codepoint(55357, 56832) != 128512 { ok = 0; }
+    jodi st3enc_egono(55357, 56832) != 4 { ok = 0; }
+    jodi st3enc_codepoint(55357, 65) != 65533 { ok = 0; }
+    jodi st3enc_egono(55357, 65) != 2 { ok = 0; }
+    jodi st3enc_codepoint(56832, 65) != 65533 { ok = 0; }
+    jodi st3enc_codepoint(65, 56832) != 65 { ok = 0; }
+    jodi st3enc_egono(65, 56832) != 2 { ok = 0; }
+    jodi st3enc_codepoint(0 - 1, 65) != 0 - 1 { ok = 0; }
+    jodi st3enc_codepoint(65536, 65) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: UTF-8 roop -- 1/2/3/4 byte, thik byte gulo shoho.
+// A = 65; e-acute 233 = C3 A9; euro 8364 = E2 82 AC;
+// hashi 128512 = F0 9F 98 80; U+FEFF = EF BB BF (na-mila BOM);
+// bodli 65533 = EF BF BD.
+onirapod kaj st3enc_check_utf8() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3enc_utf8_lomba(65) != 1 { ok = 0; }
+    jodi st3enc_utf8_byte(65, 0) != 65 { ok = 0; }
+    jodi st3enc_utf8_lomba(127) != 1 { ok = 0; }
+    jodi st3enc_utf8_lomba(128) != 2 { ok = 0; }
+    jodi st3enc_utf8_lomba(233) != 2 { ok = 0; }
+    jodi st3enc_utf8_byte(233, 0) != 195 { ok = 0; }
+    jodi st3enc_utf8_byte(233, 1) != 169 { ok = 0; }
+    jodi st3enc_utf8_lomba(2047) != 2 { ok = 0; }
+    jodi st3enc_utf8_lomba(2048) != 3 { ok = 0; }
+    jodi st3enc_utf8_lomba(8364) != 3 { ok = 0; }
+    jodi st3enc_utf8_byte(8364, 0) != 226 { ok = 0; }
+    jodi st3enc_utf8_byte(8364, 1) != 130 { ok = 0; }
+    jodi st3enc_utf8_byte(8364, 2) != 172 { ok = 0; }
+    jodi st3enc_utf8_byte(65279, 0) != 239 { ok = 0; }
+    jodi st3enc_utf8_byte(65279, 1) != 187 { ok = 0; }
+    jodi st3enc_utf8_byte(65279, 2) != 191 { ok = 0; }
+    jodi st3enc_utf8_byte(65533, 0) != 239 { ok = 0; }
+    jodi st3enc_utf8_byte(65533, 1) != 191 { ok = 0; }
+    jodi st3enc_utf8_byte(65533, 2) != 189 { ok = 0; }
+    jodi st3enc_utf8_lomba(65535) != 3 { ok = 0; }
+    jodi st3enc_utf8_lomba(65536) != 4 { ok = 0; }
+    jodi st3enc_utf8_lomba(128512) != 4 { ok = 0; }
+    jodi st3enc_utf8_byte(128512, 0) != 240 { ok = 0; }
+    jodi st3enc_utf8_byte(128512, 1) != 159 { ok = 0; }
+    jodi st3enc_utf8_byte(128512, 2) != 152 { ok = 0; }
+    jodi st3enc_utf8_byte(128512, 3) != 128 { ok = 0; }
+    jodi st3enc_utf8_byte(65, 1) != 0 - 1 { ok = 0; }
+    jodi st3enc_utf8_lomba(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3enc_utf8_lomba(1114112) != 0 - 1 { ok = 0; }
+    jodi st3enc_utf8_lomba(55357) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: puro poth -- LE BOM shoho namuna file (BOM 2 byte +
+// 3 unit = 8 byte) transcode korle UTF-8-e 1+2+3 = 6 byte;
+// bijora baki byte bodli akkhor-er chinno.
+onirapod kaj st3enc_check_puro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3enc_karjokor(0, 255, 254, 65, 8) != 3 { ok = 0; }
+    jodi st3enc_baad(0, 255, 254, 65, 8) != 2 { ok = 0; }
+    jodi st3enc_baki_byte(3, 8, 2) != 0 { ok = 0; }
+    jodi st3enc_baki_byte(3, 9, 2) != 1 { ok = 0; }
+    jodi st3enc_baki_byte(4, 9, 2) != 1 { ok = 0; }
+    jodi st3enc_baki_byte(2, 9, 3) != 0 { ok = 0; }
+    jodi st3enc_baki_byte(1, 9, 0) != 0 { ok = 0; }
+    jodi st3enc_baki_byte(3, 1, 2) != 0 - 1 { ok = 0; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano mot_utf8: songkhya = 0;
+    jotokkhon obosthan < 3 {
+        dhoro unit: songkhya = st3enc_namuna_unit(obosthan);
+        mot_utf8 = mot_utf8 + st3enc_utf8_lomba(st3enc_codepoint(unit, 0));
+        obosthan = obosthan + 1;
+    }
+    jodi mot_utf8 != 6 { ok = 0; }
+    // Na-mila BOM: utf-16be chaile LE BOM baad jay na, prothom
+    // unit hoy FEFF, UTF-8-e EF BB BF.
+    jodi st3enc_unit(255, 254, 4) != 65279 { ok = 0; }
+    jodi st3enc_utf8_lomba(st3enc_unit(255, 254, 4)) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_encoding() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3enc_check_bom();
+    passed = passed + st3enc_check_karjokor();
+    passed = passed + st3enc_check_baad();
+    passed = passed + st3enc_check_unit();
+    passed = passed + st3enc_check_surrogate();
+    passed = passed + st3enc_check_utf8();
+    passed = passed + st3enc_check_puro();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

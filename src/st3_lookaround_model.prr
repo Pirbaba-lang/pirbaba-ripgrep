@@ -1,0 +1,432 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_lookaround_model.prr -- Step 3 selftest: lookahead /
+// lookbehind semantics model (Banglish), ar keno default NFA
+// subset egulo reject kore, shudhu -P (PCRE2) te chole.
+//
+// Dharon code:
+//   0 = sadharon (consuming) ongsho, lookaround noy
+//   1 = positive lookahead  (?=...)  samne mileche kina
+//   2 = negative lookahead  (?!...)  samne mile nai kina
+//   3 = positive lookbehind (?<=...) pichone mileche kina
+//   4 = negative lookbehind (?<!...) pichone mile nai kina
+// Injin code: 0 = default NFA (ripgrep-er regex crate),
+//             1 = PCRE2, mane -P / --pcre2 flag.
+//
+// Mul kotha: lookaround holo zero-width assertion. Bhitore
+// pattern ta obosthan theke samne (lookahead) ba pichone
+// (lookbehind) mileche kina porikkha kore, kintu cursor ek
+// ghor-o egoy na, ar report kora match span-e bhitore ongsho
+// dhoke na. Jemon "foobar" text-e foo(?=bar) report kore
+// [0,3) -- "bar" shudhu shorto, match-er ongsho noy. Abar
+// (?<=foo)bar report kore [3,6) -- "foo" baad.
+//
+// Keno NFA reject kore: default injin Thompson NFA simulation,
+// ek pass-e shob state eksathe chole, tai linear-time guarantee
+// thake, backtracking nai. Lookaround ei subset-e nai: bisesh
+// kore pichone takano (lookbehind) mane ek-i obosthane dariye
+// pichoner text abar porikkha, ja ek-mukhi finite-automaton
+// simulation-er kathamor baire; regex crate tai egulo compile
+// somoy-i reject kore (backreference-er motoi). Ripgrep tokhon
+// bole -P dite. PCRE2 backtracking injin: lookaround pare,
+// kintu linear guarantee haray, kharap pattern-e exponential
+// somoy lagte pare. Tai -P holo opt-in, default noy.
+//
+// Shob helper-er prefix: st3la_ (entry st3_lookaround_model).
+
+// Dharon code boidho kina: 0 theke 4.
+onirapod kaj st3la_boidho_dharon(dharon: songkhya) -> songkhya {
+    jodi dharon < 0 { ferot 0; }
+    jodi 4 < dharon { ferot 0; }
+    ferot 1;
+}
+
+// Samne takay kina: positive/negative lookahead (1, 2).
+onirapod kaj st3la_samne_kina(dharon: songkhya) -> songkhya {
+    jodi dharon == 1 { ferot 1; }
+    jodi dharon == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Pichone takay kina: positive/negative lookbehind (3, 4).
+onirapod kaj st3la_pichone_kina(dharon: songkhya) -> songkhya {
+    jodi dharon == 3 { ferot 1; }
+    jodi dharon == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Positive kina: bhitore pattern miltei hobe (1, 3).
+onirapod kaj st3la_hya_kina(dharon: songkhya) -> songkhya {
+    jodi dharon == 1 { ferot 1; }
+    jodi dharon == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Negative kina: bhitore pattern mila cholbe na (2, 4).
+onirapod kaj st3la_na_kina(dharon: songkhya) -> songkhya {
+    jodi dharon == 2 { ferot 1; }
+    jodi dharon == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Zero-width kina: lookaround hole 1, sadharon hole 0,
+// oboidho dharon hole -1.
+onirapod kaj st3la_shunno_prostho(dharon: songkhya) -> songkhya {
+    jodi st3la_boidho_dharon(dharon) == 0 { ferot 0 - 1; }
+    jodi dharon == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Assertion-er por cursor kothay: lookaround-e eki obosthan,
+// ek ghor-o egoy na. Sadharon ongsho ba oboidho hole -1,
+// karon shekhetre egono bhitore pattern-er upor nirbhor kore.
+onirapod kaj st3la_cursor_pore(obosthan: songkhya, dharon: songkhya) -> songkhya {
+    jodi st3la_shunno_prostho(dharon) != 1 { ferot 0 - 1; }
+    ferot obosthan;
+}
+
+// Bhitore pattern kalponik bhabe kothay shuru hoto:
+// lookahead-e obosthan theke, lookbehind-e obosthan theke
+// bhitore lomba pichiye. Rinattok ashle bojha jay text-er
+// shurur age chole geche. Oboidho input-e -999.
+onirapod kaj st3la_bhitore_shuru(obosthan: songkhya, dharon: songkhya, bhitore_lomba: songkhya) -> songkhya {
+    jodi st3la_shunno_prostho(dharon) != 1 { ferot 0 - 999; }
+    jodi bhitore_lomba < 0 { ferot 0 - 999; }
+    jodi st3la_samne_kina(dharon) == 1 { ferot obosthan; }
+    ferot obosthan - bhitore_lomba;
+}
+
+// Bhitore pattern kalponik bhabe kothay shesh hoto:
+// lookahead-e obosthan jog lomba, lookbehind-e obosthan-i.
+// Oboidho input-e -999.
+onirapod kaj st3la_bhitore_shesh(obosthan: songkhya, dharon: songkhya, bhitore_lomba: songkhya) -> songkhya {
+    jodi st3la_shunno_prostho(dharon) != 1 { ferot 0 - 999; }
+    jodi bhitore_lomba < 0 { ferot 0 - 999; }
+    jodi st3la_samne_kina(dharon) == 1 { ferot obosthan + bhitore_lomba; }
+    ferot obosthan;
+}
+
+// Bhitore kalponik span text-er shimay [0, mot] er bhitore
+// ache kina. Lookbehind text-er shurute ba lookahead text-er
+// sheshe thakle shimay pore na.
+onirapod kaj st3la_shima_bhitore(obosthan: songkhya, mot: songkhya, dharon: songkhya, bhitore_lomba: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi st3la_bhitore_shuru(obosthan, dharon, bhitore_lomba) < 0 { ferot 0; }
+    jodi mot < st3la_bhitore_shesh(obosthan, dharon, bhitore_lomba) { ferot 0; }
+    ferot 1;
+}
+
+// Assertion pass kore kina. bhitore_mileche = bhitore pattern
+// oi dike mileche kina, shima_ok = kalponik span shimay ache
+// kina. Positive hole miltei hobe; negative hole mila cholbe
+// na -- shimay na porleo negative pass kore, karon bhitore
+// pattern tokhon miltei pare na. Jemon text-er shurute
+// (?<!foo)bar pass kore, (?<=foo)bar kore na; text-er sheshe
+// (?!bar) pass kore, (?=bar) kore na.
+onirapod kaj st3la_mile_kina(dharon: songkhya, bhitore_mileche: songkhya, shima_ok: songkhya) -> songkhya {
+    jodi st3la_shunno_prostho(dharon) != 1 { ferot 0 - 1; }
+    dhoro bodlano ashole_mileche: songkhya = 0;
+    jodi bhitore_mileche == 1 {
+        jodi shima_ok == 1 { ashole_mileche = 1; }
+    }
+    jodi st3la_hya_kina(dharon) == 1 { ferot ashole_mileche; }
+    jodi ashole_mileche == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Report kora match-er lomba: lookaround jog holeo mul
+// match-er lomba-i thake, bhitore lomba jog hoy na.
+// Oboidho dharon hole -1.
+onirapod kaj st3la_report_lomba(mul_lomba: songkhya, dharon: songkhya, bhitore_lomba: songkhya) -> songkhya {
+    jodi st3la_boidho_dharon(dharon) == 0 { ferot 0 - 1; }
+    jodi mul_lomba < 0 { ferot 0 - 1; }
+    jodi bhitore_lomba < 0 { ferot 0 - 1; }
+    ferot mul_lomba;
+}
+
+// Injin ei dharon chalate pare kina: sadharon ongsho dutotei
+// chole, lookaround shudhu PCRE2 (-P) te. Default NFA te
+// lookaround dile compile bhul. Oboidho injin hole 0.
+onirapod kaj st3la_injin_ok(dharon: songkhya, injin: songkhya) -> songkhya {
+    jodi st3la_boidho_dharon(dharon) == 0 { ferot 0; }
+    jodi injin == 1 { ferot 1; }
+    jodi injin == 0 {
+        jodi dharon == 0 { ferot 1; }
+        ferot 0;
+    }
+    ferot 0;
+}
+
+// Compile bhul code: 0 = bhul nai, 1 = NFA te lookaround
+// unsupported (tokhon -P lagbe), 2 = oboidho dharon,
+// 3 = oboidho injin.
+onirapod kaj st3la_bhul_code(dharon: songkhya, injin: songkhya) -> songkhya {
+    jodi st3la_boidho_dharon(dharon) == 0 { ferot 2; }
+    jodi injin < 0 { ferot 3; }
+    jodi 1 < injin { ferot 3; }
+    jodi st3la_injin_ok(dharon, injin) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Lookbehind-er bhitore lomba nirdishto (fixed / bounded)
+// hote hobe: PCRE2-teo (?<=a+) er moto onirdishto lomba
+// lookbehind compile hoy na. Lookahead-e ei badha nai,
+// (?=a+) chole. nirdishto_kina 1 mane prottek shakhar lomba
+// age theke jana. Sadharon ongsho te proshno-i othe na.
+onirapod kaj st3la_lomba_boidho(dharon: songkhya, nirdishto_kina: songkhya) -> songkhya {
+    jodi st3la_boidho_dharon(dharon) == 0 { ferot 0; }
+    jodi st3la_pichone_kina(dharon) == 0 { ferot 1; }
+    jodi nirdishto_kina == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Shob miliye compile hobe kina: injin support ar lookbehind
+// lomba badha, dutoi pass korte hobe.
+onirapod kaj st3la_compile_ok(dharon: songkhya, injin: songkhya, nirdishto_kina: songkhya) -> songkhya {
+    jodi st3la_injin_ok(dharon, injin) == 0 { ferot 0; }
+    jodi st3la_lomba_boidho(dharon, nirdishto_kina) == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Linear-time guarantee ache kina: NFA te 1, PCRE2
+// backtracking-e 0 (kharap pattern-e exponential hote pare).
+// Ei guarantee harano-i -P opt-in howar karon.
+onirapod kaj st3la_linear_guarantee(injin: songkhya) -> songkhya {
+    jodi injin == 0 { ferot 1; }
+    ferot 0;
+}
+
+// -P chara bikalpo poth code: 0 = bikalpo lagbe na,
+// 1 = positive hole capture group diye ghure lekha jay
+// (jemon foo(bar) likhe group neowa, tobe report span tokhon
+// boro hoy), 2 = negative-e shohoj capture bikalpo nai,
+// pattern notun kore sajate hoy ba -P-i lagbe.
+onirapod kaj st3la_bikalpo_code(dharon: songkhya) -> songkhya {
+    jodi st3la_boidho_dharon(dharon) == 0 { ferot 0 - 1; }
+    jodi dharon == 0 { ferot 0; }
+    jodi st3la_hya_kina(dharon) == 1 { ferot 1; }
+    ferot 2;
+}
+
+// Check 1: dharon shreni -- samne/pichone, hya/na, zero-width.
+onirapod kaj st3la_check_dharon() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3la_samne_kina(1) != 1 { ok = 0; }
+    jodi st3la_samne_kina(2) != 1 { ok = 0; }
+    jodi st3la_samne_kina(3) != 0 { ok = 0; }
+    jodi st3la_samne_kina(4) != 0 { ok = 0; }
+    jodi st3la_samne_kina(0) != 0 { ok = 0; }
+    jodi st3la_pichone_kina(3) != 1 { ok = 0; }
+    jodi st3la_pichone_kina(4) != 1 { ok = 0; }
+    jodi st3la_pichone_kina(1) != 0 { ok = 0; }
+    jodi st3la_pichone_kina(0) != 0 { ok = 0; }
+    jodi st3la_hya_kina(1) != 1 { ok = 0; }
+    jodi st3la_hya_kina(3) != 1 { ok = 0; }
+    jodi st3la_hya_kina(2) != 0 { ok = 0; }
+    jodi st3la_hya_kina(4) != 0 { ok = 0; }
+    jodi st3la_na_kina(2) != 1 { ok = 0; }
+    jodi st3la_na_kina(4) != 1 { ok = 0; }
+    jodi st3la_na_kina(1) != 0 { ok = 0; }
+    jodi st3la_na_kina(3) != 0 { ok = 0; }
+    jodi st3la_shunno_prostho(0) != 0 { ok = 0; }
+    jodi st3la_shunno_prostho(1) != 1 { ok = 0; }
+    jodi st3la_shunno_prostho(2) != 1 { ok = 0; }
+    jodi st3la_shunno_prostho(3) != 1 { ok = 0; }
+    jodi st3la_shunno_prostho(4) != 1 { ok = 0; }
+    jodi st3la_shunno_prostho(5) != 0 - 1 { ok = 0; }
+    jodi st3la_shunno_prostho(0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: zero-width ar report span. "foobar" (mot 6):
+// foo(?=bar) report [0,3), bhitore kalponik [3,6);
+// (?<=foo)bar report [3,6), bhitore kalponik [0,3).
+// Cursor assertion-e egoy na.
+onirapod kaj st3la_check_shunno() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3la_cursor_pore(3, 1) != 3 { ok = 0; }
+    jodi st3la_cursor_pore(3, 2) != 3 { ok = 0; }
+    jodi st3la_cursor_pore(3, 3) != 3 { ok = 0; }
+    jodi st3la_cursor_pore(3, 4) != 3 { ok = 0; }
+    jodi st3la_cursor_pore(0, 1) != 0 { ok = 0; }
+    jodi st3la_cursor_pore(6, 2) != 6 { ok = 0; }
+    jodi st3la_cursor_pore(3, 0) != 0 - 1 { ok = 0; }
+    jodi st3la_bhitore_shuru(3, 1, 3) != 3 { ok = 0; }
+    jodi st3la_bhitore_shesh(3, 1, 3) != 6 { ok = 0; }
+    jodi st3la_bhitore_shuru(3, 3, 3) != 0 { ok = 0; }
+    jodi st3la_bhitore_shesh(3, 3, 3) != 3 { ok = 0; }
+    jodi st3la_bhitore_shuru(3, 0, 3) != 0 - 999 { ok = 0; }
+    jodi st3la_report_lomba(3, 1, 3) != 3 { ok = 0; }
+    jodi st3la_report_lomba(3, 3, 3) != 3 { ok = 0; }
+    jodi st3la_report_lomba(0, 1, 10) != 0 { ok = 0; }
+    jodi st3la_report_lomba(3, 9, 3) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: polarity satya table -- positive milei pass,
+// negative na milei pass, shimay na porle positive fail
+// kintu negative pass.
+onirapod kaj st3la_check_polarity() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3la_mile_kina(1, 1, 1) != 1 { ok = 0; }
+    jodi st3la_mile_kina(1, 0, 1) != 0 { ok = 0; }
+    jodi st3la_mile_kina(2, 1, 1) != 0 { ok = 0; }
+    jodi st3la_mile_kina(2, 0, 1) != 1 { ok = 0; }
+    jodi st3la_mile_kina(3, 1, 1) != 1 { ok = 0; }
+    jodi st3la_mile_kina(3, 0, 1) != 0 { ok = 0; }
+    jodi st3la_mile_kina(4, 1, 1) != 0 { ok = 0; }
+    jodi st3la_mile_kina(4, 0, 1) != 1 { ok = 0; }
+    jodi st3la_mile_kina(1, 1, 0) != 0 { ok = 0; }
+    jodi st3la_mile_kina(2, 1, 0) != 1 { ok = 0; }
+    jodi st3la_mile_kina(3, 1, 0) != 0 { ok = 0; }
+    jodi st3la_mile_kina(4, 1, 0) != 1 { ok = 0; }
+    jodi st3la_mile_kina(0, 1, 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: shima -- text-er shuru/shesh pranto. Mot 6:
+// obosthan 0 te lookbehind lomba 3 shimay nai, obosthan 6 e
+// lookahead lomba 3 shimay nai, majhkhane dutoi ache.
+onirapod kaj st3la_check_shima() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3la_shima_bhitore(3, 6, 1, 3) != 1 { ok = 0; }
+    jodi st3la_shima_bhitore(3, 6, 3, 3) != 1 { ok = 0; }
+    jodi st3la_shima_bhitore(0, 6, 3, 3) != 0 { ok = 0; }
+    jodi st3la_shima_bhitore(6, 6, 1, 3) != 0 { ok = 0; }
+    jodi st3la_shima_bhitore(0, 6, 1, 6) != 1 { ok = 0; }
+    jodi st3la_shima_bhitore(6, 6, 3, 6) != 1 { ok = 0; }
+    jodi st3la_shima_bhitore(2, 6, 3, 3) != 0 { ok = 0; }
+    jodi st3la_shima_bhitore(4, 6, 1, 3) != 0 { ok = 0; }
+    jodi st3la_shima_bhitore(3, 6, 1, 0) != 1 { ok = 0; }
+    jodi st3la_shima_bhitore(0, 6, 4, 0) != 1 { ok = 0; }
+    // Prante negative pass, positive fail -- shima diye.
+    jodi st3la_mile_kina(4, 1, st3la_shima_bhitore(0, 6, 4, 3)) != 1 { ok = 0; }
+    jodi st3la_mile_kina(3, 1, st3la_shima_bhitore(0, 6, 3, 3)) != 0 { ok = 0; }
+    jodi st3la_mile_kina(2, 1, st3la_shima_bhitore(6, 6, 2, 3)) != 1 { ok = 0; }
+    jodi st3la_mile_kina(1, 1, st3la_shima_bhitore(6, 6, 1, 3)) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: injin gate -- NFA lookaround reject kore, -P
+// (PCRE2) ney; sadharon ongsho dutotei chole; bhul code
+// ar linear guarantee.
+onirapod kaj st3la_check_injin() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3la_injin_ok(0, 0) != 1 { ok = 0; }
+    jodi st3la_injin_ok(0, 1) != 1 { ok = 0; }
+    jodi st3la_injin_ok(1, 0) != 0 { ok = 0; }
+    jodi st3la_injin_ok(2, 0) != 0 { ok = 0; }
+    jodi st3la_injin_ok(3, 0) != 0 { ok = 0; }
+    jodi st3la_injin_ok(4, 0) != 0 { ok = 0; }
+    jodi st3la_injin_ok(1, 1) != 1 { ok = 0; }
+    jodi st3la_injin_ok(2, 1) != 1 { ok = 0; }
+    jodi st3la_injin_ok(3, 1) != 1 { ok = 0; }
+    jodi st3la_injin_ok(4, 1) != 1 { ok = 0; }
+    jodi st3la_injin_ok(1, 2) != 0 { ok = 0; }
+    jodi st3la_bhul_code(1, 0) != 1 { ok = 0; }
+    jodi st3la_bhul_code(4, 0) != 1 { ok = 0; }
+    jodi st3la_bhul_code(1, 1) != 0 { ok = 0; }
+    jodi st3la_bhul_code(0, 0) != 0 { ok = 0; }
+    jodi st3la_bhul_code(9, 1) != 2 { ok = 0; }
+    jodi st3la_bhul_code(1, 7) != 3 { ok = 0; }
+    jodi st3la_linear_guarantee(0) != 1 { ok = 0; }
+    jodi st3la_linear_guarantee(1) != 0 { ok = 0; }
+    jodi st3la_bikalpo_code(0) != 0 { ok = 0; }
+    jodi st3la_bikalpo_code(1) != 1 { ok = 0; }
+    jodi st3la_bikalpo_code(3) != 1 { ok = 0; }
+    jodi st3la_bikalpo_code(2) != 2 { ok = 0; }
+    jodi st3la_bikalpo_code(4) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: lookbehind lomba badha -- onirdishto lomba
+// lookbehind PCRE2-teo compile hoy na, kintu onirdishto
+// lookahead -P te chole; nirdishto lookbehind-o NFA te
+// chole na, karon badha duto alada.
+onirapod kaj st3la_check_lomba_badha() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3la_lomba_boidho(3, 1) != 1 { ok = 0; }
+    jodi st3la_lomba_boidho(3, 0) != 0 { ok = 0; }
+    jodi st3la_lomba_boidho(4, 0) != 0 { ok = 0; }
+    jodi st3la_lomba_boidho(1, 0) != 1 { ok = 0; }
+    jodi st3la_lomba_boidho(2, 0) != 1 { ok = 0; }
+    jodi st3la_lomba_boidho(0, 0) != 1 { ok = 0; }
+    jodi st3la_compile_ok(3, 1, 0) != 0 { ok = 0; }
+    jodi st3la_compile_ok(3, 1, 1) != 1 { ok = 0; }
+    jodi st3la_compile_ok(1, 1, 0) != 1 { ok = 0; }
+    jodi st3la_compile_ok(3, 0, 1) != 0 { ok = 0; }
+    jodi st3la_compile_ok(1, 0, 0) != 0 { ok = 0; }
+    jodi st3la_compile_ok(0, 0, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: bastob udahoron. "foobar"-e bar-er age foo ache,
+// "foobaz"-e baz-er age foo, "quxbar"-e bar-er age foo nai.
+// Ar ek-i obosthane por por tinta assertion cursor soray na.
+onirapod kaj st3la_check_udahoron() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // foo(?=bar) "foobar"-e pass, foo(?!bar) fail.
+    jodi st3la_mile_kina(1, 1, 1) != 1 { ok = 0; }
+    jodi st3la_mile_kina(2, 1, 1) != 0 { ok = 0; }
+    // foo(?=bar) "foobaz"-e fail, foo(?!bar) pass.
+    jodi st3la_mile_kina(1, 0, 1) != 0 { ok = 0; }
+    jodi st3la_mile_kina(2, 0, 1) != 1 { ok = 0; }
+    // (?<=foo)bar "foobar"-e pass, (?<!foo)bar fail.
+    jodi st3la_mile_kina(3, 1, 1) != 1 { ok = 0; }
+    jodi st3la_mile_kina(4, 1, 1) != 0 { ok = 0; }
+    // (?<=foo)bar "quxbar"-e fail, (?<!foo)bar pass.
+    jodi st3la_mile_kina(3, 0, 1) != 0 { ok = 0; }
+    jodi st3la_mile_kina(4, 0, 1) != 1 { ok = 0; }
+    // Songkhya(?=px): mul lomba 2, bhitore lomba 2,
+    // report lomba tobu 2, "px" match-e dhoke na.
+    jodi st3la_report_lomba(2, 1, 2) != 2 { ok = 0; }
+    dhoro bodlano obosthan: songkhya = 5;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < 3 {
+        obosthan = st3la_cursor_pore(obosthan, 1);
+        dhap = dhap + 1;
+    }
+    jodi obosthan != 5 { ok = 0; }
+    jodi dhap != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: ghure dekha -- shob lookaround dharon (1..4)
+// NFA te reject, PCRE2 te grohon; hya/na ar samne/pichone
+// prottekei thik ekta kore.
+onirapod kaj st3la_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano dharon: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon dharon <= 4 {
+        gona = gona + 1;
+        jodi st3la_injin_ok(dharon, 0) != 0 { ok = 0; }
+        jodi st3la_injin_ok(dharon, 1) != 1 { ok = 0; }
+        jodi st3la_shunno_prostho(dharon) != 1 { ok = 0; }
+        jodi st3la_samne_kina(dharon) + st3la_pichone_kina(dharon) != 1 { ok = 0; }
+        jodi st3la_hya_kina(dharon) + st3la_na_kina(dharon) != 1 { ok = 0; }
+        jodi st3la_mile_kina(dharon, 1, 1) + st3la_mile_kina(dharon, 0, 1) != 1 { ok = 0; }
+        dharon = dharon + 1;
+    }
+    jodi gona != 4 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_lookaround_model() -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    gona = gona + st3la_check_dharon();
+    gona = gona + st3la_check_shunno();
+    gona = gona + st3la_check_polarity();
+    gona = gona + st3la_check_shima();
+    gona = gona + st3la_check_injin();
+    gona = gona + st3la_check_lomba_badha();
+    gona = gona + st3la_check_udahoron();
+    gona = gona + st3la_check_ghure();
+    jodi gona == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

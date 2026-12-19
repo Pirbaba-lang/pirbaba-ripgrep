@@ -1,0 +1,467 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_binary_flag.prr -- Step 3 selftest: --binary flag-er model
+// (Banglish). Shob helper-er prefix: st3bf_ (st3_binary_flag
+// chara, jeta entry point). Shob man songkhya; byte scan ekhane
+// nai, prothom NUL ar prothom match-er obosthan input hishebe
+// ashe, siddhanto-gulo ekhan theke ber hoy.
+//
+// Dhoron (mode): 0 = default, 1 = --binary, 2 = --text/-a.
+//   Default-e recursion-e pawa (implicit) file-e prothom NUL
+//   dekhlei khonja theme jay; NUL-er age match thakle shei line
+//   chapa hoy ar shathe notice-o ashe, match na thakle ba match
+//   shudhu NUL-er pore thakle chupchap skip. Explicit file
+//   (command line-e nam deya, stdin shoho) default-eo --binary-r
+//   moto achoron kore.
+//   --binary hole binary file-o khonja hoy: NUL periye khonja
+//   chole jotokkhon na prothom match mile ba file shesh hoy.
+//   Match millei khonja theme jay ar notice chapa hoy
+//   ("Binary file ... matches" / stopped-searching warning);
+//   NUL-er porer match-er line chapa hoy na, notice-i tar bodli.
+//   NUL-er ager match-er line chapa hoy, pore NUL ele notice-o
+//   jog hoy. Kono match-i na thakle puro file khunjeo notice nai.
+//   --text hole NUL niye kono bishesh niyom nai: puro file
+//   khonja hoy, line chapa hoy, notice kokhonoi noy. --text
+//   --binary-ke override kore.
+//
+// Input-er ortho: nul_obosthan = prothom NUL byte-er obosthan,
+// na thakle -1. match_shuru/match_shesh = prothom match-er
+// ordho-khola span [shuru, shesh), match na thakle dutai -1.
+// mot = file-er mot lomba. Oboidho input-e fol -1 (output
+// dhoron-e -1, exit code-e 2).
+
+// Dhoron boidho kina: 0, 1 ba 2.
+onirapod kaj st3bf_dhoron_boidho(dhoron: songkhya) -> songkhya {
+    jodi dhoron < 0 { ferot 0; }
+    jodi 2 < dhoron { ferot 0; }
+    ferot 1;
+}
+
+// Shesh-e thik kora flag theke dhoron: --text thakle 2 (she
+// --binary-ke override kore), nahole --binary thakle 1, nahole
+// 0. Flag-er man 0/1 chara onno kichu hole -1. (--no-binary /
+// --no-text diye ultano flag ekhane agei mitiye neya dhora hoy.)
+onirapod kaj st3bf_flag_dhoron(binary_flag: songkhya, text_flag: songkhya) -> songkhya {
+    jodi binary_flag < 0 { ferot 0 - 1; }
+    jodi 1 < binary_flag { ferot 0 - 1; }
+    jodi text_flag < 0 { ferot 0 - 1; }
+    jodi 1 < text_flag { ferot 0 - 1; }
+    jodi text_flag == 1 { ferot 2; }
+    jodi binary_flag == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Karjokor dhoron: default (0) hole explicit file --binary-r
+// moto (1) hoy, implicit file 0-i thake. --binary ar --text
+// explicit/implicit dutotei ek. Oboidho hole -1.
+onirapod kaj st3bf_karjokor_dhoron(dhoron: songkhya, sposhto: songkhya) -> songkhya {
+    jodi st3bf_dhoron_boidho(dhoron) == 0 { ferot 0 - 1; }
+    jodi sposhto < 0 { ferot 0 - 1; }
+    jodi 1 < sposhto { ferot 0 - 1; }
+    jodi dhoron == 0 {
+        jodi sposhto == 1 { ferot 1; }
+    }
+    ferot dhoron;
+}
+
+// Input boidho kina: dhoron 0..2, mot >= 0, nul hoy -1 nahole
+// 0 <= nul < mot, match hoy (-1, -1) nahole 0 <= shuru <=
+// shesh <= mot.
+onirapod kaj st3bf_input_boidho(dhoron: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st3bf_dhoron_boidho(dhoron) == 0 { ferot 0; }
+    jodi mot < 0 { ferot 0; }
+    jodi nul_obosthan != 0 - 1 {
+        jodi nul_obosthan < 0 { ferot 0; }
+        jodi mot <= nul_obosthan { ferot 0; }
+    }
+    jodi match_shuru == 0 - 1 {
+        jodi match_shesh != 0 - 1 { ferot 0; }
+        ferot 1;
+    }
+    jodi match_shuru < 0 { ferot 0; }
+    jodi match_shesh < match_shuru { ferot 0; }
+    jodi mot < match_shesh { ferot 0; }
+    ferot 1;
+}
+
+// Match ache kina (input boidho dhore): shuru -1 na holei ache.
+onirapod kaj st3bf_match_ache_kina(match_shuru: songkhya) -> songkhya {
+    jodi match_shuru < 0 { ferot 0; }
+    ferot 1;
+}
+
+// NUL ache kina (input boidho dhore).
+onirapod kaj st3bf_nul_ache_kina(nul_obosthan: songkhya) -> songkhya {
+    jodi nul_obosthan < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Match-ta prothom NUL-er agei shesh hoy kina: NUL na thakle
+// match thaklei 1. Match NUL perole ba NUL-e shuru hole 0;
+// khali match thik NUL-er obosthane holeo 0, karon khonja
+// NUL-e pouchanor age sheta dekha hoy ni. NUL-e shesh howa
+// lomba match (shesh == nul) agei dhora poreche.
+onirapod kaj st3bf_nul_age_match_kina(nul_obosthan: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st3bf_match_ache_kina(match_shuru) == 0 { ferot 0; }
+    jodi st3bf_nul_ache_kina(nul_obosthan) == 0 { ferot 1; }
+    jodi nul_obosthan <= match_shuru { ferot 0; }
+    jodi nul_obosthan < match_shesh { ferot 0; }
+    ferot 1;
+}
+
+// Khonja kothay theme jay (scan kora ongsho [0, fol)).
+// --text: puro file (mot). Default implicit: prothom NUL-e,
+// NUL na thakle mot. --binary: NUL na thakle ba match na
+// thakle mot (puro file khonja hoy); match NUL-er age hole
+// NUL-e theme; match NUL-e ba pore hole, ba NUL periye gele,
+// match-er sheshe theme (match peye-i theme jay).
+onirapod kaj st3bf_thama_obosthan(dhoron: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st3bf_input_boidho(dhoron, nul_obosthan, mot, match_shuru, match_shesh) == 0 { ferot 0 - 1; }
+    jodi dhoron == 2 { ferot mot; }
+    jodi st3bf_nul_ache_kina(nul_obosthan) == 0 { ferot mot; }
+    jodi dhoron == 0 { ferot nul_obosthan; }
+    jodi st3bf_match_ache_kina(match_shuru) == 0 { ferot mot; }
+    jodi st3bf_nul_age_match_kina(nul_obosthan, match_shuru, match_shesh) == 1 { ferot nul_obosthan; }
+    ferot match_shesh;
+}
+
+// File shesh howar agei khonja theme gelo kina.
+onirapod kaj st3bf_agei_thamlo_kina(dhoron: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    dhoro thama: songkhya = st3bf_thama_obosthan(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+    jodi thama < 0 { ferot 0 - 1; }
+    jodi thama < mot { ferot 1; }
+    ferot 0;
+}
+
+// Match dhora porlo kina (fol-e gonno holo kina). --text ar
+// --binary-te match thaklei dhora pore (--binary NUL periye
+// match porjonto jay). Default implicit-e shudhu NUL-er ager
+// match dhora pore; porer match kokhonoi dekha hoy na.
+onirapod kaj st3bf_match_dhora_kina(dhoron: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st3bf_input_boidho(dhoron, nul_obosthan, mot, match_shuru, match_shesh) == 0 { ferot 0 - 1; }
+    jodi st3bf_match_ache_kina(match_shuru) == 0 { ferot 0; }
+    jodi dhoron == 0 {
+        ferot st3bf_nul_age_match_kina(nul_obosthan, match_shuru, match_shesh);
+    }
+    ferot 1;
+}
+
+// Match-er line chapa hobe kina. NUL-er ager (ba NUL chara
+// file-er) match-er line chapa hoy; NUL-er porer match-er
+// line chapa hoy na, tar bodle notice ashe. --text-e shob
+// match-er line-i chapa hoy.
+onirapod kaj st3bf_line_chapa_kina(dhoron: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st3bf_input_boidho(dhoron, nul_obosthan, mot, match_shuru, match_shesh) == 0 { ferot 0 - 1; }
+    jodi st3bf_match_ache_kina(match_shuru) == 0 { ferot 0; }
+    jodi dhoron == 2 { ferot 1; }
+    ferot st3bf_nul_age_match_kina(nul_obosthan, match_shuru, match_shesh);
+}
+
+// Notice ("Binary file ... matches" / stopped-searching
+// warning) chapa hobe kina. Shudhu tokhon-i, jokhon NUL ache
+// ar match dhora poreche: default implicit-e match NUL-er age
+// thakte hobe, --binary-te match age ba pore jekhanei hok.
+// NUL ache kintu match nai, ba match ache kintu NUL nai,
+// ba --text: notice nai.
+onirapod kaj st3bf_notice_kina(dhoron: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st3bf_input_boidho(dhoron, nul_obosthan, mot, match_shuru, match_shesh) == 0 { ferot 0 - 1; }
+    jodi dhoron == 2 { ferot 0; }
+    jodi st3bf_nul_ache_kina(nul_obosthan) == 0 { ferot 0; }
+    ferot st3bf_match_dhora_kina(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+}
+
+// Output-er dhoron: 0 = kichui na, 1 = shudhu line,
+// 2 = shudhu notice, 3 = line + notice. Oboidho hole -1.
+onirapod kaj st3bf_output_dhoron(dhoron: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    dhoro line: songkhya = st3bf_line_chapa_kina(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+    dhoro notice: songkhya = st3bf_notice_kina(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+    jodi line < 0 { ferot 0 - 1; }
+    jodi notice < 0 { ferot 0 - 1; }
+    ferot line + notice * 2;
+}
+
+// Exit code: match dhora porle 0, na porle 1, oboidho hole 2.
+// Notice chapa howa manei match dhora poreche, tai exit 0.
+onirapod kaj st3bf_exit_code(dhoron: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    dhoro dhora: songkhya = st3bf_match_dhora_kina(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+    jodi dhora < 0 { ferot 2; }
+    jodi dhora == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Na-khonja baki ongsho: mot - thama_obosthan. Theme gele
+// baki ongsho kokhonoi dekha hoy na. Oboidho hole -1.
+onirapod kaj st3bf_baki_ongsho(dhoron: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    dhoro thama: songkhya = st3bf_thama_obosthan(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+    jodi thama < 0 { ferot 0 - 1; }
+    ferot mot - thama;
+}
+
+// Check 1: flag theke dhoron, explicit/implicit karjokor
+// dhoron, ar oboidho man.
+onirapod kaj st3bf_check_flag() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3bf_flag_dhoron(0, 0) != 0 { ok = 0; }
+    jodi st3bf_flag_dhoron(1, 0) != 1 { ok = 0; }
+    jodi st3bf_flag_dhoron(0, 1) != 2 { ok = 0; }
+    jodi st3bf_flag_dhoron(1, 1) != 2 { ok = 0; }
+    jodi st3bf_flag_dhoron(2, 0) != 0 - 1 { ok = 0; }
+    jodi st3bf_flag_dhoron(0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3bf_karjokor_dhoron(0, 0) != 0 { ok = 0; }
+    jodi st3bf_karjokor_dhoron(0, 1) != 1 { ok = 0; }
+    jodi st3bf_karjokor_dhoron(1, 0) != 1 { ok = 0; }
+    jodi st3bf_karjokor_dhoron(1, 1) != 1 { ok = 0; }
+    jodi st3bf_karjokor_dhoron(2, 0) != 2 { ok = 0; }
+    jodi st3bf_karjokor_dhoron(2, 1) != 2 { ok = 0; }
+    jodi st3bf_karjokor_dhoron(3, 0) != 0 - 1 { ok = 0; }
+    jodi st3bf_karjokor_dhoron(0, 2) != 0 - 1 { ok = 0; }
+    jodi st3bf_dhoron_boidho(0) != 1 { ok = 0; }
+    jodi st3bf_dhoron_boidho(2) != 1 { ok = 0; }
+    jodi st3bf_dhoron_boidho(0 - 1) != 0 { ok = 0; }
+    jodi st3bf_dhoron_boidho(3) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: input boidho kina -- pranto shoho.
+onirapod kaj st3bf_check_input() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3bf_input_boidho(0, 0 - 1, 0, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st3bf_input_boidho(1, 0, 10, 0, 0) != 1 { ok = 0; }
+    jodi st3bf_input_boidho(1, 9, 10, 8, 10) != 1 { ok = 0; }
+    jodi st3bf_input_boidho(2, 0 - 1, 10, 10, 10) != 1 { ok = 0; }
+    jodi st3bf_input_boidho(3, 0 - 1, 10, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3bf_input_boidho(0, 0 - 1, 0 - 1, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3bf_input_boidho(0, 10, 10, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3bf_input_boidho(0, 0, 0, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3bf_input_boidho(0, 0 - 2, 10, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3bf_input_boidho(0, 0 - 1, 10, 0 - 1, 3) != 0 { ok = 0; }
+    jodi st3bf_input_boidho(0, 0 - 1, 10, 5, 4) != 0 { ok = 0; }
+    jodi st3bf_input_boidho(0, 0 - 1, 10, 0, 11) != 0 { ok = 0; }
+    jodi st3bf_input_boidho(0, 0 - 1, 10, 0 - 2, 0 - 2) != 0 { ok = 0; }
+    jodi st3bf_thama_obosthan(9, 0 - 1, 10, 0 - 1, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3bf_output_dhoron(0, 10, 10, 0 - 1, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3bf_exit_code(0, 10, 10, 0 - 1, 0 - 1) != 2 { ok = 0; }
+    jodi st3bf_baki_ongsho(0, 10, 10, 0 - 1, 0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: NUL chara file -- tin dhoronei ek: match thakle
+// line, notice nai, puro file khonja; match na thakle kichui
+// na, exit 1.
+onirapod kaj st3bf_check_nul_chara() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano dhoron: songkhya = 0;
+    jotokkhon dhoron <= 2 {
+        jodi st3bf_thama_obosthan(dhoron, 0 - 1, 10, 2, 5) != 10 { ok = 0; }
+        jodi st3bf_agei_thamlo_kina(dhoron, 0 - 1, 10, 2, 5) != 0 { ok = 0; }
+        jodi st3bf_match_dhora_kina(dhoron, 0 - 1, 10, 2, 5) != 1 { ok = 0; }
+        jodi st3bf_line_chapa_kina(dhoron, 0 - 1, 10, 2, 5) != 1 { ok = 0; }
+        jodi st3bf_notice_kina(dhoron, 0 - 1, 10, 2, 5) != 0 { ok = 0; }
+        jodi st3bf_output_dhoron(dhoron, 0 - 1, 10, 2, 5) != 1 { ok = 0; }
+        jodi st3bf_exit_code(dhoron, 0 - 1, 10, 2, 5) != 0 { ok = 0; }
+        jodi st3bf_baki_ongsho(dhoron, 0 - 1, 10, 2, 5) != 0 { ok = 0; }
+        jodi st3bf_output_dhoron(dhoron, 0 - 1, 10, 0 - 1, 0 - 1) != 0 { ok = 0; }
+        jodi st3bf_exit_code(dhoron, 0 - 1, 10, 0 - 1, 0 - 1) != 1 { ok = 0; }
+        jodi st3bf_thama_obosthan(dhoron, 0 - 1, 10, 0 - 1, 0 - 1) != 10 { ok = 0; }
+        dhoron = dhoron + 1;
+    }
+    ferot ok;
+}
+
+// Check 4: default implicit (dhoron 0) -- prothom NUL-e theme
+// jay. Match age thakle line + notice, match pore thakle ba
+// na thakle chupchap skip, exit 1.
+onirapod kaj st3bf_check_default() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Match [1,3), NUL 5-e: line + notice, NUL-e theme.
+    jodi st3bf_thama_obosthan(0, 5, 10, 1, 3) != 5 { ok = 0; }
+    jodi st3bf_agei_thamlo_kina(0, 5, 10, 1, 3) != 1 { ok = 0; }
+    jodi st3bf_match_dhora_kina(0, 5, 10, 1, 3) != 1 { ok = 0; }
+    jodi st3bf_output_dhoron(0, 5, 10, 1, 3) != 3 { ok = 0; }
+    jodi st3bf_exit_code(0, 5, 10, 1, 3) != 0 { ok = 0; }
+    jodi st3bf_baki_ongsho(0, 5, 10, 1, 3) != 5 { ok = 0; }
+    // Match NUL-e shesh [3,5): agei dhora, line + notice.
+    jodi st3bf_output_dhoron(0, 5, 10, 3, 5) != 3 { ok = 0; }
+    // Match [6,8) NUL-er pore: dekha-i hoy na, kichui na.
+    jodi st3bf_thama_obosthan(0, 5, 10, 6, 8) != 5 { ok = 0; }
+    jodi st3bf_match_dhora_kina(0, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st3bf_output_dhoron(0, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st3bf_exit_code(0, 5, 10, 6, 8) != 1 { ok = 0; }
+    // Match NUL periye [4,7): dhora pore na.
+    jodi st3bf_match_dhora_kina(0, 5, 10, 4, 7) != 0 { ok = 0; }
+    jodi st3bf_output_dhoron(0, 5, 10, 4, 7) != 0 { ok = 0; }
+    // Khali match thik NUL-e [5,5): dhora pore na.
+    jodi st3bf_match_dhora_kina(0, 5, 10, 5, 5) != 0 { ok = 0; }
+    // Khali match NUL-er age [5,5) noy, [4,4): dhora pore.
+    jodi st3bf_output_dhoron(0, 5, 10, 4, 4) != 3 { ok = 0; }
+    // Match nai, NUL ache: theme jay, notice nai.
+    jodi st3bf_thama_obosthan(0, 5, 10, 0 - 1, 0 - 1) != 5 { ok = 0; }
+    jodi st3bf_output_dhoron(0, 5, 10, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3bf_exit_code(0, 5, 10, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    // NUL ekdom shurute: kichui khonja hoy na.
+    jodi st3bf_thama_obosthan(0, 0, 10, 1, 3) != 0 { ok = 0; }
+    jodi st3bf_baki_ongsho(0, 0, 10, 1, 3) != 10 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: --binary (dhoron 1) -- NUL periye match porjonto
+// khonja hoy, match pelei theme notice. Porer match-er line
+// chapa hoy na; ager match-er line + notice; match na thakle
+// puro file khunjeo notice nai.
+onirapod kaj st3bf_check_binary() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Match [6,8), NUL 5-e: match-er sheshe theme, shudhu notice.
+    jodi st3bf_thama_obosthan(1, 5, 10, 6, 8) != 8 { ok = 0; }
+    jodi st3bf_agei_thamlo_kina(1, 5, 10, 6, 8) != 1 { ok = 0; }
+    jodi st3bf_match_dhora_kina(1, 5, 10, 6, 8) != 1 { ok = 0; }
+    jodi st3bf_line_chapa_kina(1, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st3bf_notice_kina(1, 5, 10, 6, 8) != 1 { ok = 0; }
+    jodi st3bf_output_dhoron(1, 5, 10, 6, 8) != 2 { ok = 0; }
+    jodi st3bf_exit_code(1, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st3bf_baki_ongsho(1, 5, 10, 6, 8) != 2 { ok = 0; }
+    // Match [1,3) NUL-er age: line chapa, NUL-e theme, notice-o.
+    jodi st3bf_thama_obosthan(1, 5, 10, 1, 3) != 5 { ok = 0; }
+    jodi st3bf_output_dhoron(1, 5, 10, 1, 3) != 3 { ok = 0; }
+    // Match NUL periye [4,7): shudhu notice, 7-e theme.
+    jodi st3bf_thama_obosthan(1, 5, 10, 4, 7) != 7 { ok = 0; }
+    jodi st3bf_output_dhoron(1, 5, 10, 4, 7) != 2 { ok = 0; }
+    // Khali match thik NUL-e [5,5): dhora pore, shudhu notice.
+    jodi st3bf_thama_obosthan(1, 5, 10, 5, 5) != 5 { ok = 0; }
+    jodi st3bf_output_dhoron(1, 5, 10, 5, 5) != 2 { ok = 0; }
+    // Match nai: puro file khonja, notice nai, exit 1.
+    jodi st3bf_thama_obosthan(1, 5, 10, 0 - 1, 0 - 1) != 10 { ok = 0; }
+    jodi st3bf_agei_thamlo_kina(1, 5, 10, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3bf_output_dhoron(1, 5, 10, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3bf_exit_code(1, 5, 10, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    // Match file-er ekdom sheshe [8,10): theme jawa ar shesh ek.
+    jodi st3bf_thama_obosthan(1, 5, 10, 8, 10) != 10 { ok = 0; }
+    jodi st3bf_agei_thamlo_kina(1, 5, 10, 8, 10) != 0 { ok = 0; }
+    jodi st3bf_output_dhoron(1, 5, 10, 8, 10) != 2 { ok = 0; }
+    // NUL shurute, match pore: tobuo khunje notice dey.
+    jodi st3bf_thama_obosthan(1, 0, 10, 1, 3) != 3 { ok = 0; }
+    jodi st3bf_output_dhoron(1, 0, 10, 1, 3) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: --text (dhoron 2) -- NUL jekhanei hok, puro file
+// khonja, line chapa, notice kokhonoi noy.
+onirapod kaj st3bf_check_text() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3bf_thama_obosthan(2, 5, 10, 6, 8) != 10 { ok = 0; }
+    jodi st3bf_output_dhoron(2, 5, 10, 6, 8) != 1 { ok = 0; }
+    jodi st3bf_notice_kina(2, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st3bf_exit_code(2, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st3bf_output_dhoron(2, 0, 10, 1, 3) != 1 { ok = 0; }
+    jodi st3bf_output_dhoron(2, 5, 10, 4, 7) != 1 { ok = 0; }
+    jodi st3bf_output_dhoron(2, 5, 10, 5, 5) != 1 { ok = 0; }
+    jodi st3bf_thama_obosthan(2, 5, 10, 0 - 1, 0 - 1) != 10 { ok = 0; }
+    jodi st3bf_output_dhoron(2, 5, 10, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3bf_exit_code(2, 5, 10, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st3bf_baki_ongsho(2, 5, 10, 6, 8) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: explicit file default-eo --binary-r moto --
+// karjokor dhoron diye chalale fol --binary-r soman, ar
+// implicit default-er theke alada jekhane match NUL-er pore.
+onirapod kaj st3bf_check_sposhto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro sposhto_dhoron: songkhya = st3bf_karjokor_dhoron(0, 1);
+    dhoro implicit_dhoron: songkhya = st3bf_karjokor_dhoron(0, 0);
+    jodi st3bf_output_dhoron(sposhto_dhoron, 5, 10, 6, 8) != 2 { ok = 0; }
+    jodi st3bf_output_dhoron(implicit_dhoron, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st3bf_thama_obosthan(sposhto_dhoron, 5, 10, 6, 8) != 8 { ok = 0; }
+    jodi st3bf_thama_obosthan(implicit_dhoron, 5, 10, 6, 8) != 5 { ok = 0; }
+    jodi st3bf_output_dhoron(sposhto_dhoron, 5, 10, 1, 3) != 3 { ok = 0; }
+    jodi st3bf_output_dhoron(implicit_dhoron, 5, 10, 1, 3) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: ghure dekha -- mot 8, shob dhoron, nul -1..7,
+// match lomba 2-er shob obosthan ar match-chara. Niyom:
+// thama 0..mot-er modhye; notice hole match dhora ar NUL
+// ache; line hole match dhora; --text-e notice nai ar thama
+// mot; --binary-te match thaklei dhora; default-e dhora
+// manei NUL-er ager match; output 0..3, exit 0/1.
+onirapod kaj st3bf_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro mot: songkhya = 8;
+    dhoro bodlano dhoron: songkhya = 0;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon dhoron <= 2 {
+        dhoro bodlano nul_obosthan: songkhya = 0 - 1;
+        jotokkhon nul_obosthan < mot {
+            dhoro bodlano match_shuru: songkhya = 0 - 1;
+            jotokkhon match_shuru + 2 <= mot {
+                dhoro bodlano match_shesh: songkhya = match_shuru + 2;
+                jodi match_shuru < 0 { match_shesh = 0 - 1; }
+                jora = jora + 1;
+                dhoro thama: songkhya = st3bf_thama_obosthan(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+                dhoro dhora: songkhya = st3bf_match_dhora_kina(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+                dhoro line: songkhya = st3bf_line_chapa_kina(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+                dhoro notice: songkhya = st3bf_notice_kina(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+                dhoro output: songkhya = st3bf_output_dhoron(dhoron, nul_obosthan, mot, match_shuru, match_shesh);
+                jodi thama < 0 { ok = 0; }
+                jodi mot < thama { ok = 0; }
+                jodi output != line + notice * 2 { ok = 0; }
+                jodi notice == 1 {
+                    jodi dhora != 1 { ok = 0; }
+                    jodi nul_obosthan < 0 { ok = 0; }
+                }
+                jodi line == 1 {
+                    jodi dhora != 1 { ok = 0; }
+                }
+                jodi dhora == 1 {
+                    jodi st3bf_exit_code(dhoron, nul_obosthan, mot, match_shuru, match_shesh) != 0 { ok = 0; }
+                }
+                jodi dhora == 0 {
+                    jodi output != 0 { ok = 0; }
+                    jodi st3bf_exit_code(dhoron, nul_obosthan, mot, match_shuru, match_shesh) != 1 { ok = 0; }
+                }
+                jodi dhoron == 2 {
+                    jodi notice != 0 { ok = 0; }
+                    jodi thama != mot { ok = 0; }
+                }
+                jodi dhoron == 1 {
+                    jodi match_shuru < 0 {
+                        jodi dhora != 0 { ok = 0; }
+                    }
+                    jodi 0 <= match_shuru {
+                        jodi dhora != 1 { ok = 0; }
+                    }
+                }
+                jodi dhoron == 0 {
+                    jodi dhora != st3bf_nul_age_match_kina(nul_obosthan, match_shuru, match_shesh) { ok = 0; }
+                    jodi 0 <= nul_obosthan {
+                        jodi thama != nul_obosthan { ok = 0; }
+                    }
+                }
+                match_shuru = match_shuru + 1;
+            }
+            nul_obosthan = nul_obosthan + 1;
+        }
+        dhoron = dhoron + 1;
+    }
+    // 3 dhoron * 9 nul * 8 match-obosthan (nai + 0..6) = 216.
+    jodi jora != 216 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_binary_flag() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3bf_check_flag();
+    passed = passed + st3bf_check_input();
+    passed = passed + st3bf_check_nul_chara();
+    passed = passed + st3bf_check_default();
+    passed = passed + st3bf_check_binary();
+    passed = passed + st3bf_check_text();
+    passed = passed + st3bf_check_sposhto();
+    passed = passed + st3bf_check_ghure();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

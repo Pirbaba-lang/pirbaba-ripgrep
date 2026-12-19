@@ -1,0 +1,862 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_config.prr -- Step 3 selftest: RIPGREP_CONFIG_PATH config
+// file-er niyom model (Banglish).
+//
+// Poribesh (environment): RIPGREP_CONFIG_PATH naam hubuhu mile
+// ar man (path) khali na holei config pora hoy. Naam na thakle ba
+// man khali hole config nai -- bhul noy. Man ache kintu nothi
+// (file) nai / pora jay noy hole bhul (utso 2), chupchap egono
+// noy. Kintu CLI-te "--no-config" thakle config ekdom-i pora hoy
+// noy: poribesh thakleo noy, nothi na thakleo bhul noy (utso 0).
+// "--no-config" hubuhu milte hobe ("--no-config=x" ba age space
+// ola mile noy), ar "--" er pore thakle sheta positional jukti,
+// config bondho kore noy. CLI theke "--no-config" baad jay,
+// kintu "--" parser-er jonno theke jay.
+//
+// Nothi parse: proti line ekta kore jukti (argument). Line bhag
+// hoy LF diye, CRLF-er CR kata jay, shesh line-e LF na thakleo
+// chole, shesher LF-er por bhuter line hoy noy. Proti line-er
+// dui pranter space/tab/CR kata hoy (trim); trim-er por khali
+// line baad, '#' diye shuru line comment baad (age space thakleo
+// comment-i). Baki line-ta hubuhu EKTA jukti: shell-er moto
+// space diye bhag hoy noy, quote khola hoy noy, majhkhane '#'
+// thakle sheta comment noy. Tai man shoho flag "--max-columns=150"
+// ba alada line-e "-g" tarpor "!*.txt" likhte hoy; "#..." diye
+// shuru jukti config-e lekha jay noy. Ek-i line dubar thakle
+// dubari thake, krom (order) bodlay noy. Config-er bhitore
+// "--no-config" line thakle sheta config bondho kore noy --
+// pora tokhon hoye geche -- sheta sadharon jukti hishebei gona
+// hoy. Khali nothi mane 0 jukti, bhul noy.
+//
+// Krom: config-er jukti CLI-er juktir AGE boshe, tai pore asha
+// CLI man-i jite (shesh man jite): config-e "--smart-case" ar
+// CLI-te "-s" thakle sensitive-i hobe.
+// Shob helper-er prefix: st3cfg_ (entry st3_config bade).
+
+onirapod kaj st3cfg_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+onirapod kaj st3cfg_put(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Trim-e kata jay emon byte kina: space, tab, CR.
+onirapod kaj st3cfg_faka_kina(b: songkhya) -> songkhya {
+    jodi b == 32 { ferot 1; }
+    jodi b == 9 { ferot 1; }
+    jodi b == 13 { ferot 1; }
+    ferot 0;
+}
+
+// obosthan theke line-er kancha shesh: LF-er index, ba LF na
+// thakle mot. buf 0 ba obosthan baire hole mot.
+onirapod kaj st3cfg_line_shesh(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    jodi buf == 0 { ferot mot; }
+    jodi obosthan < 0 { ferot mot; }
+    jodi mot <= obosthan { ferot mot; }
+    dhoro bodlano i: songkhya = obosthan;
+    dhoro bodlano shesh_hoise: songkhya = 0;
+    jotokkhon shesh_hoise == 0 {
+        jodi mot <= i {
+            shesh_hoise = 1;
+        } nahole {
+            jodi st3cfg_byte(buf, i) == 10 {
+                shesh_hoise = 1;
+            } nahole {
+                i = i + 1;
+            }
+        }
+    }
+    ferot i;
+}
+
+// Porer line kotha theke: LF-er thik por theke, LF na thakle mot.
+onirapod kaj st3cfg_porer(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    dhoro kancha_shesh: songkhya = st3cfg_line_shesh(buf, mot, obosthan);
+    jodi kancha_shesh < mot { ferot kancha_shesh + 1; }
+    ferot mot;
+}
+
+// Line-er trim kora shuru: age space/tab/CR periye.
+onirapod kaj st3cfg_trim_shuru(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    dhoro kancha_shesh: songkhya = st3cfg_line_shesh(buf, mot, obosthan);
+    dhoro bodlano i: songkhya = obosthan;
+    dhoro bodlano shesh_hoise: songkhya = 0;
+    jotokkhon shesh_hoise == 0 {
+        jodi kancha_shesh <= i {
+            shesh_hoise = 1;
+        } nahole {
+            jodi st3cfg_faka_kina(st3cfg_byte(buf, i)) == 1 {
+                i = i + 1;
+            } nahole {
+                shesh_hoise = 1;
+            }
+        }
+    }
+    ferot i;
+}
+
+// Line-er trim kora shesh: pichoner space/tab/CR (CRLF-er CR
+// shoho) baad diye.
+onirapod kaj st3cfg_trim_shesh(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    dhoro shuru: songkhya = st3cfg_trim_shuru(buf, mot, obosthan);
+    dhoro bodlano i: songkhya = st3cfg_line_shesh(buf, mot, obosthan);
+    dhoro bodlano shesh_hoise: songkhya = 0;
+    jotokkhon shesh_hoise == 0 {
+        jodi i <= shuru {
+            shesh_hoise = 1;
+        } nahole {
+            jodi st3cfg_faka_kina(st3cfg_byte(buf, i - 1)) == 1 {
+                i = i - 1;
+            } nahole {
+                shesh_hoise = 1;
+            }
+        }
+    }
+    ferot i;
+}
+
+// Line-er dhoron: 0 khali (baad), 1 comment (baad), 2 jukti.
+// Obosthan baire hole -1.
+onirapod kaj st3cfg_line_dhoron(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi mot <= obosthan { ferot 0 - 1; }
+    dhoro shuru: songkhya = st3cfg_trim_shuru(buf, mot, obosthan);
+    dhoro shesh: songkhya = st3cfg_trim_shesh(buf, mot, obosthan);
+    jodi shesh <= shuru { ferot 0; }
+    jodi st3cfg_byte(buf, shuru) == 35 { ferot 1; }
+    ferot 2;
+}
+
+// Line jukti hole tar trim kora lomba, nahole 0. Majher space
+// shoho-i lomba, karon line-ta ekta-i jukti.
+onirapod kaj st3cfg_line_jukti_lomba(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    jodi st3cfg_line_dhoron(buf, mot, obosthan) != 2 { ferot 0; }
+    dhoro shuru: songkhya = st3cfg_trim_shuru(buf, mot, obosthan);
+    dhoro shesh: songkhya = st3cfg_trim_shesh(buf, mot, obosthan);
+    ferot shesh - shuru;
+}
+
+// Mot line gona: "" hole 0, "a\n" hole 1 (bhuter line nai).
+onirapod kaj st3cfg_mot_line(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan < mot {
+        gona = gona + 1;
+        obosthan = st3cfg_porer(buf, mot, obosthan);
+    }
+    ferot gona;
+}
+
+// Ek dhoroner line gona (0 khali, 1 comment, 2 jukti).
+onirapod kaj st3cfg_dhoron_gona(buf: songkhya, mot: songkhya, dhoron: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan < mot {
+        jodi st3cfg_line_dhoron(buf, mot, obosthan) == dhoron {
+            gona = gona + 1;
+        }
+        obosthan = st3cfg_porer(buf, mot, obosthan);
+    }
+    ferot gona;
+}
+
+// Config theke pawa jukti gona: khali ar comment baad diye.
+onirapod kaj st3cfg_jukti_gona(buf: songkhya, mot: songkhya) -> songkhya {
+    ferot st3cfg_dhoron_gona(buf, mot, 2);
+}
+
+// n-tomo (0 theke) juktir trim kora shuru obosthan; na thakle -1.
+onirapod kaj st3cfg_n_tomo_shuru(buf: songkhya, mot: songkhya, n: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi n < 0 { ferot 0 - 1; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0 - 1;
+    jotokkhon obosthan < mot {
+        jodi st3cfg_line_dhoron(buf, mot, obosthan) == 2 {
+            jodi gona == n {
+                fol = st3cfg_trim_shuru(buf, mot, obosthan);
+            }
+            gona = gona + 1;
+        }
+        obosthan = st3cfg_porer(buf, mot, obosthan);
+    }
+    ferot fol;
+}
+
+// n-tomo juktir lomba; na thakle -1.
+onirapod kaj st3cfg_n_tomo_lomba(buf: songkhya, mot: songkhya, n: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi n < 0 { ferot 0 - 1; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0 - 1;
+    jotokkhon obosthan < mot {
+        jodi st3cfg_line_dhoron(buf, mot, obosthan) == 2 {
+            jodi gona == n {
+                fol = st3cfg_line_jukti_lomba(buf, mot, obosthan);
+            }
+            gona = gona + 1;
+        }
+        obosthan = st3cfg_porer(buf, mot, obosthan);
+    }
+    ferot fol;
+}
+
+// n-tomo juktir k-tomo byte; simar baire hole -1.
+onirapod kaj st3cfg_n_tomo_byte(buf: songkhya, mot: songkhya, n: songkhya, k: songkhya) -> songkhya {
+    dhoro shuru: songkhya = st3cfg_n_tomo_shuru(buf, mot, n);
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi k < 0 { ferot 0 - 1; }
+    jodi st3cfg_n_tomo_lomba(buf, mot, n) <= k { ferot 0 - 1; }
+    ferot st3cfg_byte(buf, shuru + k);
+}
+
+// "--no-config" er k-tomo byte; simar baire -1.
+onirapod kaj st3cfg_no_config_byte(k: songkhya) -> songkhya {
+    jodi k == 0 { ferot 45; }
+    jodi k == 1 { ferot 45; }
+    jodi k == 2 { ferot 110; }
+    jodi k == 3 { ferot 111; }
+    jodi k == 4 { ferot 45; }
+    jodi k == 5 { ferot 99; }
+    jodi k == 6 { ferot 111; }
+    jodi k == 7 { ferot 110; }
+    jodi k == 8 { ferot 102; }
+    jodi k == 9 { ferot 105; }
+    jodi k == 10 { ferot 103; }
+    ferot 0 - 1;
+}
+
+// Span [shuru, shuru+lomba) hubuhu "--no-config" kina.
+onirapod kaj st3cfg_span_no_config(buf: songkhya, shuru: songkhya, lomba: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi lomba != 11 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon i < 11 {
+        jodi st3cfg_byte(buf, shuru + i) != st3cfg_no_config_byte(i) {
+            ok = 0;
+        }
+        i = i + 1;
+    }
+    ferot ok;
+}
+
+// Span hubuhu "--" kina (CLI-te positional shurur chinno).
+onirapod kaj st3cfg_span_dashdash(buf: songkhya, shuru: songkhya, lomba: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi lomba != 2 { ferot 0; }
+    jodi st3cfg_byte(buf, shuru) != 45 { ferot 0; }
+    jodi st3cfg_byte(buf, shuru + 1) != 45 { ferot 0; }
+    ferot 1;
+}
+
+// CLI line-er kancha lomba (ekhane trim/comment nai, proti line
+// ekta argv; shudhu CRLF-er CR kata jay).
+onirapod kaj st3cfg_cli_line_lomba(buf: songkhya, mot: songkhya, obosthan: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi obosthan < 0 { ferot 0; }
+    jodi mot <= obosthan { ferot 0; }
+    dhoro kancha_shesh: songkhya = st3cfg_line_shesh(buf, mot, obosthan);
+    dhoro bodlano lomba: songkhya = kancha_shesh - obosthan;
+    jodi 0 < lomba {
+        jodi st3cfg_byte(buf, kancha_shesh - 1) == 13 {
+            lomba = lomba - 1;
+        }
+    }
+    ferot lomba;
+}
+
+// CLI-te "--" er age hubuhu "--no-config" ache kina.
+onirapod kaj st3cfg_cli_no_config(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano periye: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0;
+    jotokkhon obosthan < mot {
+        dhoro lomba: songkhya = st3cfg_cli_line_lomba(buf, mot, obosthan);
+        jodi periye == 0 {
+            jodi st3cfg_span_dashdash(buf, obosthan, lomba) == 1 {
+                periye = 1;
+            } nahole {
+                jodi st3cfg_span_no_config(buf, obosthan, lomba) == 1 {
+                    fol = 1;
+                }
+            }
+        }
+        obosthan = st3cfg_porer(buf, mot, obosthan);
+    }
+    ferot fol;
+}
+
+// CLI-er karjokor jukti gona: "--" er ager "--no-config" baad,
+// baki shob ( "--" shoho, "--" er porer "--no-config" shoho).
+onirapod kaj st3cfg_cli_karjokor_gona(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano periye: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan < mot {
+        dhoro lomba: songkhya = st3cfg_cli_line_lomba(buf, mot, obosthan);
+        dhoro bodlano baad: songkhya = 0;
+        jodi periye == 0 {
+            jodi st3cfg_span_no_config(buf, obosthan, lomba) == 1 {
+                baad = 1;
+            }
+            jodi st3cfg_span_dashdash(buf, obosthan, lomba) == 1 {
+                periye = 1;
+            }
+        }
+        jodi baad == 0 {
+            gona = gona + 1;
+        }
+        obosthan = st3cfg_porer(buf, mot, obosthan);
+    }
+    ferot gona;
+}
+
+// "RIPGREP_CONFIG_PATH" er k-tomo byte; simar baire -1.
+onirapod kaj st3cfg_nam_byte(k: songkhya) -> songkhya {
+    jodi k == 0 { ferot 82; }
+    jodi k == 1 { ferot 73; }
+    jodi k == 2 { ferot 80; }
+    jodi k == 3 { ferot 71; }
+    jodi k == 4 { ferot 82; }
+    jodi k == 5 { ferot 69; }
+    jodi k == 6 { ferot 80; }
+    jodi k == 7 { ferot 95; }
+    jodi k == 8 { ferot 67; }
+    ferot st3cfg_nam_byte_b(k);
+}
+
+// Naam-er dwitiyo ongsho: "ONFIG_PATH".
+onirapod kaj st3cfg_nam_byte_b(k: songkhya) -> songkhya {
+    jodi k == 9 { ferot 79; }
+    jodi k == 10 { ferot 78; }
+    jodi k == 11 { ferot 70; }
+    jodi k == 12 { ferot 73; }
+    jodi k == 13 { ferot 71; }
+    jodi k == 14 { ferot 95; }
+    jodi k == 15 { ferot 80; }
+    jodi k == 16 { ferot 65; }
+    jodi k == 17 { ferot 84; }
+    jodi k == 18 { ferot 72; }
+    ferot 0 - 1;
+}
+
+// Poribesh-er naam hubuhu "RIPGREP_CONFIG_PATH" (19 byte) kina.
+onirapod kaj st3cfg_nam_mile(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi mot != 19 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon i < 19 {
+        jodi st3cfg_byte(buf, i) != st3cfg_nam_byte(i) {
+            ok = 0;
+        }
+        i = i + 1;
+    }
+    ferot ok;
+}
+
+// Utso nirnoy: 0 config nai, 1 config poro, 2 bhul (man ache
+// kintu nothi nai). "--no-config" shobar age jite.
+onirapod kaj st3cfg_utso(poribesh_ache: songkhya, man_lomba: songkhya, no_config: songkhya, nothi_ache: songkhya) -> songkhya {
+    jodi no_config == 1 { ferot 0; }
+    jodi poribesh_ache != 1 { ferot 0; }
+    jodi man_lomba <= 0 { ferot 0; }
+    jodi nothi_ache != 1 { ferot 2; }
+    ferot 1;
+}
+
+// Utso onujayi karjokor config jukti: porle gona, na porle 0,
+// bhul hole -1.
+onirapod kaj st3cfg_karjokor_cfg_gona(utso: songkhya, gona: songkhya) -> songkhya {
+    jodi utso == 0 { ferot 0; }
+    jodi utso == 1 {
+        jodi gona < 0 { ferot 0 - 1; }
+        ferot gona;
+    }
+    ferot 0 - 1;
+}
+
+// Mot jukti: config age, CLI pore; negative hole -1.
+onirapod kaj st3cfg_mot_jukti(cfg_gona: songkhya, cli_gona: songkhya) -> songkhya {
+    jodi cfg_gona < 0 { ferot 0 - 1; }
+    jodi cli_gona < 0 { ferot 0 - 1; }
+    ferot cfg_gona + cli_gona;
+}
+
+// suchi-tomo jukti kotha theke: 0 config, 1 CLI, baire -1.
+onirapod kaj st3cfg_jukti_utso(suchi: songkhya, cfg_gona: songkhya, cli_gona: songkhya) -> songkhya {
+    jodi suchi < 0 { ferot 0 - 1; }
+    jodi cfg_gona < 0 { ferot 0 - 1; }
+    jodi cli_gona < 0 { ferot 0 - 1; }
+    jodi suchi < cfg_gona { ferot 0; }
+    jodi suchi < cfg_gona + cli_gona { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Shesh man jite: CLI-te man thakle shetai, nahole config-er-ta.
+onirapod kaj st3cfg_shesh_man(cfg_man: songkhya, cli_man: songkhya, cli_ache: songkhya) -> songkhya {
+    jodi cli_ache == 1 { ferot cli_man; }
+    ferot cfg_man;
+}
+
+// got == want hole kharap oporibortito, nahole kharap + 1.
+onirapod kaj st3cfg_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// buf-e pos theke "--no-config" boshao, porer obosthan ferot.
+onirapod kaj st3cfg_boshao_no_config(buf: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 11 {
+        x = st3cfg_put(buf, pos + i, st3cfg_no_config_byte(i));
+        i = i + 1;
+    }
+    ferot pos + 11;
+}
+
+// buf-e pos theke "--hidden" boshao, porer obosthan ferot.
+onirapod kaj st3cfg_boshao_hidden(buf: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    x = st3cfg_put(buf, pos, 45);
+    x = st3cfg_put(buf, pos + 1, 45);
+    x = st3cfg_put(buf, pos + 2, 104);
+    x = st3cfg_put(buf, pos + 3, 105);
+    x = st3cfg_put(buf, pos + 4, 100);
+    x = st3cfg_put(buf, pos + 5, 100);
+    x = st3cfg_put(buf, pos + 6, 101);
+    x = st3cfg_put(buf, pos + 7, 110);
+    ferot pos + 8;
+}
+
+// buf-e pos theke "--smart-case" boshao, porer obosthan ferot.
+onirapod kaj st3cfg_boshao_smart(buf: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    x = st3cfg_put(buf, pos, 45);
+    x = st3cfg_put(buf, pos + 1, 45);
+    x = st3cfg_put(buf, pos + 2, 115);
+    x = st3cfg_put(buf, pos + 3, 109);
+    x = st3cfg_put(buf, pos + 4, 97);
+    x = st3cfg_put(buf, pos + 5, 114);
+    x = st3cfg_put(buf, pos + 6, 116);
+    x = st3cfg_put(buf, pos + 7, 45);
+    x = st3cfg_put(buf, pos + 8, 99);
+    x = st3cfg_put(buf, pos + 9, 97);
+    x = st3cfg_put(buf, pos + 10, 115);
+    x = st3cfg_put(buf, pos + 11, 101);
+    ferot pos + 12;
+}
+
+// buf-e pos theke "RIPGREP_CONFIG_PATH" boshao.
+onirapod kaj st3cfg_boshao_nam(buf: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 19 {
+        x = st3cfg_put(buf, pos + i, st3cfg_nam_byte(i));
+        i = i + 1;
+    }
+    ferot pos + 19;
+}
+
+// Namuna 1 prothom ongsho: "# comment\n--smart-case\n\n" (24).
+onirapod kaj st3cfg_namuna1_a(buf: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    x = st3cfg_put(buf, 0, 35);
+    x = st3cfg_put(buf, 1, 32);
+    x = st3cfg_put(buf, 2, 99);
+    x = st3cfg_put(buf, 3, 111);
+    x = st3cfg_put(buf, 4, 109);
+    x = st3cfg_put(buf, 5, 109);
+    x = st3cfg_put(buf, 6, 101);
+    x = st3cfg_put(buf, 7, 110);
+    x = st3cfg_put(buf, 8, 116);
+    x = st3cfg_put(buf, 9, 10);
+    n = st3cfg_boshao_smart(buf, 10);
+    x = st3cfg_put(buf, n, 10);
+    x = st3cfg_put(buf, n + 1, 10);
+    ferot n + 2;
+}
+
+// Namuna 1 dwitiyo ongsho: "  --max-columns=150  \n-g\n!*.txt\n"
+// 24 theke shuru, mot 56.
+onirapod kaj st3cfg_namuna1_b(buf: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    x = st3cfg_put(buf, pos, 32);
+    x = st3cfg_put(buf, pos + 1, 32);
+    x = st3cfg_put(buf, pos + 2, 45);
+    x = st3cfg_put(buf, pos + 3, 45);
+    x = st3cfg_put(buf, pos + 4, 109);
+    x = st3cfg_put(buf, pos + 5, 97);
+    x = st3cfg_put(buf, pos + 6, 120);
+    x = st3cfg_put(buf, pos + 7, 45);
+    x = st3cfg_put(buf, pos + 8, 99);
+    x = st3cfg_put(buf, pos + 9, 111);
+    x = st3cfg_put(buf, pos + 10, 108);
+    x = st3cfg_put(buf, pos + 11, 117);
+    x = st3cfg_put(buf, pos + 12, 109);
+    x = st3cfg_put(buf, pos + 13, 110);
+    x = st3cfg_put(buf, pos + 14, 115);
+    x = st3cfg_put(buf, pos + 15, 61);
+    x = st3cfg_put(buf, pos + 16, 49);
+    x = st3cfg_put(buf, pos + 17, 53);
+    x = st3cfg_put(buf, pos + 18, 48);
+    x = st3cfg_put(buf, pos + 19, 32);
+    x = st3cfg_put(buf, pos + 20, 32);
+    x = st3cfg_put(buf, pos + 21, 10);
+    x = st3cfg_put(buf, pos + 22, 45);
+    x = st3cfg_put(buf, pos + 23, 103);
+    x = st3cfg_put(buf, pos + 24, 10);
+    x = st3cfg_put(buf, pos + 25, 33);
+    x = st3cfg_put(buf, pos + 26, 42);
+    x = st3cfg_put(buf, pos + 27, 46);
+    x = st3cfg_put(buf, pos + 28, 116);
+    x = st3cfg_put(buf, pos + 29, 120);
+    x = st3cfg_put(buf, pos + 30, 116);
+    x = st3cfg_put(buf, pos + 31, 10);
+    ferot pos + 32;
+}
+
+// Namuna 2 prothom ongsho: "   # indented comment\n\t\n" (24).
+onirapod kaj st3cfg_namuna2_a(buf: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    x = st3cfg_put(buf, 0, 32);
+    x = st3cfg_put(buf, 1, 32);
+    x = st3cfg_put(buf, 2, 32);
+    x = st3cfg_put(buf, 3, 35);
+    x = st3cfg_put(buf, 4, 32);
+    x = st3cfg_put(buf, 5, 105);
+    x = st3cfg_put(buf, 6, 110);
+    x = st3cfg_put(buf, 7, 100);
+    x = st3cfg_put(buf, 8, 101);
+    x = st3cfg_put(buf, 9, 110);
+    x = st3cfg_put(buf, 10, 116);
+    x = st3cfg_put(buf, 11, 101);
+    x = st3cfg_put(buf, 12, 100);
+    x = st3cfg_put(buf, 13, 32);
+    x = st3cfg_put(buf, 14, 99);
+    x = st3cfg_put(buf, 15, 111);
+    x = st3cfg_put(buf, 16, 109);
+    x = st3cfg_put(buf, 17, 109);
+    x = st3cfg_put(buf, 18, 101);
+    x = st3cfg_put(buf, 19, 110);
+    x = st3cfg_put(buf, 20, 116);
+    x = st3cfg_put(buf, 21, 10);
+    x = st3cfg_put(buf, 22, 9);
+    x = st3cfg_put(buf, 23, 10);
+    ferot 24;
+}
+
+// Namuna 2 dwitiyo ongsho: "--glob=a b # not comment\n" 24 theke,
+// tarpor "#--hidden\n--hidden" (shesh LF nai), mot 67.
+onirapod kaj st3cfg_namuna2_b(buf: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    x = st3cfg_put(buf, pos, 45);
+    x = st3cfg_put(buf, pos + 1, 45);
+    x = st3cfg_put(buf, pos + 2, 103);
+    x = st3cfg_put(buf, pos + 3, 108);
+    x = st3cfg_put(buf, pos + 4, 111);
+    x = st3cfg_put(buf, pos + 5, 98);
+    x = st3cfg_put(buf, pos + 6, 61);
+    x = st3cfg_put(buf, pos + 7, 97);
+    x = st3cfg_put(buf, pos + 8, 32);
+    x = st3cfg_put(buf, pos + 9, 98);
+    x = st3cfg_put(buf, pos + 10, 32);
+    x = st3cfg_put(buf, pos + 11, 35);
+    x = st3cfg_put(buf, pos + 12, 32);
+    x = st3cfg_put(buf, pos + 13, 110);
+    x = st3cfg_put(buf, pos + 14, 111);
+    x = st3cfg_put(buf, pos + 15, 116);
+    x = st3cfg_put(buf, pos + 16, 32);
+    x = st3cfg_put(buf, pos + 17, 99);
+    x = st3cfg_put(buf, pos + 18, 111);
+    x = st3cfg_put(buf, pos + 19, 109);
+    x = st3cfg_put(buf, pos + 20, 109);
+    x = st3cfg_put(buf, pos + 21, 101);
+    x = st3cfg_put(buf, pos + 22, 110);
+    x = st3cfg_put(buf, pos + 23, 116);
+    x = st3cfg_put(buf, pos + 24, 10);
+    x = st3cfg_put(buf, pos + 25, 35);
+    n = st3cfg_boshao_hidden(buf, pos + 26);
+    x = st3cfg_put(buf, n, 10);
+    n = st3cfg_boshao_hidden(buf, n + 1);
+    ferot n;
+}
+
+// Check 1: namuna 1 -- comment + khali baad, 4 jukti krome:
+// --smart-case, --max-columns=150 (trim), -g, !*.txt.
+onirapod kaj st3cfg_check_namuna1() -> songkhya {
+    dhoro buf: songkhya = boraddo(128);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano n: songkhya = st3cfg_namuna1_a(buf);
+    n = st3cfg_namuna1_b(buf, n);
+    kharap = st3cfg_jachai(kharap, n, 56);
+    kharap = st3cfg_jachai(kharap, st3cfg_mot_line(buf, n), 6);
+    kharap = st3cfg_jachai(kharap, st3cfg_dhoron_gona(buf, n, 1), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_dhoron_gona(buf, n, 0), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_gona(buf, n), 4);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_shuru(buf, n, 0), 10);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 0), 12);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_shuru(buf, n, 1), 26);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 1), 17);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 2), 2);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_byte(buf, n, 2, 1), 103);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 3), 6);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_byte(buf, n, 3, 0), 33);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 4), 0 - 1);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: namuna 2 -- age space ola comment-o comment, tab-ola
+// line khali, majher space ar '#' shoho line ekta-i jukti,
+// "#--hidden" comment, shesh line LF charai jukti.
+onirapod kaj st3cfg_check_namuna2() -> songkhya {
+    dhoro buf: songkhya = boraddo(128);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano n: songkhya = st3cfg_namuna2_a(buf);
+    n = st3cfg_namuna2_b(buf, n);
+    kharap = st3cfg_jachai(kharap, n, 67);
+    kharap = st3cfg_jachai(kharap, st3cfg_mot_line(buf, n), 5);
+    kharap = st3cfg_jachai(kharap, st3cfg_dhoron_gona(buf, n, 1), 2);
+    kharap = st3cfg_jachai(kharap, st3cfg_dhoron_gona(buf, n, 0), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_gona(buf, n), 2);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_shuru(buf, n, 0), 24);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 0), 24);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_byte(buf, n, 0, 8), 32);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_byte(buf, n, 0, 11), 35);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_shuru(buf, n, 1), 59);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 1), 8);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: CRLF trim, config-er bhitore "--no-config" sadharon
+// jukti hishebe gona, hubuhu miler pranto.
+onirapod kaj st3cfg_check_crlf() -> songkhya {
+    dhoro buf: songkhya = boraddo(128);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = st3cfg_boshao_no_config(buf, 0);
+    x = st3cfg_put(buf, n, 13);
+    x = st3cfg_put(buf, n + 1, 10);
+    n = st3cfg_boshao_hidden(buf, n + 2);
+    x = st3cfg_put(buf, n, 13);
+    x = st3cfg_put(buf, n + 1, 10);
+    n = st3cfg_boshao_smart(buf, n + 2);
+    kharap = st3cfg_jachai(kharap, n, 35);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_gona(buf, n), 3);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 0), 11);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 1), 8);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_shuru(buf, n, 2), 23);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(buf, n, 2), 12);
+    kharap = st3cfg_jachai(kharap, st3cfg_span_no_config(buf, 0, 11), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_span_no_config(buf, 0, 10), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_span_no_config(buf, 0, 12), 0);
+    x = st3cfg_put(buf, 10, 120);
+    kharap = st3cfg_jachai(kharap, st3cfg_span_no_config(buf, 0, 11), 0);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4a: CLI "--no-config" scan -- "--" er age thakle bondho,
+// pore thakle positional, hubuhu na mille noy, baad jay shudhu
+// shetai.
+onirapod kaj st3cfg_check_cli_a() -> songkhya {
+    dhoro buf: songkhya = boraddo(128);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    // "--no-config\npattern\n--\n--no-config\n" (35)
+    n = st3cfg_boshao_no_config(buf, 0);
+    x = st3cfg_put(buf, n, 10);
+    x = st3cfg_put(buf, n + 1, 112);
+    x = st3cfg_put(buf, n + 2, 97);
+    x = st3cfg_put(buf, n + 3, 116);
+    x = st3cfg_put(buf, n + 4, 116);
+    x = st3cfg_put(buf, n + 5, 101);
+    x = st3cfg_put(buf, n + 6, 114);
+    x = st3cfg_put(buf, n + 7, 110);
+    x = st3cfg_put(buf, n + 8, 10);
+    x = st3cfg_put(buf, n + 9, 45);
+    x = st3cfg_put(buf, n + 10, 45);
+    x = st3cfg_put(buf, n + 11, 10);
+    n = st3cfg_boshao_no_config(buf, n + 12);
+    x = st3cfg_put(buf, n, 10);
+    n = n + 1;
+    kharap = st3cfg_jachai(kharap, n, 35);
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_no_config(buf, n), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_karjokor_gona(buf, n), 3);
+    // Shudhu "--" er pore: "pattern\n--\n--no-config\n" (23) --
+    // config bondho hoy noy, tin-tai karjokor.
+    x = st3cfg_put(buf, 0, 112);
+    x = st3cfg_put(buf, 1, 97);
+    x = st3cfg_put(buf, 2, 116);
+    x = st3cfg_put(buf, 3, 116);
+    x = st3cfg_put(buf, 4, 101);
+    x = st3cfg_put(buf, 5, 114);
+    x = st3cfg_put(buf, 6, 110);
+    x = st3cfg_put(buf, 7, 10);
+    x = st3cfg_put(buf, 8, 45);
+    x = st3cfg_put(buf, 9, 45);
+    x = st3cfg_put(buf, 10, 10);
+    n = st3cfg_boshao_no_config(buf, 11);
+    x = st3cfg_put(buf, n, 10);
+    n = n + 1;
+    kharap = st3cfg_jachai(kharap, n, 23);
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_no_config(buf, n), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_karjokor_gona(buf, n), 3);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4b: dubar "--no-config" duitai baad; hubuhu na mille
+// ("=x", age space) config bondho hoy noy.
+onirapod kaj st3cfg_check_cli_b() -> songkhya {
+    dhoro buf: songkhya = boraddo(128);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    // Dubar "--no-config" ar "foo": duitai baad, baki 1.
+    n = st3cfg_boshao_no_config(buf, 0);
+    x = st3cfg_put(buf, n, 10);
+    n = st3cfg_boshao_no_config(buf, n + 1);
+    x = st3cfg_put(buf, n, 10);
+    x = st3cfg_put(buf, n + 1, 102);
+    x = st3cfg_put(buf, n + 2, 111);
+    x = st3cfg_put(buf, n + 3, 111);
+    x = st3cfg_put(buf, n + 4, 10);
+    n = n + 5;
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_no_config(buf, n), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_karjokor_gona(buf, n), 1);
+    // "--no-config=x" hubuhu noy.
+    n = st3cfg_boshao_no_config(buf, 0);
+    x = st3cfg_put(buf, n, 61);
+    x = st3cfg_put(buf, n + 1, 120);
+    x = st3cfg_put(buf, n + 2, 10);
+    n = n + 3;
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_no_config(buf, n), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_karjokor_gona(buf, n), 1);
+    // Age space ola " --no-config" hubuhu noy.
+    x = st3cfg_put(buf, 0, 32);
+    n = st3cfg_boshao_no_config(buf, 1);
+    x = st3cfg_put(buf, n, 10);
+    n = n + 1;
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_no_config(buf, n), 0);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 5: poribesh-er naam hubuhu, utso nirnoy-er shob ghore:
+// na thakle/khali hole 0, thakle 1, nothi na thakle 2,
+// "--no-config" thakle shob 0.
+onirapod kaj st3cfg_check_utso() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = st3cfg_boshao_nam(buf, 0);
+    kharap = st3cfg_jachai(kharap, n, 19);
+    kharap = st3cfg_jachai(kharap, st3cfg_nam_mile(buf, n), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_nam_mile(buf, n - 1), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_nam_mile(buf, n + 1), 0);
+    x = st3cfg_put(buf, 0, 114);
+    kharap = st3cfg_jachai(kharap, st3cfg_nam_mile(buf, n), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_nam_mile(0, 19), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_utso(0, 0, 0, 0), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_utso(1, 0, 0, 1), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_utso(1, 12, 0, 1), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_utso(1, 12, 0, 0), 2);
+    kharap = st3cfg_jachai(kharap, st3cfg_utso(1, 12, 1, 1), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_utso(1, 12, 1, 0), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_karjokor_cfg_gona(1, 4), 4);
+    kharap = st3cfg_jachai(kharap, st3cfg_karjokor_cfg_gona(0, 4), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_karjokor_cfg_gona(2, 4), 0 - 1);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 6: krom -- config age, CLI pore, shesh man jite; khali
+// nothi 0 jukti bhul noy; buf 0 nirapod.
+onirapod kaj st3cfg_check_krom() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    kharap = st3cfg_jachai(kharap, st3cfg_mot_jukti(4, 3), 7);
+    kharap = st3cfg_jachai(kharap, st3cfg_mot_jukti(0, 0), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_mot_jukti(0 - 1, 3), 0 - 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_utso(0, 4, 3), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_utso(3, 4, 3), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_utso(4, 4, 3), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_utso(6, 4, 3), 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_utso(7, 4, 3), 0 - 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_utso(0 - 1, 4, 3), 0 - 1);
+    // Man code: 1 smart-case (config), 2 sensitive (CLI -s).
+    kharap = st3cfg_jachai(kharap, st3cfg_shesh_man(1, 2, 1), 2);
+    kharap = st3cfg_jachai(kharap, st3cfg_shesh_man(1, 2, 0), 1);
+    // Khali nothi ar shudhu comment/khali nothi: 0 jukti.
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_gona(buf, 0), 0);
+    x = st3cfg_put(buf, 0, 35);
+    x = st3cfg_put(buf, 1, 120);
+    x = st3cfg_put(buf, 2, 10);
+    x = st3cfg_put(buf, 3, 10);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_gona(buf, 4), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_karjokor_cfg_gona(1, 0), 0);
+    // Ek-i jukti dubar: dubari gona.
+    x = st3cfg_put(buf, 0, 45);
+    x = st3cfg_put(buf, 1, 115);
+    x = st3cfg_put(buf, 2, 10);
+    x = st3cfg_put(buf, 3, 45);
+    x = st3cfg_put(buf, 4, 115);
+    x = st3cfg_put(buf, 5, 10);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_gona(buf, 6), 2);
+    kharap = st3cfg_jachai(kharap, st3cfg_jukti_gona(0, 6), 0);
+    kharap = st3cfg_jachai(kharap, st3cfg_n_tomo_lomba(0, 6, 0), 0 - 1);
+    kharap = st3cfg_jachai(kharap, st3cfg_cli_no_config(0, 6), 0);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_config() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3cfg_check_namuna1();
+    passed = passed + st3cfg_check_namuna2();
+    passed = passed + st3cfg_check_crlf();
+    passed = passed + st3cfg_check_cli_a();
+    passed = passed + st3cfg_check_cli_b();
+    passed = passed + st3cfg_check_utso();
+    passed = passed + st3cfg_check_krom();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

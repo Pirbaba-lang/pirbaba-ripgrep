@@ -1,0 +1,466 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_git_exclude.prr -- Step 3 slice 72 selftest:
+// .git/info/exclude loading ar .gitignore-er shathe
+// agradhikar (precedence) model, Banglish.
+//
+// Model-er niyom:
+//   - info/exclude holo repo-sthaniyo file: commit hoy na,
+//     tai shudhu nijer machine-e chole. Syntax .gitignore-er
+//     motoi: faka line ar '#' montobbo bad, '!' ulto niyom,
+//     sheshe '/' shudhu directory, majhe ba shurute '/'
+//     thakle anchored.
+//   - Pattern-gulo repo-mool (root) theke anchored, info/
+//     directory theke noy. Tai exclude-er '/root.log' mane
+//     repo-mool-er root.log, .git/info/root.log noy. Ar
+//     anchored-noy pattern puro repo-r jekono govirotay mile,
+//     thik mool .gitignore-er motoi bistar.
+//   - Load hoy ekbar, repo-moole, jokhon .git ache. .git
+//     directory hok ba gitdir-file (worktree/submodule,
+//     'gitdir: ...' lekha file) hok -- duto tei resolved
+//     gitdir-er info/exclude pora hoy. .git na thakle
+//     exclude nai; file na thakle khali talika, bhul noy.
+//   - --no-ignore ba --no-ignore-vcs dile exclude-o bondho,
+//     karon eta VCS ignore byabosthar-i ongsho. Shudhu
+//     .ignore bondho korar flag exclude ke chhuye na.
+//   - Agradhikar (boro gurutto jite, load-er krom noy):
+//     command-line glob sobar upore, tarpor kachher
+//     (nested) .gitignore, tarpor mool .gitignore, tarpor
+//     info/exclude, sobar niche global excludes file
+//     (core.excludesFile). Mane exclude global ke haray,
+//     kintu jekono .gitignore -- mool hok ba nested --
+//     exclude ke haray. Tai .gitignore-e '!x' likhle
+//     exclude-er 'x' batil hoy; ultota hoy na: exclude-er
+//     '!x' .gitignore-er 'x' ke batil korte pare na.
+//   - Ek-i file-er bhitore seshe mila niyom jite, exclude-eo
+//     tai. Ek-i gurutto-te pore asha niyom age asha ke haray.
+//   - Baba-directory baad gele bhetorer file ulto niyom diye
+//     phire ashe na, ulto niyom .gitignore-e thakleo na;
+//     age directory kei khulte hobe. Ar .git-er bhetorer
+//     poth kokhonoi khonja hoy na, exclude-er ulto niyom
+//     diyeo noy.
+//   - Ek repo-te exclude ekbar-i load hoy; repo-r bhetorer
+//     subdirectory-te gele abar load noy. Kintu nested repo
+//     (bhetore alada .git) hole tar nijer exclude alada
+//     kore load hoy ar shudhu shei repo-tei chole.
+//
+// Shob helper-er prefix: st3gx_ (st3_git_exclude chara,
+// jeta entry point). Shob man songkhya: utso (source) code
+// 0 global, 1 exclude, 2 .gitignore, 3 command-line;
+// siddhanto (verdict) -1 mile nai, 0 ulto niyom mileche
+// (khola), 1 baad. Poth-ongsho (segment) code 1 '.git',
+// 2 'info', 3 'exclude', 4 onno kichu.
+
+// Utso code boidho kina: 0 theke 3.
+onirapod kaj st3gx_utso_boidho_kina(utso: songkhya) -> songkhya {
+    jodi utso < 0 { ferot 0; }
+    jodi 3 < utso { ferot 0; }
+    ferot 1;
+}
+
+// Siddhanto boidho kina: -1, 0 ba 1.
+onirapod kaj st3gx_siddhanto_boidho_kina(siddhanto: songkhya) -> songkhya {
+    jodi siddhanto < 0 - 1 { ferot 0; }
+    jodi 1 < siddhanto { ferot 0; }
+    ferot 1;
+}
+
+// Utso-r gurutto. Global 10, exclude 20, .gitignore
+// 30 + govirota (mool 30, nested aro boro, tai kachher
+// .gitignore durer ta ke haray), command-line 100.
+// Oboidho utso ba rinattok govirota hole -1. Govirota
+// shudhu .gitignore-er khetrei mane rakhe.
+onirapod kaj st3gx_gurutto(utso: songkhya, govirota: songkhya) -> songkhya {
+    jodi st3gx_utso_boidho_kina(utso) == 0 { ferot 0 - 1; }
+    jodi govirota < 0 { ferot 0 - 1; }
+    jodi utso == 0 { ferot 10; }
+    jodi utso == 1 { ferot 20; }
+    jodi utso == 3 { ferot 100; }
+    ferot 30 + govirota;
+}
+
+// Pattern kotha theke anchored: exclude ar global repo-mool
+// (0) theke, .gitignore nijer directory-r govirota theke,
+// command-line glob cholti directory (0) theke.
+onirapod kaj st3gx_anchor_govirota(utso: songkhya, govirota: songkhya) -> songkhya {
+    jodi st3gx_utso_boidho_kina(utso) == 0 { ferot 0 - 1; }
+    jodi govirota < 0 { ferot 0 - 1; }
+    jodi utso == 2 { ferot govirota; }
+    ferot 0;
+}
+
+// Load-er obostha: 0 .git nai bole skip, 1 load holo,
+// 2 file nai kintu thik ache (khali talika), 3 flag diye
+// bondho, -1 oboidho gitdir dhoron. gitdir_dhoron:
+// 0 nai, 1 directory, 2 gitdir-file (worktree/submodule).
+// Flag age dekha hoy: bondho thakle .git thakuk ba na
+// thakuk, load hobe na.
+onirapod kaj st3gx_load_obostha(gitdir_dhoron: songkhya, file_ache: songkhya, no_ignore: songkhya, no_ignore_vcs: songkhya) -> songkhya {
+    jodi no_ignore == 1 { ferot 3; }
+    jodi no_ignore_vcs == 1 { ferot 3; }
+    jodi gitdir_dhoron == 0 { ferot 0; }
+    jodi gitdir_dhoron < 0 { ferot 0 - 1; }
+    jodi 2 < gitdir_dhoron { ferot 0 - 1; }
+    jodi file_ache == 1 { ferot 1; }
+    ferot 2;
+}
+
+// Shudhu load hobe kina: obostha 1 holei 1.
+onirapod kaj st3gx_load_kina(gitdir_dhoron: songkhya, file_ache: songkhya, no_ignore: songkhya, no_ignore_vcs: songkhya) -> songkhya {
+    jodi st3gx_load_obostha(gitdir_dhoron, file_ache, no_ignore, no_ignore_vcs) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Poth ta thik .git/info/exclude kina: shesh tin ongsho
+// hote hobe 1, 2, 3 ('.git', 'info', 'exclude'), ar mot
+// ongsho kompokkhe 3. Age repo-r poth thakte pare.
+onirapod kaj st3gx_poth_kina(mot_ongsho: songkhya, shesh1: songkhya, shesh2: songkhya, shesh3: songkhya) -> songkhya {
+    jodi mot_ongsho < 3 { ferot 0; }
+    jodi shesh1 != 1 { ferot 0; }
+    jodi shesh2 != 2 { ferot 0; }
+    jodi shesh3 != 3 { ferot 0; }
+    ferot 1;
+}
+
+// Resolved gitdir-er poth kina (gitdir-file-er khetre):
+// shesh dui ongsho 'info', 'exclude' holei hobe, karon
+// gitdir-er nam '.git' nao hote pare.
+onirapod kaj st3gx_gitdir_poth_kina(mot_ongsho: songkhya, shesh2: songkhya, shesh3: songkhya) -> songkhya {
+    jodi mot_ongsho < 2 { ferot 0; }
+    jodi shesh2 != 2 { ferot 0; }
+    jodi shesh3 != 3 { ferot 0; }
+    ferot 1;
+}
+
+// Ek file-er bhitore notun niyom milale siddhanto ki hoy:
+// na milale ager tai thake, milale ulto hole 0, nahole 1.
+// Etei 'seshe mila niyom jite' niyom ta gore.
+onirapod kaj st3gx_shesh_mil(ager: songkhya, mil: songkhya, ulto: songkhya) -> songkhya {
+    jodi st3gx_siddhanto_boidho_kina(ager) == 0 { ferot 0 - 2; }
+    jodi mil == 0 { ferot ager; }
+    jodi ulto == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Dui utso-r modhye ke jite: 0 prothom, 1 dwitiyo,
+// -1 keu mile nai ba oboidho man. Boro gurutto jite
+// krom jai hok; gurutto soman hole pore asha (dwitiyo)
+// jite. Ekjon mile onnojon na milale milajoni jite.
+onirapod kaj st3gx_jora_jite(a_gurutto: songkhya, a_siddhanto: songkhya, b_gurutto: songkhya, b_siddhanto: songkhya) -> songkhya {
+    jodi st3gx_siddhanto_boidho_kina(a_siddhanto) == 0 { ferot 0 - 1; }
+    jodi st3gx_siddhanto_boidho_kina(b_siddhanto) == 0 { ferot 0 - 1; }
+    jodi a_siddhanto == 0 - 1 {
+        jodi b_siddhanto == 0 - 1 { ferot 0 - 1; }
+        ferot 1;
+    }
+    jodi b_siddhanto == 0 - 1 { ferot 0; }
+    jodi a_gurutto < b_gurutto { ferot 1; }
+    jodi b_gurutto < a_gurutto { ferot 0; }
+    ferot 1;
+}
+
+// Dui utso mile churanto siddhanto: jitar siddhanto,
+// keu na milale 0 (khola), oboidho hole -2.
+onirapod kaj st3gx_jora_siddhanto(a_gurutto: songkhya, a_siddhanto: songkhya, b_gurutto: songkhya, b_siddhanto: songkhya) -> songkhya {
+    dhoro jite: songkhya = st3gx_jora_jite(a_gurutto, a_siddhanto, b_gurutto, b_siddhanto);
+    jodi st3gx_siddhanto_boidho_kina(a_siddhanto) == 0 { ferot 0 - 2; }
+    jodi st3gx_siddhanto_boidho_kina(b_siddhanto) == 0 { ferot 0 - 2; }
+    jodi jite == 0 - 1 { ferot 0; }
+    jodi jite == 0 { ferot a_siddhanto; }
+    ferot b_siddhanto;
+}
+
+// Panch utso-r modhye ke jite: 0 keu noy, 1 global,
+// 2 exclude, 3 mool .gitignore, 4 nested .gitignore,
+// 5 command-line, -1 oboidho man. Upor theke niche
+// khonja hoy: prothom mila utso-i jite, karon agradhikar
+// krom ta ekhane sajanoi ache.
+onirapod kaj st3gx_ke_jite(global_s: songkhya, exclude_s: songkhya, mool_s: songkhya, nested_s: songkhya, command_s: songkhya) -> songkhya {
+    jodi st3gx_siddhanto_boidho_kina(global_s) == 0 { ferot 0 - 1; }
+    jodi st3gx_siddhanto_boidho_kina(exclude_s) == 0 { ferot 0 - 1; }
+    jodi st3gx_siddhanto_boidho_kina(mool_s) == 0 { ferot 0 - 1; }
+    jodi st3gx_siddhanto_boidho_kina(nested_s) == 0 { ferot 0 - 1; }
+    jodi st3gx_siddhanto_boidho_kina(command_s) == 0 { ferot 0 - 1; }
+    jodi command_s != 0 - 1 { ferot 5; }
+    jodi nested_s != 0 - 1 { ferot 4; }
+    jodi mool_s != 0 - 1 { ferot 3; }
+    jodi exclude_s != 0 - 1 { ferot 2; }
+    jodi global_s != 0 - 1 { ferot 1; }
+    ferot 0;
+}
+
+// Panch utso mile churanto siddhanto: jitar man,
+// keu na milale 0, oboidho hole -2.
+onirapod kaj st3gx_churanto(global_s: songkhya, exclude_s: songkhya, mool_s: songkhya, nested_s: songkhya, command_s: songkhya) -> songkhya {
+    dhoro jite: songkhya = st3gx_ke_jite(global_s, exclude_s, mool_s, nested_s, command_s);
+    jodi jite == 0 - 1 { ferot 0 - 2; }
+    jodi jite == 0 { ferot 0; }
+    jodi jite == 1 { ferot global_s; }
+    jodi jite == 2 { ferot exclude_s; }
+    jodi jite == 3 { ferot mool_s; }
+    jodi jite == 4 { ferot nested_s; }
+    ferot command_s;
+}
+
+// Baba-directory shoho siddhanto: baba baad (1) hole
+// bhetorer file-o baad, nijer ulto niyom jekhanei thakuk.
+// Baba khola hole nijer siddhantoi chole, na milale 0.
+onirapod kaj st3gx_baba_soho(baba_s: songkhya, nijer_s: songkhya) -> songkhya {
+    jodi st3gx_siddhanto_boidho_kina(baba_s) == 0 { ferot 0 - 2; }
+    jodi st3gx_siddhanto_boidho_kina(nijer_s) == 0 { ferot 0 - 2; }
+    jodi baba_s == 1 { ferot 1; }
+    jodi nijer_s == 0 - 1 { ferot 0; }
+    ferot nijer_s;
+}
+
+// .git-er bhetorer poth kina thakle churanto shobshomoy
+// baad (1): ulto niyom .git ke khulte pare na.
+onirapod kaj st3gx_git_soho(git_bhitore: songkhya, siddhanto: songkhya) -> songkhya {
+    jodi st3gx_siddhanto_boidho_kina(siddhanto) == 0 { ferot 0 - 2; }
+    jodi git_bhitore == 1 { ferot 1; }
+    jodi siddhanto == 0 - 1 { ferot 0; }
+    ferot siddhanto;
+}
+
+// Notun kore exclude load lagbe kina: eki repo-r
+// subdirectory-te gele lagbe na (0), notun repo-mool
+// (nested repo) hole lagbe (1), repo-r baire hole 0.
+onirapod kaj st3gx_notun_load_kina(ekoi_repo: songkhya, notun_mool: songkhya) -> songkhya {
+    jodi notun_mool == 1 { ferot 1; }
+    jodi ekoi_repo == 1 { ferot 0; }
+    ferot 0;
+}
+
+// Check 1: gurutto krom -- global < exclude < mool
+// .gitignore < nested .gitignore < command-line, ar
+// govirota barle .gitignore-er gurutto bare.
+onirapod kaj st3gx_check_gurutto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3gx_gurutto(0, 0) != 10 { ok = 0; }
+    jodi st3gx_gurutto(1, 0) != 20 { ok = 0; }
+    jodi st3gx_gurutto(2, 0) != 30 { ok = 0; }
+    jodi st3gx_gurutto(2, 1) != 31 { ok = 0; }
+    jodi st3gx_gurutto(2, 4) != 34 { ok = 0; }
+    jodi st3gx_gurutto(3, 0) != 100 { ok = 0; }
+    jodi st3gx_gurutto(1, 0) <= st3gx_gurutto(0, 0) { ok = 0; }
+    jodi st3gx_gurutto(2, 0) <= st3gx_gurutto(1, 0) { ok = 0; }
+    jodi st3gx_gurutto(2, 1) <= st3gx_gurutto(2, 0) { ok = 0; }
+    jodi st3gx_gurutto(3, 0) <= st3gx_gurutto(2, 9) { ok = 0; }
+    jodi st3gx_gurutto(4, 0) != 0 - 1 { ok = 0; }
+    jodi st3gx_gurutto(0 - 1, 0) != 0 - 1 { ok = 0; }
+    jodi st3gx_gurutto(1, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3gx_anchor_govirota(1, 5) != 0 { ok = 0; }
+    jodi st3gx_anchor_govirota(0, 5) != 0 { ok = 0; }
+    jodi st3gx_anchor_govirota(2, 5) != 5 { ok = 0; }
+    jodi st3gx_anchor_govirota(2, 0) != 0 { ok = 0; }
+    jodi st3gx_anchor_govirota(9, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: load-er shorto -- .git thakle load, na thakle
+// skip, file na thakle khali kintu thik, flag dile bondho,
+// gitdir-file-eo load hoy.
+onirapod kaj st3gx_check_load() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3gx_load_obostha(1, 1, 0, 0) != 1 { ok = 0; }
+    jodi st3gx_load_obostha(2, 1, 0, 0) != 1 { ok = 0; }
+    jodi st3gx_load_obostha(0, 1, 0, 0) != 0 { ok = 0; }
+    jodi st3gx_load_obostha(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3gx_load_obostha(1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st3gx_load_obostha(2, 0, 0, 0) != 2 { ok = 0; }
+    jodi st3gx_load_obostha(1, 1, 1, 0) != 3 { ok = 0; }
+    jodi st3gx_load_obostha(1, 1, 0, 1) != 3 { ok = 0; }
+    jodi st3gx_load_obostha(1, 1, 1, 1) != 3 { ok = 0; }
+    jodi st3gx_load_obostha(0, 0, 1, 0) != 3 { ok = 0; }
+    jodi st3gx_load_obostha(3, 1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3gx_load_obostha(0 - 1, 1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3gx_load_kina(1, 1, 0, 0) != 1 { ok = 0; }
+    jodi st3gx_load_kina(2, 1, 0, 0) != 1 { ok = 0; }
+    jodi st3gx_load_kina(1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3gx_load_kina(0, 1, 0, 0) != 0 { ok = 0; }
+    jodi st3gx_load_kina(1, 1, 0, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: poth chinno -- thik .git/info/exclude, ar
+// resolved gitdir-er info/exclude.
+onirapod kaj st3gx_check_poth() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3gx_poth_kina(3, 1, 2, 3) != 1 { ok = 0; }
+    jodi st3gx_poth_kina(5, 1, 2, 3) != 1 { ok = 0; }
+    jodi st3gx_poth_kina(2, 1, 2, 3) != 0 { ok = 0; }
+    jodi st3gx_poth_kina(3, 4, 2, 3) != 0 { ok = 0; }
+    jodi st3gx_poth_kina(3, 1, 4, 3) != 0 { ok = 0; }
+    jodi st3gx_poth_kina(3, 1, 2, 4) != 0 { ok = 0; }
+    jodi st3gx_poth_kina(4, 2, 1, 3) != 0 { ok = 0; }
+    jodi st3gx_gitdir_poth_kina(2, 2, 3) != 1 { ok = 0; }
+    jodi st3gx_gitdir_poth_kina(6, 2, 3) != 1 { ok = 0; }
+    jodi st3gx_gitdir_poth_kina(1, 2, 3) != 0 { ok = 0; }
+    jodi st3gx_gitdir_poth_kina(3, 4, 3) != 0 { ok = 0; }
+    jodi st3gx_gitdir_poth_kina(3, 2, 4) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: ek file-er bhitore seshe mila niyom jite.
+// Krom: '*.log' baad, '!keep.log' khola, abar 'keep.log'
+// baad; majhe na-mila niyom kichu bodlay na.
+onirapod kaj st3gx_check_shesh_mil() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano s: songkhya = 0 - 1;
+    s = st3gx_shesh_mil(s, 0, 0);
+    jodi s != 0 - 1 { ok = 0; }
+    s = st3gx_shesh_mil(s, 1, 0);
+    jodi s != 1 { ok = 0; }
+    s = st3gx_shesh_mil(s, 0, 1);
+    jodi s != 1 { ok = 0; }
+    s = st3gx_shesh_mil(s, 1, 1);
+    jodi s != 0 { ok = 0; }
+    s = st3gx_shesh_mil(s, 1, 0);
+    jodi s != 1 { ok = 0; }
+    jodi st3gx_shesh_mil(0 - 1, 1, 1) != 0 { ok = 0; }
+    jodi st3gx_shesh_mil(2, 1, 0) != 0 - 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: jora agradhikar -- exclude global ke haray,
+// .gitignore exclude ke haray, krom ulta dileo eki fol.
+// Ek-i gurutto-te pore asha jite.
+onirapod kaj st3gx_check_jora() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro g_global: songkhya = st3gx_gurutto(0, 0);
+    dhoro g_exclude: songkhya = st3gx_gurutto(1, 0);
+    dhoro g_mool: songkhya = st3gx_gurutto(2, 0);
+    dhoro g_nested: songkhya = st3gx_gurutto(2, 2);
+    // Global baad, exclude ulto: exclude jite, khola.
+    jodi st3gx_jora_siddhanto(g_global, 1, g_exclude, 0) != 0 { ok = 0; }
+    jodi st3gx_jora_siddhanto(g_exclude, 0, g_global, 1) != 0 { ok = 0; }
+    // Global ulto, exclude baad: exclude jite, baad.
+    jodi st3gx_jora_siddhanto(g_global, 0, g_exclude, 1) != 1 { ok = 0; }
+    jodi st3gx_jora_siddhanto(g_exclude, 1, g_global, 0) != 1 { ok = 0; }
+    // Exclude baad, mool .gitignore ulto: gitignore jite.
+    jodi st3gx_jora_siddhanto(g_exclude, 1, g_mool, 0) != 0 { ok = 0; }
+    jodi st3gx_jora_siddhanto(g_mool, 0, g_exclude, 1) != 0 { ok = 0; }
+    // Exclude ulto, mool .gitignore baad: gitignore jite,
+    // exclude-er ulto niyom batil korte pare na.
+    jodi st3gx_jora_siddhanto(g_exclude, 0, g_mool, 1) != 1 { ok = 0; }
+    jodi st3gx_jora_siddhanto(g_mool, 1, g_exclude, 0) != 1 { ok = 0; }
+    // Nested .gitignore-o exclude ke haray.
+    jodi st3gx_jora_siddhanto(g_exclude, 1, g_nested, 0) != 0 { ok = 0; }
+    jodi st3gx_jora_siddhanto(g_nested, 1, g_exclude, 0) != 1 { ok = 0; }
+    // Ek-i gurutto: pore asha jite.
+    jodi st3gx_jora_siddhanto(g_exclude, 1, g_exclude, 0) != 0 { ok = 0; }
+    jodi st3gx_jora_siddhanto(g_exclude, 0, g_exclude, 1) != 1 { ok = 0; }
+    // Ekjon mile nai: onnojon-i siddhanto.
+    jodi st3gx_jora_siddhanto(g_mool, 0 - 1, g_exclude, 1) != 1 { ok = 0; }
+    jodi st3gx_jora_siddhanto(g_exclude, 0 - 1, g_global, 1) != 1 { ok = 0; }
+    jodi st3gx_jora_siddhanto(g_exclude, 0 - 1, g_mool, 0 - 1) != 0 { ok = 0; }
+    jodi st3gx_jora_jite(g_exclude, 0 - 1, g_mool, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3gx_jora_siddhanto(g_exclude, 2, g_mool, 1) != 0 - 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: panch utso ekshathe -- upor theke prothom
+// mila utso jite.
+onirapod kaj st3gx_check_churanto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Keu mile nai: khola, keu jite na.
+    jodi st3gx_churanto(0 - 1, 0 - 1, 0 - 1, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3gx_ke_jite(0 - 1, 0 - 1, 0 - 1, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    // Shudhu global baad: baad.
+    jodi st3gx_churanto(1, 0 - 1, 0 - 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st3gx_ke_jite(1, 0 - 1, 0 - 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    // Global baad, exclude ulto: khola, exclude jite.
+    jodi st3gx_churanto(1, 0, 0 - 1, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3gx_ke_jite(1, 0, 0 - 1, 0 - 1, 0 - 1) != 2 { ok = 0; }
+    // Exclude baad, mool ulto: khola, mool jite.
+    jodi st3gx_churanto(0 - 1, 1, 0, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3gx_ke_jite(0 - 1, 1, 0, 0 - 1, 0 - 1) != 3 { ok = 0; }
+    // Exclude ulto, mool baad: baad, mool jite.
+    jodi st3gx_churanto(0, 0, 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    // Mool baad, nested ulto: khola, nested jite.
+    jodi st3gx_churanto(1, 1, 1, 0, 0 - 1) != 0 { ok = 0; }
+    jodi st3gx_ke_jite(1, 1, 1, 0, 0 - 1) != 4 { ok = 0; }
+    // Nested baad, command ulto: khola, command jite.
+    jodi st3gx_churanto(1, 1, 1, 1, 0) != 0 { ok = 0; }
+    jodi st3gx_ke_jite(1, 1, 1, 1, 0) != 5 { ok = 0; }
+    // Command baad hole sob ulto-o haray.
+    jodi st3gx_churanto(0, 0, 0, 0, 1) != 1 { ok = 0; }
+    // Oboidho man dhora pore.
+    jodi st3gx_churanto(0 - 1, 2, 0 - 1, 0 - 1, 0 - 1) != 0 - 2 { ok = 0; }
+    jodi st3gx_ke_jite(0 - 1, 0 - 1, 0 - 1, 0 - 1, 5) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: baba-directory ar .git -- exclude 'build/'
+// baad dile .gitignore-er '!build/out.txt' file phire
+// ante pare na; '!build/' diye age directory khulle
+// pare. .git-er bhetor kokhonoi khole na.
+onirapod kaj st3gx_check_baba() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano baba: songkhya = 0 - 1;
+    dhoro bodlano nijer: songkhya = 0 - 1;
+    // Baba: exclude baad, gitignore mile nai.
+    baba = st3gx_churanto(0 - 1, 1, 0 - 1, 0 - 1, 0 - 1);
+    // File: gitignore ulto.
+    nijer = st3gx_churanto(0 - 1, 0 - 1, 0, 0 - 1, 0 - 1);
+    jodi baba != 1 { ok = 0; }
+    jodi nijer != 0 { ok = 0; }
+    jodi st3gx_baba_soho(baba, nijer) != 1 { ok = 0; }
+    // Baba ke gitignore ulto diye khulle file khole.
+    baba = st3gx_churanto(0 - 1, 1, 0, 0 - 1, 0 - 1);
+    jodi baba != 0 { ok = 0; }
+    jodi st3gx_baba_soho(baba, nijer) != 0 { ok = 0; }
+    // Baba khola, file nijer niyome baad.
+    nijer = st3gx_churanto(0 - 1, 1, 0 - 1, 0 - 1, 0 - 1);
+    jodi st3gx_baba_soho(baba, nijer) != 1 { ok = 0; }
+    // Baba-o mile nai, file-o mile nai: khola.
+    jodi st3gx_baba_soho(0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3gx_baba_soho(0, 0 - 1) != 0 { ok = 0; }
+    jodi st3gx_baba_soho(2, 0) != 0 - 2 { ok = 0; }
+    // .git-er bhetor: ulto siddhanto thakleo baad.
+    jodi st3gx_git_soho(1, 0) != 1 { ok = 0; }
+    jodi st3gx_git_soho(1, 0 - 1) != 1 { ok = 0; }
+    jodi st3gx_git_soho(0, 0) != 0 { ok = 0; }
+    jodi st3gx_git_soho(0, 1) != 1 { ok = 0; }
+    jodi st3gx_git_soho(0, 0 - 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: ekbar load -- eki repo-te abar noy, nested
+// repo-te notun load. Shesh-e puro drishyo: global
+// '*.tmp' baad, exclude '!keep.tmp' ar 'local/' baad,
+// mool .gitignore 'keep.tmp' baad. keep.tmp baad
+// (gitignore jite), onno .tmp khola (exclude jite
+// global-er upore), local/ baad.
+onirapod kaj st3gx_check_drishyo() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3gx_notun_load_kina(1, 0) != 0 { ok = 0; }
+    jodi st3gx_notun_load_kina(1, 1) != 1 { ok = 0; }
+    jodi st3gx_notun_load_kina(0, 1) != 1 { ok = 0; }
+    jodi st3gx_notun_load_kina(0, 0) != 0 { ok = 0; }
+    jodi st3gx_load_kina(1, 1, 0, 0) != 1 { ok = 0; }
+    jodi st3gx_churanto(1, 0, 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st3gx_churanto(1, 0, 0 - 1, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st3gx_churanto(0 - 1, 1, 0 - 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st3gx_churanto(1, 0 - 1, 0 - 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_git_exclude() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3gx_check_gurutto();
+    passed = passed + st3gx_check_load();
+    passed = passed + st3gx_check_poth();
+    passed = passed + st3gx_check_shesh_mil();
+    passed = passed + st3gx_check_jora();
+    passed = passed + st3gx_check_churanto();
+    passed = passed + st3gx_check_baba();
+    passed = passed + st3gx_check_drishyo();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

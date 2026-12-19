@@ -1,0 +1,432 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_preprocessor.prr -- Step 3 selftest: --pre CMD ar
+// --pre-glob GLOB er siddhanto model (Banglish). --pre thakle
+// prottek file sorasori na pore, ekta bahirer command chalano
+// hoy: command file-er path argument hishebe pay, tar stdout-i
+// khonja hoy (jemon pdftotext diye PDF theke lekha ber kore
+// khonja). --pre-glob dile shudhu glob-e milano file-gulo-i
+// preprocess hoy, baki file sorasori pora hoy; glob na dile
+// shob file-i preprocess hoy. Ekhane asol fork/exec/pipe
+// chalano hoy na, shudhu siddhanto ar jibon-chokro-r niyom
+// songkhya code diye porikkha kora hoy.
+// Shob helper-er prefix: st3pre_ (st3_preprocessor chara, entry).
+//
+// File extension code: 0 = extension nai, 1 = pdf, 2 = gz,
+// 3 = txt, 4 = rs, 5 = docx, 99 = ochena extension.
+// Glob slot code: 0 = khali slot, 1..5 = oi extension-er glob
+// (jemon *.pdf), 99 = * (shob file), negative code = negated
+// glob (jemon !*.txt mane txt baad). Sorbochcho 3 slot.
+// File dhoron code: 1 = sadharon file, 2 = stdin, 3 = directory.
+// Path dhoron code: 1 = sadharon, 2 = space ache, 3 = shell
+// meta chinno ache (; $() ityadi), 4 = dash diye shuru,
+// 5 = newline ache, 6 = quote ache.
+// Command utso code: 1 = user-er CLI flag, 2 = user-er nijer
+// config file, 3 = khonja tree-r bhitore thaka file,
+// 4 = file-er naam ba bhitore-r lekha, 5 = ochena poribesh.
+//
+// Siddhanto code: 0 = sorasori khonja, 1 = preprocess kore
+// khonja, 2 = file baad (directory), -1 = oboidho obostha.
+//
+// NIrapotta note (security): --pre mane prottek file-er jonno
+// ekta program chalano, tai command kotha theke elo shetai
+// asol proshno. Command shudhu user-er nijer CLI ba nijer
+// config theke aste parbe; khonja directory-r bhitore thaka
+// kono file (repo config, README, file-er naam/lekha) theke
+// kokhono noy -- nahole ekta ochena repo khujlei tar deya
+// command chole jeto, jeta code chalano-r-i shaman. Path
+// command-ke ekta matro argv hishebe jay, shell diye noy:
+// shell thakle space/meta-wala file naam command bhenge dito
+// ba notun command dhukiye dito (injection). Dash-diye-shuru
+// naam option bhebe neya atkate ./ prefix ba -- separator
+// lage. Child-er stdin khali (/dev/null) thake, jate she
+// terminal theke kichu na chay; stderr alada thake, stdout-i
+// shudhu pipe diye khonja hoy.
+//
+// Fork/exec/pipe jibon-chokro (proti preprocess file-e ekbar):
+// dhap 0 shuru, 1 fork holo, 2 child exec korlo (pipe-er lekha
+// pranto stdout-e bosiye, pora pranto bondho kore), 3 parent
+// pipe pore (lekha pranto bondho kore), 4 EOF pelo, 5 waitpid
+// diye child reap korlo, 6 shesh. EOF peye wait na korle
+// zombie thake; pranto bondho na korle EOF kokhono ashe na
+// (deadlock) ba fd leak hoy. Child non-zero exit ba signal-e
+// morle file-er fol bishwas kora jay na: error janiye file
+// baad, chupchap khali fol noy.
+
+// Extension code boidho kina: 0 theke 5, ba ochena chinno 99.
+onirapod kaj st3pre_ext_boidho_kina(ext: songkhya) -> songkhya {
+    jodi ext == 99 { ferot 1; }
+    jodi ext < 0 { ferot 0; }
+    jodi 5 < ext { ferot 0; }
+    ferot 1;
+}
+
+// Ekta glob slot boidho kina: 0 khali, 1..5 ba 99 positive,
+// tar negative rup negated. -99 (*-er negation) oboidho,
+// karon shob baad dile --pre-er manei thake na ei model-e.
+onirapod kaj st3pre_glob_boidho_kina(glob_code: songkhya) -> songkhya {
+    jodi glob_code == 0 { ferot 1; }
+    jodi glob_code == 99 { ferot 1; }
+    jodi 1 <= glob_code {
+        jodi glob_code <= 5 { ferot 1; }
+        ferot 0;
+    }
+    jodi 0 - 5 <= glob_code { ferot 1; }
+    ferot 0;
+}
+
+// Glob slot file-er extension dhore kina. * (99) shob dhore,
+// extension-hin ar ochena shoho. Khali slot kichui dhore na.
+// Negated slot ekhane dhore na; sheta alada kore dekha hoy.
+onirapod kaj st3pre_glob_match_kina(glob_code: songkhya, ext: songkhya) -> songkhya {
+    jodi glob_code == 99 { ferot 1; }
+    jodi glob_code < 1 { ferot 0; }
+    jodi glob_code == ext { ferot 1; }
+    ferot 0;
+}
+
+// Negated glob slot file-ke baad dey kina: slot -3 hole
+// extension 3-er file baad.
+onirapod kaj st3pre_glob_baad_kina(glob_code: songkhya, ext: songkhya) -> songkhya {
+    jodi 0 <= glob_code { ferot 0; }
+    jodi glob_code + ext == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Tin slot-e kono positive glob ache kina.
+onirapod kaj st3pre_positive_ache_kina(a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    jodi 0 < a { ferot 1; }
+    jodi 0 < b { ferot 1; }
+    jodi 0 < c { ferot 1; }
+    ferot 0;
+}
+
+// Tin slot-e kono glob-i ache kina (positive ba negated).
+onirapod kaj st3pre_glob_ache_kina(a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    jodi a != 0 { ferot 1; }
+    jodi b != 0 { ferot 1; }
+    jodi c != 0 { ferot 1; }
+    ferot 0;
+}
+
+// Mul siddhanto ekta file-er jonno. pre_ache 1 hole --pre
+// deya ache. Niyom:
+// 1. Oboidho code ba --pre chara --pre-glob hole -1.
+// 2. Directory hole 2 (khonja-i hoy na, preprocess-o noy).
+// 3. stdin hole 0 (path nai, command-ke deyar kichu nai).
+// 4. --pre na thakle 0.
+// 5. Negated glob mil-le 0, positive milleo negated jete.
+// 6. Positive glob thakle mil-le 1, na mil-le 0.
+// 7. Shudhu negated glob thakle baki shob 1.
+// 8. Glob ekebarei na thakle shob file 1.
+onirapod kaj st3pre_siddhanto(pre_ache: songkhya, file_dhoron: songkhya, ext: songkhya, a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    jodi pre_ache != 0 {
+        jodi pre_ache != 1 { ferot 0 - 1; }
+    }
+    jodi file_dhoron < 1 { ferot 0 - 1; }
+    jodi 3 < file_dhoron { ferot 0 - 1; }
+    jodi st3pre_ext_boidho_kina(ext) == 0 { ferot 0 - 1; }
+    jodi st3pre_glob_boidho_kina(a) == 0 { ferot 0 - 1; }
+    jodi st3pre_glob_boidho_kina(b) == 0 { ferot 0 - 1; }
+    jodi st3pre_glob_boidho_kina(c) == 0 { ferot 0 - 1; }
+    jodi pre_ache == 0 {
+        jodi st3pre_glob_ache_kina(a, b, c) == 1 { ferot 0 - 1; }
+        jodi file_dhoron == 3 { ferot 2; }
+        ferot 0;
+    }
+    jodi file_dhoron == 3 { ferot 2; }
+    jodi file_dhoron == 2 { ferot 0; }
+    jodi st3pre_glob_baad_kina(a, ext) == 1 { ferot 0; }
+    jodi st3pre_glob_baad_kina(b, ext) == 1 { ferot 0; }
+    jodi st3pre_glob_baad_kina(c, ext) == 1 { ferot 0; }
+    jodi st3pre_positive_ache_kina(a, b, c) == 0 { ferot 1; }
+    jodi st3pre_glob_match_kina(a, ext) == 1 { ferot 1; }
+    jodi st3pre_glob_match_kina(b, ext) == 1 { ferot 1; }
+    jodi st3pre_glob_match_kina(c, ext) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Command-er utso grohonjoggo kina: shudhu user-er CLI (1)
+// ba user-er nijer config (2). Khonja tree, file-er naam/
+// lekha, ochena poribesh theke ele kokhono chalano noy.
+onirapod kaj st3pre_utso_boidho_kina(utso: songkhya) -> songkhya {
+    jodi utso == 1 { ferot 1; }
+    jodi utso == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Shell lagbe kina: kokhono noy. Command sarasari exec hoy,
+// path ekta argv. Shell manei injection-er dorja.
+onirapod kaj st3pre_shell_lagbe_kina() -> songkhya {
+    ferot 0;
+}
+
+// Child-er argv-te koyta ongsho: command ar path, mot 2.
+// --pre na thakle child-i nai, 0.
+onirapod kaj st3pre_argv_gona(pre_ache: songkhya) -> songkhya {
+    jodi pre_ache == 1 { ferot 2; }
+    jodi pre_ache == 0 { ferot 0; }
+    ferot 0 - 1;
+}
+
+// Path kivabe argv-te jabe: 0 = jemon ache temon ek argv
+// (space, meta, newline, quote -- shell na thakay nirapod),
+// 1 = ./ prefix ba -- separator lagbe (dash diye shuru,
+// nahole command option bhebe nebe), -1 = oboidho dhoron.
+onirapod kaj st3pre_path_rakha(path_dhoron: songkhya) -> songkhya {
+    jodi path_dhoron < 1 { ferot 0 - 1; }
+    jodi 6 < path_dhoron { ferot 0 - 1; }
+    jodi path_dhoron == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Jibon-chokro-r dhap bodol boidho kina: shudhu ek dhap
+// egono jay, 0 theke 6 porjonto. Dhap laf dile ba pichole
+// oboidho (jemon EOF-er age wait, ba fork-er age pora).
+onirapod kaj st3pre_dhap_boidho_kina(ager: songkhya, porer: songkhya) -> songkhya {
+    jodi ager < 0 { ferot 0; }
+    jodi 5 < ager { ferot 0; }
+    jodi porer == ager + 1 { ferot 1; }
+    ferot 0;
+}
+
+// Zombie thakbe kina: EOF pawa geche kintu waitpid hoy ni.
+onirapod kaj st3pre_zombie_kina(eof_pawa: songkhya, wait_kora: songkhya) -> songkhya {
+    jodi eof_pawa != 1 { ferot 0; }
+    jodi wait_kora == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Pipe pranto leak/deadlock hobe kina: parent lekha pranto
+// bondho na korle EOF ashe na, child pora pranto bondho na
+// korle fd leak hoy. Dui bondho-i lagbe.
+onirapod kaj st3pre_pranto_thik_kina(parent_lekha_bondho: songkhya, child_pora_bondho: songkhya) -> songkhya {
+    jodi parent_lekha_bondho != 1 { ferot 0; }
+    jodi child_pora_bondho != 1 { ferot 0; }
+    ferot 1;
+}
+
+// Child shesh howar por fol-er siddhanto: 0 = fol khonja
+// jabe (exit 0, signal nai), 1 = error janiye file baad
+// (non-zero exit ba signal-e mrittu), -1 = oboidho code.
+onirapod kaj st3pre_child_fol(exit_code: songkhya, signal_code: songkhya) -> songkhya {
+    jodi exit_code < 0 { ferot 0 - 1; }
+    jodi 255 < exit_code { ferot 0 - 1; }
+    jodi signal_code < 0 { ferot 0 - 1; }
+    jodi 64 < signal_code { ferot 0 - 1; }
+    jodi signal_code != 0 { ferot 1; }
+    jodi exit_code != 0 { ferot 1; }
+    ferot 0;
+}
+
+// Ek dol file-e koyta fork hobe: proti preprocess file-e
+// thik ekta, sorasori/baad file-e ektao noy. Tai fork-er
+// gona = preprocess siddhanto pawa file-er gona; oboidho
+// siddhanto thakle -1.
+onirapod kaj st3pre_fork_gona(siddhanto_a: songkhya, siddhanto_b: songkhya, siddhanto_c: songkhya, siddhanto_d: songkhya) -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano oboidho: songkhya = 0;
+    jodi siddhanto_a == 1 { gona = gona + 1; }
+    jodi siddhanto_b == 1 { gona = gona + 1; }
+    jodi siddhanto_c == 1 { gona = gona + 1; }
+    jodi siddhanto_d == 1 { gona = gona + 1; }
+    jodi siddhanto_a < 0 { oboidho = 1; }
+    jodi siddhanto_b < 0 { oboidho = 1; }
+    jodi siddhanto_c < 0 { oboidho = 1; }
+    jodi siddhanto_d < 0 { oboidho = 1; }
+    jodi 2 < siddhanto_a { oboidho = 1; }
+    jodi 2 < siddhanto_b { oboidho = 1; }
+    jodi 2 < siddhanto_c { oboidho = 1; }
+    jodi 2 < siddhanto_d { oboidho = 1; }
+    jodi oboidho == 1 { ferot 0 - 1; }
+    ferot gona;
+}
+
+// Check 1: code boidhota ar glob match/baad.
+onirapod kaj st3pre_check_boidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3pre_ext_boidho_kina(0) != 1 { ok = 0; }
+    jodi st3pre_ext_boidho_kina(5) != 1 { ok = 0; }
+    jodi st3pre_ext_boidho_kina(99) != 1 { ok = 0; }
+    jodi st3pre_ext_boidho_kina(6) != 0 { ok = 0; }
+    jodi st3pre_ext_boidho_kina(0 - 1) != 0 { ok = 0; }
+    jodi st3pre_glob_boidho_kina(0) != 1 { ok = 0; }
+    jodi st3pre_glob_boidho_kina(1) != 1 { ok = 0; }
+    jodi st3pre_glob_boidho_kina(99) != 1 { ok = 0; }
+    jodi st3pre_glob_boidho_kina(0 - 5) != 1 { ok = 0; }
+    jodi st3pre_glob_boidho_kina(0 - 99) != 0 { ok = 0; }
+    jodi st3pre_glob_boidho_kina(6) != 0 { ok = 0; }
+    jodi st3pre_glob_match_kina(1, 1) != 1 { ok = 0; }
+    jodi st3pre_glob_match_kina(1, 3) != 0 { ok = 0; }
+    jodi st3pre_glob_match_kina(99, 0) != 1 { ok = 0; }
+    jodi st3pre_glob_match_kina(99, 99) != 1 { ok = 0; }
+    jodi st3pre_glob_match_kina(0, 1) != 0 { ok = 0; }
+    jodi st3pre_glob_match_kina(0 - 1, 1) != 0 { ok = 0; }
+    jodi st3pre_glob_baad_kina(0 - 3, 3) != 1 { ok = 0; }
+    jodi st3pre_glob_baad_kina(0 - 3, 1) != 0 { ok = 0; }
+    jodi st3pre_glob_baad_kina(3, 3) != 0 { ok = 0; }
+    jodi st3pre_glob_baad_kina(0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: --pre chara shob sorasori, --pre-glob eka ele
+// oboidho; --pre thakle glob chara shob preprocess.
+onirapod kaj st3pre_check_pre() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3pre_siddhanto(0, 1, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(0, 1, 99, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(0, 3, 0, 0, 0, 0) != 2 { ok = 0; }
+    jodi st3pre_siddhanto(0, 1, 1, 1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3pre_siddhanto(0, 1, 1, 0 - 1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 99, 0, 0, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 2, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(1, 3, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st3pre_siddhanto(2, 1, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 9, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 6, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 1, 0 - 99, 0, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: --pre-glob positive -- mil-le preprocess, na
+// mil-le sorasori; ekadhik glob-e jekono ekta millei hoy;
+// * shob dhore.
+onirapod kaj st3pre_check_glob() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3pre_siddhanto(1, 1, 1, 1, 0, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 3, 1, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 5, 1, 5, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 2, 1, 5, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 0, 1, 5, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 99, 1, 5, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 0, 99, 0, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 99, 99, 0, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 2, 1, 1, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(1, 3, 1, 1, 0, 0) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: negated glob -- shudhu negated thakle baki shob
+// preprocess; positive-er shathe thakle negated jete.
+onirapod kaj st3pre_check_negated() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3pre_siddhanto(1, 1, 3, 0 - 3, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 1, 0 - 3, 0, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 0, 0 - 3, 0, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 99, 0 - 3, 0, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 1, 99, 0 - 1, 0) != 0 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 3, 99, 0 - 1, 0) != 1 { ok = 0; }
+    jodi st3pre_siddhanto(1, 1, 1, 1, 0 - 1, 0) != 0 { ok = 0; }
+    jodi st3pre_positive_ache_kina(0 - 3, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_positive_ache_kina(0 - 3, 99, 0) != 1 { ok = 0; }
+    jodi st3pre_glob_ache_kina(0, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_glob_ache_kina(0, 0 - 2, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: nirapotta -- utso shudhu user-er, shell kokhono
+// noy, argv thik 2 ongsho, path rakha-r niyom.
+onirapod kaj st3pre_check_nirapotta() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3pre_utso_boidho_kina(1) != 1 { ok = 0; }
+    jodi st3pre_utso_boidho_kina(2) != 1 { ok = 0; }
+    jodi st3pre_utso_boidho_kina(3) != 0 { ok = 0; }
+    jodi st3pre_utso_boidho_kina(4) != 0 { ok = 0; }
+    jodi st3pre_utso_boidho_kina(5) != 0 { ok = 0; }
+    jodi st3pre_utso_boidho_kina(0) != 0 { ok = 0; }
+    jodi st3pre_shell_lagbe_kina() != 0 { ok = 0; }
+    jodi st3pre_argv_gona(1) != 2 { ok = 0; }
+    jodi st3pre_argv_gona(0) != 0 { ok = 0; }
+    jodi st3pre_argv_gona(9) != 0 - 1 { ok = 0; }
+    jodi st3pre_path_rakha(1) != 0 { ok = 0; }
+    jodi st3pre_path_rakha(2) != 0 { ok = 0; }
+    jodi st3pre_path_rakha(3) != 0 { ok = 0; }
+    jodi st3pre_path_rakha(4) != 1 { ok = 0; }
+    jodi st3pre_path_rakha(5) != 0 { ok = 0; }
+    jodi st3pre_path_rakha(6) != 0 { ok = 0; }
+    jodi st3pre_path_rakha(0) != 0 - 1 { ok = 0; }
+    jodi st3pre_path_rakha(7) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: jibon-chokro -- dhap krom, zombie, pranto bondho,
+// child fol.
+onirapod kaj st3pre_check_chokro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < 6 {
+        jodi st3pre_dhap_boidho_kina(dhap, dhap + 1) != 1 { ok = 0; }
+        dhap = dhap + 1;
+    }
+    jodi st3pre_dhap_boidho_kina(0, 2) != 0 { ok = 0; }
+    jodi st3pre_dhap_boidho_kina(3, 5) != 0 { ok = 0; }
+    jodi st3pre_dhap_boidho_kina(4, 4) != 0 { ok = 0; }
+    jodi st3pre_dhap_boidho_kina(5, 4) != 0 { ok = 0; }
+    jodi st3pre_dhap_boidho_kina(6, 7) != 0 { ok = 0; }
+    jodi st3pre_dhap_boidho_kina(0 - 1, 0) != 0 { ok = 0; }
+    jodi st3pre_zombie_kina(1, 0) != 1 { ok = 0; }
+    jodi st3pre_zombie_kina(1, 1) != 0 { ok = 0; }
+    jodi st3pre_zombie_kina(0, 0) != 0 { ok = 0; }
+    jodi st3pre_pranto_thik_kina(1, 1) != 1 { ok = 0; }
+    jodi st3pre_pranto_thik_kina(0, 1) != 0 { ok = 0; }
+    jodi st3pre_pranto_thik_kina(1, 0) != 0 { ok = 0; }
+    jodi st3pre_pranto_thik_kina(0, 0) != 0 { ok = 0; }
+    jodi st3pre_child_fol(0, 0) != 0 { ok = 0; }
+    jodi st3pre_child_fol(1, 0) != 1 { ok = 0; }
+    jodi st3pre_child_fol(127, 0) != 1 { ok = 0; }
+    jodi st3pre_child_fol(0, 9) != 1 { ok = 0; }
+    jodi st3pre_child_fol(0, 11) != 1 { ok = 0; }
+    jodi st3pre_child_fol(0 - 1, 0) != 0 - 1 { ok = 0; }
+    jodi st3pre_child_fol(256, 0) != 0 - 1 { ok = 0; }
+    jodi st3pre_child_fol(0, 65) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: mishro dol ghure dekha -- --pre *.pdf !*.txt
+// obosthay extension 0..5 ar 99 ghure preprocess gona,
+// ar fork gona siddhanto-r shathe mile.
+onirapod kaj st3pre_check_mishro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano ext: songkhya = 0;
+    dhoro bodlano pre_gona: songkhya = 0;
+    jotokkhon ext <= 5 {
+        jodi st3pre_siddhanto(1, 1, ext, 1, 0 - 3, 0) == 1 { pre_gona = pre_gona + 1; }
+        ext = ext + 1;
+    }
+    jodi st3pre_siddhanto(1, 1, 99, 1, 0 - 3, 0) == 1 { pre_gona = pre_gona + 1; }
+    jodi pre_gona != 1 { ok = 0; }
+    jodi st3pre_fork_gona(1, 0, 1, 2) != 2 { ok = 0; }
+    jodi st3pre_fork_gona(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_fork_gona(1, 1, 1, 1) != 4 { ok = 0; }
+    jodi st3pre_fork_gona(2, 2, 0, 0) != 0 { ok = 0; }
+    jodi st3pre_fork_gona(1, 0 - 1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3pre_fork_gona(1, 3, 0, 0) != 0 - 1 { ok = 0; }
+    dhoro bodlano shob_pre: songkhya = 0;
+    dhoro bodlano ext2: songkhya = 0;
+    jotokkhon ext2 <= 5 {
+        jodi st3pre_siddhanto(1, 1, ext2, 0, 0, 0) == 1 { shob_pre = shob_pre + 1; }
+        ext2 = ext2 + 1;
+    }
+    jodi shob_pre != 6 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_preprocessor() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3pre_check_boidho();
+    passed = passed + st3pre_check_pre();
+    passed = passed + st3pre_check_glob();
+    passed = passed + st3pre_check_negated();
+    passed = passed + st3pre_check_nirapotta();
+    passed = passed + st3pre_check_chokro();
+    passed = passed + st3pre_check_mishro();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

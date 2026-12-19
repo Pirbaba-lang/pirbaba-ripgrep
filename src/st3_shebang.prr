@@ -1,0 +1,485 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_shebang.prr -- Step 3 selftest: shebang theke file type
+// chena (Banglish), ripgrep-er type detection-er moto kore.
+// Buffer-er prothom line "#!" diye shuru hole porer token-ta
+// interpreter; tar basename diye dhoron (type code) ferot ashe:
+//   0 = shebang nai / ojana, 1 = py, 2 = sh, 3 = js, 4 = rb,
+//   5 = pl, 6 = php, 7 = lua, 8 = r, 9 = julia.
+// "#!/usr/bin/env python" hole env periye ashol interpreter
+// dekha hoy; env-er option ("-S", "-i") ar "NAM=man" assignment
+// baad jay, "--" er porer token-i interpreter. Interpreter-er
+// pore argument ("python3 -u", "sh -e") upekkha kora hoy.
+// Basename-er sheshe shongskoron (version) thakle chole:
+// python3, python3.11, ruby3.2, php8.2 -- kintu "shell" ba
+// "pythonista" mile noy, karon baki ongsho ongko hote hobe.
+// Naam case-sensitive: "PYTHON" ba "SH" mile noy. Path absolute
+// kina jachai hoy noy, shudhu basename dekha hoy. Simaboddho:
+// env-er alada value-wala option ("env -u FOO python") ar
+// jora "-Spython3" support nai.
+// Shob helper-er prefix: st3sh_ (st3_shebang chara, entry point).
+
+onirapod kaj st3sh_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+onirapod kaj st3sh_put(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Faka byte kina: space, tab, CR, LF -- token ekhane shesh hoy.
+onirapod kaj st3sh_faka_kina(b: songkhya) -> songkhya {
+    jodi b == 32 { ferot 1; }
+    jodi b == 9 { ferot 1; }
+    jodi b == 13 { ferot 1; }
+    jodi b == 10 { ferot 1; }
+    ferot 0;
+}
+
+// Line-er bhitore gap kina: shudhu space ba tab.
+onirapod kaj st3sh_gap_kina(b: songkhya) -> songkhya {
+    jodi b == 32 { ferot 1; }
+    jodi b == 9 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st3sh_ongko_kina(b: songkhya) -> songkhya {
+    jodi b < 48 { ferot 0; }
+    jodi 57 < b { ferot 0; }
+    ferot 1;
+}
+
+// Prothom line-er shesh: prothom LF-er index, LF na thakle mot.
+// Dwitiyo line kokhono dekha hoy noy.
+onirapod kaj st3sh_line_shesh(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano done: songkhya = 0;
+    jotokkhon done == 0 {
+        jodi mot <= i {
+            done = 1;
+        } nahole {
+            jodi st3sh_byte(buf, i) == 10 {
+                done = 1;
+            } nahole {
+                i = i + 1;
+            }
+        }
+    }
+    ferot i;
+}
+
+// pos theke space/tab periye porer token-er shuru.
+onirapod kaj st3sh_gap_egiye(buf: songkhya, shesh: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pos;
+    dhoro bodlano done: songkhya = 0;
+    jotokkhon done == 0 {
+        jodi shesh <= i {
+            done = 1;
+        } nahole {
+            jodi st3sh_gap_kina(st3sh_byte(buf, i)) == 1 {
+                i = i + 1;
+            } nahole {
+                done = 1;
+            }
+        }
+    }
+    ferot i;
+}
+
+// pos theke shuru token-er shesh (faka byte ba line-shesh).
+onirapod kaj st3sh_token_shesh(buf: songkhya, shesh: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pos;
+    dhoro bodlano done: songkhya = 0;
+    jotokkhon done == 0 {
+        jodi shesh <= i {
+            done = 1;
+        } nahole {
+            jodi st3sh_faka_kina(st3sh_byte(buf, i)) == 1 {
+                done = 1;
+            } nahole {
+                i = i + 1;
+            }
+        }
+    }
+    ferot i;
+}
+
+// Token [shuru, shesh) er basename-er shuru: shesh '/' er porer
+// index, '/' na thakle shuru-i.
+onirapod kaj st3sh_basename_shuru(buf: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = shuru;
+    dhoro bodlano fol: songkhya = shuru;
+    jotokkhon i < shesh {
+        jodi st3sh_byte(buf, i) == 47 {
+            fol = i + 1;
+        }
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// Token hubuhu nam-er shoman kina (env chenar jonno).
+onirapod kaj st3sh_hubuhu(buf: songkhya, shuru: songkhya, shesh: songkhya, nam: &lekha) -> songkhya {
+    dhoro n: songkhya = nam.doirgho();
+    jodi shesh - shuru != n { ferot 0; }
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(nam);
+    }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon i < n {
+        jodi st3sh_byte(buf, shuru + i) != st3sh_byte(ptr, i) {
+            ok = 0;
+        }
+        i = i + 1;
+    }
+    ferot ok;
+}
+
+// Baki ongsho [shuru, shesh) shongskoron kina: khali hole hya,
+// nahole ongko diye shuru-shesh ar majhe shudhu ongko ba dot.
+// "3.11" hya, ".3" noy, "3." noy, "ista" noy.
+onirapod kaj st3sh_shongskoron_kina(buf: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shesh <= shuru { ferot 1; }
+    jodi st3sh_ongko_kina(st3sh_byte(buf, shuru)) == 0 { ferot 0; }
+    jodi st3sh_ongko_kina(st3sh_byte(buf, shesh - 1)) == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = shuru;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon i < shesh {
+        dhoro b: songkhya = st3sh_byte(buf, i);
+        jodi st3sh_ongko_kina(b) == 0 {
+            jodi b != 46 {
+                ok = 0;
+            }
+        }
+        i = i + 1;
+    }
+    ferot ok;
+}
+
+// Token nam diye shuru ar baki ongsho shongskoron ba khali kina:
+// "python3.11" mile "python", "pythonista" mile noy.
+onirapod kaj st3sh_mile(buf: songkhya, shuru: songkhya, shesh: songkhya, nam: &lekha) -> songkhya {
+    dhoro n: songkhya = nam.doirgho();
+    jodi shesh - shuru < n { ferot 0; }
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(nam);
+    }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon i < n {
+        jodi st3sh_byte(buf, shuru + i) != st3sh_byte(ptr, i) {
+            ok = 0;
+        }
+        i = i + 1;
+    }
+    jodi ok == 0 { ferot 0; }
+    ferot st3sh_shongskoron_kina(buf, shuru + n, shesh);
+}
+
+// Dhoron dol A: py (1) ar sh (2).
+onirapod kaj st3sh_dhoron_a(buf: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi st3sh_mile(buf, shuru, shesh, "python") == 1 { ferot 1; }
+    jodi st3sh_mile(buf, shuru, shesh, "pythonw") == 1 { ferot 1; }
+    jodi st3sh_mile(buf, shuru, shesh, "pypy") == 1 { ferot 1; }
+    jodi st3sh_mile(buf, shuru, shesh, "sh") == 1 { ferot 2; }
+    jodi st3sh_mile(buf, shuru, shesh, "bash") == 1 { ferot 2; }
+    jodi st3sh_mile(buf, shuru, shesh, "zsh") == 1 { ferot 2; }
+    jodi st3sh_mile(buf, shuru, shesh, "dash") == 1 { ferot 2; }
+    jodi st3sh_mile(buf, shuru, shesh, "ksh") == 1 { ferot 2; }
+    jodi st3sh_mile(buf, shuru, shesh, "ash") == 1 { ferot 2; }
+    jodi st3sh_mile(buf, shuru, shesh, "fish") == 1 { ferot 2; }
+    ferot 0;
+}
+
+// Dhoron dol B: js (3), rb (4), pl (5), php (6).
+onirapod kaj st3sh_dhoron_b(buf: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi st3sh_mile(buf, shuru, shesh, "node") == 1 { ferot 3; }
+    jodi st3sh_mile(buf, shuru, shesh, "nodejs") == 1 { ferot 3; }
+    jodi st3sh_mile(buf, shuru, shesh, "deno") == 1 { ferot 3; }
+    jodi st3sh_mile(buf, shuru, shesh, "bun") == 1 { ferot 3; }
+    jodi st3sh_mile(buf, shuru, shesh, "ruby") == 1 { ferot 4; }
+    jodi st3sh_mile(buf, shuru, shesh, "jruby") == 1 { ferot 4; }
+    jodi st3sh_mile(buf, shuru, shesh, "perl") == 1 { ferot 5; }
+    jodi st3sh_mile(buf, shuru, shesh, "php") == 1 { ferot 6; }
+    ferot 0;
+}
+
+// Dhoron dol C: lua (7), r (8), julia (9).
+onirapod kaj st3sh_dhoron_c(buf: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi st3sh_mile(buf, shuru, shesh, "lua") == 1 { ferot 7; }
+    jodi st3sh_mile(buf, shuru, shesh, "luajit") == 1 { ferot 7; }
+    jodi st3sh_mile(buf, shuru, shesh, "Rscript") == 1 { ferot 8; }
+    jodi st3sh_mile(buf, shuru, shesh, "julia") == 1 { ferot 9; }
+    ferot 0;
+}
+
+// Interpreter token [shuru, shesh) er dhoron, basename diye.
+onirapod kaj st3sh_token_dhoron(buf: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    dhoro bs: songkhya = st3sh_basename_shuru(buf, shuru, shesh);
+    jodi shesh <= bs { ferot 0; }
+    dhoro a: songkhya = st3sh_dhoron_a(buf, bs, shesh);
+    jodi a != 0 { ferot a; }
+    dhoro b: songkhya = st3sh_dhoron_b(buf, bs, shesh);
+    jodi b != 0 { ferot b; }
+    ferot st3sh_dhoron_c(buf, bs, shesh);
+}
+
+// Token-e '=' ache kina (env assignment chenar jonno).
+onirapod kaj st3sh_soman_ache(buf: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = shuru;
+    dhoro bodlano fol: songkhya = 0;
+    jotokkhon i < shesh {
+        jodi st3sh_byte(buf, i) == 61 {
+            fol = 1;
+        }
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// env token-er por theke ashol interpreter token-er shuru.
+// Option ("-S", "-i") ar assignment ("FOO=bar") baad jay;
+// "--" er porer token-i interpreter. Na pele -1.
+onirapod kaj st3sh_env_porer(buf: songkhya, line_shesh: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pos;
+    dhoro bodlano tok_shesh: songkhya = pos;
+    dhoro bodlano porer: songkhya = pos;
+    dhoro bodlano fol: songkhya = 0 - 1;
+    dhoro bodlano done: songkhya = 0;
+    jotokkhon done == 0 {
+        i = st3sh_gap_egiye(buf, line_shesh, i);
+        jodi line_shesh <= i {
+            done = 1;
+        } nahole {
+            tok_shesh = st3sh_token_shesh(buf, line_shesh, i);
+            jodi st3sh_hubuhu(buf, i, tok_shesh, "--") == 1 {
+                porer = st3sh_gap_egiye(buf, line_shesh, tok_shesh);
+                jodi porer < line_shesh {
+                    fol = porer;
+                }
+                done = 1;
+            } nahole {
+                jodi st3sh_byte(buf, i) == 45 {
+                    i = tok_shesh;
+                } nahole {
+                    jodi st3sh_soman_ache(buf, i, tok_shesh) == 1 {
+                        i = tok_shesh;
+                    } nahole {
+                        fol = i;
+                        done = 1;
+                    }
+                }
+            }
+        }
+    }
+    ferot fol;
+}
+
+// Mul kaj: buffer-er prothom line-er shebang theke dhoron.
+// Shebang na thakle ba ojana interpreter hole 0.
+onirapod kaj st3sh_dhoron(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi mot < 3 { ferot 0; }
+    jodi st3sh_byte(buf, 0) != 35 { ferot 0; }
+    jodi st3sh_byte(buf, 1) != 33 { ferot 0; }
+    dhoro line_shesh: songkhya = st3sh_line_shesh(buf, mot);
+    dhoro pos: songkhya = st3sh_gap_egiye(buf, line_shesh, 2);
+    jodi line_shesh <= pos { ferot 0; }
+    dhoro tok_shesh: songkhya = st3sh_token_shesh(buf, line_shesh, pos);
+    dhoro bs: songkhya = st3sh_basename_shuru(buf, pos, tok_shesh);
+    jodi st3sh_hubuhu(buf, bs, tok_shesh, "env") == 1 {
+        dhoro porer: songkhya = st3sh_env_porer(buf, line_shesh, tok_shesh);
+        jodi porer < 0 { ferot 0; }
+        dhoro porer_shesh: songkhya = st3sh_token_shesh(buf, line_shesh, porer);
+        ferot st3sh_token_dhoron(buf, porer, porer_shesh);
+    }
+    ferot st3sh_token_dhoron(buf, pos, tok_shesh);
+}
+
+// Lekha buf-e off theke boshao, notun shesh index ferot.
+onirapod kaj st3sh_boshao(buf: songkhya, off: songkhya, s: &lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    dhoro n: songkhya = s.doirgho();
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jotokkhon i < n {
+        x = st3sh_put(buf, off + i, st3sh_byte(ptr, i));
+        i = i + 1;
+    }
+    ferot off + n;
+}
+
+// Ekta lekha-r shebang dhoron chai-er shoman hole 1, nahole 0.
+onirapod kaj st3sh_asha(s: &lekha, chai: songkhya) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    jodi st3sh_dhoron(ptr, s.doirgho()) == chai { ferot 1; }
+    ferot 0;
+}
+
+// got == chai hole kharap oporibortito, nahole kharap + 1.
+onirapod kaj st3sh_jachai(kharap: songkhya, got: songkhya, chai: songkhya) -> songkhya {
+    jodi got == chai { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Check 1: sorasori interpreter path, shongskoron shoho.
+onirapod kaj st3sh_check_sorasori() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/bin/sh", 2), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/bin/bash", 2), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/zsh", 2), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/bin/dash", 2), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/fish", 2), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#! /bin/bash", 2), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/bin/bash -e", 2), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/python", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/local/bin/python3.11", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/pythonw", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/opt/pypy3/bin/pypy", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!python3", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/node", 3), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/nodejs", 3), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/ruby3.2", 4), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/perl5", 5), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/perl -w", 5), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/php8.2", 6), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/lua5.4", 7), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/Rscript", 8), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/julia", 9), 1);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: env periye interpreter -- option, assignment, "--".
+onirapod kaj st3sh_check_env() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env python", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env python3", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env python3.11 -u", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env node", 3), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env ruby", 4), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/bin/env sh", 2), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env /opt/bin/python3", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env -S python3 -u", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env -i python", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env FOO=bar python3", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env -i FOO=bar BAZ=qux node", 3), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env -- python", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env  python", 1), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env -S", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env FOO=bar", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env --", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env ojana", 0), 1);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: shebang noy / ojana -- shob 0.
+onirapod kaj st3sh_check_na() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st3sh_jachai(kharap, st3sh_asha("", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#! ", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/ojana", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha(" #!/bin/sh", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("# !/bin/sh", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("x#!/bin/sh", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/bin/shell", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/pythonista", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/nodes", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/php-cgi", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/python3.", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/python.3", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/PYTHON", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/bin/SH", 0), 1);
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/envx python", 0), 1);
+    // Simaboddho: "-u" er alada value FOO interpreter mone hoy.
+    kharap = st3sh_jachai(kharap, st3sh_asha("#!/usr/bin/env -u FOO python", 0), 1);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4: pranto -- boraddo buffer, kata mot, CRLF, tab,
+// dwitiyo line upekkha, purono byte upekkha.
+onirapod kaj st3sh_check_pranto() -> songkhya {
+    dhoro buf: songkhya = boraddo(128);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+
+    n = st3sh_boshao(buf, 0, "#!/usr/bin/env python");
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, n), 1);
+    // Kata mot: "#!/usr/bin/env pyth" porjonto dekhle ojana.
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, n - 2), 0);
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, 2), 0);
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, 0), 0);
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, 0 - 1), 0);
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(0, 10), 0);
+
+    // CRLF line-shesh: "#!/bin/bash" CR LF.
+    n = st3sh_boshao(buf, 0, "#!/bin/bash");
+    x = st3sh_put(buf, n, 13);
+    x = st3sh_put(buf, n + 1, 10);
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, n + 2), 2);
+
+    // Tab gap: "#!" TAB "/usr/bin/env" TAB "python3".
+    n = st3sh_boshao(buf, 0, "#!");
+    x = st3sh_put(buf, n, 9);
+    n = st3sh_boshao(buf, n + 1, "/usr/bin/env");
+    x = st3sh_put(buf, n, 9);
+    n = st3sh_boshao(buf, n + 1, "python3");
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, n), 1);
+
+    // Dwitiyo line dekha hoy noy: "#!" LF "python" -> 0,
+    // "#!/bin/sh" LF "python" -> 2 (prothom line-i jitbe).
+    n = st3sh_boshao(buf, 0, "#!");
+    x = st3sh_put(buf, n, 10);
+    n = st3sh_boshao(buf, n + 1, "python");
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, n), 0);
+    n = st3sh_boshao(buf, 0, "#!/bin/sh");
+    x = st3sh_put(buf, n, 10);
+    n = st3sh_boshao(buf, n + 1, "python");
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, n), 2);
+
+    // Chhoto lekha boshaile purono lomba byte mot-er baire thake.
+    n = st3sh_boshao(buf, 0, "#!/bin/sh");
+    kharap = st3sh_jachai(kharap, st3sh_dhoron(buf, n), 2);
+
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_shebang() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3sh_check_sorasori();
+    passed = passed + st3sh_check_env();
+    passed = passed + st3sh_check_na();
+    passed = passed + st3sh_check_pranto();
+    jodi passed == 4 {
+        ferot 1;
+    }
+    ferot 0;
+}

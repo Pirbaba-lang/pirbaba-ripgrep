@@ -1,0 +1,435 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_outbuf2.prr -- Step 3 selftest: per-thread output buffer
+// sizing, flush threshold, ar file index onujayi merge order-er
+// logic model (Banglish).
+//
+// Sizing niyom: shob kormi (thread) mile mot budget 262144 bait
+// (256 KiB). Ek kormir dharon = budget / kormi_mot, kintu
+// sorbonimno 4096 ar sorbochcho 65536 bait-er modhye atkano, tarpor
+// 1024 bait-er gunoniyok-e namano (round down). Tai kormi barle
+// protteker buffer chhoto hoy, mot sriti budget peroy na --
+// jotokkhon na kormi eto beshi hoy je sorbonimno dharon-i budget
+// periye jay (65 ba tar beshi kormi hole sheta ghote, jana sima).
+//
+// Flush niyom: bhora ongsho dharon-er 4 bhager 3 bhag-e pouchale
+// flush. Append-e dharon periye gele age flush kore notun data
+// boshe. Dharon-er soman ba boro lekha buffer-e boshe na, soja
+// (direct) beriye jay.
+//
+// Merge niyom: kormira je kromei shesh koruk, output beroy file
+// index-er krome -- poroborti asha index-er file-i kebol berote
+// pare, porer index opekkha kore, ager index (duplicate) baad.
+// Eki file-er bhitore tukro krom (sequence) onujayi sajano hoy.
+// Shob helper-er prefix: st3ob_ (st3_outbuf2 chara, entry point).
+
+// Shob kormi mile mot buffer budget, baite.
+onirapod kaj st3ob_budget() -> songkhya {
+    ferot 262144;
+}
+
+// Ek kormir sorbonimno dharon, baite.
+onirapod kaj st3ob_sorbonimno() -> songkhya {
+    ferot 4096;
+}
+
+// Ek kormir sorbochcho dharon, baite.
+onirapod kaj st3ob_sorbochcho() -> songkhya {
+    ferot 65536;
+}
+
+// Man-ke 1024-er gunoniyok-e namano; rinattok hole 0.
+onirapod kaj st3ob_namano(man: songkhya) -> songkhya {
+    jodi man < 1 { ferot 0; }
+    ferot man / 1024 * 1024;
+}
+
+// Ek kormir dharon: budget bhag kormi, simay atkano, namano.
+// Kormi_mot 1-er kom hole oboidho, -1.
+onirapod kaj st3ob_dharon(kormi_mot: songkhya) -> songkhya {
+    jodi kormi_mot < 1 { ferot 0 - 1; }
+    dhoro bodlano man: songkhya = st3ob_budget() / kormi_mot;
+    jodi st3ob_sorbochcho() < man { man = st3ob_sorbochcho(); }
+    jodi man < st3ob_sorbonimno() { man = st3ob_sorbonimno(); }
+    ferot st3ob_namano(man);
+}
+
+// Shob kormir buffer mile mot sriti, baite. Oboidho hole -1.
+onirapod kaj st3ob_mot_sriti(kormi_mot: songkhya) -> songkhya {
+    jodi kormi_mot < 1 { ferot 0 - 1; }
+    ferot kormi_mot * st3ob_dharon(kormi_mot);
+}
+
+// Flush threshold: dharon-er 4 bhager 3 bhag, kompokkhe 1.
+// Dharon oboidho hole -1.
+onirapod kaj st3ob_sima(dharon: songkhya) -> songkhya {
+    jodi dharon < 1 { ferot 0 - 1; }
+    dhoro man: songkhya = dharon * 3 / 4;
+    jodi man < 1 { ferot 1; }
+    ferot man;
+}
+
+// Bhora man simar modhye rakha: rinattok hole 0, dharon perole dharon.
+onirapod kaj st3ob_bhora_sima(bhora: songkhya, dharon: songkhya) -> songkhya {
+    jodi bhora < 0 { ferot 0; }
+    jodi dharon < bhora { ferot dharon; }
+    ferot bhora;
+}
+
+// Buffer-e ekhon koto bait khali jayga ache.
+onirapod kaj st3ob_khali(bhora: songkhya, dharon: songkhya) -> songkhya {
+    ferot dharon - st3ob_bhora_sima(bhora, dharon);
+}
+
+// Append-er por flush lagbe kina: bhora simay pouchale ba perole 1.
+onirapod kaj st3ob_flush_kina(bhora: songkhya, dharon: songkhya) -> songkhya {
+    jodi dharon < 1 { ferot 0; }
+    jodi st3ob_sima(dharon) <= st3ob_bhora_sima(bhora, dharon) { ferot 1; }
+    ferot 0;
+}
+
+// Append-er age flush lagbe kina: bhora khali na thakle ebong
+// bhora + asha dharon perole 1. Khali buffer-e age flush nai.
+onirapod kaj st3ob_flush_age_kina(bhora: songkhya, asha: songkhya, dharon: songkhya) -> songkhya {
+    jodi dharon < 1 { ferot 0; }
+    jodi asha < 1 { ferot 0; }
+    jodi st3ob_bhora_sima(bhora, dharon) < 1 { ferot 0; }
+    jodi st3ob_khali(bhora, dharon) < asha { ferot 1; }
+    ferot 0;
+}
+
+// Boro lekha kina: asha dharon-er soman ba beshi hole soja beroy.
+onirapod kaj st3ob_boro_kina(asha: songkhya, dharon: songkhya) -> songkhya {
+    jodi dharon < 1 { ferot 0; }
+    jodi dharon <= asha { ferot 1; }
+    ferot 0;
+}
+
+// Ekta append-er por bhora koto thakbe, flush niyom shoho.
+// Dharon oboidho hole -1; asha na thakle bhora bodlay na.
+onirapod kaj st3ob_bhora_pore(bhora: songkhya, asha: songkhya, dharon: songkhya) -> songkhya {
+    jodi dharon < 1 { ferot 0 - 1; }
+    dhoro ekhon: songkhya = st3ob_bhora_sima(bhora, dharon);
+    jodi asha < 1 { ferot ekhon; }
+    jodi st3ob_boro_kina(asha, dharon) == 1 { ferot 0; }
+    dhoro bodlano notun: songkhya = ekhon + asha;
+    jodi st3ob_flush_age_kina(ekhon, asha, dharon) == 1 { notun = asha; }
+    jodi st3ob_flush_kina(notun, dharon) == 1 { ferot 0; }
+    ferot notun;
+}
+
+// Mot bait tukro tukro kore append korle koybar flush hobe.
+// Boro tukro soja berono-o ek flush gona hoy. Oboidho hole -1.
+onirapod kaj st3ob_flush_gona(mot_bait: songkhya, tukro: songkhya, dharon: songkhya) -> songkhya {
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi dharon < 1 { ferot 0 - 1; }
+    dhoro bodlano bhora: songkhya = 0;
+    dhoro bodlano baki: songkhya = mot_bait;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon 0 < baki {
+        dhoro bodlano neya: songkhya = tukro;
+        jodi baki < neya { neya = baki; }
+        jodi st3ob_flush_age_kina(bhora, neya, dharon) == 1 {
+            gona = gona + 1;
+            bhora = 0;
+        }
+        jodi st3ob_boro_kina(neya, dharon) == 1 {
+            gona = gona + 1;
+            bhora = 0;
+        } nahole {
+            bhora = bhora + neya;
+            jodi st3ob_flush_kina(bhora, dharon) == 1 {
+                gona = gona + 1;
+                bhora = 0;
+            }
+        }
+        baki = baki - neya;
+    }
+    ferot gona;
+}
+
+// File index onujayi kormi bachai: gol gol ghure (round robin).
+// Oboidho index ba kormi_mot hole -1.
+onirapod kaj st3ob_kormi_index(noti_krom: songkhya, kormi_mot: songkhya) -> songkhya {
+    jodi noti_krom < 0 { ferot 0 - 1; }
+    jodi kormi_mot < 1 { ferot 0 - 1; }
+    ferot noti_krom % kormi_mot;
+}
+
+// Merge tulona: a age hole -1, pore hole 1, eki hole 0.
+// Age file index, tarpor eki file-er tukro krom.
+onirapod kaj st3ob_tulona(a_noti: songkhya, a_tukro: songkhya, b_noti: songkhya, b_tukro: songkhya) -> songkhya {
+    jodi a_noti < b_noti { ferot 0 - 1; }
+    jodi b_noti < a_noti { ferot 1; }
+    jodi a_tukro < b_tukro { ferot 0 - 1; }
+    jodi b_tukro < a_tukro { ferot 1; }
+    ferot 0;
+}
+
+// a merge krome b-er age kina (kathor bhabe).
+onirapod kaj st3ob_age_kina(a_noti: songkhya, a_tukro: songkhya, b_noti: songkhya, b_tukro: songkhya) -> songkhya {
+    jodi st3ob_tulona(a_noti, a_tukro, b_noti, b_tukro) < 0 { ferot 1; }
+    ferot 0;
+}
+
+// Ei file ekhon berote pare kina: kebol poroborti asha index-i pare.
+onirapod kaj st3ob_berote_pare_kina(noti_krom: songkhya, poroborti: songkhya) -> songkhya {
+    jodi noti_krom == poroborti { ferot 1; }
+    ferot 0;
+}
+
+// Ei file opekkha korbe kina: asha index-er porer hole ha.
+onirapod kaj st3ob_opekkha_kina(noti_krom: songkhya, poroborti: songkhya) -> songkhya {
+    jodi poroborti < noti_krom { ferot 1; }
+    ferot 0;
+}
+
+// Ei file purano/duplicate kina: asha index periye geche mane
+// sheta agei beriye geche, abar ele baad.
+onirapod kaj st3ob_purano_kina(noti_krom: songkhya, poroborti: songkhya) -> songkhya {
+    jodi noti_krom < poroborti { ferot 1; }
+    ferot 0;
+}
+
+// Ek file beronor por poroborti asha index. Shesh na hole bodlay
+// na. Poroborti rinattok hole oboidho, -1.
+onirapod kaj st3ob_poroborti_pore(poroborti: songkhya, shesh_kina: songkhya) -> songkhya {
+    jodi poroborti < 0 { ferot 0 - 1; }
+    jodi shesh_kina == 1 { ferot poroborti + 1; }
+    ferot poroborti;
+}
+
+// Merge simulation: mot_file-ta file index krome berole koyta
+// beroy. Prottek dhap-e kebol asha index-i beroy. Oboidho hole -1.
+onirapod kaj st3ob_merge_gona(mot_file: songkhya) -> songkhya {
+    jodi mot_file < 0 { ferot 0 - 1; }
+    dhoro bodlano poroborti: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon poroborti < mot_file {
+        jodi st3ob_berote_pare_kina(poroborti, poroborti) == 1 {
+            gona = gona + 1;
+        }
+        poroborti = st3ob_poroborti_pore(poroborti, 1);
+        dhap = dhap + 1;
+        jodi mot_file + 1 < dhap { poroborti = mot_file + 1; gona = 0 - 1; }
+    }
+    ferot gona;
+}
+
+// Check 1: sizing -- kormi barle dharon kome, sima ar namano shoho.
+onirapod kaj st3ob_check_dharon() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ob_budget() != 262144 { ok = 0; }
+    jodi st3ob_dharon(1) != 65536 { ok = 0; }
+    jodi st3ob_dharon(2) != 65536 { ok = 0; }
+    jodi st3ob_dharon(3) != 65536 { ok = 0; }
+    jodi st3ob_dharon(4) != 65536 { ok = 0; }
+    jodi st3ob_dharon(5) != 52224 { ok = 0; }
+    jodi st3ob_dharon(6) != 43008 { ok = 0; }
+    jodi st3ob_dharon(7) != 36864 { ok = 0; }
+    jodi st3ob_dharon(8) != 32768 { ok = 0; }
+    jodi st3ob_dharon(12) != 21504 { ok = 0; }
+    jodi st3ob_dharon(16) != 16384 { ok = 0; }
+    jodi st3ob_dharon(32) != 8192 { ok = 0; }
+    jodi st3ob_dharon(64) != 4096 { ok = 0; }
+    jodi st3ob_dharon(65) != 4096 { ok = 0; }
+    jodi st3ob_dharon(128) != 4096 { ok = 0; }
+    jodi st3ob_dharon(0) != 0 - 1 { ok = 0; }
+    jodi st3ob_dharon(0 - 2) != 0 - 1 { ok = 0; }
+    jodi st3ob_namano(5000) != 4096 { ok = 0; }
+    jodi st3ob_namano(1024) != 1024 { ok = 0; }
+    jodi st3ob_namano(1023) != 0 { ok = 0; }
+    jodi st3ob_namano(0 - 5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: mot sriti -- 64 kormi porjonto budget-er modhye,
+// tarpor sorbonimno dharon-er karone budget peroy (jana sima).
+onirapod kaj st3ob_check_sriti() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ob_mot_sriti(1) != 65536 { ok = 0; }
+    jodi st3ob_mot_sriti(4) != 262144 { ok = 0; }
+    jodi st3ob_mot_sriti(5) != 261120 { ok = 0; }
+    jodi st3ob_mot_sriti(8) != 262144 { ok = 0; }
+    jodi st3ob_mot_sriti(32) != 262144 { ok = 0; }
+    jodi st3ob_mot_sriti(64) != 262144 { ok = 0; }
+    jodi st3ob_mot_sriti(128) != 524288 { ok = 0; }
+    jodi st3ob_mot_sriti(0) != 0 - 1 { ok = 0; }
+    dhoro bodlano kormi: songkhya = 1;
+    dhoro bodlano ager: songkhya = st3ob_sorbochcho();
+    jotokkhon kormi <= 64 {
+        dhoro dharon: songkhya = st3ob_dharon(kormi);
+        jodi dharon < st3ob_sorbonimno() { ok = 0; }
+        jodi st3ob_sorbochcho() < dharon { ok = 0; }
+        jodi dharon % 1024 != 0 { ok = 0; }
+        jodi ager < dharon { ok = 0; }
+        jodi st3ob_budget() < st3ob_mot_sriti(kormi) { ok = 0; }
+        ager = dharon;
+        kormi = kormi + 1;
+    }
+    ferot ok;
+}
+
+// Check 3: flush sima -- dharon-er 3/4, pranto shoho.
+onirapod kaj st3ob_check_sima() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ob_sima(65536) != 49152 { ok = 0; }
+    jodi st3ob_sima(32768) != 24576 { ok = 0; }
+    jodi st3ob_sima(8192) != 6144 { ok = 0; }
+    jodi st3ob_sima(4096) != 3072 { ok = 0; }
+    jodi st3ob_sima(52224) != 39168 { ok = 0; }
+    jodi st3ob_sima(100) != 75 { ok = 0; }
+    jodi st3ob_sima(3) != 2 { ok = 0; }
+    jodi st3ob_sima(1) != 1 { ok = 0; }
+    jodi st3ob_sima(0) != 0 - 1 { ok = 0; }
+    jodi st3ob_flush_kina(6143, 8192) != 0 { ok = 0; }
+    jodi st3ob_flush_kina(6144, 8192) != 1 { ok = 0; }
+    jodi st3ob_flush_kina(8192, 8192) != 1 { ok = 0; }
+    jodi st3ob_flush_kina(0, 8192) != 0 { ok = 0; }
+    jodi st3ob_flush_kina(100, 0) != 0 { ok = 0; }
+    jodi st3ob_khali(0, 8192) != 8192 { ok = 0; }
+    jodi st3ob_khali(8192, 8192) != 0 { ok = 0; }
+    jodi st3ob_khali(99999, 8192) != 0 { ok = 0; }
+    jodi st3ob_khali(0 - 5, 8192) != 8192 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: append niyom -- age flush, simay flush, boro lekha soja.
+onirapod kaj st3ob_check_append() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ob_flush_age_kina(8000, 192, 8192) != 0 { ok = 0; }
+    jodi st3ob_flush_age_kina(8000, 193, 8192) != 1 { ok = 0; }
+    jodi st3ob_flush_age_kina(0, 99999, 8192) != 0 { ok = 0; }
+    jodi st3ob_flush_age_kina(100, 0, 8192) != 0 { ok = 0; }
+    jodi st3ob_boro_kina(8191, 8192) != 0 { ok = 0; }
+    jodi st3ob_boro_kina(8192, 8192) != 1 { ok = 0; }
+    jodi st3ob_bhora_pore(100, 200, 8192) != 300 { ok = 0; }
+    jodi st3ob_bhora_pore(6000, 143, 8192) != 6143 { ok = 0; }
+    jodi st3ob_bhora_pore(6000, 144, 8192) != 0 { ok = 0; }
+    jodi st3ob_bhora_pore(8000, 1000, 8192) != 1000 { ok = 0; }
+    jodi st3ob_bhora_pore(8000, 7000, 8192) != 0 { ok = 0; }
+    jodi st3ob_bhora_pore(100, 8192, 8192) != 0 { ok = 0; }
+    jodi st3ob_bhora_pore(100, 0, 8192) != 100 { ok = 0; }
+    jodi st3ob_bhora_pore(100, 0 - 10, 8192) != 100 { ok = 0; }
+    jodi st3ob_bhora_pore(100, 200, 0) != 0 - 1 { ok = 0; }
+    // Chhoto dharon-e (beshi kormi) eki niyom, sima 3072.
+    jodi st3ob_bhora_pore(3000, 71, 4096) != 3071 { ok = 0; }
+    jodi st3ob_bhora_pore(3000, 72, 4096) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: dharabahik append-e flush gona, alada dharon-e.
+onirapod kaj st3ob_check_flush_gona() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ob_flush_gona(6143, 1024, 8192) != 0 { ok = 0; }
+    jodi st3ob_flush_gona(6144, 1024, 8192) != 1 { ok = 0; }
+    jodi st3ob_flush_gona(12288, 1024, 8192) != 2 { ok = 0; }
+    jodi st3ob_flush_gona(3072, 1024, 4096) != 1 { ok = 0; }
+    jodi st3ob_flush_gona(6144, 1024, 4096) != 2 { ok = 0; }
+    jodi st3ob_flush_gona(49151, 8192, 65536) != 0 { ok = 0; }
+    jodi st3ob_flush_gona(49152, 8192, 65536) != 1 { ok = 0; }
+    jodi st3ob_flush_gona(8192, 8192, 8192) != 1 { ok = 0; }
+    jodi st3ob_flush_gona(0, 1024, 8192) != 0 { ok = 0; }
+    jodi st3ob_flush_gona(100, 0, 8192) != 0 - 1 { ok = 0; }
+    jodi st3ob_flush_gona(100, 1024, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: merge tulona -- file index age, tukro krom pore;
+// ulta tulonay chinno ultay, eki hole shunno.
+onirapod kaj st3ob_check_tulona() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ob_tulona(0, 0, 1, 0) != 0 - 1 { ok = 0; }
+    jodi st3ob_tulona(1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st3ob_tulona(2, 0, 2, 1) != 0 - 1 { ok = 0; }
+    jodi st3ob_tulona(2, 1, 2, 0) != 1 { ok = 0; }
+    jodi st3ob_tulona(2, 1, 2, 1) != 0 { ok = 0; }
+    jodi st3ob_tulona(0, 5, 1, 0) != 0 - 1 { ok = 0; }
+    jodi st3ob_age_kina(0, 0, 1, 0) != 1 { ok = 0; }
+    jodi st3ob_age_kina(1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3ob_age_kina(2, 1, 2, 1) != 0 { ok = 0; }
+    dhoro bodlano a_noti: songkhya = 0;
+    jotokkhon a_noti < 4 {
+        dhoro bodlano b_noti: songkhya = 0;
+        jotokkhon b_noti < 4 {
+            dhoro bodlano a_tukro: songkhya = 0;
+            jotokkhon a_tukro < 3 {
+                dhoro bodlano b_tukro: songkhya = 0;
+                jotokkhon b_tukro < 3 {
+                    dhoro samne: songkhya = st3ob_tulona(a_noti, a_tukro, b_noti, b_tukro);
+                    dhoro ulta: songkhya = st3ob_tulona(b_noti, b_tukro, a_noti, a_tukro);
+                    jodi samne != 0 - ulta { ok = 0; }
+                    jodi samne == 0 {
+                        jodi a_noti != b_noti { ok = 0; }
+                        jodi a_tukro != b_tukro { ok = 0; }
+                    }
+                    b_tukro = b_tukro + 1;
+                }
+                a_tukro = a_tukro + 1;
+            }
+            b_noti = b_noti + 1;
+        }
+        a_noti = a_noti + 1;
+    }
+    ferot ok;
+}
+
+// Check 7: merge dwar (gate) -- shesh howar krom 2, 0, 3, 1 holeo
+// beronor krom 0, 1, 2, 3; duplicate baad; kormi bachai gol ghore.
+onirapod kaj st3ob_check_merge() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano poroborti: songkhya = 0;
+    // File 2 age shesh, kintu 0 ashar age berote pare na.
+    jodi st3ob_berote_pare_kina(2, poroborti) != 0 { ok = 0; }
+    jodi st3ob_opekkha_kina(2, poroborti) != 1 { ok = 0; }
+    // File 0 ele beroy, poroborti 1 hoy.
+    jodi st3ob_berote_pare_kina(0, poroborti) != 1 { ok = 0; }
+    poroborti = st3ob_poroborti_pore(poroborti, 1);
+    jodi poroborti != 1 { ok = 0; }
+    // File 3 shesh holeo 1-er jonno opekkha; file 0 abar ele purano.
+    jodi st3ob_opekkha_kina(3, poroborti) != 1 { ok = 0; }
+    jodi st3ob_purano_kina(0, poroborti) != 1 { ok = 0; }
+    jodi st3ob_berote_pare_kina(0, poroborti) != 0 { ok = 0; }
+    // File 1, tarpor opekkha kora 2, tarpor 3.
+    jodi st3ob_berote_pare_kina(1, poroborti) != 1 { ok = 0; }
+    poroborti = st3ob_poroborti_pore(poroborti, 1);
+    jodi st3ob_berote_pare_kina(2, poroborti) != 1 { ok = 0; }
+    poroborti = st3ob_poroborti_pore(poroborti, 1);
+    jodi st3ob_berote_pare_kina(3, poroborti) != 1 { ok = 0; }
+    poroborti = st3ob_poroborti_pore(poroborti, 1);
+    jodi poroborti != 4 { ok = 0; }
+    // Shesh na hole poroborti bodlay na; oboidho hole -1.
+    jodi st3ob_poroborti_pore(2, 0) != 2 { ok = 0; }
+    jodi st3ob_poroborti_pore(0 - 1, 1) != 0 - 1 { ok = 0; }
+    jodi st3ob_merge_gona(0) != 0 { ok = 0; }
+    jodi st3ob_merge_gona(1) != 1 { ok = 0; }
+    jodi st3ob_merge_gona(10) != 10 { ok = 0; }
+    jodi st3ob_merge_gona(0 - 1) != 0 - 1 { ok = 0; }
+    // Kormi bachai: 4 kormi-te file 0..8 gol gol ghore.
+    jodi st3ob_kormi_index(0, 4) != 0 { ok = 0; }
+    jodi st3ob_kormi_index(5, 4) != 1 { ok = 0; }
+    jodi st3ob_kormi_index(7, 4) != 3 { ok = 0; }
+    jodi st3ob_kormi_index(8, 4) != 0 { ok = 0; }
+    jodi st3ob_kormi_index(0 - 1, 4) != 0 - 1 { ok = 0; }
+    jodi st3ob_kormi_index(5, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_outbuf2() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st3ob_check_dharon();
+    pass_gona = pass_gona + st3ob_check_sriti();
+    pass_gona = pass_gona + st3ob_check_sima();
+    pass_gona = pass_gona + st3ob_check_append();
+    pass_gona = pass_gona + st3ob_check_flush_gona();
+    pass_gona = pass_gona + st3ob_check_tulona();
+    pass_gona = pass_gona + st3ob_check_merge();
+    jodi pass_gona == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

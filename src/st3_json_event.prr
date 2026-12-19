@@ -1,0 +1,542 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_json_event.prr -- Step 3 selftest: rg --json event stream
+// model (Banglish). Prottek line ekta JSON object: baire envelope
+// {type, data}, bhitore type onujayi field. Event code:
+//   1 begin, 2 match, 3 context, 4 end, 5 summary; 0 ba onno
+//   kichu oboidho.
+// Kromer mool kotha: begin lazy -- file-e prothom match ba
+// context (before-context) ashar thik age chapa hoy, tai
+// match-hin file-e begin/end kichui ashe na, shudhu sheshe ekta
+// summary. Begin-er por tai match ba context ashtei hobe, shorashori
+// end hobe na. File-er bhitore match/context jekono krome, tarpor
+// end; porer file abar begin diye. Summary shobar sheshe, ekbar-i,
+// tarpor ar kono event noy.
+// Field code (required-field mask-er jonno):
+//   1 path, 2 lines, 3 line_number, 4 absolute_offset,
+//   5 submatches, 6 binary_offset, 7 stats, 8 elapsed_total,
+//   9 type, 10 data. Mask holo field onujayi ojon-er jogfol:
+//   code c-er ojon 2-er (c-1) ghat, jog diye banano.
+// Shob helper-er prefix: st3jv_ (st3_json_event chara, entry point).
+
+// Event code boidho kina: 1 theke 5.
+onirapod kaj st3jv_ghotona_boidho_kina(ghotona: songkhya) -> songkhya {
+    jodi ghotona < 1 { ferot 0; }
+    jodi 5 < ghotona { ferot 0; }
+    ferot 1;
+}
+
+// File-ghotona kina: begin/match/context/end file-proti ashe,
+// summary puro search-e ekbar.
+onirapod kaj st3jv_file_ghotona_kina(ghotona: songkhya) -> songkhya {
+    jodi ghotona < 1 { ferot 0; }
+    jodi 4 < ghotona { ferot 0; }
+    ferot 1;
+}
+
+// Line-ghotona kina: match ar context, duitar-i field ek rokom.
+onirapod kaj st3jv_rekha_ghotona_kina(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 2 { ferot 1; }
+    jodi ghotona == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Field code-er ojon: code 1 hole 1, 2 hole 2, 3 hole 4, evabe
+// dwigun. Oboidho code (1..10 er baire) hole 0.
+onirapod kaj st3jv_ojon(code: songkhya) -> songkhya {
+    jodi code < 1 { ferot 0; }
+    jodi 10 < code { ferot 0; }
+    dhoro bodlano ojon: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 1;
+    jotokkhon dhap < code {
+        ojon = ojon + ojon;
+        dhap = dhap + 1;
+    }
+    ferot ojon;
+}
+
+// Event onujayi abosshok field-gulor mask. Envelope-er type (256)
+// ar data (512) shobar-i ache. Tar upor:
+//   begin   path                                    = 769
+//   match   path lines line_number absolute_offset
+//           submatches                              = 799
+//   context match-er motoi                          = 799
+//   end     path binary_offset stats                = 865
+//   summary stats elapsed_total                     = 960
+// Oboidho event hole 0.
+onirapod kaj st3jv_proyojonio_mask(ghotona: songkhya) -> songkhya {
+    dhoro bodlano mask: songkhya = 256 + 512;
+    jodi ghotona == 1 { ferot mask + 1; }
+    jodi ghotona == 2 { ferot mask + 1 + 2 + 4 + 8 + 16; }
+    jodi ghotona == 3 { ferot mask + 1 + 2 + 4 + 8 + 16; }
+    jodi ghotona == 4 { ferot mask + 1 + 32 + 64; }
+    jodi ghotona == 5 { ferot mask + 64 + 128; }
+    ferot 0;
+}
+
+// Mask-e nirdishto field ache kina. Boro ojon theke chhoto dike
+// biyog kore khonja hoy, bitwise charai.
+onirapod kaj st3jv_field_ache_kina(mask: songkhya, code: songkhya) -> songkhya {
+    jodi st3jv_ojon(code) == 0 { ferot 0; }
+    jodi mask < 0 { ferot 0; }
+    dhoro bodlano baki: songkhya = mask;
+    dhoro bodlano pawa: songkhya = 0;
+    dhoro bodlano idx: songkhya = 10;
+    jotokkhon 1 <= idx {
+        jodi st3jv_ojon(idx) <= baki {
+            baki = baki - st3jv_ojon(idx);
+            jodi idx == code { pawa = 1; }
+        }
+        idx = idx - 1;
+    }
+    ferot pawa;
+}
+
+// Mask thik abosshok field-gulo-i kina: ekta kom holeo noy,
+// ekta beshi (ajana field) holeo noy.
+onirapod kaj st3jv_mask_boidho_kina(ghotona: songkhya, mask: songkhya) -> songkhya {
+    jodi st3jv_ghotona_boidho_kina(ghotona) == 0 { ferot 0; }
+    jodi mask == st3jv_proyojonio_mask(ghotona) { ferot 1; }
+    ferot 0;
+}
+
+// Field-er man null hote pare kina. Field thaka abosshok, kintu
+// path (stdin hole), line_number (bondho thakle) ar binary_offset
+// (binary na pele) null hote pare. Baki field null noy.
+onirapod kaj st3jv_null_hote_pare_kina(code: songkhya) -> songkhya {
+    jodi code == 1 { ferot 1; }
+    jodi code == 3 { ferot 1; }
+    jodi code == 6 { ferot 1; }
+    ferot 0;
+}
+
+// Arbitrary-data object (path/lines/submatch text) boidho kina:
+// thik ekta-i thakbe, hoy text (UTF-8 hole) noy bytes (base64).
+onirapod kaj st3jv_tothyo_boidho_kina(text_ache: songkhya, bytes_ache: songkhya) -> songkhya {
+    jodi text_ache + bytes_ache == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Submatch object-er mask boidho kina. Nije code: match-text 1,
+// start 2, end 4 abosshok; replacement 8 oichchhik. Tai mask
+// hoy 7, noy 15.
+onirapod kaj st3jv_submatch_mask_boidho_kina(mask: songkhya) -> songkhya {
+    jodi mask == 7 { ferot 1; }
+    jodi mask == 15 { ferot 1; }
+    ferot 0;
+}
+
+// Stats object-er mask: elapsed, searches, searches_with_match,
+// bytes_searched, bytes_printed, matched_lines, matches --
+// shaat-ta field-i abosshok, mask 127.
+onirapod kaj st3jv_hisab_mask_boidho_kina(mask: songkhya) -> songkhya {
+    jodi mask == 127 { ferot 1; }
+    ferot 0;
+}
+
+// Duration object-er mask: secs, nanos, human -- mask 7.
+// Stats-er elapsed ar summary-r elapsed_total, duitai emon.
+onirapod kaj st3jv_shomoy_mask_boidho_kina(mask: songkhya) -> songkhya {
+    jodi mask == 7 { ferot 1; }
+    ferot 0;
+}
+
+// Krom-obostha code:
+//   0 shuru (ekhono kichu ashe ni)
+//   1 file khula, ekhono match/context ashe ni (begin-er por)
+//   2 file khula, match/context esheche
+//   3 file bondho (end-er por, porer file ba summary baki)
+//   4 shesh (summary eshe geche)
+// Ek dhap egole notun obostha, oboidho krom hole -1.
+onirapod kaj st3jv_poroborti_obostha(obostha: songkhya, ghotona: songkhya) -> songkhya {
+    jodi st3jv_ghotona_boidho_kina(ghotona) == 0 { ferot 0 - 1; }
+    jodi obostha == 0 {
+        jodi ghotona == 1 { ferot 1; }
+        jodi ghotona == 5 { ferot 4; }
+        ferot 0 - 1;
+    }
+    jodi obostha == 1 {
+        jodi st3jv_rekha_ghotona_kina(ghotona) == 1 { ferot 2; }
+        ferot 0 - 1;
+    }
+    jodi obostha == 2 {
+        jodi st3jv_rekha_ghotona_kina(ghotona) == 1 { ferot 2; }
+        jodi ghotona == 4 { ferot 3; }
+        ferot 0 - 1;
+    }
+    jodi obostha == 3 {
+        jodi ghotona == 1 { ferot 1; }
+        jodi ghotona == 5 { ferot 4; }
+        ferot 0 - 1;
+    }
+    ferot 0 - 1;
+}
+
+// Ei obosthay ei event ashte pare kina.
+onirapod kaj st3jv_krom_boidho_kina(obostha: songkhya, ghotona: songkhya) -> songkhya {
+    jodi st3jv_poroborti_obostha(obostha, ghotona) == 0 - 1 { ferot 0; }
+    ferot 1;
+}
+
+// Stream shompurno kina: shudhu summary diye shesh holei.
+// Majhkhane theme jawa (file khula, ba summary baki) shompurno noy.
+onirapod kaj st3jv_shesh_boidho_kina(obostha: songkhya) -> songkhya {
+    jodi obostha == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Submatches-gona boidho kina. Shadharon mode-e match-e ontoto
+// ekta submatch, context-e shunno. Invert mode-e ulta: match-e
+// shunno hote pare, context-e submatch thakte pare -- tai ulta
+// hole jekono rinattok-noy gona cholbe.
+onirapod kaj st3jv_submatch_gona_boidho_kina(ghotona: songkhya, ulta: songkhya, gona: songkhya) -> songkhya {
+    jodi st3jv_rekha_ghotona_kina(ghotona) == 0 { ferot 0; }
+    jodi gona < 0 { ferot 0; }
+    jodi ulta == 1 { ferot 1; }
+    jodi ghotona == 2 {
+        jodi 1 <= gona { ferot 1; }
+        ferot 0;
+    }
+    jodi gona == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Rekha-ghotonar shonkha field boidho kina: line_number hoy
+// null (ekhane -1) noy 1 theke shuru; absolute_offset 0 theke.
+onirapod kaj st3jv_rekha_shonkha_boidho_kina(rekha_no: songkhya, byte_obosthan: songkhya) -> songkhya {
+    jodi rekha_no == 0 { ferot 0; }
+    jodi rekha_no < 0 - 1 { ferot 0; }
+    jodi byte_obosthan < 0 { ferot 0; }
+    ferot 1;
+}
+
+// End-er binary_offset boidho kina: null (-1) ba 0 theke shuru.
+onirapod kaj st3jv_binary_offset_boidho_kina(offset: songkhya) -> songkhya {
+    jodi offset == 0 - 1 { ferot 1; }
+    jodi 0 <= offset { ferot 1; }
+    ferot 0;
+}
+
+// Submatch span boidho kina: lines-er bhitore ordho-khola
+// [shuru, shesh), khali span-o cholbe.
+onirapod kaj st3jv_submatch_span_boidho_kina(shuru: songkhya, shesh: songkhya, rekha_lomba: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh < shuru { ferot 0; }
+    jodi rekha_lomba < shesh { ferot 0; }
+    ferot 1;
+}
+
+// Porpor submatch-er krom boidho kina: start onujayi sajano,
+// overlap noy -- ager shesh porer shuru-r age ba shoman.
+onirapod kaj st3jv_submatch_krom_boidho_kina(ager_shesh: songkhya, shuru: songkhya) -> songkhya {
+    jodi shuru < ager_shesh { ferot 0; }
+    ferot 1;
+}
+
+// Stats-er shonkha-gulo poroshpor boidho kina: shob rinattok-noy,
+// searches_with_match searches-er beshi noy, ar matches thakle
+// matched_lines-o thakbe. matched_lines thakleo matches shunno
+// hote pare (invert mode), tai ulta dikta badha noy.
+onirapod kaj st3jv_hisab_boidho_kina(searches: songkhya, with_match: songkhya, matched_lines: songkhya, matches: songkhya) -> songkhya {
+    jodi searches < 0 { ferot 0; }
+    jodi with_match < 0 { ferot 0; }
+    jodi matched_lines < 0 { ferot 0; }
+    jodi matches < 0 { ferot 0; }
+    jodi searches < with_match { ferot 0; }
+    jodi 1 <= matches {
+        jodi matched_lines < 1 { ferot 0; }
+        jodi with_match < 1 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// End-er stats boidho kina: ekta file-er hisab, tai searches
+// thik 1, ar searches_with_match 0 ba 1.
+onirapod kaj st3jv_end_hisab_boidho_kina(searches: songkhya, with_match: songkhya, matched_lines: songkhya, matches: songkhya) -> songkhya {
+    jodi searches != 1 { ferot 0; }
+    ferot st3jv_hisab_boidho_kina(searches, with_match, matched_lines, matches);
+}
+
+// Check 1: event code ar shreni -- file-ghotona, rekha-ghotona.
+onirapod kaj st3jv_check_code() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3jv_ghotona_boidho_kina(1) != 1 { ok = 0; }
+    jodi st3jv_ghotona_boidho_kina(5) != 1 { ok = 0; }
+    jodi st3jv_ghotona_boidho_kina(0) != 0 { ok = 0; }
+    jodi st3jv_ghotona_boidho_kina(6) != 0 { ok = 0; }
+    jodi st3jv_ghotona_boidho_kina(0 - 1) != 0 { ok = 0; }
+    jodi st3jv_file_ghotona_kina(1) != 1 { ok = 0; }
+    jodi st3jv_file_ghotona_kina(4) != 1 { ok = 0; }
+    jodi st3jv_file_ghotona_kina(5) != 0 { ok = 0; }
+    jodi st3jv_file_ghotona_kina(0) != 0 { ok = 0; }
+    jodi st3jv_rekha_ghotona_kina(2) != 1 { ok = 0; }
+    jodi st3jv_rekha_ghotona_kina(3) != 1 { ok = 0; }
+    jodi st3jv_rekha_ghotona_kina(1) != 0 { ok = 0; }
+    jodi st3jv_rekha_ghotona_kina(4) != 0 { ok = 0; }
+    jodi st3jv_rekha_ghotona_kina(5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: required-field mask -- thik man, field khonja,
+// kom/beshi mask baad, null hote para field.
+onirapod kaj st3jv_check_mask() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3jv_ojon(1) != 1 { ok = 0; }
+    jodi st3jv_ojon(2) != 2 { ok = 0; }
+    jodi st3jv_ojon(10) != 512 { ok = 0; }
+    jodi st3jv_ojon(0) != 0 { ok = 0; }
+    jodi st3jv_ojon(11) != 0 { ok = 0; }
+    jodi st3jv_proyojonio_mask(1) != 769 { ok = 0; }
+    jodi st3jv_proyojonio_mask(2) != 799 { ok = 0; }
+    jodi st3jv_proyojonio_mask(3) != 799 { ok = 0; }
+    jodi st3jv_proyojonio_mask(4) != 865 { ok = 0; }
+    jodi st3jv_proyojonio_mask(5) != 960 { ok = 0; }
+    jodi st3jv_proyojonio_mask(0) != 0 { ok = 0; }
+    // Begin-e shudhu path, lines/stats nai; envelope ache.
+    jodi st3jv_field_ache_kina(769, 1) != 1 { ok = 0; }
+    jodi st3jv_field_ache_kina(769, 2) != 0 { ok = 0; }
+    jodi st3jv_field_ache_kina(769, 7) != 0 { ok = 0; }
+    jodi st3jv_field_ache_kina(769, 9) != 1 { ok = 0; }
+    jodi st3jv_field_ache_kina(769, 10) != 1 { ok = 0; }
+    // Match-e lines/submatches ache, binary_offset/elapsed_total nai.
+    jodi st3jv_field_ache_kina(799, 2) != 1 { ok = 0; }
+    jodi st3jv_field_ache_kina(799, 5) != 1 { ok = 0; }
+    jodi st3jv_field_ache_kina(799, 6) != 0 { ok = 0; }
+    jodi st3jv_field_ache_kina(799, 8) != 0 { ok = 0; }
+    // End-e binary_offset/stats ache, lines nai.
+    jodi st3jv_field_ache_kina(865, 6) != 1 { ok = 0; }
+    jodi st3jv_field_ache_kina(865, 7) != 1 { ok = 0; }
+    jodi st3jv_field_ache_kina(865, 2) != 0 { ok = 0; }
+    // Summary-te path nai, stats/elapsed_total ache.
+    jodi st3jv_field_ache_kina(960, 1) != 0 { ok = 0; }
+    jodi st3jv_field_ache_kina(960, 7) != 1 { ok = 0; }
+    jodi st3jv_field_ache_kina(960, 8) != 1 { ok = 0; }
+    jodi st3jv_field_ache_kina(960, 0) != 0 { ok = 0; }
+    jodi st3jv_field_ache_kina(0 - 1, 1) != 0 { ok = 0; }
+    // Thik mask pass, kom ba beshi fail.
+    jodi st3jv_mask_boidho_kina(2, 799) != 1 { ok = 0; }
+    jodi st3jv_mask_boidho_kina(2, 799 - 16) != 0 { ok = 0; }
+    jodi st3jv_mask_boidho_kina(2, 799 + 32) != 0 { ok = 0; }
+    jodi st3jv_mask_boidho_kina(5, 960) != 1 { ok = 0; }
+    jodi st3jv_mask_boidho_kina(5, 769) != 0 { ok = 0; }
+    jodi st3jv_mask_boidho_kina(0, 0) != 0 { ok = 0; }
+    // Null hote pare: path, line_number, binary_offset.
+    jodi st3jv_null_hote_pare_kina(1) != 1 { ok = 0; }
+    jodi st3jv_null_hote_pare_kina(3) != 1 { ok = 0; }
+    jodi st3jv_null_hote_pare_kina(6) != 1 { ok = 0; }
+    jodi st3jv_null_hote_pare_kina(2) != 0 { ok = 0; }
+    jodi st3jv_null_hote_pare_kina(5) != 0 { ok = 0; }
+    jodi st3jv_null_hote_pare_kina(7) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: bhitore object -- arbitrary-data, submatch mask
+// (replacement oichchhik), stats mask, duration mask.
+onirapod kaj st3jv_check_bhitore() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3jv_tothyo_boidho_kina(1, 0) != 1 { ok = 0; }
+    jodi st3jv_tothyo_boidho_kina(0, 1) != 1 { ok = 0; }
+    jodi st3jv_tothyo_boidho_kina(1, 1) != 0 { ok = 0; }
+    jodi st3jv_tothyo_boidho_kina(0, 0) != 0 { ok = 0; }
+    jodi st3jv_submatch_mask_boidho_kina(7) != 1 { ok = 0; }
+    jodi st3jv_submatch_mask_boidho_kina(15) != 1 { ok = 0; }
+    jodi st3jv_submatch_mask_boidho_kina(3) != 0 { ok = 0; }
+    jodi st3jv_submatch_mask_boidho_kina(8) != 0 { ok = 0; }
+    jodi st3jv_submatch_mask_boidho_kina(0) != 0 { ok = 0; }
+    jodi st3jv_hisab_mask_boidho_kina(127) != 1 { ok = 0; }
+    jodi st3jv_hisab_mask_boidho_kina(63) != 0 { ok = 0; }
+    jodi st3jv_hisab_mask_boidho_kina(255) != 0 { ok = 0; }
+    jodi st3jv_shomoy_mask_boidho_kina(7) != 1 { ok = 0; }
+    jodi st3jv_shomoy_mask_boidho_kina(3) != 0 { ok = 0; }
+    jodi st3jv_shomoy_mask_boidho_kina(15) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: kromer dhap -- boidho dhap ar oboidho dhap.
+onirapod kaj st3jv_check_krom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3jv_poroborti_obostha(0, 1) != 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(0, 5) != 4 { ok = 0; }
+    jodi st3jv_poroborti_obostha(0, 2) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(0, 3) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(0, 4) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(1, 2) != 2 { ok = 0; }
+    jodi st3jv_poroborti_obostha(1, 3) != 2 { ok = 0; }
+    // Begin lazy bole begin-er por shorashori end hobe na.
+    jodi st3jv_poroborti_obostha(1, 4) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(1, 1) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(1, 5) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(2, 2) != 2 { ok = 0; }
+    jodi st3jv_poroborti_obostha(2, 3) != 2 { ok = 0; }
+    jodi st3jv_poroborti_obostha(2, 4) != 3 { ok = 0; }
+    jodi st3jv_poroborti_obostha(2, 1) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(2, 5) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(3, 1) != 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(3, 5) != 4 { ok = 0; }
+    jodi st3jv_poroborti_obostha(3, 2) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(3, 4) != 0 - 1 { ok = 0; }
+    // Summary-r por kichui noy, dwitiyo summary-o noy.
+    jodi st3jv_poroborti_obostha(4, 1) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(4, 5) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(0, 0) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(0, 6) != 0 - 1 { ok = 0; }
+    jodi st3jv_poroborti_obostha(9, 1) != 0 - 1 { ok = 0; }
+    jodi st3jv_krom_boidho_kina(2, 4) != 1 { ok = 0; }
+    jodi st3jv_krom_boidho_kina(2, 5) != 0 { ok = 0; }
+    jodi st3jv_shesh_boidho_kina(4) != 1 { ok = 0; }
+    jodi st3jv_shesh_boidho_kina(0) != 0 { ok = 0; }
+    jodi st3jv_shesh_boidho_kina(2) != 0 { ok = 0; }
+    jodi st3jv_shesh_boidho_kina(3) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: puro stream -- match-hin (shudhu summary), ek file
+// (context-match-context), dui file porpor.
+onirapod kaj st3jv_check_stream() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano obostha: songkhya = 0;
+    // Match nai: begin/end nai, shudhu summary.
+    obostha = st3jv_poroborti_obostha(obostha, 5);
+    jodi obostha != 4 { ok = 0; }
+    jodi st3jv_shesh_boidho_kina(obostha) != 1 { ok = 0; }
+    // Ek file: begin, context, match, context, match, end, summary.
+    obostha = 0;
+    obostha = st3jv_poroborti_obostha(obostha, 1);
+    jodi obostha != 1 { ok = 0; }
+    obostha = st3jv_poroborti_obostha(obostha, 3);
+    jodi obostha != 2 { ok = 0; }
+    obostha = st3jv_poroborti_obostha(obostha, 2);
+    obostha = st3jv_poroborti_obostha(obostha, 3);
+    obostha = st3jv_poroborti_obostha(obostha, 2);
+    jodi obostha != 2 { ok = 0; }
+    jodi st3jv_shesh_boidho_kina(obostha) != 0 { ok = 0; }
+    obostha = st3jv_poroborti_obostha(obostha, 4);
+    jodi obostha != 3 { ok = 0; }
+    obostha = st3jv_poroborti_obostha(obostha, 5);
+    jodi st3jv_shesh_boidho_kina(obostha) != 1 { ok = 0; }
+    // Dui file: begin match end begin match match end summary.
+    obostha = 0;
+    obostha = st3jv_poroborti_obostha(obostha, 1);
+    obostha = st3jv_poroborti_obostha(obostha, 2);
+    obostha = st3jv_poroborti_obostha(obostha, 4);
+    jodi obostha != 3 { ok = 0; }
+    obostha = st3jv_poroborti_obostha(obostha, 1);
+    jodi obostha != 1 { ok = 0; }
+    obostha = st3jv_poroborti_obostha(obostha, 2);
+    obostha = st3jv_poroborti_obostha(obostha, 2);
+    obostha = st3jv_poroborti_obostha(obostha, 4);
+    obostha = st3jv_poroborti_obostha(obostha, 5);
+    jodi obostha != 4 { ok = 0; }
+    // Bhanga stream: file khula rekhe summary ashte pare na.
+    obostha = 0;
+    obostha = st3jv_poroborti_obostha(obostha, 1);
+    obostha = st3jv_poroborti_obostha(obostha, 2);
+    jodi st3jv_krom_boidho_kina(obostha, 5) != 0 { ok = 0; }
+    jodi st3jv_shesh_boidho_kina(obostha) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: shonkha field -- submatch gona (shadharon/invert),
+// line_number/offset, binary_offset, submatch span ar krom.
+onirapod kaj st3jv_check_shonkha() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3jv_submatch_gona_boidho_kina(2, 0, 1) != 1 { ok = 0; }
+    jodi st3jv_submatch_gona_boidho_kina(2, 0, 3) != 1 { ok = 0; }
+    jodi st3jv_submatch_gona_boidho_kina(2, 0, 0) != 0 { ok = 0; }
+    jodi st3jv_submatch_gona_boidho_kina(3, 0, 0) != 1 { ok = 0; }
+    jodi st3jv_submatch_gona_boidho_kina(3, 0, 1) != 0 { ok = 0; }
+    jodi st3jv_submatch_gona_boidho_kina(2, 1, 0) != 1 { ok = 0; }
+    jodi st3jv_submatch_gona_boidho_kina(3, 1, 2) != 1 { ok = 0; }
+    jodi st3jv_submatch_gona_boidho_kina(1, 0, 1) != 0 { ok = 0; }
+    jodi st3jv_submatch_gona_boidho_kina(2, 0, 0 - 1) != 0 { ok = 0; }
+    jodi st3jv_rekha_shonkha_boidho_kina(1, 0) != 1 { ok = 0; }
+    jodi st3jv_rekha_shonkha_boidho_kina(0 - 1, 193) != 1 { ok = 0; }
+    jodi st3jv_rekha_shonkha_boidho_kina(0, 0) != 0 { ok = 0; }
+    jodi st3jv_rekha_shonkha_boidho_kina(0 - 2, 0) != 0 { ok = 0; }
+    jodi st3jv_rekha_shonkha_boidho_kina(5, 0 - 1) != 0 { ok = 0; }
+    jodi st3jv_binary_offset_boidho_kina(0 - 1) != 1 { ok = 0; }
+    jodi st3jv_binary_offset_boidho_kina(0) != 1 { ok = 0; }
+    jodi st3jv_binary_offset_boidho_kina(212) != 1 { ok = 0; }
+    jodi st3jv_binary_offset_boidho_kina(0 - 2) != 0 { ok = 0; }
+    jodi st3jv_submatch_span_boidho_kina(15, 21, 60) != 1 { ok = 0; }
+    jodi st3jv_submatch_span_boidho_kina(3, 3, 60) != 1 { ok = 0; }
+    jodi st3jv_submatch_span_boidho_kina(0, 60, 60) != 1 { ok = 0; }
+    jodi st3jv_submatch_span_boidho_kina(21, 15, 60) != 0 { ok = 0; }
+    jodi st3jv_submatch_span_boidho_kina(0 - 1, 5, 60) != 0 { ok = 0; }
+    jodi st3jv_submatch_span_boidho_kina(0, 61, 60) != 0 { ok = 0; }
+    jodi st3jv_submatch_krom_boidho_kina(21, 25) != 1 { ok = 0; }
+    jodi st3jv_submatch_krom_boidho_kina(21, 21) != 1 { ok = 0; }
+    jodi st3jv_submatch_krom_boidho_kina(21, 20) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: stats shonkha -- summary-r jogfol, end-er ek file,
+// invert-e matched_lines thakleo matches shunno.
+onirapod kaj st3jv_check_hisab() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3jv_hisab_boidho_kina(0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st3jv_hisab_boidho_kina(10, 2, 5, 7) != 1 { ok = 0; }
+    jodi st3jv_hisab_boidho_kina(10, 0, 0, 0) != 1 { ok = 0; }
+    jodi st3jv_hisab_boidho_kina(2, 3, 5, 7) != 0 { ok = 0; }
+    jodi st3jv_hisab_boidho_kina(10, 2, 0, 7) != 0 { ok = 0; }
+    jodi st3jv_hisab_boidho_kina(10, 0, 5, 7) != 0 { ok = 0; }
+    jodi st3jv_hisab_boidho_kina(10, 2, 5, 0 - 1) != 0 { ok = 0; }
+    jodi st3jv_hisab_boidho_kina(0 - 1, 0, 0, 0) != 0 { ok = 0; }
+    // Invert: matched_lines ache, matches shunno, tobu boidho.
+    jodi st3jv_hisab_boidho_kina(1, 1, 4, 0) != 1 { ok = 0; }
+    jodi st3jv_end_hisab_boidho_kina(1, 1, 2, 2) != 1 { ok = 0; }
+    jodi st3jv_end_hisab_boidho_kina(1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st3jv_end_hisab_boidho_kina(2, 1, 2, 2) != 0 { ok = 0; }
+    jodi st3jv_end_hisab_boidho_kina(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3jv_end_hisab_boidho_kina(1, 2, 2, 2) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: shob obostha-event jora ghure dekha -- boidho dhap
+// mot 9 ta (2+2+3+2+0), ar prottek event-er field-gona
+// begin 3, match 7, context 7, end 5, summary 4.
+onirapod kaj st3jv_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano boidho_dhap: songkhya = 0;
+    dhoro bodlano obostha: songkhya = 0;
+    jotokkhon obostha <= 4 {
+        dhoro bodlano ghotona: songkhya = 1;
+        jotokkhon ghotona <= 5 {
+            boidho_dhap = boidho_dhap + st3jv_krom_boidho_kina(obostha, ghotona);
+            ghotona = ghotona + 1;
+        }
+        obostha = obostha + 1;
+    }
+    jodi boidho_dhap != 9 { ok = 0; }
+    dhoro bodlano mot_field: songkhya = 0;
+    dhoro bodlano ghotona2: songkhya = 1;
+    jotokkhon ghotona2 <= 5 {
+        dhoro bodlano code: songkhya = 1;
+        jotokkhon code <= 10 {
+            mot_field = mot_field + st3jv_field_ache_kina(st3jv_proyojonio_mask(ghotona2), code);
+            code = code + 1;
+        }
+        ghotona2 = ghotona2 + 1;
+    }
+    jodi mot_field != 26 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_json_event() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3jv_check_code();
+    passed = passed + st3jv_check_mask();
+    passed = passed + st3jv_check_bhitore();
+    passed = passed + st3jv_check_krom();
+    passed = passed + st3jv_check_stream();
+    passed = passed + st3jv_check_shonkha();
+    passed = passed + st3jv_check_hisab();
+    passed = passed + st3jv_check_ghure();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

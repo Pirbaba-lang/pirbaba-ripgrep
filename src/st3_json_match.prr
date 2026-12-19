@@ -1,0 +1,374 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_json_match.prr -- Step 3 slice 25: rg --json "match" event-er
+// songkhya model (Banglish). JSON akriti:
+//   {"type":"match","data":{...,"line_number":N,
+//    "absolute_offset":A,
+//    "submatches":[{"match":{...},"start":S,"end":E}, ...]}}
+// Niyomgulo:
+//   * submatch-er shuru/shesh holo rekha (line) shurur sapekkhe
+//     byte offset, 0-theke gona, shesh baad (ordho-khola [S,E)).
+//     Tai 0 <= S <= E <= rekha_lomba; khali match-e S == E.
+//   * rekha_lomba holo lines.text-er byte lomba, shesh-e terminator
+//     ("\n" ba "\r\n") thakle shoho. Ek-rekha mode-e match
+//     terminator khete pare na, tai E <= bishoy_lomba, jekhane
+//     bishoy_lomba = rekha_lomba - terminator_lomba.
+//   * absolute_offset (ekhane rekha_porom) holo file-er shuru theke
+//     rekha shurur byte offset, 0-theke gona. Submatch-er porom
+//     (absolute) obosthan = rekha_porom + S .. rekha_porom + E.
+//   * line_number (rekha_nombor) 1-theke gona. Rekha nombor na
+//     thakle JSON-e null hoy; model-e sheta 0 chinno diye rakha.
+//     Rinaatmak nombor oboidho.
+//   * Submatchgulo krom onujayi sajano, overlap kore na; pashapashi
+//     ([0,2) tarpor [2,4)) cholbe. Khali match-er por poroborti
+//     submatch obosshoi egiye shuru hobe, nahole eki khali match
+//     dubar ashto.
+// Shob helper-er prefix: st3jm_ (st3_json_match chara, entry point).
+
+// Submatch span boidho kina: 0 <= shuru <= shesh <= rekha_lomba.
+onirapod kaj st3jm_sub_boidho_kina(shuru: songkhya, shesh: songkhya, rekha_lomba: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh < shuru { ferot 0; }
+    jodi rekha_lomba < shesh { ferot 0; }
+    ferot 1;
+}
+
+// Submatch-er byte lomba; ulta span hole -1.
+onirapod kaj st3jm_sub_lomba(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shesh < shuru { ferot 0 - 1; }
+    ferot shesh - shuru;
+}
+
+// Khali submatch kina: shuru ar shesh eki jaygay.
+onirapod kaj st3jm_khali_kina(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shuru == shesh { ferot 1; }
+    ferot 0;
+}
+
+// Bishoy lomba: terminator baad diye rekhar asol byte lomba.
+// Terminator lomba 0 (file-er shesh rekha, terminator nai),
+// 1 ("\n") ba 2 ("\r\n") hote pare; onno man oboidho, -1.
+onirapod kaj st3jm_bishoy_lomba(rekha_lomba: songkhya, terminator_lomba: songkhya) -> songkhya {
+    jodi rekha_lomba < 0 { ferot 0 - 1; }
+    jodi terminator_lomba < 0 { ferot 0 - 1; }
+    jodi 2 < terminator_lomba { ferot 0 - 1; }
+    jodi rekha_lomba < terminator_lomba { ferot 0 - 1; }
+    ferot rekha_lomba - terminator_lomba;
+}
+
+// Ek-rekha mode-e submatch boidho kina: span boidho ebong shesh
+// bishoy lomba perobe na, mane match terminator khete parbe na.
+onirapod kaj st3jm_sub_bishoy_boidho_kina(shuru: songkhya, shesh: songkhya, rekha_lomba: songkhya, terminator_lomba: songkhya) -> songkhya {
+    dhoro bishoy: songkhya = st3jm_bishoy_lomba(rekha_lomba, terminator_lomba);
+    jodi bishoy < 0 { ferot 0; }
+    ferot st3jm_sub_boidho_kina(shuru, shesh, bishoy);
+}
+
+// Submatch-er porom (absolute) shuru: rekha_porom + shuru.
+// Kono man rinaatmak hole -1.
+onirapod kaj st3jm_puro_shuru(rekha_porom: songkhya, shuru: songkhya) -> songkhya {
+    jodi rekha_porom < 0 { ferot 0 - 1; }
+    jodi shuru < 0 { ferot 0 - 1; }
+    ferot rekha_porom + shuru;
+}
+
+// Submatch-er porom (absolute) shesh: rekha_porom + shesh.
+onirapod kaj st3jm_puro_shesh(rekha_porom: songkhya, shesh: songkhya) -> songkhya {
+    jodi rekha_porom < 0 { ferot 0 - 1; }
+    jodi shesh < 0 { ferot 0 - 1; }
+    ferot rekha_porom + shesh;
+}
+
+// Ulto hisab: porom obosthan theke rekha-sapekkho obosthan.
+// Porom obosthan rekha shurur age hole -1.
+onirapod kaj st3jm_sapekkho(rekha_porom: songkhya, puro_obosthan: songkhya) -> songkhya {
+    jodi rekha_porom < 0 { ferot 0 - 1; }
+    jodi puro_obosthan < rekha_porom { ferot 0 - 1; }
+    ferot puro_obosthan - rekha_porom;
+}
+
+// Porom obosthan rekhar bhitore kina:
+// rekha_porom <= puro_obosthan < rekha_porom + rekha_lomba.
+onirapod kaj st3jm_rekha_bhitore_kina(puro_obosthan: songkhya, rekha_porom: songkhya, rekha_lomba: songkhya) -> songkhya {
+    jodi rekha_porom < 0 { ferot 0; }
+    jodi rekha_lomba < 0 { ferot 0; }
+    jodi puro_obosthan < rekha_porom { ferot 0; }
+    jodi rekha_porom + rekha_lomba <= puro_obosthan { ferot 0; }
+    ferot 1;
+}
+
+// Puro match boidho kina: span boidho, rekha_porom rinaatmak noy,
+// ebong file lomba jana thakle (file_lomba >= 0) porom shesh file
+// perobe na. file_lomba -1 mane ajana, tokhon shei jachai baad.
+onirapod kaj st3jm_puro_boidho_kina(rekha_porom: songkhya, shuru: songkhya, shesh: songkhya, rekha_lomba: songkhya, file_lomba: songkhya) -> songkhya {
+    jodi rekha_porom < 0 { ferot 0; }
+    jodi st3jm_sub_boidho_kina(shuru, shesh, rekha_lomba) == 0 { ferot 0; }
+    jodi file_lomba < 0 - 1 { ferot 0; }
+    jodi 0 <= file_lomba {
+        jodi file_lomba < rekha_porom + shesh { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Rekha nombor model-e boidho kina: 0 mane JSON null (nombor nai),
+// 1 ba tar beshi mane asol 1-theke-gona nombor. Rinaatmak oboidho.
+onirapod kaj st3jm_rekha_nombor_boidho_kina(rekha_nombor: songkhya) -> songkhya {
+    jodi rekha_nombor < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Rekha nombor ache kina: 1 ba beshi hole ache, 0 hole null.
+onirapod kaj st3jm_rekha_nombor_ache_kina(rekha_nombor: songkhya) -> songkhya {
+    jodi 1 <= rekha_nombor { ferot 1; }
+    ferot 0;
+}
+
+// Porer rekhar nombor: ache thakle ek bare, null (0) thakle null-i
+// thake. Rinaatmak hole -1.
+onirapod kaj st3jm_porer_rekha_nombor(rekha_nombor: songkhya) -> songkhya {
+    jodi rekha_nombor < 0 { ferot 0 - 1; }
+    jodi rekha_nombor == 0 { ferot 0; }
+    ferot rekha_nombor + 1;
+}
+
+// Porer rekhar porom offset: ager rekhar porom + ager rekhar lomba
+// (terminator shoho). Kono man rinaatmak hole -1.
+onirapod kaj st3jm_porer_rekha_porom(rekha_porom: songkhya, rekha_lomba: songkhya) -> songkhya {
+    jodi rekha_porom < 0 { ferot 0 - 1; }
+    jodi rekha_lomba < 0 { ferot 0 - 1; }
+    ferot rekha_porom + rekha_lomba;
+}
+
+// Byte stambha (column): 1-theke gona, tai shuru + 1. Eta byte
+// hisab; UTF-8 akkhor hisab alada hote pare. Rinaatmak hole -1.
+onirapod kaj st3jm_byte_stambha(shuru: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    ferot shuru + 1;
+}
+
+// Dui por por submatch-er krom boidho kina: prothomtar shesh
+// ditiyotar shurur age ba soman, overlap nai. Prothomta khali hole
+// ditiyota obosshoi tar pore shuru hobe (eki khali match dubar noy,
+// khali match-er thik pore eki jayga theke lomba match-o noy, karon
+// khali match-er por khonja ek ghor egiye jay).
+onirapod kaj st3jm_krom_boidho_kina(a_shuru: songkhya, a_shesh: songkhya, b_shuru: songkhya, b_shesh: songkhya) -> songkhya {
+    jodi a_shesh < a_shuru { ferot 0; }
+    jodi b_shesh < b_shuru { ferot 0; }
+    jodi b_shuru < a_shesh { ferot 0; }
+    jodi a_shuru == a_shesh {
+        jodi b_shuru <= a_shuru { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Check 1: span boidho, lomba, khali kina -- pranto shoho.
+onirapod kaj st3jm_check_boidho() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3jm_sub_boidho_kina(0, 0, 0) != 1 { thik = 0; }
+    jodi st3jm_sub_boidho_kina(0, 5, 5) != 1 { thik = 0; }
+    jodi st3jm_sub_boidho_kina(5, 5, 5) != 1 { thik = 0; }
+    jodi st3jm_sub_boidho_kina(2, 4, 10) != 1 { thik = 0; }
+    jodi st3jm_sub_boidho_kina(4, 2, 10) != 0 { thik = 0; }
+    jodi st3jm_sub_boidho_kina(0 - 1, 2, 10) != 0 { thik = 0; }
+    jodi st3jm_sub_boidho_kina(0, 11, 10) != 0 { thik = 0; }
+    jodi st3jm_sub_boidho_kina(11, 11, 10) != 0 { thik = 0; }
+    jodi st3jm_sub_lomba(2, 5) != 3 { thik = 0; }
+    jodi st3jm_sub_lomba(3, 3) != 0 { thik = 0; }
+    jodi st3jm_sub_lomba(5, 4) != 0 - 1 { thik = 0; }
+    jodi st3jm_khali_kina(3, 3) != 1 { thik = 0; }
+    jodi st3jm_khali_kina(3, 4) != 0 { thik = 0; }
+    ferot thik;
+}
+
+// Check 2: porom hisab -- absolute_offset + shuru/shesh, lomba
+// oporibortito thake, prothom rekha (porom 0) sapekkho-i porom.
+onirapod kaj st3jm_check_puro() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3jm_puro_shuru(100, 2) != 102 { thik = 0; }
+    jodi st3jm_puro_shesh(100, 5) != 105 { thik = 0; }
+    jodi st3jm_puro_shuru(0, 0) != 0 { thik = 0; }
+    jodi st3jm_puro_shesh(0, 4) != 4 { thik = 0; }
+    jodi st3jm_puro_shuru(7, 3) != 10 { thik = 0; }
+    jodi st3jm_puro_shesh(7, 3) != 10 { thik = 0; }
+    jodi st3jm_puro_shuru(0 - 1, 2) != 0 - 1 { thik = 0; }
+    jodi st3jm_puro_shesh(100, 0 - 1) != 0 - 1 { thik = 0; }
+    jodi st3jm_puro_shesh(100, 5) - st3jm_puro_shuru(100, 2) != st3jm_sub_lomba(2, 5) { thik = 0; }
+    jodi st3jm_byte_stambha(0) != 1 { thik = 0; }
+    jodi st3jm_byte_stambha(2) != 3 { thik = 0; }
+    jodi st3jm_byte_stambha(0 - 1) != 0 - 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 3: rekha nombor -- 1-theke gona, 0 mane null, rinaatmak
+// oboidho, porer rekha ek bare ba null-i thake.
+onirapod kaj st3jm_check_rekha_nombor() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3jm_rekha_nombor_boidho_kina(1) != 1 { thik = 0; }
+    jodi st3jm_rekha_nombor_boidho_kina(42) != 1 { thik = 0; }
+    jodi st3jm_rekha_nombor_boidho_kina(0) != 1 { thik = 0; }
+    jodi st3jm_rekha_nombor_boidho_kina(0 - 1) != 0 { thik = 0; }
+    jodi st3jm_rekha_nombor_ache_kina(1) != 1 { thik = 0; }
+    jodi st3jm_rekha_nombor_ache_kina(0) != 0 { thik = 0; }
+    jodi st3jm_rekha_nombor_ache_kina(0 - 5) != 0 { thik = 0; }
+    jodi st3jm_porer_rekha_nombor(1) != 2 { thik = 0; }
+    jodi st3jm_porer_rekha_nombor(41) != 42 { thik = 0; }
+    jodi st3jm_porer_rekha_nombor(0) != 0 { thik = 0; }
+    jodi st3jm_porer_rekha_nombor(0 - 1) != 0 - 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 4: porom krom -- file-er rekha lomba 5 ("abcd\n"), 1 ("\n"
+// khali rekha), 10, 3 (shesh rekha, terminator nai). Porom offset
+// 0, 5, 6, 16; file lomba 19. Tritiyo rekha (nombor 3, porom 6)
+// te submatch [2,4) mane porom [8,10).
+onirapod kaj st3jm_check_porom_krom() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro bodlano porom: songkhya = 0;
+    dhoro bodlano nombor: songkhya = 1;
+    jodi porom != 0 { thik = 0; }
+    porom = st3jm_porer_rekha_porom(porom, 5);
+    nombor = st3jm_porer_rekha_nombor(nombor);
+    jodi porom != 5 { thik = 0; }
+    jodi nombor != 2 { thik = 0; }
+    porom = st3jm_porer_rekha_porom(porom, 1);
+    nombor = st3jm_porer_rekha_nombor(nombor);
+    jodi porom != 6 { thik = 0; }
+    jodi nombor != 3 { thik = 0; }
+    jodi st3jm_puro_shuru(porom, 2) != 8 { thik = 0; }
+    jodi st3jm_puro_shesh(porom, 4) != 10 { thik = 0; }
+    jodi st3jm_puro_boidho_kina(porom, 2, 4, 10, 19) != 1 { thik = 0; }
+    porom = st3jm_porer_rekha_porom(porom, 10);
+    nombor = st3jm_porer_rekha_nombor(nombor);
+    jodi porom != 16 { thik = 0; }
+    jodi nombor != 4 { thik = 0; }
+    jodi st3jm_porer_rekha_porom(porom, 3) != 19 { thik = 0; }
+    jodi st3jm_porer_rekha_porom(0 - 1, 5) != 0 - 1 { thik = 0; }
+    jodi st3jm_porer_rekha_porom(5, 0 - 1) != 0 - 1 { thik = 0; }
+    // Porom shesh file perole oboidho; file lomba ajana (-1) hole
+    // shei jachai baad, kintu -2 oboidho chinno.
+    jodi st3jm_puro_boidho_kina(16, 0, 3, 3, 19) != 1 { thik = 0; }
+    jodi st3jm_puro_boidho_kina(16, 0, 3, 3, 18) != 0 { thik = 0; }
+    jodi st3jm_puro_boidho_kina(16, 0, 3, 3, 0 - 1) != 1 { thik = 0; }
+    jodi st3jm_puro_boidho_kina(16, 0, 3, 3, 0 - 2) != 0 { thik = 0; }
+    jodi st3jm_puro_boidho_kina(0 - 1, 0, 3, 3, 19) != 0 { thik = 0; }
+    ferot thik;
+}
+
+// Check 5: bishoy lomba ar terminator -- "\n" hole 1 baad, "\r\n"
+// hole 2 baad, terminator na thakle purotai bishoy. Submatch
+// bishoy sheshe shesh hote pare, terminator khete pare na.
+onirapod kaj st3jm_check_bishoy() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3jm_bishoy_lomba(5, 1) != 4 { thik = 0; }
+    jodi st3jm_bishoy_lomba(6, 2) != 4 { thik = 0; }
+    jodi st3jm_bishoy_lomba(4, 0) != 4 { thik = 0; }
+    jodi st3jm_bishoy_lomba(1, 1) != 0 { thik = 0; }
+    jodi st3jm_bishoy_lomba(2, 2) != 0 { thik = 0; }
+    jodi st3jm_bishoy_lomba(0, 0) != 0 { thik = 0; }
+    jodi st3jm_bishoy_lomba(5, 3) != 0 - 1 { thik = 0; }
+    jodi st3jm_bishoy_lomba(1, 2) != 0 - 1 { thik = 0; }
+    jodi st3jm_bishoy_lomba(0 - 1, 1) != 0 - 1 { thik = 0; }
+    // "abcd\n": [0,4) cholbe, [0,5) terminator khay bole cholbe na,
+    // jodio lines lomba 5-er sapekkhe span-ta boidho.
+    jodi st3jm_sub_bishoy_boidho_kina(0, 4, 5, 1) != 1 { thik = 0; }
+    jodi st3jm_sub_boidho_kina(0, 5, 5) != 1 { thik = 0; }
+    jodi st3jm_sub_bishoy_boidho_kina(0, 5, 5, 1) != 0 { thik = 0; }
+    jodi st3jm_sub_bishoy_boidho_kina(4, 4, 5, 1) != 1 { thik = 0; }
+    jodi st3jm_sub_bishoy_boidho_kina(5, 5, 5, 1) != 0 { thik = 0; }
+    // "abcd\r\n" ar terminator-chara "abcd" eki bishoy seema.
+    jodi st3jm_sub_bishoy_boidho_kina(1, 4, 6, 2) != 1 { thik = 0; }
+    jodi st3jm_sub_bishoy_boidho_kina(1, 5, 6, 2) != 0 { thik = 0; }
+    jodi st3jm_sub_bishoy_boidho_kina(0, 4, 4, 0) != 1 { thik = 0; }
+    // Khali rekha "\n": shudhu khali match [0,0) cholbe.
+    jodi st3jm_sub_bishoy_boidho_kina(0, 0, 1, 1) != 1 { thik = 0; }
+    jodi st3jm_sub_bishoy_boidho_kina(0, 1, 1, 1) != 0 { thik = 0; }
+    ferot thik;
+}
+
+// Check 6: submatch krom -- sajano, overlap nai, pashapashi cholbe,
+// khali match-er por egono lagbe, lomba match-er thik sheshe khali
+// match cholbe (jemon "a*" pattern-e [1,3) tarpor [3,3)).
+onirapod kaj st3jm_check_krom() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3jm_krom_boidho_kina(0, 2, 3, 5) != 1 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(0, 2, 2, 4) != 1 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(1, 3, 3, 3) != 1 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(0, 0, 1, 3) != 1 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(0, 3, 2, 5) != 0 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(3, 5, 0, 2) != 0 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(0, 5, 1, 2) != 0 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(3, 3, 3, 3) != 0 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(3, 3, 3, 5) != 0 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(2, 1, 3, 4) != 0 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(0, 1, 4, 3) != 0 { thik = 0; }
+    // Tin submatch-er krom: [0,1) [2,2) [3,6), jora jora boidho.
+    jodi st3jm_krom_boidho_kina(0, 1, 2, 2) != 1 { thik = 0; }
+    jodi st3jm_krom_boidho_kina(2, 2, 3, 6) != 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 7: ulto hisab ar rekha bhitore -- porom theke sapekkho
+// phire asha, pranto shoho.
+onirapod kaj st3jm_check_ulto() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3jm_sapekkho(100, 102) != 2 { thik = 0; }
+    jodi st3jm_sapekkho(100, 100) != 0 { thik = 0; }
+    jodi st3jm_sapekkho(100, 99) != 0 - 1 { thik = 0; }
+    jodi st3jm_sapekkho(0 - 1, 5) != 0 - 1 { thik = 0; }
+    jodi st3jm_sapekkho(100, st3jm_puro_shuru(100, 2)) != 2 { thik = 0; }
+    jodi st3jm_sapekkho(100, st3jm_puro_shesh(100, 5)) != 5 { thik = 0; }
+    jodi st3jm_rekha_bhitore_kina(100, 100, 10) != 1 { thik = 0; }
+    jodi st3jm_rekha_bhitore_kina(109, 100, 10) != 1 { thik = 0; }
+    jodi st3jm_rekha_bhitore_kina(110, 100, 10) != 0 { thik = 0; }
+    jodi st3jm_rekha_bhitore_kina(99, 100, 10) != 0 { thik = 0; }
+    jodi st3jm_rekha_bhitore_kina(100, 100, 0) != 0 { thik = 0; }
+    jodi st3jm_rekha_bhitore_kina(5, 0 - 1, 10) != 0 { thik = 0; }
+    ferot thik;
+}
+
+// Check 8: shob boidho span ghure dekha (rekha lomba 6, rekha
+// porom 7, 28 jora): porom = 7 + sapekkho, lomba oporibortito,
+// stambha = shuru + 1, ulto hisabe phire asha jay.
+onirapod kaj st3jm_check_ghure() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro rekha_lomba: songkhya = 6;
+    dhoro rekha_porom: songkhya = 7;
+    dhoro bodlano shuru: songkhya = 0;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon shuru <= rekha_lomba {
+        dhoro bodlano shesh: songkhya = shuru;
+        jotokkhon shesh <= rekha_lomba {
+            jora = jora + 1;
+            jodi st3jm_sub_boidho_kina(shuru, shesh, rekha_lomba) != 1 { thik = 0; }
+            jodi st3jm_puro_shuru(rekha_porom, shuru) != rekha_porom + shuru { thik = 0; }
+            jodi st3jm_puro_shesh(rekha_porom, shesh) != rekha_porom + shesh { thik = 0; }
+            jodi st3jm_puro_shesh(rekha_porom, shesh) - st3jm_puro_shuru(rekha_porom, shuru) != shesh - shuru { thik = 0; }
+            jodi st3jm_sapekkho(rekha_porom, st3jm_puro_shuru(rekha_porom, shuru)) != shuru { thik = 0; }
+            jodi st3jm_byte_stambha(shuru) != shuru + 1 { thik = 0; }
+            jodi st3jm_puro_boidho_kina(rekha_porom, shuru, shesh, rekha_lomba, rekha_porom + rekha_lomba) != 1 { thik = 0; }
+            shesh = shesh + 1;
+        }
+        shuru = shuru + 1;
+    }
+    jodi jora != 28 { thik = 0; }
+    ferot thik;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_json_match() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st3jm_check_boidho();
+    pass_gona = pass_gona + st3jm_check_puro();
+    pass_gona = pass_gona + st3jm_check_rekha_nombor();
+    pass_gona = pass_gona + st3jm_check_porom_krom();
+    pass_gona = pass_gona + st3jm_check_bishoy();
+    pass_gona = pass_gona + st3jm_check_krom();
+    pass_gona = pass_gona + st3jm_check_ulto();
+    pass_gona = pass_gona + st3jm_check_ghure();
+    jodi pass_gona == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

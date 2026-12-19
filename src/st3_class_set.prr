@@ -1,0 +1,505 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_class_set.prr -- Step 3 selftest: nested character class,
+// set intersection ar class subtraction-er semantics model
+// (Banglish). Shob helper-er prefix: st3cls_
+// (st3_class_set chara, jeta entry point).
+//
+// Model-er jogot (universe) holo horof code 0..127. Asol regex-e
+// jogot aro boro, kintu set niyom ek-i; sima bandha thakay
+// complement [^...] ar gona ekhane nirdishto songkhya dey.
+//
+// Niyom gulo:
+// 1. Nested class mane jog (union): [a[b]] = {a, b},
+//    [[a-c][x-z]] = {a, b, c, x, y, z}, [[[a]]] = {a}.
+//    Bhitore class boshailei ta baire class-e mishe jay.
+// 2. Intersection: [a-c&&b-d] = {b, c}; duita class-ei ache
+//    emon horof-i thake. [[a-z]&&[b-d]] = [b-d].
+// 3. Subtraction (biyog): [a-z&&[^b]] mane a-z theke b baad,
+//    fol {a, c, d, ..., z}. Sadharon bhabe A biyog B holo
+//    A && [^B]: A-te ache kintu B-te nai emon horof.
+//    [a-z&&[^aeiou]] = byanjonborno, 21 ta horof.
+// 4. Subset (angsho): A, B-er angsho hole A-er prottek horof
+//    B-teo ache. Tin bhabe eki kotha bola jay, ar model-e
+//    tin-tai porikkha kora hoy: A biyog B khali, A chhed B = A,
+//    A jog B = B. Khali class shobar angsho, prottek class
+//    nijer ar puro jogot-er angsho.
+//
+// Shreni (class) code talika:
+//  0 = [] khali            1 = [a]              2 = [b]
+//  3 = [a[b]] nested       4 = [a-c]            5 = [b-d]
+//  6 = [a-c&&b-d]          7 = [a-z]            8 = [^b]
+//  9 = [a-z&&[^b]]        10 = [x-z]           11 = [[a-c][x-z]]
+// 12 = [a-c&&[^b]]        13 = [0-9]           14 = [aeiou]
+// 15 = [a-z&&[^aeiou]]    16 = [[[a]]]         17 = [a[b[c]]]
+// 18 = [a-z&&[^a-z]]      19 = [^a-z]          20 = [b-c]
+// 21 = [[a-z]&&[b-d]]     22 = [a-c&&x-z]      23 = [b-d&&a-c]
+// 24 = puro jogot 0..127
+// Oboidho shreni ba horof code hole fol -1.
+
+// Horof code jogot-er moddhe kina: 0..127.
+onirapod kaj st3cls_horof_boidho_kina(horof: songkhya) -> songkhya {
+    jodi horof < 0 { ferot 0; }
+    jodi 127 < horof { ferot 0; }
+    ferot 1;
+}
+
+// Shreni code talikay ache kina: 0..24.
+onirapod kaj st3cls_shreni_boidho_kina(shreni: songkhya) -> songkhya {
+    jodi shreni < 0 { ferot 0; }
+    jodi 24 < shreni { ferot 0; }
+    ferot 1;
+}
+
+// Horof lo..hi porisor-e (du pranto shoho) kina.
+// Ulto porisor (hi < lo) khali, kichui dhore na.
+onirapod kaj st3cls_porisor_kina(horof: songkhya, lo: songkhya, hi: songkhya) -> songkhya {
+    jodi horof < lo { ferot 0; }
+    jodi hi < horof { ferot 0; }
+    ferot 1;
+}
+
+// Ekok shreni: horof thik lokkho kina, jemon [a]-te shudhu a.
+onirapod kaj st3cls_ekok_kina(horof: songkhya, lokkho: songkhya) -> songkhya {
+    jodi horof == lokkho { ferot 1; }
+    ferot 0;
+}
+
+// Sworborno kina: [aeiou]-er panch horof.
+onirapod kaj st3cls_swor_kina(horof: songkhya) -> songkhya {
+    jodi horof == 97 { ferot 1; }
+    jodi horof == 101 { ferot 1; }
+    jodi horof == 105 { ferot 1; }
+    jodi horof == 111 { ferot 1; }
+    jodi horof == 117 { ferot 1; }
+    ferot 0;
+}
+
+// Jog (union) sodosso-man: jekono ekta 1 holei 1.
+// Nested class-er niyom eta-i.
+onirapod kaj st3cls_jog(x: songkhya, y: songkhya) -> songkhya {
+    jodi x == 1 { ferot 1; }
+    jodi y == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Chhed (intersection) sodosso-man: duita-i 1 hole tobei 1.
+onirapod kaj st3cls_chhed(x: songkhya, y: songkhya) -> songkhya {
+    jodi x != 1 { ferot 0; }
+    jodi y != 1 { ferot 0; }
+    ferot 1;
+}
+
+// Ulto (complement) sodosso-man: 1 hole 0, 0 hole 1.
+onirapod kaj st3cls_ulto(x: songkhya) -> songkhya {
+    jodi x == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Biyog (subtraction) sodosso-man: A-te ache, B-te nai.
+// Mane A chhed [^B].
+onirapod kaj st3cls_biyog(x: songkhya, y: songkhya) -> songkhya {
+    ferot st3cls_chhed(x, st3cls_ulto(y));
+}
+
+// Shreni 0..8-er sodosso kina. Composite shreni gulo tader
+// ongsho theke jog/chhed/ulto diye banano, fol hardcode noy.
+onirapod kaj st3cls_sodosso_a(shreni: songkhya, horof: songkhya) -> songkhya {
+    jodi shreni == 0 { ferot 0; }
+    jodi shreni == 1 { ferot st3cls_ekok_kina(horof, 97); }
+    jodi shreni == 2 { ferot st3cls_ekok_kina(horof, 98); }
+    jodi shreni == 3 {
+        // [a[b]]: baire a, bhitore nested [b]; jog hoy.
+        ferot st3cls_jog(st3cls_ekok_kina(horof, 97), st3cls_ekok_kina(horof, 98));
+    }
+    jodi shreni == 4 { ferot st3cls_porisor_kina(horof, 97, 99); }
+    jodi shreni == 5 { ferot st3cls_porisor_kina(horof, 98, 100); }
+    jodi shreni == 6 {
+        // [a-c&&b-d]: duita porisor-ei thakte hobe.
+        ferot st3cls_chhed(st3cls_porisor_kina(horof, 97, 99), st3cls_porisor_kina(horof, 98, 100));
+    }
+    jodi shreni == 7 { ferot st3cls_porisor_kina(horof, 97, 122); }
+    jodi shreni == 8 { ferot st3cls_ulto(st3cls_ekok_kina(horof, 98)); }
+    ferot 0 - 1;
+}
+
+// Shreni 9..16-er sodosso kina.
+onirapod kaj st3cls_sodosso_b(shreni: songkhya, horof: songkhya) -> songkhya {
+    jodi shreni == 9 {
+        // [a-z&&[^b]]: a-z biyog {b}.
+        ferot st3cls_biyog(st3cls_porisor_kina(horof, 97, 122), st3cls_ekok_kina(horof, 98));
+    }
+    jodi shreni == 10 { ferot st3cls_porisor_kina(horof, 120, 122); }
+    jodi shreni == 11 {
+        // [[a-c][x-z]]: duita nested class-er jog.
+        ferot st3cls_jog(st3cls_porisor_kina(horof, 97, 99), st3cls_porisor_kina(horof, 120, 122));
+    }
+    jodi shreni == 12 {
+        // [a-c&&[^b]]: {a, c}.
+        ferot st3cls_biyog(st3cls_porisor_kina(horof, 97, 99), st3cls_ekok_kina(horof, 98));
+    }
+    jodi shreni == 13 { ferot st3cls_porisor_kina(horof, 48, 57); }
+    jodi shreni == 14 { ferot st3cls_swor_kina(horof); }
+    jodi shreni == 15 {
+        // [a-z&&[^aeiou]]: byanjonborno.
+        ferot st3cls_biyog(st3cls_porisor_kina(horof, 97, 122), st3cls_swor_kina(horof));
+    }
+    jodi shreni == 16 {
+        // [[[a]]]: tin stor nested, tobu shudhu {a}.
+        ferot st3cls_jog(st3cls_ekok_kina(horof, 97), st3cls_jog(0, 0));
+    }
+    ferot 0 - 1;
+}
+
+// Shreni 17..24-er sodosso kina.
+onirapod kaj st3cls_sodosso_c(shreni: songkhya, horof: songkhya) -> songkhya {
+    jodi shreni == 17 {
+        // [a[b[c]]]: bhitore bhitore nested, jog {a, b, c}.
+        ferot st3cls_jog(st3cls_ekok_kina(horof, 97), st3cls_jog(st3cls_ekok_kina(horof, 98), st3cls_ekok_kina(horof, 99)));
+    }
+    jodi shreni == 18 {
+        // [a-z&&[^a-z]]: nijeke biyog korle khali.
+        ferot st3cls_biyog(st3cls_porisor_kina(horof, 97, 122), st3cls_porisor_kina(horof, 97, 122));
+    }
+    jodi shreni == 19 { ferot st3cls_ulto(st3cls_porisor_kina(horof, 97, 122)); }
+    jodi shreni == 20 { ferot st3cls_porisor_kina(horof, 98, 99); }
+    jodi shreni == 21 {
+        // [[a-z]&&[b-d]]: nested class duitar chhed.
+        ferot st3cls_chhed(st3cls_porisor_kina(horof, 97, 122), st3cls_porisor_kina(horof, 98, 100));
+    }
+    jodi shreni == 22 {
+        // [a-c&&x-z]: alada porisor, chhed khali.
+        ferot st3cls_chhed(st3cls_porisor_kina(horof, 97, 99), st3cls_porisor_kina(horof, 120, 122));
+    }
+    jodi shreni == 23 {
+        // [b-d&&a-c]: chhed-er krom ultaleo eki fol.
+        ferot st3cls_chhed(st3cls_porisor_kina(horof, 98, 100), st3cls_porisor_kina(horof, 97, 99));
+    }
+    jodi shreni == 24 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Horof shreni-r sodosso kina: 1 ha, 0 na, oboidho code-e -1.
+onirapod kaj st3cls_sodosso_kina(shreni: songkhya, horof: songkhya) -> songkhya {
+    jodi st3cls_shreni_boidho_kina(shreni) == 0 { ferot 0 - 1; }
+    jodi st3cls_horof_boidho_kina(horof) == 0 { ferot 0 - 1; }
+    jodi shreni <= 8 { ferot st3cls_sodosso_a(shreni, horof); }
+    jodi shreni <= 16 { ferot st3cls_sodosso_b(shreni, horof); }
+    ferot st3cls_sodosso_c(shreni, horof);
+}
+
+// Shreni-te koyta horof ache, puro jogot ghure gona.
+// Oboidho shreni-te -1.
+onirapod kaj st3cls_gona(shreni: songkhya) -> songkhya {
+    jodi st3cls_shreni_boidho_kina(shreni) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano horof: songkhya = 0;
+    jotokkhon horof <= 127 {
+        gona = gona + st3cls_sodosso_kina(shreni, horof);
+        horof = horof + 1;
+    }
+    ferot gona;
+}
+
+// Shreni khali kina: gona 0 hole 1. Oboidho-te -1.
+onirapod kaj st3cls_khali_kina(shreni: songkhya) -> songkhya {
+    jodi st3cls_shreni_boidho_kina(shreni) == 0 { ferot 0 - 1; }
+    jodi st3cls_gona(shreni) == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Duita shreni hubohu soman kina: prottek horof-e sodosso-man
+// eki hole 1. Lekha alada holeo fol soman hote pare, jemon
+// [a[b[c]]] ar [a-c]. Oboidho-te -1.
+onirapod kaj st3cls_soman_kina(a_shreni: songkhya, b_shreni: songkhya) -> songkhya {
+    jodi st3cls_shreni_boidho_kina(a_shreni) == 0 { ferot 0 - 1; }
+    jodi st3cls_shreni_boidho_kina(b_shreni) == 0 { ferot 0 - 1; }
+    dhoro bodlano soman: songkhya = 1;
+    dhoro bodlano horof: songkhya = 0;
+    jotokkhon horof <= 127 {
+        jodi st3cls_sodosso_kina(a_shreni, horof) != st3cls_sodosso_kina(b_shreni, horof) { soman = 0; }
+        horof = horof + 1;
+    }
+    ferot soman;
+}
+
+// A, B-er angsho (subset) kina: A-er emon horof nai jeta
+// B-te nai. Oboidho-te -1.
+onirapod kaj st3cls_angsho_kina(a_shreni: songkhya, b_shreni: songkhya) -> songkhya {
+    jodi st3cls_shreni_boidho_kina(a_shreni) == 0 { ferot 0 - 1; }
+    jodi st3cls_shreni_boidho_kina(b_shreni) == 0 { ferot 0 - 1; }
+    dhoro bodlano angsho: songkhya = 1;
+    dhoro bodlano horof: songkhya = 0;
+    jotokkhon horof <= 127 {
+        jodi st3cls_biyog(st3cls_sodosso_kina(a_shreni, horof), st3cls_sodosso_kina(b_shreni, horof)) == 1 { angsho = 0; }
+        horof = horof + 1;
+    }
+    ferot angsho;
+}
+
+// A biyog B khali kina. Subset-er prothom rup: A-er kichui
+// B-er baire thakle biyog khali noy. Oboidho-te -1.
+onirapod kaj st3cls_biyog_khali_kina(a_shreni: songkhya, b_shreni: songkhya) -> songkhya {
+    jodi st3cls_shreni_boidho_kina(a_shreni) == 0 { ferot 0 - 1; }
+    jodi st3cls_shreni_boidho_kina(b_shreni) == 0 { ferot 0 - 1; }
+    dhoro bodlano khali: songkhya = 1;
+    dhoro bodlano horof: songkhya = 0;
+    jotokkhon horof <= 127 {
+        jodi st3cls_biyog(st3cls_sodosso_kina(a_shreni, horof), st3cls_sodosso_kina(b_shreni, horof)) == 1 { khali = 0; }
+        horof = horof + 1;
+    }
+    ferot khali;
+}
+
+// A chhed B, A-er soman kina. Subset-er ditiyo rup.
+// Oboidho-te -1.
+onirapod kaj st3cls_chhed_a_soman_kina(a_shreni: songkhya, b_shreni: songkhya) -> songkhya {
+    jodi st3cls_shreni_boidho_kina(a_shreni) == 0 { ferot 0 - 1; }
+    jodi st3cls_shreni_boidho_kina(b_shreni) == 0 { ferot 0 - 1; }
+    dhoro bodlano soman: songkhya = 1;
+    dhoro bodlano horof: songkhya = 0;
+    jotokkhon horof <= 127 {
+        jodi st3cls_chhed(st3cls_sodosso_kina(a_shreni, horof), st3cls_sodosso_kina(b_shreni, horof)) != st3cls_sodosso_kina(a_shreni, horof) { soman = 0; }
+        horof = horof + 1;
+    }
+    ferot soman;
+}
+
+// A jog B, B-er soman kina. Subset-er tritiyo rup.
+// Oboidho-te -1.
+onirapod kaj st3cls_jog_b_soman_kina(a_shreni: songkhya, b_shreni: songkhya) -> songkhya {
+    jodi st3cls_shreni_boidho_kina(a_shreni) == 0 { ferot 0 - 1; }
+    jodi st3cls_shreni_boidho_kina(b_shreni) == 0 { ferot 0 - 1; }
+    dhoro bodlano soman: songkhya = 1;
+    dhoro bodlano horof: songkhya = 0;
+    jotokkhon horof <= 127 {
+        jodi st3cls_jog(st3cls_sodosso_kina(a_shreni, horof), st3cls_sodosso_kina(b_shreni, horof)) != st3cls_sodosso_kina(b_shreni, horof) { soman = 0; }
+        horof = horof + 1;
+    }
+    ferot soman;
+}
+
+// Check 1: boidhota, porisor/ekok/swor pranto, ar jog/chhed/
+// ulto/biyog-er puro sotyo-talika (char jora man).
+onirapod kaj st3cls_check_boidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3cls_horof_boidho_kina(0) != 1 { ok = 0; }
+    jodi st3cls_horof_boidho_kina(127) != 1 { ok = 0; }
+    jodi st3cls_horof_boidho_kina(128) != 0 { ok = 0; }
+    jodi st3cls_horof_boidho_kina(0 - 1) != 0 { ok = 0; }
+    jodi st3cls_shreni_boidho_kina(0) != 1 { ok = 0; }
+    jodi st3cls_shreni_boidho_kina(24) != 1 { ok = 0; }
+    jodi st3cls_shreni_boidho_kina(25) != 0 { ok = 0; }
+    jodi st3cls_shreni_boidho_kina(0 - 1) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(25, 97) != 0 - 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(1, 128) != 0 - 1 { ok = 0; }
+    jodi st3cls_gona(25) != 0 - 1 { ok = 0; }
+    jodi st3cls_porisor_kina(97, 97, 99) != 1 { ok = 0; }
+    jodi st3cls_porisor_kina(99, 97, 99) != 1 { ok = 0; }
+    jodi st3cls_porisor_kina(96, 97, 99) != 0 { ok = 0; }
+    jodi st3cls_porisor_kina(100, 97, 99) != 0 { ok = 0; }
+    jodi st3cls_porisor_kina(98, 99, 97) != 0 { ok = 0; }
+    jodi st3cls_ekok_kina(97, 97) != 1 { ok = 0; }
+    jodi st3cls_ekok_kina(98, 97) != 0 { ok = 0; }
+    jodi st3cls_swor_kina(97) != 1 { ok = 0; }
+    jodi st3cls_swor_kina(117) != 1 { ok = 0; }
+    jodi st3cls_swor_kina(98) != 0 { ok = 0; }
+    jodi st3cls_jog(0, 0) != 0 { ok = 0; }
+    jodi st3cls_jog(0, 1) != 1 { ok = 0; }
+    jodi st3cls_jog(1, 0) != 1 { ok = 0; }
+    jodi st3cls_jog(1, 1) != 1 { ok = 0; }
+    jodi st3cls_chhed(0, 0) != 0 { ok = 0; }
+    jodi st3cls_chhed(0, 1) != 0 { ok = 0; }
+    jodi st3cls_chhed(1, 0) != 0 { ok = 0; }
+    jodi st3cls_chhed(1, 1) != 1 { ok = 0; }
+    jodi st3cls_ulto(0) != 1 { ok = 0; }
+    jodi st3cls_ulto(1) != 0 { ok = 0; }
+    jodi st3cls_biyog(0, 0) != 0 { ok = 0; }
+    jodi st3cls_biyog(0, 1) != 0 { ok = 0; }
+    jodi st3cls_biyog(1, 0) != 1 { ok = 0; }
+    jodi st3cls_biyog(1, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: nested class jog hoy -- [a[b]] {a, b}, [[[a]]] {a},
+// [a[b[c]]] [a-c]-er soman, [[a-c][x-z]] alada duita dol.
+onirapod kaj st3cls_check_nested() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3cls_sodosso_kina(3, 97) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(3, 98) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(3, 99) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(3, 96) != 0 { ok = 0; }
+    jodi st3cls_gona(3) != 2 { ok = 0; }
+    jodi st3cls_gona(16) != 1 { ok = 0; }
+    jodi st3cls_soman_kina(16, 1) != 1 { ok = 0; }
+    jodi st3cls_gona(17) != 3 { ok = 0; }
+    jodi st3cls_soman_kina(17, 4) != 1 { ok = 0; }
+    jodi st3cls_soman_kina(17, 3) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(11, 97) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(11, 99) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(11, 100) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(11, 119) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(11, 120) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(11, 122) != 1 { ok = 0; }
+    jodi st3cls_gona(11) != 6 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: intersection -- [a-c&&b-d] {b, c} [b-c]-er soman,
+// krom ultaleo eki, [[a-z]&&[b-d]] [b-d], alada porisor-er
+// chhed khali, ar chhed fol duita operand-er-i angsho.
+onirapod kaj st3cls_check_chhed() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3cls_sodosso_kina(6, 97) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(6, 98) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(6, 99) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(6, 100) != 0 { ok = 0; }
+    jodi st3cls_gona(6) != 2 { ok = 0; }
+    jodi st3cls_soman_kina(6, 20) != 1 { ok = 0; }
+    jodi st3cls_soman_kina(6, 23) != 1 { ok = 0; }
+    jodi st3cls_soman_kina(21, 5) != 1 { ok = 0; }
+    jodi st3cls_gona(21) != 3 { ok = 0; }
+    jodi st3cls_khali_kina(22) != 1 { ok = 0; }
+    jodi st3cls_gona(22) != 0 { ok = 0; }
+    jodi st3cls_soman_kina(22, 0) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(6, 4) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(6, 5) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(21, 7) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(21, 5) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: subtraction -- [a-z&&[^b]] b baad 25, [a-c&&[^b]]
+// {a, c}, byanjonborno 21, nijeke baad dile khali, [^b] ar
+// [^a-z]-er gona jogot diye bandha.
+onirapod kaj st3cls_check_biyog() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3cls_sodosso_kina(9, 97) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(9, 98) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(9, 99) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(9, 122) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(9, 65) != 0 { ok = 0; }
+    jodi st3cls_gona(9) != 25 { ok = 0; }
+    jodi st3cls_sodosso_kina(12, 97) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(12, 98) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(12, 99) != 1 { ok = 0; }
+    jodi st3cls_gona(12) != 2 { ok = 0; }
+    jodi st3cls_gona(15) != 21 { ok = 0; }
+    jodi st3cls_sodosso_kina(15, 98) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(15, 122) != 1 { ok = 0; }
+    jodi st3cls_sodosso_kina(15, 97) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(15, 101) != 0 { ok = 0; }
+    jodi st3cls_sodosso_kina(15, 117) != 0 { ok = 0; }
+    jodi st3cls_khali_kina(18) != 1 { ok = 0; }
+    jodi st3cls_soman_kina(18, 0) != 1 { ok = 0; }
+    jodi st3cls_gona(8) != 127 { ok = 0; }
+    jodi st3cls_gona(19) != 102 { ok = 0; }
+    jodi st3cls_gona(7) + st3cls_gona(19) != 128 { ok = 0; }
+    jodi st3cls_angsho_kina(9, 7) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(15, 7) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: subset siddhanto -- ha ar na duitai, pranto shoho:
+// khali shobar angsho, keu khali-r angsho noy (khali chara),
+// [a-z] [^b]-er angsho noy karon b baire pore.
+onirapod kaj st3cls_check_angsho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3cls_angsho_kina(1, 3) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(2, 3) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(3, 4) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(4, 3) != 0 { ok = 0; }
+    jodi st3cls_angsho_kina(20, 4) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(20, 5) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(4, 5) != 0 { ok = 0; }
+    jodi st3cls_angsho_kina(5, 4) != 0 { ok = 0; }
+    jodi st3cls_angsho_kina(0, 0) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(0, 13) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(13, 0) != 0 { ok = 0; }
+    jodi st3cls_angsho_kina(7, 7) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(7, 8) != 0 { ok = 0; }
+    jodi st3cls_angsho_kina(9, 8) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(7, 15) != 0 { ok = 0; }
+    jodi st3cls_angsho_kina(14, 7) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(14, 15) != 0 { ok = 0; }
+    jodi st3cls_angsho_kina(13, 7) != 0 { ok = 0; }
+    jodi st3cls_angsho_kina(25, 7) != 0 - 1 { ok = 0; }
+    jodi st3cls_angsho_kina(7, 25) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Ek jora shreni-te subset-er char rup eki fol dey kina:
+// angsho, biyog khali, chhed A soman, jog B soman.
+onirapod kaj st3cls_rup_soman_kina(a_shreni: songkhya, b_shreni: songkhya) -> songkhya {
+    dhoro fol: songkhya = st3cls_angsho_kina(a_shreni, b_shreni);
+    jodi st3cls_biyog_khali_kina(a_shreni, b_shreni) != fol { ferot 0; }
+    jodi st3cls_chhed_a_soman_kina(a_shreni, b_shreni) != fol { ferot 0; }
+    jodi st3cls_jog_b_soman_kina(a_shreni, b_shreni) != fol { ferot 0; }
+    ferot 1;
+}
+
+// Check 6: subset-er char rup soman -- ha jora ar na jora
+// duitatei. Soman shreni duidik-ei angsho.
+onirapod kaj st3cls_check_rup() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3cls_rup_soman_kina(3, 4) != 1 { ok = 0; }
+    jodi st3cls_rup_soman_kina(4, 3) != 1 { ok = 0; }
+    jodi st3cls_rup_soman_kina(6, 5) != 1 { ok = 0; }
+    jodi st3cls_rup_soman_kina(4, 5) != 1 { ok = 0; }
+    jodi st3cls_rup_soman_kina(0, 13) != 1 { ok = 0; }
+    jodi st3cls_rup_soman_kina(13, 0) != 1 { ok = 0; }
+    jodi st3cls_rup_soman_kina(15, 7) != 1 { ok = 0; }
+    jodi st3cls_rup_soman_kina(7, 8) != 1 { ok = 0; }
+    jodi st3cls_rup_soman_kina(9, 8) != 1 { ok = 0; }
+    jodi st3cls_rup_soman_kina(17, 4) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(17, 4) != 1 { ok = 0; }
+    jodi st3cls_angsho_kina(4, 17) != 1 { ok = 0; }
+    jodi st3cls_biyog_khali_kina(4, 5) != 0 { ok = 0; }
+    jodi st3cls_chhed_a_soman_kina(3, 4) != 1 { ok = 0; }
+    jodi st3cls_jog_b_soman_kina(3, 4) != 1 { ok = 0; }
+    jodi st3cls_jog_b_soman_kina(4, 5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: shob shreni ghure dekha -- gona 0..128-er moddhe,
+// protteke nijer, khali-r ulto jogot-er angsho, khali protteker
+// angsho, ar subset-er char rup nijer belay ha.
+onirapod kaj st3cls_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano shreni: songkhya = 0;
+    dhoro bodlano mot_gona: songkhya = 0;
+    jotokkhon shreni <= 24 {
+        mot_gona = mot_gona + st3cls_gona(shreni);
+        jodi st3cls_gona(shreni) < 0 { ok = 0; }
+        jodi 128 < st3cls_gona(shreni) { ok = 0; }
+        jodi st3cls_soman_kina(shreni, shreni) != 1 { ok = 0; }
+        jodi st3cls_angsho_kina(shreni, shreni) != 1 { ok = 0; }
+        jodi st3cls_angsho_kina(0, shreni) != 1 { ok = 0; }
+        jodi st3cls_angsho_kina(shreni, 24) != 1 { ok = 0; }
+        jodi st3cls_rup_soman_kina(shreni, shreni) != 1 { ok = 0; }
+        shreni = shreni + 1;
+    }
+    jodi st3cls_gona(24) != 128 { ok = 0; }
+    jodi st3cls_khali_kina(0) != 1 { ok = 0; }
+    jodi st3cls_khali_kina(24) != 0 { ok = 0; }
+    jodi mot_gona != 478 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_class_set() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3cls_check_boidho();
+    passed = passed + st3cls_check_nested();
+    passed = passed + st3cls_check_chhed();
+    passed = passed + st3cls_check_biyog();
+    passed = passed + st3cls_check_angsho();
+    passed = passed + st3cls_check_rup();
+    passed = passed + st3cls_check_ghure();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,536 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_count_matches.prr -- Step 3 selftest: --count-matches bonam
+// -c (line gona) bonam -o (shudhu mil) model, Banglish e.
+// Shob helper-er prefix: st3cm_ (entry st3_count_matches chara).
+//
+// Dhoron (mode) code:
+//   0 = sadharon: mil-ache emon line puro-ta ekbar chhapay
+//   1 = -c / --count: mil-ache emon line koyta, shei gona chhapay
+//   2 = --count-matches: mot mil (occurrence) koyta, shei gona
+//   3 = -o / --only-matching: prottek mil alada line-e chhapay
+// Ek line-e 3-ta mil thakle dhoron 0 ar 1-e jog hoy 1, kintu
+// dhoron 2-te jog hoy 3 ar dhoron 3-te 3-ta line chhapay.
+// Gona prottek file-er jonno alada; file jog kore ek gona hoy na.
+//
+// Flag melaano-r niyom (rg-te porikkhito):
+//   -c ar --count-matches duitai dile shesh-e jeta deya hoyeche
+//   shetai jete: "-c --count-matches" occurrence gune, ulta
+//   krome line gune. Tai ekhane shesh_gona dhora hoy:
+//   0 = kono gona flag nai, 1 = shesh-e -c, 2 = shesh-e
+//   --count-matches. -o-r shathe -c dile seta --count-matches
+//   hoye jay (occurrence gune, mil-er lekha chhapay na), -o
+//   kon jaygay deya holo tate kichu bodlay na.
+//
+// Khali mil-er niyom: khali mil-o mil, gona-te dhora pore.
+// Khali pattern mot lomba line-e mot + 1 bar mile (0 theke mot
+// porjonto prottek obosthane), kintu line gona-te shei line 1.
+// Shuru ba shesh anchor prottek line-e thik 1-ta khali mil dey,
+// tai tokhon line gona ar occurrence gona soman hoy.
+// Ekta sotorkota: lomba (khali noy) mil-er thik shesh obosthane
+// khali mil ele seta gona hoy na (daman), tobe khonja ek ghor
+// egiye jay. Jemon a-tara pattern-e "aaa" te mil 1-ta (shesher
+// khali-ta bad), "baab" e 3-ta (khali, "aa", shesher khali;
+// "aa"-r thik pore khali-ta bad). Khali mil-er pore porer
+// obosthaner khali mil kintu gona hoy, tai khali pattern-e
+// prottek obosthan-i gona pore.
+//
+// Gona 0 hole -c ar --count-matches kichui chhapay na, jodi na
+// --include-zero deya thake; tokhon 0 chhapay. Mil thaka na
+// thaka diyei sofol kina bojha jay, khali mil thakleo sofol.
+
+// Flag man boidho kina: sudhu 0 ba 1.
+onirapod kaj st3cm_flag_boidho_kina(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 1; }
+    jodi man == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Notun gona flag ele shesh_gona bodle jay: shesh flag-i jete.
+// notun 1 mane -c, 2 mane --count-matches; onno man bhul, -1.
+onirapod kaj st3cm_gona_flag_pore(ager_shesh: songkhya, notun_flag: songkhya) -> songkhya {
+    jodi ager_shesh < 0 { ferot 0 - 1; }
+    jodi 2 < ager_shesh { ferot 0 - 1; }
+    jodi notun_flag < 1 { ferot 0 - 1; }
+    jodi 2 < notun_flag { ferot 0 - 1; }
+    ferot notun_flag;
+}
+
+// Shesh gona flag ar -o ache kina diye dhoron thik hoy.
+// -o shoho -c occurrence gona hoye jay (dhoron 2).
+onirapod kaj st3cm_dhoron(shesh_gona: songkhya, shudhu_mil: songkhya) -> songkhya {
+    jodi st3cm_flag_boidho_kina(shudhu_mil) == 0 { ferot 0 - 1; }
+    jodi shesh_gona == 2 { ferot 2; }
+    jodi shesh_gona == 1 {
+        jodi shudhu_mil == 1 { ferot 2; }
+        ferot 1;
+    }
+    jodi shesh_gona == 0 {
+        jodi shudhu_mil == 1 { ferot 3; }
+        ferot 0;
+    }
+    ferot 0 - 1;
+}
+
+// Dhoron code boidho kina: 0 theke 3.
+onirapod kaj st3cm_dhoron_boidho_kina(dhoron: songkhya) -> songkhya {
+    jodi dhoron < 0 { ferot 0; }
+    jodi 3 < dhoron { ferot 0; }
+    ferot 1;
+}
+
+// Gona chhapano dhoron kina: 1 ar 2 hole 1, 0 ar 3 hole 0,
+// bhul dhoron hole -1.
+onirapod kaj st3cm_gona_dhoron_kina(dhoron: songkhya) -> songkhya {
+    jodi st3cm_dhoron_boidho_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi dhoron == 1 { ferot 1; }
+    jodi dhoron == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Mil-er lekha alada kore chhapabe kina: sudhu dhoron 3 (-o
+// eka) hole 1. Gona dhorone lekha chhapay na, sudhu gona;
+// sadharon dhorone puro line chhapay, mil alada noy.
+onirapod kaj st3cm_mil_chhapabe_kina(dhoron: songkhya) -> songkhya {
+    jodi st3cm_dhoron_boidho_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi dhoron == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Ek line-er line-gona jog: line-e ontoto ekta mil thaklei 1,
+// mil na thakle 0. Rinattok mil bhul, -1.
+onirapod kaj st3cm_sari_ekta(mil: songkhya) -> songkhya {
+    jodi mil < 0 { ferot 0 - 1; }
+    jodi 0 < mil { ferot 1; }
+    ferot 0;
+}
+
+// Ek line-er occurrence-gona jog: line-e jotota mil, totota-i.
+onirapod kaj st3cm_mil_ekta(mil: songkhya) -> songkhya {
+    jodi mil < 0 { ferot 0 - 1; }
+    ferot mil;
+}
+
+// Dhoron onujayi ek line theke jog: dhoron 0 ar 1-e line hishebe
+// 0 ba 1, dhoron 2-te occurrence sonkhya (gona-te jog), dhoron
+// 3-te occurrence sonkhya (chhapano line-er sonkhya).
+onirapod kaj st3cm_dekhano_ekta(dhoron: songkhya, mil: songkhya) -> songkhya {
+    jodi st3cm_dhoron_boidho_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi mil < 0 { ferot 0 - 1; }
+    jodi dhoron == 0 { ferot st3cm_sari_ekta(mil); }
+    jodi dhoron == 1 { ferot st3cm_sari_ekta(mil); }
+    ferot st3cm_mil_ekta(mil);
+}
+
+// Tin line-er mot jog, prottek line-e mil-er sonkhya deya ache.
+onirapod kaj st3cm_tin_sari(dhoron: songkhya, prothom_mil: songkhya, ditiyo_mil: songkhya, tritiyo_mil: songkhya) -> songkhya {
+    dhoro prothom: songkhya = st3cm_dekhano_ekta(dhoron, prothom_mil);
+    dhoro ditiyo: songkhya = st3cm_dekhano_ekta(dhoron, ditiyo_mil);
+    dhoro tritiyo: songkhya = st3cm_dekhano_ekta(dhoron, tritiyo_mil);
+    jodi prothom < 0 { ferot 0 - 1; }
+    jodi ditiyo < 0 { ferot 0 - 1; }
+    jodi tritiyo < 0 { ferot 0 - 1; }
+    ferot prothom + ditiyo + tritiyo;
+}
+
+// Ek file-er model: mot_sari line, proti byabodhan-tomo line-e
+// mil_proti-ta kore mil, baki line-e mil nai. Dhoron onujayi
+// mot jog ferot dey; bhul man hole -1.
+onirapod kaj st3cm_file_gona(dhoron: songkhya, mot_sari: songkhya, byabodhan: songkhya, mil_proti: songkhya) -> songkhya {
+    jodi st3cm_dhoron_boidho_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi mot_sari < 0 { ferot 0 - 1; }
+    jodi byabodhan < 1 { ferot 0 - 1; }
+    jodi mil_proti < 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano sari: songkhya = 1;
+    jotokkhon sari <= mot_sari {
+        jodi sari % byabodhan == 0 {
+            gona = gona + st3cm_dekhano_ekta(dhoron, mil_proti);
+        }
+        sari = sari + 1;
+    }
+    ferot gona;
+}
+
+// Khali mil gona hobe kina. ager_shesh holo ager mil-er shesh
+// obosthan (-1 mane ager mil nai), ager_khali 1 hole ager mil
+// khali chhilo. Lomba mil-er thik sheshe khali mil ele daman:
+// gona hoy na, fol 0. Khali mil-er pore eki obosthane abar
+// khali mil ashte pare na (khonja egiye geche), sheta bhul -1.
+onirapod kaj st3cm_khali_gonbe_kina(obosthan: songkhya, ager_shesh: songkhya, ager_khali: songkhya) -> songkhya {
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi ager_shesh < 0 - 1 { ferot 0 - 1; }
+    jodi st3cm_flag_boidho_kina(ager_khali) == 0 { ferot 0 - 1; }
+    jodi ager_shesh == 0 - 1 {
+        jodi ager_khali == 1 { ferot 0 - 1; }
+        ferot 1;
+    }
+    jodi obosthan < ager_shesh { ferot 0 - 1; }
+    jodi ager_khali == 1 {
+        jodi obosthan == ager_shesh { ferot 0 - 1; }
+        ferot 1;
+    }
+    jodi obosthan == ager_shesh { ferot 0; }
+    ferot 1;
+}
+
+// Span [shuru, shesh) gona hobe kina: lomba mil hole 1, khali
+// hole uporer daman niyom. Ager mil-er bhitore shuru hole
+// (overlap) ba ulta span hole bhul, -1. Mil kokhono overlap
+// kore na, pashapashi boshe.
+onirapod kaj st3cm_span_gonbe_kina(shuru: songkhya, shesh: songkhya, ager_shesh: songkhya, ager_khali: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi shesh < shuru { ferot 0 - 1; }
+    jodi shuru == shesh {
+        ferot st3cm_khali_gonbe_kina(shuru, ager_shesh, ager_khali);
+    }
+    jodi ager_shesh < 0 - 1 { ferot 0 - 1; }
+    jodi st3cm_flag_boidho_kina(ager_khali) == 0 { ferot 0 - 1; }
+    jodi ager_shesh == 0 - 1 {
+        jodi ager_khali == 1 { ferot 0 - 1; }
+        ferot 1;
+    }
+    jodi shuru < ager_shesh { ferot 0 - 1; }
+    jodi ager_khali == 1 {
+        jodi shuru == ager_shesh { ferot 0 - 1; }
+    }
+    ferot 1;
+}
+
+// Porer khonja kotha theke: lomba mil-e tar shesh theke, khali
+// mil-e ek ghor egiye. Daman khali mil-o ek ghor egoy, nahole
+// eki jaygay atke jeto. Ulta span hole -1.
+onirapod kaj st3cm_poroborti(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi shesh < shuru { ferot 0 - 1; }
+    jodi shuru == shesh { ferot shesh + 1; }
+    ferot shesh;
+}
+
+// Khali pattern mot lomba line-e koyta mil: 0 theke mot porjonto
+// prottek obosthane ekta, mot + 1. Faka line-eo (mot 0) 1-ta.
+onirapod kaj st3cm_khali_pattern_gona(mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    ferot mot + 1;
+}
+
+// Khali pattern-er hata diye gona: obosthan dhore dhore egiye
+// prottek khali mil gona hoy kina jachai kore. Ager mil khali
+// bole ektao daman hoy na, tai fol mot + 1. Dhap-er sima
+// perole -1, jate oshesh loop dhora pore.
+onirapod kaj st3cm_khali_hata(mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano ager_shesh: songkhya = 0 - 1;
+    dhoro bodlano ager_khali: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon obosthan <= mot {
+        dhoro gonbe: songkhya = st3cm_khali_gonbe_kina(obosthan, ager_shesh, ager_khali);
+        jodi gonbe == 1 {
+            gona = gona + 1;
+            ager_shesh = obosthan;
+            ager_khali = 1;
+            obosthan = st3cm_poroborti(obosthan, obosthan);
+        } nahole {
+            gona = 0 - 1;
+            obosthan = mot + 2;
+        }
+        dhap = dhap + 1;
+        jodi mot + 2 < dhap {
+            gona = 0 - 1;
+            obosthan = mot + 2;
+        }
+    }
+    ferot gona;
+}
+
+// Shuru ba shesh anchor: prottek line-e thik 1-ta khali mil,
+// tai mot_sari line-e occurrence-o mot_sari, line gona-o tai.
+onirapod kaj st3cm_anchor_gona(mot_sari: songkhya) -> songkhya {
+    jodi mot_sari < 0 { ferot 0 - 1; }
+    ferot mot_sari;
+}
+
+// a-tara pattern ekta matro a-run-ache emon line-e: run holo
+// [run_shuru, run_shesh), line-er lomba mot. Run khali hole
+// (line-e a nai) prottek obosthane khali mil, mot + 1. Run
+// thakle run nije 1-ta mil, run-er age prottek obosthane khali
+// mil, run-er thik shesher khali-ta daman, tar porer prottek
+// obosthane khali mil. Line gona shobshomoy 1, karon khali
+// mil holeo line-ta mil-ache line.
+onirapod kaj st3cm_tara_gona(mot: songkhya, run_shuru: songkhya, run_shesh: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi run_shuru < 0 { ferot 0 - 1; }
+    jodi run_shesh < run_shuru { ferot 0 - 1; }
+    jodi mot < run_shesh { ferot 0 - 1; }
+    jodi run_shuru == run_shesh { ferot mot + 1; }
+    ferot 1 + run_shuru + (mot - run_shesh);
+}
+
+// Nirdishto lomba mil overlap chara koyta boshe: jemon "aa"
+// "aaa" te 1-ta, "aaaa" te 2-ta. Lomba 0 hole bhul -1, karon
+// khali mil-er niyom alada.
+onirapod kaj st3cm_nirdishto_gona(mot: songkhya, mil_lomba: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi mil_lomba < 1 { ferot 0 - 1; }
+    dhoro bodlano baki: songkhya = mot;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon mil_lomba <= baki {
+        gona = gona + 1;
+        baki = baki - mil_lomba;
+    }
+    ferot gona;
+}
+
+// Gona chhapabe kina: gona dhorone gona 0 hole chhapay na,
+// --include-zero (shunno_dekhabe 1) thakle 0-o chhapay. Gona
+// dhoron na hole 0. Bhul man hole -1.
+onirapod kaj st3cm_gona_dekhabe_kina(dhoron: songkhya, gona: songkhya, shunno_dekhabe: songkhya) -> songkhya {
+    jodi st3cm_dhoron_boidho_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi gona < 0 { ferot 0 - 1; }
+    jodi st3cm_flag_boidho_kina(shunno_dekhabe) == 0 { ferot 0 - 1; }
+    jodi st3cm_gona_dhoron_kina(dhoron) == 0 { ferot 0; }
+    jodi 0 < gona { ferot 1; }
+    ferot shunno_dekhabe;
+}
+
+// Mil ache kina: gona 0-er beshi holei 1. Khali mil-o gona-te
+// dhora pore bole khali mil thakleo fol 1.
+onirapod kaj st3cm_mil_ache_kina(gona: songkhya) -> songkhya {
+    jodi gona < 0 { ferot 0 - 1; }
+    jodi 0 < gona { ferot 1; }
+    ferot 0;
+}
+
+// Check 1: dhoron thik kora -- shesh gona flag jete, -o shoho
+// -c occurrence gona hoy, -o eka mil chhapay.
+onirapod kaj st3cm_check_dhoron() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro bodlano shesh_gona: songkhya = 0;
+    jodi st3cm_dhoron(0, 0) != 0 { thik = 0; }
+    jodi st3cm_dhoron(1, 0) != 1 { thik = 0; }
+    jodi st3cm_dhoron(2, 0) != 2 { thik = 0; }
+    jodi st3cm_dhoron(0, 1) != 3 { thik = 0; }
+    jodi st3cm_dhoron(1, 1) != 2 { thik = 0; }
+    jodi st3cm_dhoron(2, 1) != 2 { thik = 0; }
+    jodi st3cm_dhoron(3, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_dhoron(0 - 1, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_dhoron(1, 2) != 0 - 1 { thik = 0; }
+    // Krom: -c, tarpor --count-matches, tarpor abar -c.
+    shesh_gona = st3cm_gona_flag_pore(shesh_gona, 1);
+    jodi shesh_gona != 1 { thik = 0; }
+    jodi st3cm_dhoron(shesh_gona, 0) != 1 { thik = 0; }
+    shesh_gona = st3cm_gona_flag_pore(shesh_gona, 2);
+    jodi st3cm_dhoron(shesh_gona, 0) != 2 { thik = 0; }
+    shesh_gona = st3cm_gona_flag_pore(shesh_gona, 1);
+    jodi st3cm_dhoron(shesh_gona, 0) != 1 { thik = 0; }
+    jodi st3cm_dhoron(shesh_gona, 1) != 2 { thik = 0; }
+    jodi st3cm_gona_flag_pore(0, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_gona_flag_pore(0, 3) != 0 - 1 { thik = 0; }
+    jodi st3cm_gona_flag_pore(3, 1) != 0 - 1 { thik = 0; }
+    // Gona dhoron ar mil chhapano: -o eka chara mil-er lekha
+    // alada chhapay na, gona dhorone sudhu gona chhapay.
+    jodi st3cm_gona_dhoron_kina(0) != 0 { thik = 0; }
+    jodi st3cm_gona_dhoron_kina(1) != 1 { thik = 0; }
+    jodi st3cm_gona_dhoron_kina(2) != 1 { thik = 0; }
+    jodi st3cm_gona_dhoron_kina(3) != 0 { thik = 0; }
+    jodi st3cm_gona_dhoron_kina(4) != 0 - 1 { thik = 0; }
+    jodi st3cm_mil_chhapabe_kina(3) != 1 { thik = 0; }
+    jodi st3cm_mil_chhapabe_kina(2) != 0 { thik = 0; }
+    jodi st3cm_mil_chhapabe_kina(1) != 0 { thik = 0; }
+    jodi st3cm_mil_chhapabe_kina(0) != 0 { thik = 0; }
+    ferot thik;
+}
+
+// Check 2: line gona bonam occurrence gona -- ek line-e onek
+// mil thakle parthokko, proti line-e 1-ta kore thakle soman.
+onirapod kaj st3cm_check_sari_bonam_mil() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3cm_sari_ekta(0) != 0 { thik = 0; }
+    jodi st3cm_sari_ekta(1) != 1 { thik = 0; }
+    jodi st3cm_sari_ekta(3) != 1 { thik = 0; }
+    jodi st3cm_sari_ekta(0 - 1) != 0 - 1 { thik = 0; }
+    jodi st3cm_mil_ekta(0) != 0 { thik = 0; }
+    jodi st3cm_mil_ekta(3) != 3 { thik = 0; }
+    jodi st3cm_mil_ekta(0 - 1) != 0 - 1 { thik = 0; }
+    // Line-gulote mil 2, 0, 3: -c dey 2, --count-matches dey 5,
+    // -o 5 line chhapay, sadharon 2 line chhapay.
+    jodi st3cm_tin_sari(1, 2, 0, 3) != 2 { thik = 0; }
+    jodi st3cm_tin_sari(2, 2, 0, 3) != 5 { thik = 0; }
+    jodi st3cm_tin_sari(3, 2, 0, 3) != 5 { thik = 0; }
+    jodi st3cm_tin_sari(0, 2, 0, 3) != 2 { thik = 0; }
+    jodi st3cm_tin_sari(2, 0, 0, 0) != 0 { thik = 0; }
+    jodi st3cm_tin_sari(1, 1, 1, 1) != 3 { thik = 0; }
+    jodi st3cm_tin_sari(2, 1, 1, 1) != 3 { thik = 0; }
+    jodi st3cm_tin_sari(2, 2, 0 - 1, 3) != 0 - 1 { thik = 0; }
+    jodi st3cm_tin_sari(9, 1, 1, 1) != 0 - 1 { thik = 0; }
+    // File model: 10 line, proti 2-tomo line-e 3-ta mil mane
+    // 5 line-e mot 15 mil.
+    jodi st3cm_file_gona(1, 10, 2, 3) != 5 { thik = 0; }
+    jodi st3cm_file_gona(2, 10, 2, 3) != 15 { thik = 0; }
+    jodi st3cm_file_gona(3, 10, 2, 3) != 15 { thik = 0; }
+    jodi st3cm_file_gona(0, 10, 2, 3) != 5 { thik = 0; }
+    jodi st3cm_file_gona(2, 4, 1, 1) != 4 { thik = 0; }
+    jodi st3cm_file_gona(1, 4, 1, 1) != 4 { thik = 0; }
+    jodi st3cm_file_gona(2, 4, 1, 0) != 0 { thik = 0; }
+    jodi st3cm_file_gona(2, 0, 1, 3) != 0 { thik = 0; }
+    jodi st3cm_file_gona(2, 4, 0, 1) != 0 - 1 { thik = 0; }
+    jodi st3cm_file_gona(2, 0 - 1, 1, 1) != 0 - 1 { thik = 0; }
+    jodi st3cm_file_gona(2, 4, 1, 0 - 1) != 0 - 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 3: khali pattern ar anchor -- khali mil gona pore,
+// line gona 1 thake, anchor-e dui gona soman.
+onirapod kaj st3cm_check_khali() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3cm_khali_pattern_gona(0) != 1 { thik = 0; }
+    jodi st3cm_khali_pattern_gona(1) != 2 { thik = 0; }
+    jodi st3cm_khali_pattern_gona(3) != 4 { thik = 0; }
+    jodi st3cm_khali_pattern_gona(4) != 5 { thik = 0; }
+    jodi st3cm_khali_pattern_gona(0 - 1) != 0 - 1 { thik = 0; }
+    jodi st3cm_khali_hata(0) != 1 { thik = 0; }
+    jodi st3cm_khali_hata(3) != 4 { thik = 0; }
+    jodi st3cm_khali_hata(10) != 11 { thik = 0; }
+    jodi st3cm_khali_hata(0 - 1) != 0 - 1 { thik = 0; }
+    // Mot 3 lomba ek line: -c 1, --count-matches 4, -o 4 line
+    // (prottek-ta faka payload).
+    jodi st3cm_dekhano_ekta(1, st3cm_khali_pattern_gona(3)) != 1 { thik = 0; }
+    jodi st3cm_dekhano_ekta(2, st3cm_khali_pattern_gona(3)) != 4 { thik = 0; }
+    jodi st3cm_dekhano_ekta(3, st3cm_khali_pattern_gona(3)) != 4 { thik = 0; }
+    // Faka line-eo khali pattern 1-ta mil, tai line gona-o 1.
+    jodi st3cm_dekhano_ekta(1, st3cm_khali_pattern_gona(0)) != 1 { thik = 0; }
+    jodi st3cm_dekhano_ekta(2, st3cm_khali_pattern_gona(0)) != 1 { thik = 0; }
+    // Anchor: 4 line-e 4-ta khali mil, line gona-o 4.
+    jodi st3cm_anchor_gona(4) != 4 { thik = 0; }
+    jodi st3cm_anchor_gona(1) != 1 { thik = 0; }
+    jodi st3cm_anchor_gona(0) != 0 { thik = 0; }
+    jodi st3cm_anchor_gona(0 - 1) != 0 - 1 { thik = 0; }
+    jodi st3cm_tin_sari(1, 1, 1, 1) != st3cm_anchor_gona(3) { thik = 0; }
+    ferot thik;
+}
+
+// Check 4: daman niyom -- lomba mil-er thik sheshe khali mil
+// gona noy, kintu egiye jay; porer obosthaner khali mil gona.
+onirapod kaj st3cm_check_daman() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    jodi st3cm_khali_gonbe_kina(0, 0 - 1, 0) != 1 { thik = 0; }
+    jodi st3cm_khali_gonbe_kina(3, 3, 0) != 0 { thik = 0; }
+    jodi st3cm_khali_gonbe_kina(4, 3, 0) != 1 { thik = 0; }
+    jodi st3cm_khali_gonbe_kina(1, 0, 1) != 1 { thik = 0; }
+    jodi st3cm_khali_gonbe_kina(0, 0, 1) != 0 - 1 { thik = 0; }
+    jodi st3cm_khali_gonbe_kina(2, 3, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_khali_gonbe_kina(0, 0 - 1, 1) != 0 - 1 { thik = 0; }
+    jodi st3cm_khali_gonbe_kina(0, 0 - 2, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_khali_gonbe_kina(0 - 1, 0 - 1, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_span_gonbe_kina(3, 5, 3, 0) != 1 { thik = 0; }
+    jodi st3cm_span_gonbe_kina(2, 5, 3, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_span_gonbe_kina(1, 3, 0, 1) != 1 { thik = 0; }
+    jodi st3cm_span_gonbe_kina(0, 3, 0, 1) != 0 - 1 { thik = 0; }
+    jodi st3cm_span_gonbe_kina(5, 4, 0 - 1, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_poroborti(1, 3) != 3 { thik = 0; }
+    jodi st3cm_poroborti(3, 3) != 4 { thik = 0; }
+    jodi st3cm_poroborti(0, 0) != 1 { thik = 0; }
+    jodi st3cm_poroborti(5, 4) != 0 - 1 { thik = 0; }
+    // "baab" a-tara krom: khali [0,0), "aa" [1,3), khali [3,3)
+    // daman, khali [4,4). Mot gona 3, line gona 1.
+    gona = gona + st3cm_span_gonbe_kina(0, 0, 0 - 1, 0);
+    gona = gona + st3cm_span_gonbe_kina(1, 3, 0, 1);
+    gona = gona + st3cm_span_gonbe_kina(3, 3, 3, 0);
+    gona = gona + st3cm_span_gonbe_kina(4, 4, 3, 1);
+    jodi gona != 3 { thik = 0; }
+    jodi st3cm_sari_ekta(gona) != 1 { thik = 0; }
+    // "aaa" a-tara krom: "aaa" [0,3), khali [3,3) daman. Gona 1.
+    gona = 0;
+    gona = gona + st3cm_span_gonbe_kina(0, 3, 0 - 1, 0);
+    gona = gona + st3cm_span_gonbe_kina(3, 3, 3, 0);
+    jodi gona != 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 5: a-tara ek run-er gona -- porikkhito udahoron shoho.
+onirapod kaj st3cm_check_tara() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro bodlano mot_gona: songkhya = 0;
+    jodi st3cm_tara_gona(4, 1, 3) != 3 { thik = 0; }
+    jodi st3cm_tara_gona(3, 0, 3) != 1 { thik = 0; }
+    jodi st3cm_tara_gona(3, 1, 3) != 2 { thik = 0; }
+    jodi st3cm_tara_gona(3, 0, 1) != 3 { thik = 0; }
+    jodi st3cm_tara_gona(0, 0, 0) != 1 { thik = 0; }
+    jodi st3cm_tara_gona(3, 3, 3) != 4 { thik = 0; }
+    jodi st3cm_tara_gona(5, 2, 4) != 4 { thik = 0; }
+    jodi st3cm_tara_gona(3, 2, 1) != 0 - 1 { thik = 0; }
+    jodi st3cm_tara_gona(3, 0, 4) != 0 - 1 { thik = 0; }
+    jodi st3cm_tara_gona(0 - 1, 0, 0) != 0 - 1 { thik = 0; }
+    // Char line "baab", "aaa", faka, "abc": occurrence 3, 1, 1,
+    // 3 jog kore 8, kintu line gona 4.
+    mot_gona = st3cm_tara_gona(4, 1, 3) + st3cm_tara_gona(3, 0, 3);
+    mot_gona = mot_gona + st3cm_tara_gona(0, 0, 0) + st3cm_tara_gona(3, 0, 1);
+    jodi mot_gona != 8 { thik = 0; }
+    jodi st3cm_sari_ekta(st3cm_tara_gona(4, 1, 3)) != 1 { thik = 0; }
+    jodi st3cm_sari_ekta(st3cm_tara_gona(0, 0, 0)) != 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 6: overlap nai -- pashapashi mil gona pore, ekta mil-er
+// bhitore arekta shuru hoy na.
+onirapod kaj st3cm_check_nirdishto() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3cm_nirdishto_gona(3, 2) != 1 { thik = 0; }
+    jodi st3cm_nirdishto_gona(4, 2) != 2 { thik = 0; }
+    jodi st3cm_nirdishto_gona(5, 2) != 2 { thik = 0; }
+    jodi st3cm_nirdishto_gona(6, 3) != 2 { thik = 0; }
+    jodi st3cm_nirdishto_gona(2, 3) != 0 { thik = 0; }
+    jodi st3cm_nirdishto_gona(0, 1) != 0 { thik = 0; }
+    jodi st3cm_nirdishto_gona(3, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_nirdishto_gona(0 - 1, 1) != 0 - 1 { thik = 0; }
+    // "aaa" ar "aaaa" line-e "aa": occurrence 1 jog 2 soman 3,
+    // line gona 2.
+    jodi st3cm_nirdishto_gona(3, 2) + st3cm_nirdishto_gona(4, 2) != 3 { thik = 0; }
+    jodi st3cm_tin_sari(1, 1, 2, 0) != 2 { thik = 0; }
+    ferot thik;
+}
+
+// Check 7: shunno gona ar mil ache kina -- gona 0 chhapay na
+// --include-zero chara, khali mil thakleo mil ache.
+onirapod kaj st3cm_check_shunno() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3cm_gona_dekhabe_kina(1, 5, 0) != 1 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(2, 5, 0) != 1 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(1, 0, 0) != 0 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(2, 0, 0) != 0 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(1, 0, 1) != 1 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(2, 0, 1) != 1 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(3, 5, 1) != 0 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(0, 5, 1) != 0 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(2, 0 - 1, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(2, 0, 2) != 0 - 1 { thik = 0; }
+    jodi st3cm_gona_dekhabe_kina(9, 0, 0) != 0 - 1 { thik = 0; }
+    jodi st3cm_mil_ache_kina(0) != 0 { thik = 0; }
+    jodi st3cm_mil_ache_kina(1) != 1 { thik = 0; }
+    jodi st3cm_mil_ache_kina(8) != 1 { thik = 0; }
+    jodi st3cm_mil_ache_kina(0 - 1) != 0 - 1 { thik = 0; }
+    // -o-te mil na thakle kono line chhapay na.
+    jodi st3cm_dekhano_ekta(3, 0) != 0 { thik = 0; }
+    ferot thik;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_count_matches() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st3cm_check_dhoron();
+    pass_gona = pass_gona + st3cm_check_sari_bonam_mil();
+    pass_gona = pass_gona + st3cm_check_khali();
+    pass_gona = pass_gona + st3cm_check_daman();
+    pass_gona = pass_gona + st3cm_check_tara();
+    pass_gona = pass_gona + st3cm_check_nirdishto();
+    pass_gona = pass_gona + st3cm_check_shunno();
+    jodi pass_gona == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

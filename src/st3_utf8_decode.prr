@@ -1,0 +1,455 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_utf8_decode.prr -- Step 3 selftest: UTF-8 decode model
+// (Banglish). Buffer-er ekta obosthan theke 1-4 byte-er ekta
+// codepoint pora hoy. Shob hisab gonit diye (biyog ar gun),
+// bitwise operator nai: lead byte theke tar chinho ongsho
+// baad, continuation byte theke 128 baad, tarpor 64-er ghat
+// diye gun kore jog.
+// Oboidho sequence hole codepoint -1, kintu khawa lomba 1:
+// mane ek byte egiye abar cheshta, jate ekta kharap byte
+// puro text atkay na. Overlong (choto codepoint lomba
+// sequence-e lekha), surrogate (U+D800..U+DFFF) ar
+// U+10FFFF-er boro codepoint -- shob-i oboidho.
+// Shob helper-er prefix: st3ud_ (st3_utf8_decode chara,
+// jeta entry point).
+
+// Buffer-er i number byte poro.
+onirapod kaj st3ud_get(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Buffer-er i number jaygay byte lekho.
+onirapod kaj st3ud_put(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Buffer-er shurute 4 byte boshao (porikkhar fixture).
+onirapod kaj st3ud_put4(buf: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, b3: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    x = st3ud_put(buf, 0, b0);
+    x = st3ud_put(buf, 1, b1);
+    x = st3ud_put(buf, 2, b2);
+    x = st3ud_put(buf, 3, b3);
+    ferot x;
+}
+
+// Continuation byte kina: 128..191 hole 1, nahole 0.
+onirapod kaj st3ud_cont_kina(b: songkhya) -> songkhya {
+    jodi b < 128 { ferot 0; }
+    jodi 191 < b { ferot 0; }
+    ferot 1;
+}
+
+// Lead byte dekhe sequence koto byte lomba hote pare:
+// 0..127 -> 1, 194..223 -> 2, 224..239 -> 3, 240..244 -> 4.
+// 128..191 eka continuation, 192/193 overlong lead,
+// 245..255 kokhonoi lead noy: shob 0.
+onirapod kaj st3ud_lead_lomba(b0: songkhya) -> songkhya {
+    jodi b0 < 128 { ferot 1; }
+    jodi b0 < 194 { ferot 0; }
+    jodi b0 < 224 { ferot 2; }
+    jodi b0 < 240 { ferot 3; }
+    jodi b0 < 245 { ferot 4; }
+    ferot 0;
+}
+
+// 2 byte theke codepoint: lead-er niche 5 bit, cont-er 6 bit.
+onirapod kaj st3ud_cp_2(b0: songkhya, b1: songkhya) -> songkhya {
+    ferot (b0 - 192) * 64 + (b1 - 128);
+}
+
+// 3 byte theke codepoint: lead-er niche 4 bit, cont duto 6+6.
+onirapod kaj st3ud_cp_3(b0: songkhya, b1: songkhya, b2: songkhya) -> songkhya {
+    ferot (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128);
+}
+
+// 4 byte theke codepoint: lead-er niche 3 bit, cont tinte 6+6+6.
+onirapod kaj st3ud_cp_4(b0: songkhya, b1: songkhya, b2: songkhya, b3: songkhya) -> songkhya {
+    ferot (b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128);
+}
+
+// Codepoint ta oi lomba sequence-e lekha boidho kina. Nicher
+// sima-i overlong atkay: 2 byte-e kompokkhe 128, 3 byte-e
+// 2048, 4 byte-e 65536. Uporer sima: 3 byte-e surrogate
+// baad, 4 byte-e U+10FFFF (1114111) porjonto.
+onirapod kaj st3ud_cp_boidho_kina(cp: songkhya, lomba: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0; }
+    jodi lomba == 1 {
+        jodi 127 < cp { ferot 0; }
+        ferot 1;
+    }
+    jodi lomba == 2 {
+        jodi cp < 128 { ferot 0; }
+        jodi 2047 < cp { ferot 0; }
+        ferot 1;
+    }
+    jodi lomba == 3 {
+        jodi cp < 2048 { ferot 0; }
+        jodi 65535 < cp { ferot 0; }
+        jodi 55295 < cp {
+            jodi cp < 57344 { ferot 0; }
+        }
+        ferot 1;
+    }
+    jodi lomba == 4 {
+        jodi cp < 65536 { ferot 0; }
+        jodi 1114111 < cp { ferot 0; }
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Codepoint likhte koto byte lagbe; oboidho codepoint
+// (negative, surrogate, U+10FFFF-er boro) hole 0.
+onirapod kaj st3ud_cp_lomba(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0; }
+    jodi cp < 128 { ferot 1; }
+    jodi cp < 2048 { ferot 2; }
+    jodi cp < 65536 {
+        jodi 55295 < cp {
+            jodi cp < 57344 { ferot 0; }
+        }
+        ferot 3;
+    }
+    jodi cp < 1114112 { ferot 4; }
+    ferot 0;
+}
+
+// Buffer[obosthan] theke ekta codepoint decode koro; mot holo
+// buffer-er mot lomba. Boidho hole codepoint (0 hote pare),
+// oboidho hole -1: simar baire obosthan, oboidho lead,
+// kata (truncated) sequence, continuation na thaka,
+// overlong, surrogate, ba simar boro codepoint.
+onirapod kaj st3ud_decode_cp(buf: songkhya, obosthan: songkhya, mot: songkhya) -> songkhya {
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi mot <= obosthan { ferot 0 - 1; }
+    dhoro b0: songkhya = st3ud_get(buf, obosthan);
+    dhoro lomba: songkhya = st3ud_lead_lomba(b0);
+    jodi lomba == 0 { ferot 0 - 1; }
+    jodi mot < obosthan + lomba { ferot 0 - 1; }
+    jodi lomba == 1 { ferot b0; }
+    dhoro bodlano b1: songkhya = st3ud_get(buf, obosthan + 1);
+    dhoro bodlano b2: songkhya = 0;
+    dhoro bodlano b3: songkhya = 0;
+    dhoro bodlano cp: songkhya = 0;
+    jodi st3ud_cont_kina(b1) == 0 { ferot 0 - 1; }
+    jodi lomba == 2 {
+        cp = st3ud_cp_2(b0, b1);
+    }
+    jodi lomba == 3 {
+        b2 = st3ud_get(buf, obosthan + 2);
+        jodi st3ud_cont_kina(b2) == 0 { ferot 0 - 1; }
+        cp = st3ud_cp_3(b0, b1, b2);
+    }
+    jodi lomba == 4 {
+        b2 = st3ud_get(buf, obosthan + 2);
+        b3 = st3ud_get(buf, obosthan + 3);
+        jodi st3ud_cont_kina(b2) == 0 { ferot 0 - 1; }
+        jodi st3ud_cont_kina(b3) == 0 { ferot 0 - 1; }
+        cp = st3ud_cp_4(b0, b1, b2, b3);
+    }
+    jodi st3ud_cp_boidho_kina(cp, lomba) == 0 { ferot 0 - 1; }
+    ferot cp;
+}
+
+// Decode kore koto byte egote hobe: boidho hole sequence-er
+// lomba (1..4), oboidho hole 1 (ek byte baad diye abar),
+// ar obosthan simar baire hole 0 (egonor kichu nai).
+onirapod kaj st3ud_decode_lomba(buf: songkhya, obosthan: songkhya, mot: songkhya) -> songkhya {
+    jodi obosthan < 0 { ferot 0; }
+    jodi mot <= obosthan { ferot 0; }
+    jodi st3ud_decode_cp(buf, obosthan, mot) < 0 { ferot 1; }
+    ferot st3ud_lead_lomba(st3ud_get(buf, obosthan));
+}
+
+// Puro buffer ghure dhap gona: prottek boidho codepoint ek
+// dhap, prottek oboidho byte-o ek dhap (lomba 1 kore egoy).
+// shudhu_oboidho 1 hole kebol oboidho dhap gona hoy.
+onirapod kaj st3ud_gona(buf: songkhya, mot: songkhya, shudhu_oboidho: songkhya) -> songkhya {
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan < mot {
+        jodi st3ud_decode_cp(buf, obosthan, mot) < 0 {
+            gona = gona + 1;
+        }
+        jodi 0 <= st3ud_decode_cp(buf, obosthan, mot) {
+            jodi shudhu_oboidho == 0 {
+                gona = gona + 1;
+            }
+        }
+        obosthan = obosthan + st3ud_decode_lomba(buf, obosthan, mot);
+    }
+    ferot gona;
+}
+
+// got == want hole kharap oporibortito, nahole kharap + 1.
+onirapod kaj st3ud_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Check 1: boidho 1 ar 2 byte -- ASCII pranto, e-acute
+// (195,169 = U+00E9 = 233), 2 byte-er sorbonimno 128 ar
+// sorbochcho 2047.
+onirapod kaj st3ud_check_choto() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = st3ud_put4(buf, 97, 0, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 1), 97);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 1), 1);
+    x = st3ud_put4(buf, 0, 0, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 1), 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 1), 1);
+    x = st3ud_put4(buf, 127, 0, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 1), 127);
+    x = st3ud_put4(buf, 195, 169, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 2), 233);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 2), 2);
+    x = st3ud_put4(buf, 194, 128, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 2), 128);
+    x = st3ud_put4(buf, 223, 191, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 2), 2047);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: boidho 3 ar 4 byte -- Bangla (224,166,133 =
+// U+0985 = 2437), pranto 2048/65535/65536/1114111, emoji
+// (240,159,152,128 = U+1F600 = 128512), surrogate-er dui
+// pasher boidho man 55295 ar 57344.
+onirapod kaj st3ud_check_boro() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = st3ud_put4(buf, 224, 166, 133, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 2437);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 3), 3);
+    x = st3ud_put4(buf, 224, 160, 128, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 2048);
+    x = st3ud_put4(buf, 239, 191, 191, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 65535);
+    x = st3ud_put4(buf, 237, 159, 191, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 55295);
+    x = st3ud_put4(buf, 238, 128, 128, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 57344);
+    x = st3ud_put4(buf, 240, 159, 152, 128);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 4), 128512);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 4), 4);
+    x = st3ud_put4(buf, 240, 144, 128, 128);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 4), 65536);
+    x = st3ud_put4(buf, 244, 143, 191, 191);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 4), 1114111);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: overlong prottakhyan -- 192/193 lead, 3 byte-e
+// 2047 porjonto, 4 byte-e 65535 porjonto: codepoint -1,
+// khawa lomba 1.
+onirapod kaj st3ud_check_overlong() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = st3ud_put4(buf, 192, 128, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 2), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 2), 1);
+    x = st3ud_put4(buf, 193, 191, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 2), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 2), 1);
+    x = st3ud_put4(buf, 224, 128, 128, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 3), 1);
+    x = st3ud_put4(buf, 224, 159, 191, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 0 - 1);
+    x = st3ud_put4(buf, 240, 128, 128, 128);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 4), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 4), 1);
+    x = st3ud_put4(buf, 240, 143, 191, 191);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 4), 0 - 1);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4: onno oboidho -- eka continuation, 245/255 lead,
+// surrogate duto pranto, U+10FFFF-er boro, continuation-er
+// jaygay ASCII. Shob khetre codepoint -1, lomba 1.
+onirapod kaj st3ud_check_oboidho() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = st3ud_put4(buf, 128, 0, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 1), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 1), 1);
+    x = st3ud_put4(buf, 191, 0, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 1), 0 - 1);
+    x = st3ud_put4(buf, 245, 128, 128, 128);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 4), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 4), 1);
+    x = st3ud_put4(buf, 255, 0, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 1), 0 - 1);
+    x = st3ud_put4(buf, 237, 160, 128, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 3), 1);
+    x = st3ud_put4(buf, 237, 191, 191, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 0 - 1);
+    x = st3ud_put4(buf, 244, 144, 128, 128);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 4), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 4), 1);
+    x = st3ud_put4(buf, 195, 97, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 2), 0 - 1);
+    x = st3ud_put4(buf, 224, 97, 133, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 0 - 1);
+    x = st3ud_put4(buf, 224, 166, 97, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 0 - 1);
+    x = st3ud_put4(buf, 240, 159, 152, 97);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 4), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 4), 1);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 5: kata sequence ar sima -- buffer shesh howar agei
+// sequence shesh na hole oboidho (lomba 1), obosthan mot-e
+// ba baire hole codepoint -1 ar lomba 0, majhkhan theke
+// decode-o chole.
+onirapod kaj st3ud_check_kata() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = st3ud_put4(buf, 195, 169, 0, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 1), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 1), 1);
+    x = st3ud_put4(buf, 224, 166, 133, 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 2), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 2), 1);
+    x = st3ud_put4(buf, 240, 159, 152, 128);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 3), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 3), 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 4, 4), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 4, 4), 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0 - 1, 4), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0 - 1, 4), 0);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 0, 0), 0 - 1);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 0, 0), 0);
+    x = st3ud_put4(buf, 97, 195, 169, 98);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 1, 4), 233);
+    kharap = st3ud_jachai(kharap, st3ud_decode_lomba(buf, 1, 4), 2);
+    kharap = st3ud_jachai(kharap, st3ud_decode_cp(buf, 3, 4), 98);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 6: puro buffer ghora -- mishro boidho text-e 4 dhap
+// 0 oboidho; oboidho mishle prottek kharap byte alada dhap
+// (overlong jora 192,128 = 2 oboidho dhap, 1 noy).
+onirapod kaj st3ud_check_ghure() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = st3ud_put(buf, 0, 97);
+    x = st3ud_put(buf, 1, 195);
+    x = st3ud_put(buf, 2, 169);
+    x = st3ud_put(buf, 3, 224);
+    x = st3ud_put(buf, 4, 166);
+    x = st3ud_put(buf, 5, 133);
+    x = st3ud_put(buf, 6, 240);
+    x = st3ud_put(buf, 7, 159);
+    x = st3ud_put(buf, 8, 152);
+    x = st3ud_put(buf, 9, 128);
+    kharap = st3ud_jachai(kharap, st3ud_gona(buf, 10, 0), 4);
+    kharap = st3ud_jachai(kharap, st3ud_gona(buf, 10, 1), 0);
+    kharap = st3ud_jachai(kharap, st3ud_gona(buf, 0, 0), 0);
+    x = st3ud_put(buf, 0, 97);
+    x = st3ud_put(buf, 1, 128);
+    x = st3ud_put(buf, 2, 195);
+    x = st3ud_put(buf, 3, 169);
+    x = st3ud_put(buf, 4, 255);
+    x = st3ud_put(buf, 5, 98);
+    kharap = st3ud_jachai(kharap, st3ud_gona(buf, 6, 0), 5);
+    kharap = st3ud_jachai(kharap, st3ud_gona(buf, 6, 1), 2);
+    x = st3ud_put(buf, 0, 192);
+    x = st3ud_put(buf, 1, 128);
+    kharap = st3ud_jachai(kharap, st3ud_gona(buf, 2, 0), 2);
+    kharap = st3ud_jachai(kharap, st3ud_gona(buf, 2, 1), 2);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 7: shob lead byte ghure dekha (0..255): lomba 1
+// pawa jay 128-ta, 2 pawa 30-ta, 3 pawa 16-ta, 4 pawa 5-ta,
+// oboidho 77-ta; continuation 64-ta. Shate cp_lomba-r
+// pranto ar decode-er shathe mil.
+onirapod kaj st3ud_check_shob_lead() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano b: songkhya = 0;
+    dhoro bodlano g1: songkhya = 0;
+    dhoro bodlano g2: songkhya = 0;
+    dhoro bodlano g3: songkhya = 0;
+    dhoro bodlano g4: songkhya = 0;
+    dhoro bodlano g0: songkhya = 0;
+    dhoro bodlano gcont: songkhya = 0;
+    jotokkhon b < 256 {
+        jodi st3ud_lead_lomba(b) == 1 { g1 = g1 + 1; }
+        jodi st3ud_lead_lomba(b) == 2 { g2 = g2 + 1; }
+        jodi st3ud_lead_lomba(b) == 3 { g3 = g3 + 1; }
+        jodi st3ud_lead_lomba(b) == 4 { g4 = g4 + 1; }
+        jodi st3ud_lead_lomba(b) == 0 { g0 = g0 + 1; }
+        jodi st3ud_cont_kina(b) == 1 { gcont = gcont + 1; }
+        b = b + 1;
+    }
+    kharap = st3ud_jachai(kharap, g1, 128);
+    kharap = st3ud_jachai(kharap, g2, 30);
+    kharap = st3ud_jachai(kharap, g3, 16);
+    kharap = st3ud_jachai(kharap, g4, 5);
+    kharap = st3ud_jachai(kharap, g0, 77);
+    kharap = st3ud_jachai(kharap, gcont, 64);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(0), 1);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(127), 1);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(128), 2);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(2047), 2);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(2048), 3);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(55295), 3);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(55296), 0);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(57343), 0);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(57344), 3);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(65535), 3);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(65536), 4);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(1114111), 4);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(1114112), 0);
+    kharap = st3ud_jachai(kharap, st3ud_cp_lomba(0 - 1), 0);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_utf8_decode() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3ud_check_choto();
+    passed = passed + st3ud_check_boro();
+    passed = passed + st3ud_check_overlong();
+    passed = passed + st3ud_check_oboidho();
+    passed = passed + st3ud_check_kata();
+    passed = passed + st3ud_check_ghure();
+    passed = passed + st3ud_check_shob_lead();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

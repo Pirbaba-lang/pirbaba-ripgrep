@@ -6,33 +6,46 @@ speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
 
-## Status (Step 2, honest)
+## Status (Step 3, honest)
 
-Working subset, CI-verified only (no local-build claims):
+Working subset, CI-verified only (no local-build claims). Step 3
+("Sob" = all remaining) adds, on top of Step 2:
 
-- Regex search via a Thompson NFA engine written in Pirbaba
-  (`src/rx_engine.prr`): literals, `. * + ? {m,n}`, classes, `^ $`,
-  alternation, groups, `\d \w \s \D \W \S \b`. No backrefs,
-  no lookahead — see [docs/REGEX_SUBSET.md](docs/REGEX_SUBSET.md).
-- Literal search (`-F`, Boyer-Moore-Horspool with prebuilt table),
-  required-literal prefilter for regex, buffered output.
-- Flags: `-n -i -S -F -c -l -w -x -v -o`, context `-A/-B/-C`,
-  `-m/--max-count`, `-g/--glob`, `--hidden`, `--no-ignore`,
-  `--follow` (symlink loop protection), `--help`, `--selftest`,
-  exit codes 0/1/2.
-- Recursive directory search via raw `getdents64` syscall (Pirbaba std
-  has no directory listing yet), `.gitignore`/`.ignore` respected
-  (negation, dir patterns, nested), hidden + binary skipped by
-  default, paths sorted (quicksort). Explicit files searched even
-  if binary/hidden/ignored.
-- Stdin search when no path is given; `-` path reads stdin.
+- Parallel search `-j/--threads` (per-worker state clone, capture
+  buffers, deterministic sorted merge), mmap for files >= 1 MiB via
+  raw syscall, whole-file read otherwise.
+- Types `-t/-T`, `--type-list`, `--type-add` (incl. `include:`),
+  `--type-clear`; subset registry (~40 types), unknown type = error.
+- Replace `-r` with `$0`, `$1`..`$9`, `${name}`, `$$` (capture spans
+  via sequential subpattern re-match subset, documented).
+- `--json` begin/match/context/end/summary event stream.
+- `--sort/--sortr` path/none/modified/accessed/created, `--files`,
+  `--column`, `-b/--byte-offset`, `--count-matches`,
+  `--files-without-match`, `--vimgrep`, `--heading`, `-H/-I`.
+- `-e` multiple patterns, `-f` pattern file, `--color/--colors`,
+  `--max-columns`, `--max-filesize`, `--max-depth`, `-q`, `--null`.
+- Regex: POSIX classes `[:alpha:]`/`[:^alpha:]`, `\b \B \A \z`,
+  inline flags `(?i) (?s) (?m) (?x) (?-i)`, `(?:...)`, named groups
+  `(?P<name>...)`/`(?<name>...)`, lazy quantifiers, leftmost-first
+  `-o` spans, `\p{L}`/`\p{N}` subset, Latin-1 case folding subset.
+- `-U/--multiline`, `--multiline-dotall`, `--crlf` (accepted).
+- Global gitignore (XDG), `.git/info/exclude`, parent-dir ignores
+  (absolute roots), `--no-require-git`, `--no-ignore-*` variants,
+  `--ignore-file`, flag precedence last-wins (`-i/-S/-s`, output modes).
+- `-a/--text`, `--binary`, `-z/--search-zip`, `--pre/--pre-glob`
+  (fork/exec), `--encoding` utf-16le/be + BOM auto, `--stats`,
+  config file via `RIPGREP_CONFIG_PATH` + `--no-config`.
+- `-P/--pcre2`: accepted; lookaround/backreferences error exit 2
+  "PCRE2 unavailable" — not faked (R17). Other patterns run on the
+  built-in engine.
 
-Not yet: type filters (`-t`), replace, parallel search, mmap,
-PCRE2, JSON output, colour, `--sort` variants. `-o` spans are
-leftmost-longest subset (rg is leftmost-first). See
-[docs/PARITY.md](docs/PARITY.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
-Speed vs reference `rg` is measured in CI bench, reported as a ratio —
-no parity claim beyond the measured number.
+Honest limits: subset type registry, capture-span subset, Unicode
+subset (ASCII + Latin-1 + word bytes), JSON elapsed/bytes_printed
+zeroed, explicit binary files print matching lines (rg prints a
+notice), no shell completions/man parity. See
+[docs/PARITY.md](docs/PARITY.md). Speed vs reference `rg` is measured
+in CI bench, reported as a ratio — no parity claim beyond the
+measured number.
 
 ## Build
 

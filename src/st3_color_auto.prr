@@ -1,0 +1,420 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_color_auto.prr -- Step 3 slice 45: --color siddhanto model
+// (Banglish). Ripgrep-er --color WHEN-er char ta man: auto (default),
+// always, never, ansi. Ei file shudhu siddhanto model kore, ashol
+// rong ba escape code chhapay noy, syscall-o dake noy; caller
+// poribesh-er tothyo songkhya hishebe sajiye dey.
+//
+// Mode code: 0 = auto, 1 = always, 2 = never, 3 = ansi.
+// Oboidho mode hole ferot -1, jate bhul man chupchap auto hoye
+// na jay.
+//
+// Niyom, agradhikar onujayi:
+//   never  : kokhono rong noy, tty thakleo noy.
+//   always : shobshomoy rong, pipe/file-e geleo, NO_COLOR ba
+//            TERM=dumb thakleo -- byaboharkari nije boleche bole
+//            sposhto pochondo poribesh-ke haray.
+//   ansi   : always-er motoi shobshomoy rong, tobe Windows-eo
+//            console API-r bodle ANSI escape code jay.
+//   auto   : rong shudhu tokhoni, jokhon stdout tty, NO_COLOR
+//            nai, ebong TERM dumb noy. Tin shorto ekshathe lagbe.
+//
+// isatty note: stdout tty kina jana jay isatty(1) diye. Linux
+// x86_64-e tar bhitorer kaj ioctl syscall, number 16:
+// ioctl(1, TCGETS, buf), jekhane TCGETS = 0x5401 = 21505,
+// fd 1 mane stdout (stdin ba stderr noy). Ferot 0 hole tty;
+// ferot -ENOTTY (ENOTTY = 25) hole pipe ba file, mane tty noy.
+// Tai terminal theke chaliye output pipe-e pathale auto rong
+// bondho hoye jay, jodio stdin tokhono terminal-i thake.
+// Ei model syscall dake noy: caller ioctl-er ferot man diye dey,
+// st3ca_tty_kina sheta theke 1 ba 0 banay.
+//
+// Poribesh note: NO_COLOR thaklei holo, man jai hok, khali
+// string holeo; man "0" holeo rong bondho (no-color.org niyom).
+// TERM-er man hubehu "dumb" holei dumb, boro hater "DUMB" noy,
+// "dumbx"-o noy. CLICOLOR jatiyo onno poribesh ekhane model kora
+// hoy ni.
+// Shob helper-er prefix: st3ca_ (st3_color_auto chara, jeta entry).
+
+// Mode code gulo.
+onirapod kaj st3ca_mode_auto() -> songkhya { ferot 0; }
+onirapod kaj st3ca_mode_always() -> songkhya { ferot 1; }
+onirapod kaj st3ca_mode_never() -> songkhya { ferot 2; }
+onirapod kaj st3ca_mode_ansi() -> songkhya { ferot 3; }
+
+// --color na dile default auto.
+onirapod kaj st3ca_default_mode() -> songkhya {
+    ferot st3ca_mode_auto();
+}
+
+// Mode code boidho kina: 0 theke 3.
+onirapod kaj st3ca_mode_boidho_kina(mode: songkhya) -> songkhya {
+    jodi mode < 0 { ferot 0; }
+    jodi 3 < mode { ferot 0; }
+    ferot 1;
+}
+
+// Flag sajano: shunno chara jekono man-i 1.
+onirapod kaj st3ca_flag(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 0; }
+    ferot 1;
+}
+
+// --color-er man parse: lomba ar prothom chhoy okkhor-er ASCII
+// code. Hubehu chhoto hater naam lagbe; "Auto" ba "AUTO" oboidho.
+// Boidho hole mode code, nahole -1.
+onirapod kaj st3ca_mode_parse(lomba: songkhya, c0: songkhya, c1: songkhya, c2: songkhya, c3: songkhya, c4: songkhya, c5: songkhya) -> songkhya {
+    // auto: 97 117 116 111
+    jodi lomba == 4 {
+        jodi c0 == 97 {
+            jodi c1 == 117 {
+                jodi c2 == 116 {
+                    jodi c3 == 111 { ferot st3ca_mode_auto(); }
+                }
+            }
+        }
+    }
+    // ansi: 97 110 115 105
+    jodi lomba == 4 {
+        jodi c0 == 97 {
+            jodi c1 == 110 {
+                jodi c2 == 115 {
+                    jodi c3 == 105 { ferot st3ca_mode_ansi(); }
+                }
+            }
+        }
+    }
+    // never: 110 101 118 101 114
+    jodi lomba == 5 {
+        jodi c0 == 110 {
+            jodi c1 == 101 {
+                jodi c2 == 118 {
+                    jodi c3 == 101 {
+                        jodi c4 == 114 { ferot st3ca_mode_never(); }
+                    }
+                }
+            }
+        }
+    }
+    // always: 97 108 119 97 121 115
+    jodi lomba == 6 {
+        jodi c0 == 97 {
+            jodi c1 == 108 {
+                jodi c2 == 119 {
+                    jodi c3 == 97 {
+                        jodi c4 == 121 {
+                            jodi c5 == 115 { ferot st3ca_mode_always(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ferot 0 - 1;
+}
+
+// --color barbar dile shesh tai thake. Notun man oboidho hole -1,
+// jate bhul-ta dhora pore, ager man chupchap theke na jay.
+onirapod kaj st3ca_shesh_mode(ager: songkhya, notun: songkhya) -> songkhya {
+    jodi st3ca_mode_boidho_kina(notun) == 0 { ferot 0 - 1; }
+    ferot notun;
+}
+
+// isatty-r dhrubok gulo: ioctl syscall 16, TCGETS 21505,
+// stdout fd 1, ENOTTY 25.
+onirapod kaj st3ca_sys_ioctl() -> songkhya { ferot 16; }
+onirapod kaj st3ca_tcgets() -> songkhya { ferot 21505; }
+onirapod kaj st3ca_stdout_fd() -> songkhya { ferot 1; }
+onirapod kaj st3ca_enotty() -> songkhya { ferot 25; }
+
+// ioctl(1, TCGETS, buf)-er ferot theke tty kina: ferot 0 holei
+// tty. -ENOTTY ba onno jekono oshunno ferot hole tty noy.
+onirapod kaj st3ca_tty_kina(ioctl_ferot: songkhya) -> songkhya {
+    jodi ioctl_ferot == 0 { ferot 1; }
+    ferot 0;
+}
+
+// NO_COLOR ache kina: uposthiti-i jothesto, man-er lomba jai
+// hok, khali holeo. Uposthit na hole 0.
+onirapod kaj st3ca_no_color_kina(uposthit: songkhya, man_lomba: songkhya) -> songkhya {
+    jodi st3ca_flag(uposthit) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// TERM dumb kina: man hubehu "dumb" (100 117 109 98) holei 1.
+// TERM na thakle lomba 0 ashe, tokhon dumb noy.
+onirapod kaj st3ca_term_dumb_kina(lomba: songkhya, c0: songkhya, c1: songkhya, c2: songkhya, c3: songkhya) -> songkhya {
+    jodi lomba != 4 { ferot 0; }
+    jodi c0 != 100 { ferot 0; }
+    jodi c1 != 117 { ferot 0; }
+    jodi c2 != 109 { ferot 0; }
+    jodi c3 != 98 { ferot 0; }
+    ferot 1;
+}
+
+// Mul siddhanto: rong hobe kina. tty, no_color, term_dumb protteke
+// 1 ba 0 (oshunno man 1 dhora hoy). Oboidho mode hole -1.
+onirapod kaj st3ca_rong_kina(mode: songkhya, tty: songkhya, no_color: songkhya, term_dumb: songkhya) -> songkhya {
+    jodi st3ca_mode_boidho_kina(mode) == 0 { ferot 0 - 1; }
+    jodi mode == st3ca_mode_never() { ferot 0; }
+    jodi mode == st3ca_mode_always() { ferot 1; }
+    jodi mode == st3ca_mode_ansi() { ferot 1; }
+    // Baki roilo auto: tin shorto ekshathe lagbe.
+    jodi st3ca_flag(tty) == 0 { ferot 0; }
+    jodi st3ca_flag(no_color) == 1 { ferot 0; }
+    jodi st3ca_flag(term_dumb) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Rong hole kon dhoroner: 0 = rong nai, 1 = ANSI escape code,
+// 2 = Windows console API. janala 1 hole platform Windows.
+// ansi mode-e Windows-eo ANSI jay; auto ba always Windows-e
+// console API, onno platform-e ANSI. Oboidho mode hole -1.
+onirapod kaj st3ca_dhoron(mode: songkhya, tty: songkhya, no_color: songkhya, term_dumb: songkhya, janala: songkhya) -> songkhya {
+    dhoro rong: songkhya = st3ca_rong_kina(mode, tty, no_color, term_dumb);
+    jodi rong < 0 { ferot 0 - 1; }
+    jodi rong == 0 { ferot 0; }
+    jodi mode == st3ca_mode_ansi() { ferot 1; }
+    jodi st3ca_flag(janala) == 1 { ferot 2; }
+    ferot 1;
+}
+
+// Check 1: naam parse, default, oboidho naam.
+onirapod kaj st3ca_check_parse() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ca_default_mode() != 0 { ok = 0; }
+    jodi st3ca_mode_parse(4, 97, 117, 116, 111, 0, 0) != 0 { ok = 0; }
+    jodi st3ca_mode_parse(6, 97, 108, 119, 97, 121, 115) != 1 { ok = 0; }
+    jodi st3ca_mode_parse(5, 110, 101, 118, 101, 114, 0) != 2 { ok = 0; }
+    jodi st3ca_mode_parse(4, 97, 110, 115, 105, 0, 0) != 3 { ok = 0; }
+    // auto ar ansi eki lomba, dwitiyo okkhore alada.
+    jodi st3ca_mode_parse(4, 97, 117, 115, 105, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3ca_mode_parse(4, 97, 110, 116, 111, 0, 0) != 0 - 1 { ok = 0; }
+    // Boro hater, khali, lomba beshi ba kom: shob oboidho.
+    jodi st3ca_mode_parse(4, 65, 117, 116, 111, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3ca_mode_parse(4, 65, 85, 84, 79, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3ca_mode_parse(0, 0, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3ca_mode_parse(5, 97, 117, 116, 111, 120, 0) != 0 - 1 { ok = 0; }
+    jodi st3ca_mode_parse(5, 97, 108, 119, 97, 121, 0) != 0 - 1 { ok = 0; }
+    jodi st3ca_mode_parse(3, 97, 117, 116, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3ca_mode_boidho_kina(0) != 1 { ok = 0; }
+    jodi st3ca_mode_boidho_kina(3) != 1 { ok = 0; }
+    jodi st3ca_mode_boidho_kina(4) != 0 { ok = 0; }
+    jodi st3ca_mode_boidho_kina(0 - 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: auto-r at jora -- shudhu tty, NO_COLOR nai, dumb noy
+// ei ek joratei rong.
+onirapod kaj st3ca_check_auto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro auto_mode: songkhya = st3ca_mode_auto();
+    jodi st3ca_rong_kina(auto_mode, 1, 0, 0) != 1 { ok = 0; }
+    jodi st3ca_rong_kina(auto_mode, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(auto_mode, 1, 1, 0) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(auto_mode, 1, 0, 1) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(auto_mode, 0, 1, 0) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(auto_mode, 0, 0, 1) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(auto_mode, 1, 1, 1) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(auto_mode, 0, 1, 1) != 0 { ok = 0; }
+    // Oshunno flag 1 dhora hoy.
+    jodi st3ca_rong_kina(auto_mode, 5, 0, 0) != 1 { ok = 0; }
+    jodi st3ca_rong_kina(auto_mode, 1, 3, 0) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(auto_mode, 1, 0, 0 - 2) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: always ar ansi poribesh-ke haray, never shob haray.
+// At jora ghure dekha hoy.
+onirapod kaj st3ca_check_jor() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano tty: songkhya = 0;
+    jotokkhon tty <= 1 {
+        dhoro bodlano no_color: songkhya = 0;
+        jotokkhon no_color <= 1 {
+            dhoro bodlano dumb: songkhya = 0;
+            jotokkhon dumb <= 1 {
+                jodi st3ca_rong_kina(1, tty, no_color, dumb) != 1 { ok = 0; }
+                jodi st3ca_rong_kina(3, tty, no_color, dumb) != 1 { ok = 0; }
+                jodi st3ca_rong_kina(2, tty, no_color, dumb) != 0 { ok = 0; }
+                dumb = dumb + 1;
+            }
+            no_color = no_color + 1;
+        }
+        tty = tty + 1;
+    }
+    // Oboidho mode siddhanto noy, -1.
+    jodi st3ca_rong_kina(4, 1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3ca_rong_kina(0 - 1, 1, 0, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: rong-er dhoron -- ANSI na console API.
+onirapod kaj st3ca_check_dhoron() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Linux: rong holei ANSI.
+    jodi st3ca_dhoron(0, 1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st3ca_dhoron(1, 0, 1, 1, 0) != 1 { ok = 0; }
+    jodi st3ca_dhoron(3, 0, 0, 0, 0) != 1 { ok = 0; }
+    // Windows: auto ar always console API, ansi tobu ANSI.
+    jodi st3ca_dhoron(0, 1, 0, 0, 1) != 2 { ok = 0; }
+    jodi st3ca_dhoron(1, 0, 0, 0, 1) != 2 { ok = 0; }
+    jodi st3ca_dhoron(3, 0, 0, 0, 1) != 1 { ok = 0; }
+    jodi st3ca_dhoron(3, 1, 1, 1, 1) != 1 { ok = 0; }
+    // Rong na hole dhoron 0, platform jai hok.
+    jodi st3ca_dhoron(2, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3ca_dhoron(2, 1, 0, 0, 1) != 0 { ok = 0; }
+    jodi st3ca_dhoron(0, 0, 0, 0, 1) != 0 { ok = 0; }
+    jodi st3ca_dhoron(0, 1, 1, 0, 0) != 0 { ok = 0; }
+    jodi st3ca_dhoron(9, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: isatty dhrubok ar ioctl ferot-er ortho.
+onirapod kaj st3ca_check_tty() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ca_sys_ioctl() != 16 { ok = 0; }
+    jodi st3ca_tcgets() != 21505 { ok = 0; }
+    jodi st3ca_stdout_fd() != 1 { ok = 0; }
+    jodi st3ca_enotty() != 25 { ok = 0; }
+    jodi st3ca_tty_kina(0) != 1 { ok = 0; }
+    jodi st3ca_tty_kina(0 - 25) != 0 { ok = 0; }
+    jodi st3ca_tty_kina(0 - 1) != 0 { ok = 0; }
+    jodi st3ca_tty_kina(0 - 9) != 0 { ok = 0; }
+    jodi st3ca_tty_kina(1) != 0 { ok = 0; }
+    // Pipe-e auto bondho, terminal-e auto chalu: ek-i mode.
+    jodi st3ca_rong_kina(0, st3ca_tty_kina(0 - 25), 0, 0) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(0, st3ca_tty_kina(0), 0, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: poribesh parse -- NO_COLOR-er uposthiti, TERM=dumb.
+onirapod kaj st3ca_check_poribesh() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // NO_COLOR: khali man holeo, "0" holeo, uposthit manei bondho.
+    jodi st3ca_no_color_kina(1, 0) != 1 { ok = 0; }
+    jodi st3ca_no_color_kina(1, 1) != 1 { ok = 0; }
+    jodi st3ca_no_color_kina(1, 7) != 1 { ok = 0; }
+    jodi st3ca_no_color_kina(0, 0) != 0 { ok = 0; }
+    // TERM: hubehu "dumb" holei dumb.
+    jodi st3ca_term_dumb_kina(4, 100, 117, 109, 98) != 1 { ok = 0; }
+    jodi st3ca_term_dumb_kina(4, 68, 85, 77, 66) != 0 { ok = 0; }
+    jodi st3ca_term_dumb_kina(5, 100, 117, 109, 98) != 0 { ok = 0; }
+    jodi st3ca_term_dumb_kina(3, 100, 117, 109, 0) != 0 { ok = 0; }
+    jodi st3ca_term_dumb_kina(5, 120, 116, 101, 114) != 0 { ok = 0; }
+    jodi st3ca_term_dumb_kina(0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st3ca_term_dumb_kina(4, 100, 117, 109, 99) != 0 { ok = 0; }
+    // Sajiye neoa poribesh diye auto siddhanto.
+    jodi st3ca_rong_kina(0, 1, st3ca_no_color_kina(1, 0), 0) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(0, 1, 0, st3ca_term_dumb_kina(4, 100, 117, 109, 98)) != 0 { ok = 0; }
+    jodi st3ca_rong_kina(0, 1, st3ca_no_color_kina(0, 0), st3ca_term_dumb_kina(5, 120, 116, 101, 114)) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: barbar --color, shesh tai thake; bastob krom.
+onirapod kaj st3ca_check_shesh() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano mode: songkhya = st3ca_default_mode();
+    // Terminal-e default auto: rong.
+    jodi st3ca_rong_kina(mode, 1, 0, 0) != 1 { ok = 0; }
+    // Tarpor --color never: bondho.
+    mode = st3ca_shesh_mode(mode, st3ca_mode_parse(5, 110, 101, 118, 101, 114, 0));
+    jodi mode != 2 { ok = 0; }
+    jodi st3ca_rong_kina(mode, 1, 0, 0) != 0 { ok = 0; }
+    // Tarpor --color always: pipe-eo rong, NO_COLOR thakleo.
+    mode = st3ca_shesh_mode(mode, st3ca_mode_parse(6, 97, 108, 119, 97, 121, 115));
+    jodi mode != 1 { ok = 0; }
+    jodi st3ca_rong_kina(mode, 0, 1, 1) != 1 { ok = 0; }
+    // Tarpor --color auto: pipe-e bondho.
+    mode = st3ca_shesh_mode(mode, st3ca_mode_parse(4, 97, 117, 116, 111, 0, 0));
+    jodi mode != 0 { ok = 0; }
+    jodi st3ca_rong_kina(mode, 0, 0, 0) != 0 { ok = 0; }
+    // Oboidho notun man -1 dey.
+    jodi st3ca_shesh_mode(mode, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3ca_shesh_mode(mode, 7) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: shob 32 jora ghure -- mode 4, tty 2, no_color 2,
+// dumb 2. Rong-er mot gona: always 8, ansi 8, auto 1, never 0,
+// mane 17. Dhoron rong-er shathe milte hobe.
+onirapod kaj st3ca_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano rong_gona: songkhya = 0;
+    dhoro bodlano mode: songkhya = 0;
+    jotokkhon mode <= 3 {
+        dhoro bodlano tty: songkhya = 0;
+        jotokkhon tty <= 1 {
+            dhoro bodlano no_color: songkhya = 0;
+            jotokkhon no_color <= 1 {
+                dhoro bodlano dumb: songkhya = 0;
+                jotokkhon dumb <= 1 {
+                    dhoro rong: songkhya = st3ca_rong_kina(mode, tty, no_color, dumb);
+                    jora = jora + 1;
+                    rong_gona = rong_gona + rong;
+                    jodi mode == 2 {
+                        jodi rong != 0 { ok = 0; }
+                    }
+                    jodi mode == 1 {
+                        jodi rong != 1 { ok = 0; }
+                    }
+                    jodi mode == 3 {
+                        jodi rong != 1 { ok = 0; }
+                    }
+                    jodi mode == 0 {
+                        jodi tty == 1 {
+                            jodi no_color == 0 {
+                                jodi dumb == 0 {
+                                    jodi rong != 1 { ok = 0; }
+                                }
+                            }
+                        }
+                        jodi rong == 1 {
+                            jodi tty != 1 { ok = 0; }
+                            jodi no_color != 0 { ok = 0; }
+                            jodi dumb != 0 { ok = 0; }
+                        }
+                    }
+                    // Dhoron: rong na hole 0, rong hole 1 ba 2.
+                    jodi rong == 0 {
+                        jodi st3ca_dhoron(mode, tty, no_color, dumb, 0) != 0 { ok = 0; }
+                        jodi st3ca_dhoron(mode, tty, no_color, dumb, 1) != 0 { ok = 0; }
+                    }
+                    jodi rong == 1 {
+                        jodi st3ca_dhoron(mode, tty, no_color, dumb, 0) != 1 { ok = 0; }
+                        jodi st3ca_dhoron(mode, tty, no_color, dumb, 1) < 1 { ok = 0; }
+                        jodi 2 < st3ca_dhoron(mode, tty, no_color, dumb, 1) { ok = 0; }
+                    }
+                    dumb = dumb + 1;
+                }
+                no_color = no_color + 1;
+            }
+            tty = tty + 1;
+        }
+        mode = mode + 1;
+    }
+    jodi jora != 32 { ok = 0; }
+    jodi rong_gona != 17 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_color_auto() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3ca_check_parse();
+    passed = passed + st3ca_check_auto();
+    passed = passed + st3ca_check_jor();
+    passed = passed + st3ca_check_dhoron();
+    passed = passed + st3ca_check_tty();
+    passed = passed + st3ca_check_poribesh();
+    passed = passed + st3ca_check_shesh();
+    passed = passed + st3ca_check_ghure();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

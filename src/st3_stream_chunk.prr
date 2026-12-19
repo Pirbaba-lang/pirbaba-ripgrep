@@ -1,0 +1,503 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_stream_chunk.prr -- Step 3 selftest: boro file streaming
+// chunked read-er gonit model (Banglish). Puro file memory-te na
+// ene tukro tukro pora hoy: prottek tukro ager bohon (carry, mane
+// ager tukro-te shesh na howa angshik rekha) er pore boshe, joma
+// buffer theke shesh newline porjonto sompurno rekha kaj hoy, baki
+// angshik ongsho porer tukro-r jonno bohon hoye thake. Rekha tukro
+// simana periye gele bohon-e theke porer tukro-te jora lage, tai
+// kono rekha haray na, dubar-o kaj hoy na. File sheshe (EOF)
+// bohon-e kichu thakle sheta newline chara shesh angshik rekha,
+// ekbar kaj hobe; file newline diye shesh hole bohon khali, barti
+// khali rekha nai.
+// Offset hisab dui rokom, guliye fela jabe na: porha obosthan
+// holo file theke kototuku pora hoyeche (bohon abar pora hoy na),
+// ar joma/bohon shuru obosthan holo buffer-er prothom byte file-er
+// kothay. Shob somoy: joma shuru + joma lomba = porha obosthan,
+// ar sompurno ongsho kajer por bohon shuru = porha - bohon.
+// Bohon tukro akarer beshi hote pare (rekha tukro-r cheye lomba
+// hole), tokhon buffer boro korte hoy; model shudhu hisab rakhe.
+// Shob helper-er prefix: st3sc_ (st3_stream_chunk chara, entry).
+// Sudhu jog-biyog-gun-bhag gonit, kono bitwise kaj nai.
+
+// Tukro akar nirbachon: chaowa na thakle (0 ba rinattok) default
+// 65536, khub chhoto chaile 4096, khub boro chaile sorbochcho
+// 1048576, nahole chaowa-tai. Boro file-eo memory simito thake.
+onirapod kaj st3sc_tukro_akar(chaowa: songkhya) -> songkhya {
+    jodi chaowa <= 0 { ferot 65536; }
+    jodi chaowa < 4096 { ferot 4096; }
+    jodi 1048576 < chaowa { ferot 1048576; }
+    ferot chaowa;
+}
+
+// Ebar kototuku porte chaowa hobe: baki ar tukro akarer chhoto-ta.
+// Baki na thakle 0, mane ar porar kichu nai.
+onirapod kaj st3sc_porha_chaowa(baki: songkhya, chaowa: songkhya) -> songkhya {
+    jodi baki <= 0 { ferot 0; }
+    dhoro akar: songkhya = st3sc_tukro_akar(chaowa);
+    jodi baki < akar { ferot baki; }
+    ferot akar;
+}
+
+// Mot file porte koy tukro lagbe (shesh tukro chhoto hote pare).
+// Khali file-e 0 tukro.
+onirapod kaj st3sc_tukro_gona(mot: songkhya, chaowa: songkhya) -> songkhya {
+    jodi mot <= 0 { ferot 0; }
+    ferot (mot - 1) / st3sc_tukro_akar(chaowa) + 1;
+}
+
+// Krom number tukro file-er kotha theke shuru (0 theke gona).
+// Rinattok krom oboidho, -1.
+onirapod kaj st3sc_tukro_shuru(krom: songkhya, chaowa: songkhya) -> songkhya {
+    jodi krom < 0 { ferot 0 - 1; }
+    ferot krom * st3sc_tukro_akar(chaowa);
+}
+
+// Krom number tukro kothay shesh (ordho-khola: shesh byte baad).
+// Shesh tukro mot-e theme jay. Mot-er baire tukro chaile -1.
+onirapod kaj st3sc_tukro_shesh(mot: songkhya, krom: songkhya, chaowa: songkhya) -> songkhya {
+    jodi mot <= 0 { ferot 0 - 1; }
+    dhoro shuru: songkhya = st3sc_tukro_shuru(krom, chaowa);
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi mot <= shuru { ferot 0 - 1; }
+    dhoro shesh: songkhya = shuru + st3sc_tukro_akar(chaowa);
+    jodi mot < shesh { ferot mot; }
+    ferot shesh;
+}
+
+// File-er kototuku baki ache porha obosthan theke. Porha mot
+// periye gele hisab bhul, -1.
+onirapod kaj st3sc_baki(mot: songkhya, porha: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi porha < 0 { ferot 0 - 1; }
+    jodi mot < porha { ferot 0 - 1; }
+    ferot mot - porha;
+}
+
+// EOF hoyeche kina: porha obosthan mot-e pouchalei shesh. Khali
+// file-e shuru-tei EOF (mot 0, porha 0). Oboidho hisabe -1.
+onirapod kaj st3sc_shesh_kina(mot: songkhya, porha: songkhya) -> songkhya {
+    jodi st3sc_baki(mot, porha) < 0 { ferot 0 - 1; }
+    jodi mot <= porha { ferot 1; }
+    ferot 0;
+}
+
+// Joma buffer-er lomba: ager bohon + notun pora tukro.
+onirapod kaj st3sc_joma_lomba(bohon: songkhya, notun: songkhya) -> songkhya {
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi notun < 0 { ferot 0 - 1; }
+    ferot bohon + notun;
+}
+
+// Joma buffer-e sompurno rekha kototuku: shesh newline porjonto
+// (newline shoho). Newline na thakle (shesh_nl -1) sompurno 0,
+// puro-tai angshik. Shesh_nl buffer-er baire hole oboidho, -1.
+onirapod kaj st3sc_sompurno_lomba(joma: songkhya, shesh_nl: songkhya) -> songkhya {
+    jodi joma < 0 { ferot 0 - 1; }
+    jodi shesh_nl < 0 - 1 { ferot 0 - 1; }
+    jodi joma <= shesh_nl { ferot 0 - 1; }
+    jodi shesh_nl < 0 { ferot 0; }
+    ferot shesh_nl + 1;
+}
+
+// Porer tukro-r jonno bohon: sompurno ongsho baad diye baki
+// angshik rekha. Tukro thik newline-e shesh hole bohon 0, newline
+// ekdom na thakle puro joma-tai bohon.
+onirapod kaj st3sc_bohon_poroborti(joma: songkhya, shesh_nl: songkhya) -> songkhya {
+    dhoro sompurno: songkhya = st3sc_sompurno_lomba(joma, shesh_nl);
+    jodi sompurno < 0 { ferot 0 - 1; }
+    ferot joma - sompurno;
+}
+
+// Ebar kototuku kaj hobe: EOF na hole shudhu sompurno ongsho
+// (angshik rekha bohon-e opekkha kore), EOF hole puro joma,
+// karon shesh angshik rekha-o tokhon-i kaj korte hoy.
+onirapod kaj st3sc_kaj_lomba(joma: songkhya, shesh_nl: songkhya, shesh_kina: songkhya) -> songkhya {
+    dhoro sompurno: songkhya = st3sc_sompurno_lomba(joma, shesh_nl);
+    jodi sompurno < 0 { ferot 0 - 1; }
+    jodi shesh_kina == 1 { ferot joma; }
+    ferot sompurno;
+}
+
+// Kajer por bohon kototuku thaklo. EOF hole 0, kichu baki nai.
+onirapod kaj st3sc_bohon_kajer_por(joma: songkhya, shesh_nl: songkhya, shesh_kina: songkhya) -> songkhya {
+    dhoro kaj: songkhya = st3sc_kaj_lomba(joma, shesh_nl, shesh_kina);
+    jodi kaj < 0 { ferot 0 - 1; }
+    ferot joma - kaj;
+}
+
+// Porha obosthan egono: notun tukro porle porha obosthan shei
+// poriman bare. Bohon abar pora hoy na bole porha kokhono pichay na.
+onirapod kaj st3sc_porha_poroborti(porha: songkhya, notun: songkhya) -> songkhya {
+    jodi porha < 0 { ferot 0 - 1; }
+    jodi notun < 0 { ferot 0 - 1; }
+    ferot porha + notun;
+}
+
+// Buffer-er (joma ba bohon) prothom byte file-er kothay:
+// porha obosthan theke buffer lomba baad. Lomba porha-r beshi
+// hole hisab bhul, -1.
+onirapod kaj st3sc_shuru_obosthan(porha: songkhya, lomba: songkhya) -> songkhya {
+    jodi porha < 0 { ferot 0 - 1; }
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi porha < lomba { ferot 0 - 1; }
+    ferot porha - lomba;
+}
+
+// Sompurno ongsho kajer por porer rekha kotha theke shuru:
+// joma shuru + sompurno lomba. Eta bohon shuru obosthan-er soman
+// hotei hobe (porha - bohon), check-e miliye dekha hoy.
+onirapod kaj st3sc_rekha_shuru_poroborti(joma_shuru: songkhya, sompurno: songkhya) -> songkhya {
+    jodi joma_shuru < 0 { ferot 0 - 1; }
+    jodi sompurno < 0 { ferot 0 - 1; }
+    ferot joma_shuru + sompurno;
+}
+
+// EOF-e newline chara shesh angshik rekha ache kina: bohon-e
+// kichu thaklei 1. Bohon khali (file newline-e shesh, ba khali
+// file) hole 0, barti khali rekha banano hobe na. EOF na hole 0.
+onirapod kaj st3sc_shesh_rekha_gona(bohon: songkhya, shesh_kina: songkhya) -> songkhya {
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi shesh_kina != 1 { ferot 0; }
+    jodi 0 < bohon { ferot 1; }
+    ferot 0;
+}
+
+// Shesh angshik rekha-r lomba (newline chara). Na thakle 0.
+onirapod kaj st3sc_shesh_rekha_lomba(bohon: songkhya, shesh_kina: songkhya) -> songkhya {
+    jodi st3sc_shesh_rekha_gona(bohon, shesh_kina) < 0 { ferot 0 - 1; }
+    jodi st3sc_shesh_rekha_gona(bohon, shesh_kina) == 1 { ferot bohon; }
+    ferot 0;
+}
+
+// Chalano model: soman lomba rekha (newline shoho rekha byte)
+// diye puro file tukro tukro porle mot koy rekha kaj hobe, shesh
+// angshik rekha shoho. Prottek tukro-te joma = bohon + notun,
+// sompurno holo rekha-r gunfol joma-r moddhe, baki bohon. EOF-e
+// angshik thakle aro ek rekha. Dhap-er sima perole -1.
+onirapod kaj st3sc_chalano_rekha_gona(mot: songkhya, chaowa: songkhya, rekha: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    dhoro bodlano porha: songkhya = 0;
+    dhoro bodlano bohon: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    dhoro bodlano bhul: songkhya = 0;
+    jotokkhon porha < mot {
+        dhoro notun: songkhya = st3sc_porha_chaowa(mot - porha, chaowa);
+        dhoro joma: songkhya = bohon + notun;
+        porha = porha + notun;
+        dhoro sompurno: songkhya = (joma / rekha) * rekha;
+        gona = gona + sompurno / rekha;
+        bohon = joma - sompurno;
+        jodi porha == mot {
+            jodi 0 < bohon { gona = gona + 1; }
+            bohon = 0;
+        }
+        dhap = dhap + 1;
+        jodi st3sc_tukro_gona(mot, chaowa) + 2 < dhap { bhul = 1; porha = mot; }
+    }
+    jodi bhul == 1 { ferot 0 - 1; }
+    ferot gona;
+}
+
+// Chalano model-e shesh porjonto kaj howa obosthan: prottek
+// tukro-r por bohon shuru obosthan (porha - bohon) egoy, EOF-e
+// sheta mot-e pouchai. Kono byte baad-o pore na, dubar-o hoy na.
+onirapod kaj st3sc_chalano_shesh_obosthan(mot: songkhya, chaowa: songkhya, rekha: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    dhoro bodlano porha: songkhya = 0;
+    dhoro bodlano bohon: songkhya = 0;
+    dhoro bodlano kaj_obosthan: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    dhoro bodlano bhul: songkhya = 0;
+    jotokkhon porha < mot {
+        dhoro notun: songkhya = st3sc_porha_chaowa(mot - porha, chaowa);
+        dhoro joma: songkhya = bohon + notun;
+        porha = porha + notun;
+        dhoro sompurno: songkhya = (joma / rekha) * rekha;
+        bohon = joma - sompurno;
+        jodi porha == mot { bohon = 0; }
+        kaj_obosthan = st3sc_shuru_obosthan(porha, bohon);
+        dhap = dhap + 1;
+        jodi st3sc_tukro_gona(mot, chaowa) + 2 < dhap { bhul = 1; porha = mot; }
+    }
+    jodi bhul == 1 { ferot 0 - 1; }
+    ferot kaj_obosthan;
+}
+
+// Chalano model-e sorbochcho bohon kototuku uthechilo: rekha
+// tukro-r cheye lomba hole bohon tukro akar periye jay, buffer
+// shei porjonto boro korte hoy.
+onirapod kaj st3sc_chalano_boro_bohon(mot: songkhya, chaowa: songkhya, rekha: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    dhoro bodlano porha: songkhya = 0;
+    dhoro bodlano bohon: songkhya = 0;
+    dhoro bodlano boro: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    dhoro bodlano bhul: songkhya = 0;
+    jotokkhon porha < mot {
+        dhoro notun: songkhya = st3sc_porha_chaowa(mot - porha, chaowa);
+        dhoro joma: songkhya = bohon + notun;
+        porha = porha + notun;
+        dhoro sompurno: songkhya = (joma / rekha) * rekha;
+        bohon = joma - sompurno;
+        jodi porha == mot { bohon = 0; }
+        jodi boro < bohon { boro = bohon; }
+        dhap = dhap + 1;
+        jodi st3sc_tukro_gona(mot, chaowa) + 2 < dhap { bhul = 1; porha = mot; }
+    }
+    jodi bhul == 1 { ferot 0 - 1; }
+    ferot boro;
+}
+
+// Check 1: tukro akar nirbachon, porha chaowa, tukro gona,
+// shuru/shesh obosthan, baki ar EOF chinno.
+onirapod kaj st3sc_check_akar() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3sc_tukro_akar(0) != 65536 { thik = 0; }
+    jodi st3sc_tukro_akar(0 - 5) != 65536 { thik = 0; }
+    jodi st3sc_tukro_akar(100) != 4096 { thik = 0; }
+    jodi st3sc_tukro_akar(4096) != 4096 { thik = 0; }
+    jodi st3sc_tukro_akar(8192) != 8192 { thik = 0; }
+    jodi st3sc_tukro_akar(99999999) != 1048576 { thik = 0; }
+    jodi st3sc_porha_chaowa(100000, 0) != 65536 { thik = 0; }
+    jodi st3sc_porha_chaowa(1000, 0) != 1000 { thik = 0; }
+    jodi st3sc_porha_chaowa(0, 0) != 0 { thik = 0; }
+    jodi st3sc_porha_chaowa(0 - 1, 0) != 0 { thik = 0; }
+    jodi st3sc_tukro_gona(0, 0) != 0 { thik = 0; }
+    jodi st3sc_tukro_gona(1, 0) != 1 { thik = 0; }
+    jodi st3sc_tukro_gona(65536, 0) != 1 { thik = 0; }
+    jodi st3sc_tukro_gona(65537, 0) != 2 { thik = 0; }
+    jodi st3sc_tukro_gona(1000000, 0) != 16 { thik = 0; }
+    jodi st3sc_tukro_shuru(0, 0) != 0 { thik = 0; }
+    jodi st3sc_tukro_shuru(2, 0) != 131072 { thik = 0; }
+    jodi st3sc_tukro_shuru(0 - 1, 0) != 0 - 1 { thik = 0; }
+    jodi st3sc_tukro_shesh(1000000, 0, 0) != 65536 { thik = 0; }
+    jodi st3sc_tukro_shesh(1000000, 15, 0) != 1000000 { thik = 0; }
+    jodi st3sc_tukro_shesh(1000000, 16, 0) != 0 - 1 { thik = 0; }
+    jodi st3sc_tukro_shesh(0, 0, 0) != 0 - 1 { thik = 0; }
+    jodi st3sc_baki(100, 30) != 70 { thik = 0; }
+    jodi st3sc_baki(100, 100) != 0 { thik = 0; }
+    jodi st3sc_baki(100, 101) != 0 - 1 { thik = 0; }
+    jodi st3sc_shesh_kina(100, 99) != 0 { thik = 0; }
+    jodi st3sc_shesh_kina(100, 100) != 1 { thik = 0; }
+    jodi st3sc_shesh_kina(0, 0) != 1 { thik = 0; }
+    jodi st3sc_shesh_kina(100, 101) != 0 - 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 2: sompurno/bohon/kaj lomba -- newline sheshe, majhe,
+// ekdom na thakle, ar oboidho shesh_nl.
+onirapod kaj st3sc_check_bohon() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3sc_joma_lomba(3, 5) != 8 { thik = 0; }
+    jodi st3sc_joma_lomba(0 - 1, 5) != 0 - 1 { thik = 0; }
+    // Tukro thik newline-e shesh: sompurno puro, bohon 0.
+    jodi st3sc_sompurno_lomba(10, 9) != 10 { thik = 0; }
+    jodi st3sc_bohon_poroborti(10, 9) != 0 { thik = 0; }
+    // Newline majhe: tar porer ongsho bohon.
+    jodi st3sc_sompurno_lomba(10, 3) != 4 { thik = 0; }
+    jodi st3sc_bohon_poroborti(10, 3) != 6 { thik = 0; }
+    // Newline nai: sompurno 0, puro joma bohon.
+    jodi st3sc_sompurno_lomba(10, 0 - 1) != 0 { thik = 0; }
+    jodi st3sc_bohon_poroborti(10, 0 - 1) != 10 { thik = 0; }
+    // Newline ekdom shuru-te: 1 byte sompurno (khali rekha).
+    jodi st3sc_sompurno_lomba(10, 0) != 1 { thik = 0; }
+    jodi st3sc_bohon_poroborti(10, 0) != 9 { thik = 0; }
+    // Khali joma: sompurno 0, bohon 0.
+    jodi st3sc_sompurno_lomba(0, 0 - 1) != 0 { thik = 0; }
+    jodi st3sc_bohon_poroborti(0, 0 - 1) != 0 { thik = 0; }
+    // Oboidho: shesh_nl buffer-er baire.
+    jodi st3sc_sompurno_lomba(10, 10) != 0 - 1 { thik = 0; }
+    jodi st3sc_bohon_poroborti(10, 10) != 0 - 1 { thik = 0; }
+    jodi st3sc_sompurno_lomba(0, 0) != 0 - 1 { thik = 0; }
+    jodi st3sc_sompurno_lomba(10, 0 - 2) != 0 - 1 { thik = 0; }
+    // Kaj lomba: EOF na hole sompurno, EOF hole puro joma.
+    jodi st3sc_kaj_lomba(10, 3, 0) != 4 { thik = 0; }
+    jodi st3sc_kaj_lomba(10, 3, 1) != 10 { thik = 0; }
+    jodi st3sc_kaj_lomba(10, 0 - 1, 0) != 0 { thik = 0; }
+    jodi st3sc_kaj_lomba(10, 0 - 1, 1) != 10 { thik = 0; }
+    jodi st3sc_bohon_kajer_por(10, 3, 0) != 6 { thik = 0; }
+    jodi st3sc_bohon_kajer_por(10, 3, 1) != 0 { thik = 0; }
+    jodi st3sc_kaj_lomba(10, 10, 1) != 0 - 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 3: haate chalano drishyo, tukro akar 5 diye 12 byte file:
+// rekha "abc" newline, "defgh" newline, "ij" (newline nai).
+// Tukro 1 byte 0..4: joma 5, shesh_nl 3, sompurno 4, bohon 1 ("d").
+// Tukro 2 byte 5..9: joma 1+5, shesh_nl 5, sompurno 6, bohon 0.
+// Tukro 3 byte 10..11: joma 2, newline nai, EOF-e angshik rekha.
+onirapod kaj st3sc_check_drishyo() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro mot: songkhya = 12;
+    // Tukro 1.
+    dhoro bodlano porha: songkhya = st3sc_porha_poroborti(0, 5);
+    jodi porha != 5 { thik = 0; }
+    jodi st3sc_shesh_kina(mot, porha) != 0 { thik = 0; }
+    jodi st3sc_shuru_obosthan(porha, 5) != 0 { thik = 0; }
+    dhoro bodlano bohon: songkhya = st3sc_bohon_kajer_por(5, 3, 0);
+    jodi bohon != 1 { thik = 0; }
+    // Bohon shuru: joma shuru + sompurno = porha - bohon = 4.
+    jodi st3sc_rekha_shuru_poroborti(0, 4) != 4 { thik = 0; }
+    jodi st3sc_shuru_obosthan(porha, bohon) != 4 { thik = 0; }
+    // Tukro 2: bohon 1 er pore notun 5, joma 6.
+    porha = st3sc_porha_poroborti(porha, 5);
+    jodi porha != 10 { thik = 0; }
+    jodi st3sc_joma_lomba(bohon, 5) != 6 { thik = 0; }
+    jodi st3sc_shuru_obosthan(porha, 6) != 4 { thik = 0; }
+    bohon = st3sc_bohon_kajer_por(6, 5, 0);
+    jodi bohon != 0 { thik = 0; }
+    jodi st3sc_rekha_shuru_poroborti(4, 6) != 10 { thik = 0; }
+    jodi st3sc_shuru_obosthan(porha, bohon) != 10 { thik = 0; }
+    // Tukro 3: baki 2 byte, EOF, newline nai.
+    jodi st3sc_baki(mot, porha) != 2 { thik = 0; }
+    porha = st3sc_porha_poroborti(porha, 2);
+    jodi st3sc_shesh_kina(mot, porha) != 1 { thik = 0; }
+    jodi st3sc_sompurno_lomba(2, 0 - 1) != 0 { thik = 0; }
+    jodi st3sc_bohon_poroborti(2, 0 - 1) != 2 { thik = 0; }
+    jodi st3sc_shesh_rekha_gona(2, 1) != 1 { thik = 0; }
+    jodi st3sc_shesh_rekha_lomba(2, 1) != 2 { thik = 0; }
+    jodi st3sc_kaj_lomba(2, 0 - 1, 1) != 2 { thik = 0; }
+    bohon = st3sc_bohon_kajer_por(2, 0 - 1, 1);
+    jodi bohon != 0 { thik = 0; }
+    // Shesh obosthan mot-ei: kono byte baad ba dubar noy.
+    jodi st3sc_shuru_obosthan(porha, bohon) != mot { thik = 0; }
+    ferot thik;
+}
+
+// Check 4: rekha tukro-r cheye lomba -- 25 byte rekha, tukro 10.
+// Bohon 10, tarpor 20 (tukro akarer beshi), shesh tukro-te newline
+// eshe sompurno 25. Bohon shuru shob somoy 0, porha egiye jay.
+onirapod kaj st3sc_check_lomba_rekha() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro bodlano porha: songkhya = 0;
+    dhoro bodlano bohon: songkhya = 0;
+    porha = st3sc_porha_poroborti(porha, 10);
+    bohon = st3sc_bohon_kajer_por(st3sc_joma_lomba(bohon, 10), 0 - 1, 0);
+    jodi bohon != 10 { thik = 0; }
+    jodi st3sc_shuru_obosthan(porha, bohon) != 0 { thik = 0; }
+    porha = st3sc_porha_poroborti(porha, 10);
+    bohon = st3sc_bohon_kajer_por(st3sc_joma_lomba(bohon, 10), 0 - 1, 0);
+    jodi bohon != 20 { thik = 0; }
+    jodi st3sc_shuru_obosthan(porha, bohon) != 0 { thik = 0; }
+    // Shesh tukro 5 byte: joma 25, shesh_nl 24, EOF.
+    porha = st3sc_porha_poroborti(porha, 5);
+    jodi porha != 25 { thik = 0; }
+    jodi st3sc_joma_lomba(bohon, 5) != 25 { thik = 0; }
+    jodi st3sc_kaj_lomba(25, 24, 1) != 25 { thik = 0; }
+    bohon = st3sc_bohon_kajer_por(25, 24, 1);
+    jodi bohon != 0 { thik = 0; }
+    jodi st3sc_shuru_obosthan(porha, bohon) != 25 { thik = 0; }
+    // Newline chara lomba rekha EOF-e: puro-tai shesh angshik rekha.
+    jodi st3sc_shesh_rekha_gona(20, 1) != 1 { thik = 0; }
+    jodi st3sc_shesh_rekha_lomba(20, 1) != 20 { thik = 0; }
+    ferot thik;
+}
+
+// Check 5: EOF pranto -- newline diye shesh, angshik diye shesh,
+// khali file, ar EOF-er age angshik rekha gona hobe na.
+onirapod kaj st3sc_check_shesh() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    // Newline diye shesh: bohon 0, barti rekha nai.
+    jodi st3sc_shesh_rekha_gona(0, 1) != 0 { thik = 0; }
+    jodi st3sc_shesh_rekha_lomba(0, 1) != 0 { thik = 0; }
+    // Angshik diye shesh: ek rekha, lomba bohon-er soman.
+    jodi st3sc_shesh_rekha_gona(7, 1) != 1 { thik = 0; }
+    jodi st3sc_shesh_rekha_lomba(7, 1) != 7 { thik = 0; }
+    // EOF-er age bohon thakleo shesh rekha noy, opekkha kore.
+    jodi st3sc_shesh_rekha_gona(7, 0) != 0 { thik = 0; }
+    jodi st3sc_shesh_rekha_lomba(7, 0) != 0 { thik = 0; }
+    // Oboidho bohon.
+    jodi st3sc_shesh_rekha_gona(0 - 1, 1) != 0 - 1 { thik = 0; }
+    jodi st3sc_shesh_rekha_lomba(0 - 1, 1) != 0 - 1 { thik = 0; }
+    // Obosthan hisab oboidho hole -1.
+    jodi st3sc_shuru_obosthan(5, 6) != 0 - 1 { thik = 0; }
+    jodi st3sc_shuru_obosthan(5, 5) != 0 { thik = 0; }
+    jodi st3sc_porha_poroborti(5, 0 - 1) != 0 - 1 { thik = 0; }
+    jodi st3sc_rekha_shuru_poroborti(0 - 1, 4) != 0 - 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 6: chalano model -- rekha gona, shesh obosthan, boro bohon.
+// Chaowa 4096-er niche hole akar 4096 hoy, tai chhoto drishyo-te
+// rekha lomba diye simana banano hoyeche, tukro diye noy; tukro
+// simana-r drishyo check 3 ar 4-e haate deya ache.
+onirapod kaj st3sc_check_chalano() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    // Khali file: rekha 0, obosthan 0, bohon 0.
+    jodi st3sc_chalano_rekha_gona(0, 0, 4) != 0 { thik = 0; }
+    jodi st3sc_chalano_shesh_obosthan(0, 0, 4) != 0 { thik = 0; }
+    jodi st3sc_chalano_boro_bohon(0, 0, 4) != 0 { thik = 0; }
+    // Thik gunfol: barti angshik rekha nai.
+    jodi st3sc_chalano_rekha_gona(8, 0, 4) != 2 { thik = 0; }
+    jodi st3sc_chalano_shesh_obosthan(8, 0, 4) != 8 { thik = 0; }
+    // Angshik shesh rekha shoho gona.
+    jodi st3sc_chalano_rekha_gona(10, 0, 4) != 3 { thik = 0; }
+    jodi st3sc_chalano_shesh_obosthan(10, 0, 4) != 10 { thik = 0; }
+    // Ek lomba rekha ek tukro-te.
+    jodi st3sc_chalano_rekha_gona(25, 0, 25) != 1 { thik = 0; }
+    // Boro file: 1000000 byte, tukro 65536, rekha 100.
+    jodi st3sc_chalano_rekha_gona(1000000, 0, 100) != 10000 { thik = 0; }
+    jodi st3sc_chalano_shesh_obosthan(1000000, 0, 100) != 1000000 { thik = 0; }
+    // Bohon rekha lomba-r kom thake: 65536 mod 100 = 36, tarpor
+    // joma 36 + 65536, bohon 72, ebhabe sorbochcho 96 porjonto jay.
+    jodi st3sc_chalano_boro_bohon(1000000, 0, 100) != 96 { thik = 0; }
+    // Rekha tukro-r cheye lomba: bohon tukro akar peroy.
+    // Mot 200000, tukro 65536, rekha 200000: bohon 65536, 131072,
+    // 196608, shesh tukro-te EOF.
+    jodi st3sc_chalano_rekha_gona(200000, 0, 200000) != 1 { thik = 0; }
+    jodi st3sc_chalano_boro_bohon(200000, 0, 200000) != 196608 { thik = 0; }
+    jodi st3sc_chalano_shesh_obosthan(200000, 0, 200000) != 200000 { thik = 0; }
+    // Oboidho rekha ba mot.
+    jodi st3sc_chalano_rekha_gona(10, 0, 0) != 0 - 1 { thik = 0; }
+    jodi st3sc_chalano_rekha_gona(0 - 1, 0, 4) != 0 - 1 { thik = 0; }
+    jodi st3sc_chalano_shesh_obosthan(10, 0, 0) != 0 - 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 7: ghure dekha -- mot 0..5000, rekha 1..37, tukro akar
+// chaowa 4096 (sorbonimno): rekha gona gunfol-er hisab-er soman,
+// shesh obosthan mot-er soman, bohon rekha lomba-r kom.
+onirapod kaj st3sc_check_ghure() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon mot <= 5000 {
+        dhoro bodlano rekha: songkhya = 1;
+        jotokkhon rekha <= 37 {
+            jora = jora + 1;
+            dhoro bodlano asha: songkhya = 0;
+            jodi 0 < mot { asha = (mot - 1) / rekha + 1; }
+            jodi st3sc_chalano_rekha_gona(mot, 4096, rekha) != asha { thik = 0; }
+            jodi st3sc_chalano_shesh_obosthan(mot, 4096, rekha) != mot { thik = 0; }
+            jodi rekha <= st3sc_chalano_boro_bohon(mot, 4096, rekha) { thik = 0; }
+            rekha = rekha + 1;
+        }
+        mot = mot + 977;
+    }
+    jodi jora != 222 { thik = 0; }
+    ferot thik;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_stream_chunk() -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    gona = gona + st3sc_check_akar();
+    gona = gona + st3sc_check_bohon();
+    gona = gona + st3sc_check_drishyo();
+    gona = gona + st3sc_check_lomba_rekha();
+    gona = gona + st3sc_check_shesh();
+    gona = gona + st3sc_check_chalano();
+    gona = gona + st3sc_check_ghure();
+    jodi gona == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

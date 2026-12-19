@@ -1,0 +1,491 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_sort_mtime.prr -- Step 3 selftest: somoy diye sajano model
+// (Banglish). Ripgrep-er --sort modified/accessed dhoroner kaj:
+// prottek file-er somoy diye krom sajano hoy, somoy soman hole
+// path diye, tao soman hole ager krom diye, jate fol prottekbar
+// ek-i hoy. Shob helper-er prefix: st3sm_ (entry chara).
+//
+// Kind: 1 = mtime (file-er bishoy shesh bodol), 2 = atime (shesh
+// pora), 3 = ctime (inode shesh bodol; eta toiri howar somoy ba
+// birth time noy). Ulta: 0 = purano age, 1 = notun age. Ulta
+// shudhu somoy-er dik ultay; path tie-break shobshomoy A theke Z
+// thake, jate soman somoy-er file-gulo sthir krome ashe.
+//
+// Somoy jora (sec, nsec): age sec, sec soman hole nsec. Sec
+// chinno-shoho hote pare (1970-er ager file-e rinattok), nsec
+// shobshomoy 0 theke 999999999 er moddhe thaka chai. Bhul nsec
+// ba bhul kind hole tulona 2 ferot dey (bhul-er chinno), karon
+// -1, 0, 1 age thekei krom-er maan.
+//
+// Stat offset note: Linux x86_64 struct stat-e byte offset holo
+// atime 72, atime_nsec 80, mtime 88, mtime_nsec 96, ctime 104,
+// ctime_nsec 112. poro64-er dwitiyo jukti word index, tai word
+// index holo byte offset bhag 8: atime 9, atime_nsec 10, mtime
+// 11, mtime_nsec 12, ctime 13, ctime_nsec 14. main.prr-er
+// stat_full ekhon shudhu dev, ino, mode pore (word 0, 1, 3);
+// somoy sajano chaalu korte hole okhane word 9 theke 14 porjonto
+// pore entry-te boshaite hobe. Onno architecture ba libc-te
+// struct stat-er sajano alada hote pare, tai offset-gulo
+// x86_64 Linux-er jonnoi dhora.
+//
+// Entry record: 9 word. 0 path thikana, 1 path lomba, 2 mtime
+// sec, 3 mtime nsec, 4 atime sec, 5 atime nsec, 6 ctime sec,
+// 7 ctime nsec, 8 ager krom (shesh tie-break ar porikkhay
+// chinno hishebeo kaj kore).
+
+// Kind boidho kina: 1 mtime, 2 atime, 3 ctime.
+onirapod kaj st3sm_kind_boidho(st3sm_kind: songkhya) -> songkhya {
+    jodi st3sm_kind < 1 { ferot 0; }
+    jodi 3 < st3sm_kind { ferot 0; }
+    ferot 1;
+}
+
+// Entry-te kind-er sec kon word-e: mtime 2, atime 4, ctime 6.
+// Nsec tar porer word-e. Bhul kind hole -1.
+onirapod kaj st3sm_sec_word(st3sm_kind: songkhya) -> songkhya {
+    jodi st3sm_kind == 1 { ferot 2; }
+    jodi st3sm_kind == 2 { ferot 4; }
+    jodi st3sm_kind == 3 { ferot 6; }
+    ferot 0 - 1;
+}
+
+// Struct stat-e kind-er byte offset. st3sm_nsec_kina 1 hole
+// nsec-er offset, 0 hole sec-er. Bhul kind hole -1. Kheyal:
+// stat-e atime age ashe, jodio kind-e mtime 1.
+onirapod kaj st3sm_stat_byte_off(st3sm_kind: songkhya, st3sm_nsec_kina: songkhya) -> songkhya {
+    jodi st3sm_nsec_kina < 0 { ferot 0 - 1; }
+    jodi 1 < st3sm_nsec_kina { ferot 0 - 1; }
+    jodi st3sm_kind == 1 { ferot 88 + st3sm_nsec_kina * 8; }
+    jodi st3sm_kind == 2 { ferot 72 + st3sm_nsec_kina * 8; }
+    jodi st3sm_kind == 3 { ferot 104 + st3sm_nsec_kina * 8; }
+    ferot 0 - 1;
+}
+
+// Struct stat-e kind-er word index (poro64-er jonno):
+// byte offset bhag 8. Bhul hole -1.
+onirapod kaj st3sm_stat_word_off(st3sm_kind: songkhya, st3sm_nsec_kina: songkhya) -> songkhya {
+    dhoro st3sm_byte_off: songkhya = st3sm_stat_byte_off(st3sm_kind, st3sm_nsec_kina);
+    jodi st3sm_byte_off < 0 { ferot 0 - 1; }
+    ferot st3sm_byte_off / 8;
+}
+
+// Nsec boidho kina: 0 theke 999999999.
+onirapod kaj st3sm_nsec_boidho(st3sm_nsec: songkhya) -> songkhya {
+    jodi st3sm_nsec < 0 { ferot 0; }
+    jodi 999999999 < st3sm_nsec { ferot 0; }
+    ferot 1;
+}
+
+// Dui somoy-er tulona: a age hole -1, soman hole 0, a pore
+// hole 1, bhul nsec hole 2. Age sec, sec soman hole nsec;
+// tai boro nsec kokhono chhoto sec-ke perote pare na.
+onirapod kaj st3sm_somoy_tulona(st3sm_a_sec: songkhya, st3sm_a_nsec: songkhya, st3sm_b_sec: songkhya, st3sm_b_nsec: songkhya) -> songkhya {
+    jodi st3sm_nsec_boidho(st3sm_a_nsec) == 0 { ferot 2; }
+    jodi st3sm_nsec_boidho(st3sm_b_nsec) == 0 { ferot 2; }
+    jodi st3sm_a_sec < st3sm_b_sec { ferot 0 - 1; }
+    jodi st3sm_b_sec < st3sm_a_sec { ferot 1; }
+    jodi st3sm_a_nsec < st3sm_b_nsec { ferot 0 - 1; }
+    jodi st3sm_b_nsec < st3sm_a_nsec { ferot 1; }
+    ferot 0;
+}
+
+// Buffer-er word pora. poro64-er dwitiyo jukti word index.
+onirapod kaj st3sm_get(st3sm_buf: songkhya, st3sm_idx: songkhya) -> songkhya {
+    dhoro bodlano st3sm_man: songkhya = 0;
+    onirapod {
+        st3sm_man = poro64(st3sm_buf, st3sm_idx);
+    }
+    ferot st3sm_man;
+}
+
+// Buffer-er word-e maan lekha.
+onirapod kaj st3sm_set(st3sm_buf: songkhya, st3sm_idx: songkhya, st3sm_man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(st3sm_buf, st3sm_idx, st3sm_man);
+    }
+    ferot 0;
+}
+
+// Buffer-e ek byte lekha (path bananor jonno).
+onirapod kaj st3sm_byte_boshao(st3sm_buf: songkhya, st3sm_off: songkhya, st3sm_man: songkhya) -> songkhya {
+    onirapod {
+        lekho8(st3sm_buf, st3sm_off, st3sm_man);
+    }
+    ferot 0;
+}
+
+// Buffer theke ek byte pora.
+onirapod kaj st3sm_byte_poro(st3sm_buf: songkhya, st3sm_off: songkhya) -> songkhya {
+    dhoro bodlano st3sm_man: songkhya = 0;
+    onirapod {
+        st3sm_man = poro8(st3sm_buf, st3sm_off);
+    }
+    ferot st3sm_man;
+}
+
+// Ek-akkhhor path baniye tar thikana ferot: off jaygay byte,
+// tarpor shunno. Porikkhar jonno.
+onirapod kaj st3sm_path1(st3sm_buf: songkhya, st3sm_off: songkhya, st3sm_byte: songkhya) -> songkhya {
+    dhoro bodlano st3sm_t: songkhya = st3sm_byte_boshao(st3sm_buf, st3sm_off, st3sm_byte);
+    st3sm_t = st3sm_byte_boshao(st3sm_buf, st3sm_off + 1, 0);
+    st3sm_t = st3sm_t + 0;
+    ferot st3sm_buf + st3sm_off;
+}
+
+// Dui path-er tulona byte byte kore: prothom alada byte jeta
+// chhoto, shei path age. Ekta arektar shuru ongsho hole chhoto
+// lomba path age. Soman hole 0, bhul lomba hole 2.
+onirapod kaj st3sm_path_tulona(st3sm_a: songkhya, st3sm_a_lomba: songkhya, st3sm_b: songkhya, st3sm_b_lomba: songkhya) -> songkhya {
+    jodi st3sm_a_lomba < 0 { ferot 2; }
+    jodi st3sm_b_lomba < 0 { ferot 2; }
+    dhoro bodlano st3sm_i: songkhya = 0;
+    dhoro bodlano st3sm_fol: songkhya = 0;
+    dhoro bodlano st3sm_cholbe: songkhya = 1;
+    jotokkhon st3sm_cholbe == 1 {
+        jodi st3sm_a_lomba <= st3sm_i { st3sm_cholbe = 0; }
+        jodi st3sm_b_lomba <= st3sm_i { st3sm_cholbe = 0; }
+        jodi st3sm_cholbe == 1 {
+            dhoro st3sm_a_byte: songkhya = st3sm_byte_poro(st3sm_a, st3sm_i);
+            dhoro st3sm_b_byte: songkhya = st3sm_byte_poro(st3sm_b, st3sm_i);
+            jodi st3sm_a_byte < st3sm_b_byte { st3sm_fol = 0 - 1; st3sm_cholbe = 0; }
+            jodi st3sm_b_byte < st3sm_a_byte { st3sm_fol = 1; st3sm_cholbe = 0; }
+            st3sm_i = st3sm_i + 1;
+        }
+    }
+    jodi st3sm_fol != 0 { ferot st3sm_fol; }
+    jodi st3sm_a_lomba < st3sm_b_lomba { ferot 0 - 1; }
+    jodi st3sm_b_lomba < st3sm_a_lomba { ferot 1; }
+    ferot 0;
+}
+
+// Entry record-e koy word.
+onirapod kaj st3sm_entry_word() -> songkhya {
+    ferot 9;
+}
+
+// Entry boshao: path, shob kind-e ek-i somoy, ager krom.
+// Porikkhay pore dorkar moto atime/ctime word bodle neya hoy.
+onirapod kaj st3sm_entry_boshao(st3sm_buf: songkhya, st3sm_idx: songkhya, st3sm_path: songkhya, st3sm_path_lomba: songkhya, st3sm_sec: songkhya, st3sm_nsec: songkhya, st3sm_chinno: songkhya) -> songkhya {
+    dhoro st3sm_base: songkhya = st3sm_idx * st3sm_entry_word();
+    dhoro bodlano st3sm_t: songkhya = st3sm_set(st3sm_buf, st3sm_base, st3sm_path);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_base + 1, st3sm_path_lomba);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_base + 2, st3sm_sec);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_base + 3, st3sm_nsec);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_base + 4, st3sm_sec);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_base + 5, st3sm_nsec);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_base + 6, st3sm_sec);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_base + 7, st3sm_nsec);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_base + 8, st3sm_chinno);
+    ferot st3sm_t;
+}
+
+// Entry-r chinno (ager krom) pora.
+onirapod kaj st3sm_chinno_at(st3sm_buf: songkhya, st3sm_idx: songkhya) -> songkhya {
+    ferot st3sm_get(st3sm_buf, st3sm_idx * st3sm_entry_word() + 8);
+}
+
+// Dui entry-r shudhu somoy tulona kind onujayi.
+onirapod kaj st3sm_entry_somoy_tulona(st3sm_buf: songkhya, st3sm_a: songkhya, st3sm_b: songkhya, st3sm_kind: songkhya) -> songkhya {
+    dhoro st3sm_word: songkhya = st3sm_sec_word(st3sm_kind);
+    jodi st3sm_word < 0 { ferot 2; }
+    dhoro st3sm_a_base: songkhya = st3sm_a * st3sm_entry_word() + st3sm_word;
+    dhoro st3sm_b_base: songkhya = st3sm_b * st3sm_entry_word() + st3sm_word;
+    ferot st3sm_somoy_tulona(st3sm_get(st3sm_buf, st3sm_a_base), st3sm_get(st3sm_buf, st3sm_a_base + 1), st3sm_get(st3sm_buf, st3sm_b_base), st3sm_get(st3sm_buf, st3sm_b_base + 1));
+}
+
+// Dui entry-r puro tulona: age somoy (ulta hole ulta dik),
+// somoy soman hole path A theke Z, tao soman hole ager krom.
+// Bhul kind, bhul ulta ba bhul nsec hole 2.
+onirapod kaj st3sm_entry_tulona(st3sm_buf: songkhya, st3sm_a: songkhya, st3sm_b: songkhya, st3sm_kind: songkhya, st3sm_ulta: songkhya) -> songkhya {
+    jodi st3sm_ulta < 0 { ferot 2; }
+    jodi 1 < st3sm_ulta { ferot 2; }
+    dhoro st3sm_somoy: songkhya = st3sm_entry_somoy_tulona(st3sm_buf, st3sm_a, st3sm_b, st3sm_kind);
+    jodi st3sm_somoy == 2 { ferot 2; }
+    jodi st3sm_somoy != 0 {
+        jodi st3sm_ulta == 1 { ferot 0 - st3sm_somoy; }
+        ferot st3sm_somoy;
+    }
+    dhoro st3sm_a_base: songkhya = st3sm_a * st3sm_entry_word();
+    dhoro st3sm_b_base: songkhya = st3sm_b * st3sm_entry_word();
+    dhoro st3sm_path: songkhya = st3sm_path_tulona(st3sm_get(st3sm_buf, st3sm_a_base), st3sm_get(st3sm_buf, st3sm_a_base + 1), st3sm_get(st3sm_buf, st3sm_b_base), st3sm_get(st3sm_buf, st3sm_b_base + 1));
+    jodi st3sm_path == 2 { ferot 2; }
+    jodi st3sm_path != 0 { ferot st3sm_path; }
+    dhoro st3sm_a_krom: songkhya = st3sm_chinno_at(st3sm_buf, st3sm_a);
+    dhoro st3sm_b_krom: songkhya = st3sm_chinno_at(st3sm_buf, st3sm_b);
+    jodi st3sm_a_krom < st3sm_b_krom { ferot 0 - 1; }
+    jodi st3sm_b_krom < st3sm_a_krom { ferot 1; }
+    ferot 0;
+}
+
+// Dui entry jayga bodol: 9 word-i ghuriye lekha.
+onirapod kaj st3sm_entry_swap(st3sm_buf: songkhya, st3sm_a: songkhya, st3sm_b: songkhya) -> songkhya {
+    dhoro st3sm_a_base: songkhya = st3sm_a * st3sm_entry_word();
+    dhoro st3sm_b_base: songkhya = st3sm_b * st3sm_entry_word();
+    dhoro bodlano st3sm_i: songkhya = 0;
+    jotokkhon st3sm_i < st3sm_entry_word() {
+        dhoro st3sm_a_man: songkhya = st3sm_get(st3sm_buf, st3sm_a_base + st3sm_i);
+        dhoro st3sm_b_man: songkhya = st3sm_get(st3sm_buf, st3sm_b_base + st3sm_i);
+        dhoro bodlano st3sm_t: songkhya = st3sm_set(st3sm_buf, st3sm_a_base + st3sm_i, st3sm_b_man);
+        st3sm_t = st3sm_set(st3sm_buf, st3sm_b_base + st3sm_i, st3sm_a_man);
+        st3sm_t = st3sm_t + 0;
+        st3sm_i = st3sm_i + 1;
+    }
+    ferot 0;
+}
+
+// Entry-gulo sajano insertion diye: prottek entry pichone
+// hete nijer jaygay boshe. Bhul kind, bhul ulta ba rinattok
+// gona hole -1, nahole 0. Khali ba ekta entry holeo 0.
+onirapod kaj st3sm_sajao(st3sm_buf: songkhya, st3sm_gona: songkhya, st3sm_kind: songkhya, st3sm_ulta: songkhya) -> songkhya {
+    jodi st3sm_kind_boidho(st3sm_kind) == 0 { ferot 0 - 1; }
+    jodi st3sm_ulta < 0 { ferot 0 - 1; }
+    jodi 1 < st3sm_ulta { ferot 0 - 1; }
+    jodi st3sm_gona < 0 { ferot 0 - 1; }
+    dhoro bodlano st3sm_i: songkhya = 1;
+    jotokkhon st3sm_i < st3sm_gona {
+        dhoro bodlano st3sm_j: songkhya = st3sm_i;
+        dhoro bodlano st3sm_cholbe: songkhya = 1;
+        jotokkhon st3sm_cholbe == 1 {
+            jodi st3sm_j <= 0 { st3sm_cholbe = 0; }
+            jodi 0 < st3sm_j {
+                dhoro st3sm_tulona: songkhya = st3sm_entry_tulona(st3sm_buf, st3sm_j - 1, st3sm_j, st3sm_kind, st3sm_ulta);
+                jodi 0 < st3sm_tulona {
+                    dhoro bodlano st3sm_t: songkhya = st3sm_entry_swap(st3sm_buf, st3sm_j - 1, st3sm_j);
+                    st3sm_t = st3sm_t + 0;
+                    st3sm_j = st3sm_j - 1;
+                }
+                jodi st3sm_tulona <= 0 { st3sm_cholbe = 0; }
+            }
+        }
+        st3sm_i = st3sm_i + 1;
+    }
+    ferot 0;
+}
+
+// Sajano ache kina: pashapashi prottek jora krome thakle 1.
+onirapod kaj st3sm_sajano_kina(st3sm_buf: songkhya, st3sm_gona: songkhya, st3sm_kind: songkhya, st3sm_ulta: songkhya) -> songkhya {
+    jodi st3sm_kind_boidho(st3sm_kind) == 0 { ferot 0; }
+    jodi st3sm_gona < 0 { ferot 0; }
+    dhoro bodlano st3sm_ok: songkhya = 1;
+    dhoro bodlano st3sm_i: songkhya = 0;
+    jotokkhon st3sm_i + 1 < st3sm_gona {
+        jodi 0 < st3sm_entry_tulona(st3sm_buf, st3sm_i, st3sm_i + 1, st3sm_kind, st3sm_ulta) { st3sm_ok = 0; }
+        st3sm_i = st3sm_i + 1;
+    }
+    ferot st3sm_ok;
+}
+
+// Prothom tin entry-r chinno deya krome ache kina.
+onirapod kaj st3sm_krom3(st3sm_buf: songkhya, st3sm_x: songkhya, st3sm_y: songkhya, st3sm_z: songkhya) -> songkhya {
+    jodi st3sm_chinno_at(st3sm_buf, 0) != st3sm_x { ferot 0; }
+    jodi st3sm_chinno_at(st3sm_buf, 1) != st3sm_y { ferot 0; }
+    jodi st3sm_chinno_at(st3sm_buf, 2) != st3sm_z { ferot 0; }
+    ferot 1;
+}
+
+// Prothom panch entry-r chinno deya krome ache kina.
+onirapod kaj st3sm_krom5(st3sm_buf: songkhya, st3sm_v: songkhya, st3sm_w: songkhya, st3sm_x: songkhya, st3sm_y: songkhya, st3sm_z: songkhya) -> songkhya {
+    jodi st3sm_chinno_at(st3sm_buf, 0) != st3sm_v { ferot 0; }
+    jodi st3sm_chinno_at(st3sm_buf, 1) != st3sm_w { ferot 0; }
+    jodi st3sm_chinno_at(st3sm_buf, 2) != st3sm_x { ferot 0; }
+    jodi st3sm_chinno_at(st3sm_buf, 3) != st3sm_y { ferot 0; }
+    jodi st3sm_chinno_at(st3sm_buf, 4) != st3sm_z { ferot 0; }
+    ferot 1;
+}
+
+// Check 1: kind, entry word ar stat offset -- byte ar word
+// duitai, shob kind-er sec ar nsec, bhul maan shoho.
+onirapod kaj st3sm_check_kind() -> songkhya {
+    dhoro bodlano st3sm_ok: songkhya = 1;
+    jodi st3sm_kind_boidho(1) != 1 { st3sm_ok = 0; }
+    jodi st3sm_kind_boidho(2) != 1 { st3sm_ok = 0; }
+    jodi st3sm_kind_boidho(3) != 1 { st3sm_ok = 0; }
+    jodi st3sm_kind_boidho(0) != 0 { st3sm_ok = 0; }
+    jodi st3sm_kind_boidho(4) != 0 { st3sm_ok = 0; }
+    jodi st3sm_sec_word(1) != 2 { st3sm_ok = 0; }
+    jodi st3sm_sec_word(2) != 4 { st3sm_ok = 0; }
+    jodi st3sm_sec_word(3) != 6 { st3sm_ok = 0; }
+    jodi st3sm_sec_word(0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_stat_byte_off(2, 0) != 72 { st3sm_ok = 0; }
+    jodi st3sm_stat_byte_off(2, 1) != 80 { st3sm_ok = 0; }
+    jodi st3sm_stat_byte_off(1, 0) != 88 { st3sm_ok = 0; }
+    jodi st3sm_stat_byte_off(1, 1) != 96 { st3sm_ok = 0; }
+    jodi st3sm_stat_byte_off(3, 0) != 104 { st3sm_ok = 0; }
+    jodi st3sm_stat_byte_off(3, 1) != 112 { st3sm_ok = 0; }
+    jodi st3sm_stat_word_off(2, 0) != 9 { st3sm_ok = 0; }
+    jodi st3sm_stat_word_off(2, 1) != 10 { st3sm_ok = 0; }
+    jodi st3sm_stat_word_off(1, 0) != 11 { st3sm_ok = 0; }
+    jodi st3sm_stat_word_off(1, 1) != 12 { st3sm_ok = 0; }
+    jodi st3sm_stat_word_off(3, 0) != 13 { st3sm_ok = 0; }
+    jodi st3sm_stat_word_off(3, 1) != 14 { st3sm_ok = 0; }
+    jodi st3sm_stat_byte_off(0, 0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_stat_byte_off(1, 2) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_stat_word_off(9, 0) != 0 - 1 { st3sm_ok = 0; }
+    ferot st3sm_ok;
+}
+
+// Check 2: somoy tulona -- sec age, nsec tie-break, rinattok
+// sec, bhul nsec.
+onirapod kaj st3sm_check_somoy() -> songkhya {
+    dhoro bodlano st3sm_ok: songkhya = 1;
+    jodi st3sm_somoy_tulona(10, 0, 20, 0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(20, 0, 10, 0) != 1 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(20, 500, 20, 500) != 0 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(20, 400, 20, 500) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(20, 500, 20, 400) != 1 { st3sm_ok = 0; }
+    // Boro nsec chhoto sec-ke perote pare na.
+    jodi st3sm_somoy_tulona(20, 999999999, 21, 0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(21, 0, 20, 999999999) != 1 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(0 - 5, 0, 0, 0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(0 - 5, 900, 0 - 5, 100) != 1 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(0, 0, 0, 1) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_nsec_boidho(0) != 1 { st3sm_ok = 0; }
+    jodi st3sm_nsec_boidho(999999999) != 1 { st3sm_ok = 0; }
+    jodi st3sm_nsec_boidho(1000000000) != 0 { st3sm_ok = 0; }
+    jodi st3sm_nsec_boidho(0 - 1) != 0 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(20, 1000000000, 20, 0) != 2 { st3sm_ok = 0; }
+    jodi st3sm_somoy_tulona(20, 0, 20, 0 - 1) != 2 { st3sm_ok = 0; }
+    ferot st3sm_ok;
+}
+
+// Check 3: path tulona -- akkhhor, shuru ongsho, khali path.
+// Byte 97 = a, 98 = b.
+onirapod kaj st3sm_check_path() -> songkhya {
+    dhoro bodlano st3sm_ok: songkhya = 1;
+    dhoro st3sm_path_buf: songkhya = boraddo(64);
+    dhoro st3sm_pa: songkhya = st3sm_path1(st3sm_path_buf, 0, 97);
+    dhoro st3sm_pb: songkhya = st3sm_path1(st3sm_path_buf, 8, 98);
+    dhoro bodlano st3sm_t: songkhya = st3sm_byte_boshao(st3sm_path_buf, 16, 97);
+    st3sm_t = st3sm_byte_boshao(st3sm_path_buf, 17, 97);
+    st3sm_t = st3sm_byte_boshao(st3sm_path_buf, 18, 0);
+    dhoro st3sm_paa: songkhya = st3sm_path_buf + 16;
+    jodi st3sm_path_tulona(st3sm_pa, 1, st3sm_pb, 1) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_path_tulona(st3sm_pb, 1, st3sm_pa, 1) != 1 { st3sm_ok = 0; }
+    jodi st3sm_path_tulona(st3sm_pa, 1, st3sm_pa, 1) != 0 { st3sm_ok = 0; }
+    jodi st3sm_path_tulona(st3sm_pa, 1, st3sm_paa, 2) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_path_tulona(st3sm_paa, 2, st3sm_pa, 1) != 1 { st3sm_ok = 0; }
+    jodi st3sm_path_tulona(st3sm_pa, 0, st3sm_pa, 1) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_path_tulona(st3sm_pa, 0, st3sm_pb, 0) != 0 { st3sm_ok = 0; }
+    jodi st3sm_path_tulona(st3sm_pa, 0 - 1, st3sm_pb, 1) != 2 { st3sm_ok = 0; }
+    st3sm_t = mukto(st3sm_path_buf);
+    st3sm_t = st3sm_t + 0;
+    ferot st3sm_ok;
+}
+
+// Check 4: entry tulona -- soman mtime-e path tie-break, ulta
+// holeo path A theke Z, soman path-e ager krom, atime alada
+// hole somoy-i jete, bhul kind ba ulta hole 2.
+onirapod kaj st3sm_check_entry() -> songkhya {
+    dhoro bodlano st3sm_ok: songkhya = 1;
+    dhoro st3sm_path_buf: songkhya = boraddo(64);
+    dhoro st3sm_buf: songkhya = boraddo(256);
+    dhoro st3sm_pa: songkhya = st3sm_path1(st3sm_path_buf, 0, 97);
+    dhoro st3sm_pb: songkhya = st3sm_path1(st3sm_path_buf, 8, 98);
+    dhoro bodlano st3sm_t: songkhya = st3sm_entry_boshao(st3sm_buf, 0, st3sm_pb, 1, 20, 500, 5);
+    st3sm_t = st3sm_entry_boshao(st3sm_buf, 1, st3sm_pa, 1, 20, 500, 9);
+    st3sm_t = st3sm_entry_boshao(st3sm_buf, 2, st3sm_pa, 1, 20, 500, 3);
+    // Entry 0-r atime purano, entry 1-er atime notun.
+    st3sm_t = st3sm_set(st3sm_buf, 4, 10);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_entry_word() + 4, 99);
+    jodi st3sm_entry_tulona(st3sm_buf, 0, 1, 1, 0) != 1 { st3sm_ok = 0; }
+    jodi st3sm_entry_tulona(st3sm_buf, 1, 0, 1, 0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_entry_tulona(st3sm_buf, 0, 1, 1, 1) != 1 { st3sm_ok = 0; }
+    jodi st3sm_entry_tulona(st3sm_buf, 1, 0, 1, 1) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_entry_tulona(st3sm_buf, 1, 2, 1, 0) != 1 { st3sm_ok = 0; }
+    jodi st3sm_entry_tulona(st3sm_buf, 2, 1, 1, 0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_entry_tulona(st3sm_buf, 0, 1, 2, 0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_entry_tulona(st3sm_buf, 0, 1, 2, 1) != 1 { st3sm_ok = 0; }
+    jodi st3sm_entry_tulona(st3sm_buf, 0, 1, 0, 0) != 2 { st3sm_ok = 0; }
+    jodi st3sm_entry_tulona(st3sm_buf, 0, 1, 1, 2) != 2 { st3sm_ok = 0; }
+    st3sm_t = mukto(st3sm_buf);
+    st3sm_t = mukto(st3sm_path_buf);
+    st3sm_t = st3sm_t + 0;
+    ferot st3sm_ok;
+}
+
+// Check 5: panch entry mtime diye sajano, purano age ar notun
+// age duitai. Chinno 0: path c somoy 30; 1: a 10; 2: b
+// 20.500; 3: a 20.500; 4: d 20.400. Purano age krom:
+// 1, 4, 3, 2, 0 (soman somoy-e a age b). Notun age: 0, 3, 2,
+// 4, 1 (tie-break tokhono a age b).
+onirapod kaj st3sm_check_sajao() -> songkhya {
+    dhoro bodlano st3sm_ok: songkhya = 1;
+    dhoro st3sm_path_buf: songkhya = boraddo(64);
+    dhoro st3sm_buf: songkhya = boraddo(512);
+    dhoro st3sm_pa: songkhya = st3sm_path1(st3sm_path_buf, 0, 97);
+    dhoro st3sm_pb: songkhya = st3sm_path1(st3sm_path_buf, 8, 98);
+    dhoro st3sm_pc: songkhya = st3sm_path1(st3sm_path_buf, 16, 99);
+    dhoro st3sm_pd: songkhya = st3sm_path1(st3sm_path_buf, 24, 100);
+    dhoro bodlano st3sm_t: songkhya = st3sm_entry_boshao(st3sm_buf, 0, st3sm_pc, 1, 30, 0, 0);
+    st3sm_t = st3sm_entry_boshao(st3sm_buf, 1, st3sm_pa, 1, 10, 0, 1);
+    st3sm_t = st3sm_entry_boshao(st3sm_buf, 2, st3sm_pb, 1, 20, 500, 2);
+    st3sm_t = st3sm_entry_boshao(st3sm_buf, 3, st3sm_pa, 1, 20, 500, 3);
+    st3sm_t = st3sm_entry_boshao(st3sm_buf, 4, st3sm_pd, 1, 20, 400, 4);
+    jodi st3sm_sajano_kina(st3sm_buf, 5, 1, 0) != 0 { st3sm_ok = 0; }
+    jodi st3sm_sajao(st3sm_buf, 5, 1, 0) != 0 { st3sm_ok = 0; }
+    jodi st3sm_krom5(st3sm_buf, 1, 4, 3, 2, 0) != 1 { st3sm_ok = 0; }
+    jodi st3sm_sajano_kina(st3sm_buf, 5, 1, 0) != 1 { st3sm_ok = 0; }
+    jodi st3sm_sajao(st3sm_buf, 5, 1, 1) != 0 { st3sm_ok = 0; }
+    jodi st3sm_krom5(st3sm_buf, 0, 3, 2, 4, 1) != 1 { st3sm_ok = 0; }
+    jodi st3sm_sajano_kina(st3sm_buf, 5, 1, 1) != 1 { st3sm_ok = 0; }
+    st3sm_t = mukto(st3sm_buf);
+    st3sm_t = mukto(st3sm_path_buf);
+    st3sm_t = st3sm_t + 0;
+    ferot st3sm_ok;
+}
+
+// Check 6: tin kind-e tin alada krom. Chinno 0: mtime 10,
+// atime 30, ctime 20; 1: mtime 20, atime 10, ctime 30; 2:
+// mtime 30, atime 20, ctime 10. Mtime krom 0,1,2; atime
+// 1,2,0; ctime 2,0,1. Bhul kind, ulta ba gona hole sajao -1.
+onirapod kaj st3sm_check_kind_sajao() -> songkhya {
+    dhoro bodlano st3sm_ok: songkhya = 1;
+    dhoro st3sm_path_buf: songkhya = boraddo(64);
+    dhoro st3sm_buf: songkhya = boraddo(256);
+    dhoro st3sm_pa: songkhya = st3sm_path1(st3sm_path_buf, 0, 97);
+    dhoro st3sm_pb: songkhya = st3sm_path1(st3sm_path_buf, 8, 98);
+    dhoro st3sm_pc: songkhya = st3sm_path1(st3sm_path_buf, 16, 99);
+    dhoro bodlano st3sm_t: songkhya = st3sm_entry_boshao(st3sm_buf, 0, st3sm_pb, 1, 10, 0, 0);
+    st3sm_t = st3sm_entry_boshao(st3sm_buf, 1, st3sm_pa, 1, 20, 0, 1);
+    st3sm_t = st3sm_entry_boshao(st3sm_buf, 2, st3sm_pc, 1, 30, 0, 2);
+    // Atime word 4, ctime word 6 prottek entry-te.
+    st3sm_t = st3sm_set(st3sm_buf, 4, 30);
+    st3sm_t = st3sm_set(st3sm_buf, 6, 20);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_entry_word() + 4, 10);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_entry_word() + 6, 30);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_entry_word() * 2 + 4, 20);
+    st3sm_t = st3sm_set(st3sm_buf, st3sm_entry_word() * 2 + 6, 10);
+    jodi st3sm_sajao(st3sm_buf, 3, 1, 0) != 0 { st3sm_ok = 0; }
+    jodi st3sm_krom3(st3sm_buf, 0, 1, 2) != 1 { st3sm_ok = 0; }
+    jodi st3sm_sajao(st3sm_buf, 3, 2, 0) != 0 { st3sm_ok = 0; }
+    jodi st3sm_krom3(st3sm_buf, 1, 2, 0) != 1 { st3sm_ok = 0; }
+    jodi st3sm_sajao(st3sm_buf, 3, 3, 0) != 0 { st3sm_ok = 0; }
+    jodi st3sm_krom3(st3sm_buf, 2, 0, 1) != 1 { st3sm_ok = 0; }
+    jodi st3sm_sajao(st3sm_buf, 3, 0, 0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_sajao(st3sm_buf, 3, 1, 2) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_sajao(st3sm_buf, 0 - 1, 1, 0) != 0 - 1 { st3sm_ok = 0; }
+    jodi st3sm_sajao(st3sm_buf, 0, 1, 0) != 0 { st3sm_ok = 0; }
+    jodi st3sm_sajao(st3sm_buf, 1, 1, 0) != 0 { st3sm_ok = 0; }
+    st3sm_t = mukto(st3sm_buf);
+    st3sm_t = mukto(st3sm_path_buf);
+    st3sm_t = st3sm_t + 0;
+    ferot st3sm_ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_sort_mtime() -> songkhya {
+    dhoro bodlano st3sm_passed: songkhya = 0;
+    st3sm_passed = st3sm_passed + st3sm_check_kind();
+    st3sm_passed = st3sm_passed + st3sm_check_somoy();
+    st3sm_passed = st3sm_passed + st3sm_check_path();
+    st3sm_passed = st3sm_passed + st3sm_check_entry();
+    st3sm_passed = st3sm_passed + st3sm_check_sajao();
+    st3sm_passed = st3sm_passed + st3sm_check_kind_sajao();
+    jodi st3sm_passed == 6 {
+        ferot 1;
+    }
+    ferot 0;
+}

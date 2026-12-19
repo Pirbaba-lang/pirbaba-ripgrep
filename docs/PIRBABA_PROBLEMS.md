@@ -129,3 +129,45 @@ to the Pirbaba creator chat; this repo never patches the compiler.
   answers existence; span search is leftmost-longest subset.
 - Actual: rx_find_span anchored re-scan per start (O(n^2) worst).
 - Severity: low-medium. Agents: 30-50 if std regex (R2) lands with spans.
+
+## R15 — No env API in std (Step 3)
+- Repro: HOME/XDG_CONFIG_HOME/RIPGREP_CONFIG_PATH needed for global
+  ignore + config; std has no getenv.
+- Actual: read /proc/self/environ by hand (Linux-only).
+- Version: v0.10.1. Severity: medium. Agents: 10.
+
+## R16 — Thread worker must be safe fn, state sharing unclear (Step 3)
+- Repro: parallel search needs worker sharing pattern/paths; no mutable
+  globals (R6), onirapod state buffer passed as scalar address.
+- Actual: per-worker G clone + capture buffer, contiguous chunks,
+  sorted merge. Prog scratch is per-worker (recompiled).
+- Severity: medium. Agents: 20 (docs + scoped-thread guidance).
+
+## R17 — No dlopen/FFI dynamic loading story for libpcre2 (Step 3)
+- Repro: -P PCRE2 needs libpcre2-8 at runtime; extern "C" import
+  linking story for a released-binary build is unclear.
+- Actual: -P accepted; lookaround/backreferences error exit 2
+  "PCRE2 unavailable", never faked. CI probes ldconfig.
+- Severity: medium. Agents: 30-50.
+
+## R18 — No isatty / terminal API (Step 3)
+- Repro: --color auto needs isatty(1).
+- Actual: raw ioctl TCGETS syscall.
+- Severity: low-medium. Agents: 10 (with R11 signal/tty slice).
+
+## R19 — No Unicode tables in std (Step 3)
+- Repro: Unicode case folding / \p{L} / \w need tables.
+- Actual: ASCII + Latin-1 byte folding + >=128 word-byte subset,
+  documented limits.
+- Severity: medium. Agents: 30-50.
+
+## R20 — No fork/exec/pipe process API in std (Step 3)
+- Repro: --pre / -z decompressors need fork+exec+pipe+wait.
+- Actual: raw syscalls 57/59/22/33/61, manual PATH search.
+- Severity: medium. Agents: 20-30.
+
+## R1-R14 status at Step 3
+- Latest released Pirbaba still v0.10.1 (checked 2026-12-20); no
+  R-fix release yet, so all workarounds remain. Local pirba main has
+  unreleased std/fs+regex+json modules; CI installs released only,
+  so this repo does not depend on them.

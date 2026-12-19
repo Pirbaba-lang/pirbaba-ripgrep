@@ -1,0 +1,523 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_capture_slots.prr -- Step 3 selftest: capture slot numbering
+// ar Pike VM tag save/restore model (Banglish).
+//
+// Dol numbering: dol 0 holo puro match, shobshomoy thake. Capture
+// dol 1, 2, 3 ... khola bondhoni dekhar krome boraddo hoy.
+// Non-capturing dol kono number pay noy, porer capture dol-er
+// number-o bodlay noy.
+//
+// Slot numbering: prottek dol-er duto slot -- shuru slot holo
+// 2 * dol, shesh slot holo 2 * dol + 1. Tai dol 0-r slot 0 ar 1,
+// dol 1-er slot 2 ar 3, dol 2-r slot 4 ar 5. Capture dol gona N
+// hole mot slot 2 * (N + 1). Pike VM-er Save(slot) kaj cholti
+// obosthan shei slot-e likhe dey; obosthan nije egoy noy.
+//
+// Unmatched dol-er duto slot-ei -1 thake. Khali capture, jemon
+// shuru 0 shesh 0, matched -- lomba 0, unmatched theke alada.
+// Majhpothe shudhu shuru save hoye thakle dol ordhek: ekhono
+// matched noy. Repeat-e eki dol abar save hole shesh bar-er
+// man-i thake, ager man muche jay.
+//
+// Thread model: ekta thread-er slot talika ekta packed songkhya.
+// Bhitti 16, slot k-r digit holo man + 1, tai digit 0 mane -1
+// (unmatched), digit 1 mane obosthan 0, digit 15 mane 14.
+// Packed 0 mane shob slot unmatched. Fork mane packed man-er
+// nokol: ek shakha slot bodlaile onno shakha bodlay noy.
+// Restore mane ager packed man firiye ana, majher save bad.
+// Packed model-e dol 0 theke 3, slot 0 theke 7, obosthan -1
+// theke 14. Numbering-er hisab er cheye boro dol-eo chole.
+// Shob helper-er prefix: st3csl_ (st3_capture_slots chara,
+// jeta entry point).
+
+// Mot slot: dol 0 shoho prottek dol-er duto kore.
+// Capture gona rinattok hole -1.
+onirapod kaj st3csl_mot_slot(capture_gona: songkhya) -> songkhya {
+    jodi capture_gona < 0 { ferot 0 - 1; }
+    ferot 2 * (capture_gona + 1);
+}
+
+// Dol boidho kina: 0 <= dol <= capture_gona.
+onirapod kaj st3csl_boidho_dol_kina(dol: songkhya, capture_gona: songkhya) -> songkhya {
+    jodi dol < 0 { ferot 0; }
+    jodi capture_gona < dol { ferot 0; }
+    ferot 1;
+}
+
+// Slot boidho kina: 0 <= slot < mot_slot.
+onirapod kaj st3csl_boidho_slot_kina(slot: songkhya, capture_gona: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0; }
+    jodi st3csl_mot_slot(capture_gona) <= slot { ferot 0; }
+    ferot 1;
+}
+
+// Dol-er shuru slot; rinattok dol hole -1.
+onirapod kaj st3csl_shuru_slot(dol: songkhya) -> songkhya {
+    jodi dol < 0 { ferot 0 - 1; }
+    ferot 2 * dol;
+}
+
+// Dol-er shesh slot; rinattok dol hole -1.
+onirapod kaj st3csl_shesh_slot(dol: songkhya) -> songkhya {
+    jodi dol < 0 { ferot 0 - 1; }
+    ferot 2 * dol + 1;
+}
+
+// Slot kon dol-er; rinattok slot hole -1.
+onirapod kaj st3csl_slot_dol(slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0 - 1; }
+    ferot slot / 2;
+}
+
+// Slot shuru slot kina: jor slot manei shuru.
+onirapod kaj st3csl_shuru_kina(slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0; }
+    jodi slot % 2 == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Slot shesh slot kina: bijor slot manei shesh.
+onirapod kaj st3csl_shesh_kina(slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0; }
+    jodi slot % 2 == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Slot-er jora slot: shuru hole tar shesh, shesh hole tar shuru.
+onirapod kaj st3csl_jora_slot(slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0 - 1; }
+    jodi slot % 2 == 0 { ferot slot + 1; }
+    ferot slot - 1;
+}
+
+// Khola bondhoni-te dol boraddo. Capture hole ager capture
+// gona + 1 holo notun dol number. Non-capturing hole gona
+// eki thake, notun number hoy noy. Oboidho hole -1.
+onirapod kaj st3csl_dol_boraddo(capture_kina: songkhya, ager_gona: songkhya) -> songkhya {
+    jodi ager_gona < 0 { ferot 0 - 1; }
+    jodi capture_kina == 1 { ferot ager_gona + 1; }
+    jodi capture_kina == 0 { ferot ager_gona; }
+    ferot 0 - 1;
+}
+
+// Packed digit-er ojon: 16-er slot-ghat. Slot 0 theke 7 porjonto.
+onirapod kaj st3csl_ojon(slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0 - 1; }
+    jodi 7 < slot { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < slot {
+        fol = fol * 16;
+        dhap = dhap + 1;
+    }
+    ferot fol;
+}
+
+// Packed man boidho kina: 0 theke 4294967295 porjonto.
+onirapod kaj st3csl_boidho_packed_kina(packed: songkhya) -> songkhya {
+    jodi packed < 0 { ferot 0; }
+    jodi 4294967295 < packed { ferot 0; }
+    ferot 1;
+}
+
+// Shob slot unmatched: prottek digit 0, packed 0.
+onirapod kaj st3csl_khali_packed() -> songkhya {
+    ferot 0;
+}
+
+// Slot pora: digit - 1. Unmatched hole -1. Oboidho packed
+// ba slot hole -2, jate unmatched theke alada bojha jay.
+onirapod kaj st3csl_slot_pora(packed: songkhya, slot: songkhya) -> songkhya {
+    jodi st3csl_boidho_packed_kina(packed) == 0 { ferot 0 - 2; }
+    jodi slot < 0 { ferot 0 - 2; }
+    jodi 7 < slot { ferot 0 - 2; }
+    ferot (packed / st3csl_ojon(slot)) % 16 - 1;
+}
+
+// Save(slot) model: cholti obosthan slot-e boshano, ager man
+// muche jay. Obosthan -1 boshano mane slot mochha. Oboidho
+// packed, slot ba obosthan hole -1; boidho packed kokhono
+// rinattok noy, tai -1 bhul-er chinno hishebe porishkar.
+onirapod kaj st3csl_slot_boshano(packed: songkhya, slot: songkhya, obosthan: songkhya) -> songkhya {
+    jodi st3csl_boidho_packed_kina(packed) == 0 { ferot 0 - 1; }
+    jodi slot < 0 { ferot 0 - 1; }
+    jodi 7 < slot { ferot 0 - 1; }
+    jodi obosthan < 0 - 1 { ferot 0 - 1; }
+    jodi 14 < obosthan { ferot 0 - 1; }
+    dhoro ager_digit: songkhya = st3csl_slot_pora(packed, slot) + 1;
+    dhoro notun_digit: songkhya = obosthan + 1;
+    ferot packed + (notun_digit - ager_digit) * st3csl_ojon(slot);
+}
+
+// Slot mochha: man -1 kore deya.
+onirapod kaj st3csl_slot_mochha(packed: songkhya, slot: songkhya) -> songkhya {
+    ferot st3csl_slot_boshano(packed, slot, 0 - 1);
+}
+
+// Dol-er duto slot ekshathe boshano. Dutoi -1 hole unmatched,
+// noile 0 <= shuru <= shesh <= 14 lagbe. Oboidho hole -1.
+onirapod kaj st3csl_dol_boshano(packed: songkhya, dol: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi dol < 0 { ferot 0 - 1; }
+    jodi 3 < dol { ferot 0 - 1; }
+    jodi shuru == 0 - 1 {
+        jodi shesh != 0 - 1 { ferot 0 - 1; }
+        ferot st3csl_slot_mochha(st3csl_slot_mochha(packed, st3csl_shuru_slot(dol)), st3csl_shesh_slot(dol));
+    }
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi shesh < shuru { ferot 0 - 1; }
+    jodi 14 < shesh { ferot 0 - 1; }
+    dhoro majher: songkhya = st3csl_slot_boshano(packed, st3csl_shuru_slot(dol), shuru);
+    jodi majher < 0 { ferot 0 - 1; }
+    ferot st3csl_slot_boshano(majher, st3csl_shesh_slot(dol), shesh);
+}
+
+// Dol mochha: duto slot-ei -1, dol unmatched hoye jay.
+onirapod kaj st3csl_dol_mochha(packed: songkhya, dol: songkhya) -> songkhya {
+    ferot st3csl_dol_boshano(packed, dol, 0 - 1, 0 - 1);
+}
+
+// Dol-er shuru pora; oboidho dol hole -2.
+onirapod kaj st3csl_dol_shuru(packed: songkhya, dol: songkhya) -> songkhya {
+    jodi dol < 0 { ferot 0 - 2; }
+    jodi 3 < dol { ferot 0 - 2; }
+    ferot st3csl_slot_pora(packed, st3csl_shuru_slot(dol));
+}
+
+// Dol-er shesh pora; oboidho dol hole -2.
+onirapod kaj st3csl_dol_shesh(packed: songkhya, dol: songkhya) -> songkhya {
+    jodi dol < 0 { ferot 0 - 2; }
+    jodi 3 < dol { ferot 0 - 2; }
+    ferot st3csl_slot_pora(packed, st3csl_shesh_slot(dol));
+}
+
+// Dol matched kina: duto slot-ei man ache ar shuru <= shesh.
+// Khali capture (shuru == shesh) matched. Unmatched ba ordhek
+// dol matched noy.
+onirapod kaj st3csl_dol_milse_kina(packed: songkhya, dol: songkhya) -> songkhya {
+    dhoro shuru: songkhya = st3csl_dol_shuru(packed, dol);
+    dhoro shesh: songkhya = st3csl_dol_shesh(packed, dol);
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh < shuru { ferot 0; }
+    ferot 1;
+}
+
+// Dol ordhek kina: shudhu ekta slot-e man ache, onnota -1.
+// Pike VM cholakale shuru save hoye shesh baki thakle emon hoy.
+onirapod kaj st3csl_dol_ordhek_kina(packed: songkhya, dol: songkhya) -> songkhya {
+    dhoro shuru: songkhya = st3csl_dol_shuru(packed, dol);
+    dhoro shesh: songkhya = st3csl_dol_shesh(packed, dol);
+    jodi shuru == 0 - 2 { ferot 0; }
+    jodi shuru == 0 - 1 {
+        jodi shesh == 0 - 1 { ferot 0; }
+        ferot 1;
+    }
+    jodi shesh == 0 - 1 { ferot 1; }
+    ferot 0;
+}
+
+// Dol-er lomba: matched hole shesh - shuru, unmatched hole -1,
+// ordhek hole -2.
+onirapod kaj st3csl_dol_lomba(packed: songkhya, dol: songkhya) -> songkhya {
+    jodi st3csl_dol_ordhek_kina(packed, dol) == 1 { ferot 0 - 2; }
+    jodi st3csl_dol_milse_kina(packed, dol) == 0 { ferot 0 - 1; }
+    ferot st3csl_dol_shesh(packed, dol) - st3csl_dol_shuru(packed, dol);
+}
+
+// Fork: thread bhag hole packed man-er nokol jay notun
+// shakha-y. Man diye nokol hoy bole ek shakha-r save onno
+// shakha-y dekha jay noy. Oboidho packed hole -1.
+onirapod kaj st3csl_nokol(packed: songkhya) -> songkhya {
+    jodi st3csl_boidho_packed_kina(packed) == 0 { ferot 0 - 1; }
+    ferot packed;
+}
+
+// Restore: cholti packed fele ager snapshot firiye ana.
+// Majhe joto save hoyechilo shob bad. Duto man-i boidho
+// packed lagbe, noile -1.
+onirapod kaj st3csl_ferano(cholti: songkhya, ager: songkhya) -> songkhya {
+    jodi st3csl_boidho_packed_kina(cholti) == 0 { ferot 0 - 1; }
+    jodi st3csl_boidho_packed_kina(ager) == 0 { ferot 0 - 1; }
+    ferot ager;
+}
+
+// Koyta dol matched, dol 0 shoho. Capture gona 0 theke 3
+// porjonto packed model-e; er baire hole -1.
+onirapod kaj st3csl_mil_gona(packed: songkhya, capture_gona: songkhya) -> songkhya {
+    jodi st3csl_boidho_packed_kina(packed) == 0 { ferot 0 - 1; }
+    jodi capture_gona < 0 { ferot 0 - 1; }
+    jodi 3 < capture_gona { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano dol: songkhya = 0;
+    jotokkhon dol <= capture_gona {
+        gona = gona + st3csl_dol_milse_kina(packed, dol);
+        dol = dol + 1;
+    }
+    ferot gona;
+}
+
+// Check 1: numbering -- dol 0 shobshomoy, capture dol khola
+// bondhoni-r krome, non-capturing number khay noy, slot jora
+// 2 * dol ar 2 * dol + 1.
+onirapod kaj st3csl_check_numbering() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3csl_mot_slot(0) != 2 { ok = 0; }
+    jodi st3csl_mot_slot(1) != 4 { ok = 0; }
+    jodi st3csl_mot_slot(3) != 8 { ok = 0; }
+    jodi st3csl_mot_slot(9) != 20 { ok = 0; }
+    jodi st3csl_mot_slot(0 - 1) != 0 - 1 { ok = 0; }
+    // Boraddo krom: capture, non-capturing, capture, capture.
+    dhoro bodlano gona: songkhya = 0;
+    gona = st3csl_dol_boraddo(1, gona);
+    jodi gona != 1 { ok = 0; }
+    gona = st3csl_dol_boraddo(0, gona);
+    jodi gona != 1 { ok = 0; }
+    gona = st3csl_dol_boraddo(1, gona);
+    jodi gona != 2 { ok = 0; }
+    gona = st3csl_dol_boraddo(1, gona);
+    jodi gona != 3 { ok = 0; }
+    jodi st3csl_dol_boraddo(2, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_boraddo(1, 0 - 1) != 0 - 1 { ok = 0; }
+    // Slot jora ar ulto hisab.
+    jodi st3csl_shuru_slot(0) != 0 { ok = 0; }
+    jodi st3csl_shesh_slot(0) != 1 { ok = 0; }
+    jodi st3csl_shuru_slot(1) != 2 { ok = 0; }
+    jodi st3csl_shesh_slot(1) != 3 { ok = 0; }
+    jodi st3csl_shuru_slot(3) != 6 { ok = 0; }
+    jodi st3csl_shesh_slot(3) != 7 { ok = 0; }
+    jodi st3csl_shuru_slot(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_slot_dol(0) != 0 { ok = 0; }
+    jodi st3csl_slot_dol(1) != 0 { ok = 0; }
+    jodi st3csl_slot_dol(6) != 3 { ok = 0; }
+    jodi st3csl_slot_dol(7) != 3 { ok = 0; }
+    jodi st3csl_slot_dol(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_shuru_kina(0) != 1 { ok = 0; }
+    jodi st3csl_shuru_kina(1) != 0 { ok = 0; }
+    jodi st3csl_shesh_kina(1) != 1 { ok = 0; }
+    jodi st3csl_shesh_kina(2) != 0 { ok = 0; }
+    jodi st3csl_jora_slot(0) != 1 { ok = 0; }
+    jodi st3csl_jora_slot(1) != 0 { ok = 0; }
+    jodi st3csl_jora_slot(4) != 5 { ok = 0; }
+    jodi st3csl_jora_slot(5) != 4 { ok = 0; }
+    jodi st3csl_boidho_dol_kina(0, 0) != 1 { ok = 0; }
+    jodi st3csl_boidho_dol_kina(3, 3) != 1 { ok = 0; }
+    jodi st3csl_boidho_dol_kina(4, 3) != 0 { ok = 0; }
+    jodi st3csl_boidho_slot_kina(7, 3) != 1 { ok = 0; }
+    jodi st3csl_boidho_slot_kina(8, 3) != 0 { ok = 0; }
+    jodi st3csl_boidho_slot_kina(1, 0) != 1 { ok = 0; }
+    jodi st3csl_boidho_slot_kina(2, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: khali packed -- shob slot -1, kono dol matched
+// noy, lomba -1, ordhek-o noy.
+onirapod kaj st3csl_check_khali() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro packed: songkhya = st3csl_khali_packed();
+    jodi packed != 0 { ok = 0; }
+    dhoro bodlano slot: songkhya = 0;
+    jotokkhon slot <= 7 {
+        jodi st3csl_slot_pora(packed, slot) != 0 - 1 { ok = 0; }
+        slot = slot + 1;
+    }
+    dhoro bodlano dol: songkhya = 0;
+    jotokkhon dol <= 3 {
+        jodi st3csl_dol_milse_kina(packed, dol) != 0 { ok = 0; }
+        jodi st3csl_dol_ordhek_kina(packed, dol) != 0 { ok = 0; }
+        jodi st3csl_dol_lomba(packed, dol) != 0 - 1 { ok = 0; }
+        dol = dol + 1;
+    }
+    jodi st3csl_mil_gona(packed, 3) != 0 { ok = 0; }
+    jodi st3csl_mil_gona(packed, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: save, fork, restore. Obosthan 2-te dol 0 ar dol 1
+// shuru save, tarpor fork. Ek shakha shesh 5 save kore, onno
+// shakha shesh 3. Nokol alada bole keu karor save dekhe noy.
+// Restore korle fork-er ager obostha fire ashe: shuru 2 ache,
+// shesh abar -1.
+onirapod kaj st3csl_check_save_restore() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano packed: songkhya = st3csl_khali_packed();
+    packed = st3csl_slot_boshano(packed, 0, 2);
+    packed = st3csl_slot_boshano(packed, 2, 2);
+    jodi packed < 0 { ok = 0; }
+    jodi st3csl_dol_ordhek_kina(packed, 0) != 1 { ok = 0; }
+    jodi st3csl_dol_ordhek_kina(packed, 1) != 1 { ok = 0; }
+    dhoro snapshot: songkhya = st3csl_nokol(packed);
+    dhoro bodlano shakha_a: songkhya = st3csl_nokol(snapshot);
+    dhoro bodlano shakha_b: songkhya = st3csl_nokol(snapshot);
+    shakha_a = st3csl_slot_boshano(shakha_a, 3, 5);
+    shakha_a = st3csl_slot_boshano(shakha_a, 1, 5);
+    // Shakha B ekhono snapshot-er motoi.
+    jodi st3csl_dol_shesh(shakha_b, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_shesh(shakha_b, 0) != 0 - 1 { ok = 0; }
+    shakha_b = st3csl_slot_boshano(shakha_b, 3, 3);
+    shakha_b = st3csl_slot_boshano(shakha_b, 1, 3);
+    jodi st3csl_dol_lomba(shakha_a, 1) != 3 { ok = 0; }
+    jodi st3csl_dol_lomba(shakha_b, 1) != 1 { ok = 0; }
+    jodi st3csl_dol_lomba(shakha_a, 0) != 3 { ok = 0; }
+    jodi st3csl_mil_gona(shakha_a, 1) != 2 { ok = 0; }
+    // Restore: shakha A-r save bad, snapshot fire elo.
+    dhoro ferot_packed: songkhya = st3csl_ferano(shakha_a, snapshot);
+    jodi ferot_packed != snapshot { ok = 0; }
+    jodi st3csl_dol_shuru(ferot_packed, 1) != 2 { ok = 0; }
+    jodi st3csl_dol_shesh(ferot_packed, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_milse_kina(ferot_packed, 1) != 0 { ok = 0; }
+    // Oboidho man-e nokol ar restore duitai -1.
+    jodi st3csl_nokol(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_ferano(shakha_a, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_ferano(0 - 1, snapshot) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: bikolpo shakha-y unmatched dol, ar khali capture.
+// Pattern-e duto bikolpo: prothom-e dol 1, ditiyo-te dol 2.
+// Ditiyo bikolpo mille dol 1 unmatched (-1, -1) thake, dol 2
+// matched. Khali capture shuru 0 shesh 0 matched, lomba 0 --
+// unmatched theke puropuri alada.
+onirapod kaj st3csl_check_unmatched() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano packed: songkhya = st3csl_khali_packed();
+    packed = st3csl_dol_boshano(packed, 0, 0, 1);
+    packed = st3csl_dol_boshano(packed, 2, 0, 1);
+    jodi packed < 0 { ok = 0; }
+    jodi st3csl_dol_shuru(packed, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_shesh(packed, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_milse_kina(packed, 1) != 0 { ok = 0; }
+    jodi st3csl_dol_lomba(packed, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_milse_kina(packed, 2) != 1 { ok = 0; }
+    jodi st3csl_dol_lomba(packed, 2) != 1 { ok = 0; }
+    jodi st3csl_mil_gona(packed, 2) != 2 { ok = 0; }
+    // Khali capture: matched, lomba 0.
+    dhoro bodlano khali_cap: songkhya = st3csl_khali_packed();
+    khali_cap = st3csl_dol_boshano(khali_cap, 0, 0, 0);
+    khali_cap = st3csl_dol_boshano(khali_cap, 1, 0, 0);
+    jodi st3csl_dol_milse_kina(khali_cap, 1) != 1 { ok = 0; }
+    jodi st3csl_dol_lomba(khali_cap, 1) != 0 { ok = 0; }
+    jodi st3csl_mil_gona(khali_cap, 1) != 2 { ok = 0; }
+    // Dol mochha dile matched theke unmatched hoye jay.
+    dhoro mochha_packed: songkhya = st3csl_dol_mochha(packed, 2);
+    jodi st3csl_dol_milse_kina(mochha_packed, 2) != 0 { ok = 0; }
+    jodi st3csl_dol_shuru(mochha_packed, 2) != 0 - 1 { ok = 0; }
+    jodi st3csl_mil_gona(mochha_packed, 2) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: nested dol ar repeat-e shesh bar jete. Nested
+// pattern-e bairer dol 1, bhitorer dol 2 ar 3; text lomba 2.
+// Repeat-e dol 1 tin bar save hoy: 0-1, 1-2, 2-3; shesh
+// man 2-3 thake.
+onirapod kaj st3csl_check_nested_repeat() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano packed: songkhya = st3csl_khali_packed();
+    packed = st3csl_slot_boshano(packed, st3csl_shuru_slot(0), 0);
+    packed = st3csl_slot_boshano(packed, st3csl_shuru_slot(1), 0);
+    packed = st3csl_slot_boshano(packed, st3csl_shuru_slot(2), 0);
+    packed = st3csl_slot_boshano(packed, st3csl_shesh_slot(2), 1);
+    packed = st3csl_slot_boshano(packed, st3csl_shuru_slot(3), 1);
+    packed = st3csl_slot_boshano(packed, st3csl_shesh_slot(3), 2);
+    packed = st3csl_slot_boshano(packed, st3csl_shesh_slot(1), 2);
+    packed = st3csl_slot_boshano(packed, st3csl_shesh_slot(0), 2);
+    jodi packed < 0 { ok = 0; }
+    jodi st3csl_dol_lomba(packed, 0) != 2 { ok = 0; }
+    jodi st3csl_dol_lomba(packed, 1) != 2 { ok = 0; }
+    jodi st3csl_dol_lomba(packed, 2) != 1 { ok = 0; }
+    jodi st3csl_dol_lomba(packed, 3) != 1 { ok = 0; }
+    jodi st3csl_dol_shuru(packed, 3) != 1 { ok = 0; }
+    jodi st3csl_mil_gona(packed, 3) != 4 { ok = 0; }
+    // Repeat: eki slot-e abar save ager man muche dey.
+    dhoro bodlano repeat_packed: songkhya = st3csl_khali_packed();
+    repeat_packed = st3csl_dol_boshano(repeat_packed, 1, 0, 1);
+    repeat_packed = st3csl_dol_boshano(repeat_packed, 1, 1, 2);
+    repeat_packed = st3csl_dol_boshano(repeat_packed, 1, 2, 3);
+    repeat_packed = st3csl_dol_boshano(repeat_packed, 0, 0, 3);
+    jodi st3csl_dol_shuru(repeat_packed, 1) != 2 { ok = 0; }
+    jodi st3csl_dol_shesh(repeat_packed, 1) != 3 { ok = 0; }
+    jodi st3csl_dol_lomba(repeat_packed, 0) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: ordhek dol ar oboidho save. Shudhu shuru ba shudhu
+// shesh thakle ordhek, lomba -2. Oboidho slot, obosthan ba
+// ulta span save hole -1 ashe.
+onirapod kaj st3csl_check_ordhek_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano packed: songkhya = st3csl_khali_packed();
+    packed = st3csl_slot_boshano(packed, 2, 4);
+    jodi st3csl_dol_ordhek_kina(packed, 1) != 1 { ok = 0; }
+    jodi st3csl_dol_milse_kina(packed, 1) != 0 { ok = 0; }
+    jodi st3csl_dol_lomba(packed, 1) != 0 - 2 { ok = 0; }
+    jodi st3csl_mil_gona(packed, 1) != 0 { ok = 0; }
+    dhoro bodlano ulta: songkhya = st3csl_khali_packed();
+    ulta = st3csl_slot_boshano(ulta, 3, 4);
+    jodi st3csl_dol_ordhek_kina(ulta, 1) != 1 { ok = 0; }
+    jodi st3csl_dol_lomba(ulta, 1) != 0 - 2 { ok = 0; }
+    // Oboidho save shob -1.
+    jodi st3csl_slot_boshano(packed, 8, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_slot_boshano(packed, 0 - 1, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_slot_boshano(packed, 0, 15) != 0 - 1 { ok = 0; }
+    jodi st3csl_slot_boshano(packed, 0, 0 - 2) != 0 - 1 { ok = 0; }
+    jodi st3csl_slot_boshano(0 - 1, 0, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_boshano(packed, 4, 0, 1) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_boshano(packed, 1, 5, 4) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_boshano(packed, 1, 0 - 1, 4) != 0 - 1 { ok = 0; }
+    jodi st3csl_dol_boshano(packed, 1, 0, 15) != 0 - 1 { ok = 0; }
+    // Oboidho pora -2, unmatched -1 theke alada.
+    jodi st3csl_slot_pora(packed, 8) != 0 - 2 { ok = 0; }
+    jodi st3csl_slot_pora(0 - 1, 0) != 0 - 2 { ok = 0; }
+    jodi st3csl_dol_shuru(packed, 4) != 0 - 2 { ok = 0; }
+    jodi st3csl_mil_gona(packed, 4) != 0 - 1 { ok = 0; }
+    jodi st3csl_mil_gona(packed, 0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: ghure dekha -- prottek slot-e prottek obosthan
+// (-1 theke 14) boshiye porle eki man ashe, onno slot -1
+// thake. Shob slot 14 boshale packed sorbochcho man, ar
+// restore diye khali obostha-y fera jay.
+onirapod kaj st3csl_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano slot: songkhya = 0;
+    jotokkhon slot <= 7 {
+        dhoro bodlano obosthan: songkhya = 0 - 1;
+        jotokkhon obosthan <= 14 {
+            dhoro packed: songkhya = st3csl_slot_boshano(st3csl_khali_packed(), slot, obosthan);
+            jodi packed < 0 { ok = 0; }
+            jodi st3csl_slot_pora(packed, slot) != obosthan { ok = 0; }
+            dhoro jora: songkhya = st3csl_jora_slot(slot);
+            jodi st3csl_slot_pora(packed, jora) != 0 - 1 { ok = 0; }
+            obosthan = obosthan + 1;
+        }
+        slot = slot + 1;
+    }
+    dhoro bodlano bhora: songkhya = st3csl_khali_packed();
+    dhoro bodlano dol: songkhya = 0;
+    jotokkhon dol <= 3 {
+        bhora = st3csl_dol_boshano(bhora, dol, 14, 14);
+        dol = dol + 1;
+    }
+    jodi bhora != 4294967295 { ok = 0; }
+    jodi st3csl_mil_gona(bhora, 3) != 4 { ok = 0; }
+    jodi st3csl_ferano(bhora, st3csl_khali_packed()) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_capture_slots() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3csl_check_numbering();
+    passed = passed + st3csl_check_khali();
+    passed = passed + st3csl_check_save_restore();
+    passed = passed + st3csl_check_unmatched();
+    passed = passed + st3csl_check_nested_repeat();
+    passed = passed + st3csl_check_ordhek_oboidho();
+    passed = passed + st3csl_check_ghure();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

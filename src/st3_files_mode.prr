@@ -1,0 +1,426 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_files_mode.prr -- Step 3 selftest: --files talika (listing)
+// siddhanto model (Banglish). --files mode-e naksha (pattern) lage
+// na: shob positional jukti-i poth, prothom-tao. File-er bhitore
+// khonja hoy na, shudhu poth talikay othe kina shei siddhanto.
+// Tai binari file-o talikay othe (bhitore pora hoy na bole).
+// Shudhu file talikay othe, dir kokhono noy: dir hole siddhanto
+// holo bhitore dhoka (descend) ba na dhoka (prune).
+//
+// Sposto (command line-e nam deya) file shob filter eriye jay:
+// lukano hok, upekkha (ignore) hok, glob ba dhoron (type) bad
+// dik -- talikay uthbei. Sposto dir nije talikay othe na, kintu
+// bhitore dhoka hoy; bhitore shishuder upor filter chole.
+//
+// Hanta (walk) entry-r agradhikar, prothom siddhanto-i shesh:
+//   1. glob: mil (include) hole talika/dhoka, bad (exclude) ba
+//      whitelist-default miss hole bad. Kono siddhanto na hole
+//      porer store jao. Whitelist-default miss shudhu file-e;
+//      dir-e glob na mille dhoka bondho hoy na, nahole bhitore
+//      milto emon file kokhono pawa jeto na.
+//   2. upekkha: upekkhito hole bad, negation-e chhar pele
+//      talika/dhoka. --no-ignore thakle ei stor-i nai.
+//   3. dhoron: file dhorone mille talika, na mille bad. Dir-e
+//      dhoron siddhanto dey na, dhoka cholte thake.
+//   4. lukano: lukano entry bad, --hidden thakle talika/dhoka.
+//      Bishesh: .git dir --hidden diyeo khole na, --hidden ar
+//      --no-ignore dutoi lagbe.
+// Uporer store chhar (whitelist) pele nicher stor ar dekha hoy
+// na: glob mil upekkhito/lukano/dhoron-bad file-keo bachay.
+//
+// Shesh code: ontoto ekta talikay uthle 0, kichui na uthle 1
+// (khali dir-o 1), bhul hole 2 (nai emon sposto poth, bhul
+// flag/glob/dhoron). Bhul sobar upore: talika uthleo 2.
+//
+// Code-gulo:
+//   glob_code:    0 siddhanto nai, 1 mil, 2 bad, 3 default miss
+//   upekkha_code: 0 siddhanto nai, 1 upekkhito, 2 chhar (negation)
+//   dhoron_code:  0 siddhanto nai, 1 mile, 2 mile na
+//   fol:          0 bad/prune, 1 talika, 2 dhoka, 3 bhul input
+//   stor fol:     0-1 siddhanto nai, 0 bad, 1 chhar
+// Shob helper-er prefix: st3fm_ (st3_files_mode chara, entry).
+
+// Hya/na man ke 0/1 e rakha: 0 hole 0, onno ja-i hok 1.
+onirapod kaj st3fm_hya_na(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 0; }
+    ferot 1;
+}
+
+// glob_code boidho kina: 0 theke 3.
+onirapod kaj st3fm_glob_boidho(glob_code: songkhya) -> songkhya {
+    jodi glob_code < 0 { ferot 0; }
+    jodi 3 < glob_code { ferot 0; }
+    ferot 1;
+}
+
+// upekkha_code ba dhoron_code boidho kina: 0 theke 2.
+onirapod kaj st3fm_stor_boidho(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0; }
+    jodi 2 < code { ferot 0; }
+    ferot 1;
+}
+
+// Glob stor-er fol. Mil hole chhar, bad ba default miss hole
+// bad, siddhanto na hole 0-1. Dir-e default miss ashar kotha
+// noy; eleo dhoka bondho na kore siddhanto-nai dhora hoy.
+onirapod kaj st3fm_glob_fol(glob_code: songkhya, dir_kina: songkhya) -> songkhya {
+    jodi glob_code == 1 { ferot 1; }
+    jodi glob_code == 2 { ferot 0; }
+    jodi glob_code == 3 {
+        jodi st3fm_hya_na(dir_kina) == 1 { ferot 0 - 1; }
+        ferot 0;
+    }
+    ferot 0 - 1;
+}
+
+// Upekkha stor-er fol. --no-ignore thakle stor-i nai.
+onirapod kaj st3fm_upekkha_fol(upekkha_code: songkhya, no_ignore: songkhya) -> songkhya {
+    jodi st3fm_hya_na(no_ignore) == 1 { ferot 0 - 1; }
+    jodi upekkha_code == 1 { ferot 0; }
+    jodi upekkha_code == 2 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Dhoron stor-er fol. Dir-e siddhanto nai, nahole dhoron-mila
+// file khujte dhokai bondho hoye jeto.
+onirapod kaj st3fm_dhoron_fol(dhoron_code: songkhya, dir_kina: songkhya) -> songkhya {
+    jodi st3fm_hya_na(dir_kina) == 1 { ferot 0 - 1; }
+    jodi dhoron_code == 1 { ferot 1; }
+    jodi dhoron_code == 2 { ferot 0; }
+    ferot 0 - 1;
+}
+
+// Lukano stor-er fol: 1 hole jete dao, 0 hole bad. .git dir
+// khulte --hidden ar --no-ignore dutoi lage; sadharan lukano
+// entry --hidden-ei khole.
+onirapod kaj st3fm_lukano_fol(lukano: songkhya, git_dir: songkhya, dekhano: songkhya, no_ignore: songkhya) -> songkhya {
+    jodi st3fm_hya_na(git_dir) == 1 {
+        jodi st3fm_hya_na(dekhano) == 0 { ferot 0; }
+        jodi st3fm_hya_na(no_ignore) == 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi st3fm_hya_na(lukano) == 1 {
+        jodi st3fm_hya_na(dekhano) == 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Stor fol ke shesh fol-e bodlano: chhar pele file talikay,
+// dir-e dhoka; bad pele 0. Siddhanto-nai (0-1) ele 0-1-i ferot,
+// jate dak-kari porer store jete pare.
+onirapod kaj st3fm_stor_theke_fol(stor_fol: songkhya, dir_kina: songkhya) -> songkhya {
+    jodi stor_fol == 1 {
+        jodi st3fm_hya_na(dir_kina) == 1 { ferot 2; }
+        ferot 1;
+    }
+    jodi stor_fol == 0 { ferot 0; }
+    ferot 0 - 1;
+}
+
+// Ekta entry-r shesh siddhanto. Sposto file shob eriye talikay,
+// sposto dir-e dhoka. Hanta entry-te agradhikar onujayi
+// glob, upekkha, dhoron, lukano. Oboidho code hole 3.
+onirapod kaj st3fm_poth_fol(sposto: songkhya, dir_kina: songkhya, lukano: songkhya, git_dir: songkhya, upekkha_code: songkhya, no_ignore: songkhya, glob_code: songkhya, dhoron_code: songkhya, dekhano: songkhya) -> songkhya {
+    jodi st3fm_glob_boidho(glob_code) == 0 { ferot 3; }
+    jodi st3fm_stor_boidho(upekkha_code) == 0 { ferot 3; }
+    jodi st3fm_stor_boidho(dhoron_code) == 0 { ferot 3; }
+    jodi st3fm_hya_na(sposto) == 1 {
+        jodi st3fm_hya_na(dir_kina) == 1 { ferot 2; }
+        ferot 1;
+    }
+    dhoro bodlano fol: songkhya = st3fm_stor_theke_fol(st3fm_glob_fol(glob_code, dir_kina), dir_kina);
+    jodi fol != 0 - 1 { ferot fol; }
+    fol = st3fm_stor_theke_fol(st3fm_upekkha_fol(upekkha_code, no_ignore), dir_kina);
+    jodi fol != 0 - 1 { ferot fol; }
+    fol = st3fm_stor_theke_fol(st3fm_dhoron_fol(dhoron_code, dir_kina), dir_kina);
+    jodi fol != 0 - 1 { ferot fol; }
+    jodi st3fm_lukano_fol(lukano, git_dir, dekhano, no_ignore) == 0 { ferot 0; }
+    jodi st3fm_hya_na(dir_kina) == 1 { ferot 2; }
+    ferot 1;
+}
+
+// Binari kina --files siddhanto bodlay na: bhitore pora hoy na.
+// Search mode-er binari-bad ekhane chole na.
+onirapod kaj st3fm_binari_fol(binari: songkhya, fol: songkhya) -> songkhya {
+    jodi st3fm_hya_na(binari) == 1 { ferot fol; }
+    ferot fol;
+}
+
+// Fol talikay otha kina: shudhu 1 holei gona hoy, dhoka (2)
+// talika noy.
+onirapod kaj st3fm_talika_kina(fol: songkhya) -> songkhya {
+    jodi fol == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Naksha lage kina: --files mode-e lage na, search-e lage.
+onirapod kaj st3fm_naksha_lage(files_mode: songkhya) -> songkhya {
+    jodi st3fm_hya_na(files_mode) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Prothom positional jukti poth kina: --files-e hya (naksha
+// bole kichu nai), search-e na (seta naksha).
+onirapod kaj st3fm_prothom_poth_kina(files_mode: songkhya) -> songkhya {
+    jodi st3fm_hya_na(files_mode) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Babohar bhul kina: bhul flag, bhul glob ba ojana dhoron hole
+// bhul. Naksha na thaka shudhu search mode-e bhul.
+onirapod kaj st3fm_babohar_bhul(bhul_flag: songkhya, bhul_glob: songkhya, bhul_dhoron: songkhya, naksha_ache: songkhya, files_mode: songkhya) -> songkhya {
+    jodi st3fm_hya_na(bhul_flag) == 1 { ferot 1; }
+    jodi st3fm_hya_na(bhul_glob) == 1 { ferot 1; }
+    jodi st3fm_hya_na(bhul_dhoron) == 1 { ferot 1; }
+    jodi st3fm_naksha_lage(files_mode) == 1 {
+        jodi st3fm_hya_na(naksha_ache) == 0 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Shesh code: babohar bhul ba jekono bhul thakle 2, nahole
+// talikay ontoto ekta uthle 0, kichui na uthle 1. Rinattok
+// gona oboidho input, shetao 2.
+onirapod kaj st3fm_shesh_code(talika_gona: songkhya, bhul_gona: songkhya, babohar_bhul: songkhya) -> songkhya {
+    jodi st3fm_hya_na(babohar_bhul) == 1 { ferot 2; }
+    jodi talika_gona < 0 { ferot 2; }
+    jodi bhul_gona < 0 { ferot 2; }
+    jodi bhul_gona != 0 { ferot 2; }
+    jodi talika_gona != 0 { ferot 0; }
+    ferot 1;
+}
+
+// Ekta code ke boidho seemay rakha: 0 ba 1 thik ache, onno
+// ja-i hok bhul, mane 2.
+onirapod kaj st3fm_code_boidho(code: songkhya) -> songkhya {
+    jodi code == 0 { ferot 0; }
+    jodi code == 1 { ferot 1; }
+    ferot 2;
+}
+
+// Dui poth-er code jog: 2 sobar upore, tarpor 0, seshe 1.
+// Krom bodlale fol bodlay na.
+onirapod kaj st3fm_code_jog(a: songkhya, b: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = st3fm_code_boidho(a);
+    dhoro bodlano y: songkhya = st3fm_code_boidho(b);
+    jodi x == 2 { ferot 2; }
+    jodi y == 2 { ferot 2; }
+    jodi x == 0 { ferot 0; }
+    jodi y == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Check 1: sposto poth shob filter eriye jay. Lukano,
+// upekkhito, glob-bad, dhoron-bad file-o nam dile talikay;
+// sposto dir talikay noy, dhoka hoy.
+onirapod kaj st3fm_check_sposto() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3fm_poth_fol(1, 0, 1, 0, 1, 0, 2, 2, 0) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(1, 0, 1, 0, 1, 0, 3, 2, 0) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(1, 0, 0, 0, 0, 0, 0, 0, 0) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(1, 1, 1, 0, 1, 0, 2, 2, 0) != 2 { thik = 0; }
+    jodi st3fm_poth_fol(1, 1, 0, 1, 1, 0, 0, 0, 0) != 2 { thik = 0; }
+    jodi st3fm_talika_kina(2) != 0 { thik = 0; }
+    jodi st3fm_talika_kina(1) != 1 { thik = 0; }
+    jodi st3fm_talika_kina(0) != 0 { thik = 0; }
+    ferot thik;
+}
+
+// Check 2: glob agradhikar sobar upore. Mil upekkhito, lukano
+// ar dhoron-bad file-ke bachay; bad chhar-pawa drishyoman
+// file-keo atkay; default miss file bad, dir-e dhoka chole.
+onirapod kaj st3fm_check_glob() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3fm_poth_fol(0, 0, 1, 0, 1, 0, 1, 2, 0) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 1, 0, 1, 0, 1, 0, 0) != 2 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 0, 0, 2, 0, 2, 1, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 0, 0, 0, 0, 2, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 0, 0, 0, 0, 3, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 0, 0, 2, 0, 3, 1, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 0, 0, 0, 0, 3, 0, 0) != 2 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 1, 0, 0, 0, 3, 0, 0) != 0 { thik = 0; }
+    ferot thik;
+}
+
+// Check 3: upekkha, dhoron, lukano krom. Upekkhito bad, chhar
+// pele dhoron-bad lukano file-o talikay; --no-ignore upekkha
+// stor muchhe dey kintu lukano stor thake; dhoron mil lukano
+// file bachay, dhoron-bad dir-e dhoka atkay na.
+onirapod kaj st3fm_check_stor() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3fm_poth_fol(0, 0, 0, 0, 1, 0, 0, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 0, 0, 1, 0, 0, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 1, 0, 2, 0, 0, 2, 0) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 0, 0, 1, 1, 0, 0, 0) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 1, 0, 1, 1, 0, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 1, 0, 1, 1, 0, 0, 1) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 0, 0, 0, 0, 0, 2, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 1, 0, 0, 0, 0, 1, 0) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 0, 0, 0, 0, 0, 2, 0) != 2 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 1, 0, 0, 0, 0, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 1, 0, 0, 0, 0, 0, 1) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 1, 0, 0, 0, 0, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 1, 0, 0, 0, 0, 0, 1) != 2 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 0, 0, 0, 0, 0, 0, 0) != 1 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 0, 0, 0, 0, 0, 0, 0) != 2 { thik = 0; }
+    ferot thik;
+}
+
+// Check 4: .git bishesh niyom. --hidden ekla khole na,
+// --no-ignore eklao na, duto eksathe hole dhoka.
+onirapod kaj st3fm_check_git() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3fm_poth_fol(0, 1, 1, 1, 0, 0, 0, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 1, 1, 0, 0, 0, 0, 1) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 1, 1, 0, 1, 0, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_poth_fol(0, 1, 1, 1, 0, 1, 0, 0, 1) != 2 { thik = 0; }
+    jodi st3fm_lukano_fol(1, 0, 1, 0) != 1 { thik = 0; }
+    jodi st3fm_lukano_fol(0, 0, 0, 0) != 1 { thik = 0; }
+    ferot thik;
+}
+
+// Check 5: naksha lage na, babohar bhul ar shesh code.
+// --files-e naksha charai chole, prothom jukti poth; bhul
+// flag/glob/dhoron hole 2. Khali talika 1, talika uthle 0,
+// bhul thakle talika uthleo 2.
+onirapod kaj st3fm_check_shesh() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    jodi st3fm_naksha_lage(1) != 0 { thik = 0; }
+    jodi st3fm_naksha_lage(0) != 1 { thik = 0; }
+    jodi st3fm_prothom_poth_kina(1) != 1 { thik = 0; }
+    jodi st3fm_prothom_poth_kina(0) != 0 { thik = 0; }
+    jodi st3fm_babohar_bhul(0, 0, 0, 0, 1) != 0 { thik = 0; }
+    jodi st3fm_babohar_bhul(0, 0, 0, 0, 0) != 1 { thik = 0; }
+    jodi st3fm_babohar_bhul(1, 0, 0, 0, 1) != 1 { thik = 0; }
+    jodi st3fm_babohar_bhul(0, 1, 0, 0, 1) != 1 { thik = 0; }
+    jodi st3fm_babohar_bhul(0, 0, 1, 0, 1) != 1 { thik = 0; }
+    jodi st3fm_shesh_code(1, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_shesh_code(5, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_shesh_code(0, 0, 0) != 1 { thik = 0; }
+    jodi st3fm_shesh_code(0, 1, 0) != 2 { thik = 0; }
+    jodi st3fm_shesh_code(3, 1, 0) != 2 { thik = 0; }
+    jodi st3fm_shesh_code(3, 0, 1) != 2 { thik = 0; }
+    jodi st3fm_shesh_code(0 - 1, 0, 0) != 2 { thik = 0; }
+    jodi st3fm_code_jog(1, 1) != 1 { thik = 0; }
+    jodi st3fm_code_jog(1, 0) != 0 { thik = 0; }
+    jodi st3fm_code_jog(0, 1) != 0 { thik = 0; }
+    jodi st3fm_code_jog(0, 2) != 2 { thik = 0; }
+    jodi st3fm_code_jog(2, 0) != 2 { thik = 0; }
+    jodi st3fm_code_jog(1, 2) != 2 { thik = 0; }
+    jodi st3fm_code_jog(0, 9) != 2 { thik = 0; }
+    ferot thik;
+}
+
+// Check 6: mishro gachh ghure gona. Entry krom: drishyoman
+// file, upekkhito file, lukano file, glob-mile bacha
+// upekkhito file, drishyoman dir, binari drishyoman file,
+// dhoron-bad file, lukano dir. Talikay uthbe 3 ta: prothom,
+// glob-bacha, binari. Dir dhoka talika noy.
+onirapod kaj st3fm_check_gona() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0;
+    jotokkhon i < 8 {
+        fol = 0;
+        jodi i == 0 { fol = st3fm_poth_fol(0, 0, 0, 0, 0, 0, 0, 0, 0); }
+        jodi i == 1 { fol = st3fm_poth_fol(0, 0, 0, 0, 1, 0, 0, 0, 0); }
+        jodi i == 2 { fol = st3fm_poth_fol(0, 0, 1, 0, 0, 0, 0, 0, 0); }
+        jodi i == 3 { fol = st3fm_poth_fol(0, 0, 0, 0, 1, 0, 1, 0, 0); }
+        jodi i == 4 { fol = st3fm_poth_fol(0, 1, 0, 0, 0, 0, 0, 0, 0); }
+        jodi i == 5 { fol = st3fm_binari_fol(1, st3fm_poth_fol(0, 0, 0, 0, 0, 0, 0, 0, 0)); }
+        jodi i == 6 { fol = st3fm_poth_fol(0, 0, 0, 0, 0, 0, 0, 2, 0); }
+        jodi i == 7 { fol = st3fm_poth_fol(0, 1, 1, 0, 0, 0, 0, 0, 0); }
+        gona = gona + st3fm_talika_kina(fol);
+        i = i + 1;
+    }
+    jodi gona != 3 { thik = 0; }
+    jodi st3fm_shesh_code(gona, 0, 0) != 0 { thik = 0; }
+    jodi st3fm_binari_fol(1, 1) != st3fm_binari_fol(0, 1) { thik = 0; }
+    jodi st3fm_binari_fol(1, 0) != st3fm_binari_fol(0, 0) { thik = 0; }
+    ferot thik;
+}
+
+// Check 7: shob code-jora ghure dekha (glob 4, upekkha 3,
+// dhoron 3, lukano 2, dir 2, sposto 2 = 288 jora; no_ignore
+// ar dekhano bondho, git_dir noy). Fol 0..2 er bhitore,
+// sposto file shobshomoy 1, sposto dir shobshomoy 2, hanta
+// glob-mil shobshomoy chhar, glob-bad shobshomoy 0. Oboidho
+// code alada kore 3.
+onirapod kaj st3fm_check_ghure() -> songkhya {
+    dhoro bodlano thik: songkhya = 1;
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano sposto: songkhya = 0;
+    jotokkhon sposto < 2 {
+        dhoro bodlano dir_kina: songkhya = 0;
+        jotokkhon dir_kina < 2 {
+            dhoro bodlano lukano: songkhya = 0;
+            jotokkhon lukano < 2 {
+                dhoro bodlano glob_code: songkhya = 0;
+                jotokkhon glob_code < 4 {
+                    dhoro bodlano upekkha_code: songkhya = 0;
+                    jotokkhon upekkha_code < 3 {
+                        dhoro bodlano dhoron_code: songkhya = 0;
+                        jotokkhon dhoron_code < 3 {
+                            dhoro bodlano fol: songkhya = st3fm_poth_fol(sposto, dir_kina, lukano, 0, upekkha_code, 0, glob_code, dhoron_code, 0);
+                            jora = jora + 1;
+                            jodi fol < 0 { thik = 0; }
+                            jodi 2 < fol { thik = 0; }
+                            jodi sposto == 1 {
+                                jodi dir_kina == 0 {
+                                    jodi fol != 1 { thik = 0; }
+                                }
+                                jodi dir_kina == 1 {
+                                    jodi fol != 2 { thik = 0; }
+                                }
+                            }
+                            jodi sposto == 0 {
+                                jodi glob_code == 1 {
+                                    jodi dir_kina == 0 {
+                                        jodi fol != 1 { thik = 0; }
+                                    }
+                                    jodi dir_kina == 1 {
+                                        jodi fol != 2 { thik = 0; }
+                                    }
+                                }
+                                jodi glob_code == 2 {
+                                    jodi fol != 0 { thik = 0; }
+                                }
+                            }
+                            dhoron_code = dhoron_code + 1;
+                        }
+                        upekkha_code = upekkha_code + 1;
+                    }
+                    glob_code = glob_code + 1;
+                }
+                lukano = lukano + 1;
+            }
+            dir_kina = dir_kina + 1;
+        }
+        sposto = sposto + 1;
+    }
+    jodi jora != 288 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 0, 0, 0, 0, 4, 0, 0) != 3 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 0, 0, 3, 0, 0, 0, 0) != 3 { thik = 0; }
+    jodi st3fm_poth_fol(0, 0, 0, 0, 0, 0, 0, 0 - 1, 0) != 3 { thik = 0; }
+    ferot thik;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_files_mode() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3fm_check_sposto();
+    passed = passed + st3fm_check_glob();
+    passed = passed + st3fm_check_stor();
+    passed = passed + st3fm_check_git();
+    passed = passed + st3fm_check_shesh();
+    passed = passed + st3fm_check_gona();
+    passed = passed + st3fm_check_ghure();
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

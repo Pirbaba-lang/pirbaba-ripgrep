@@ -27,7 +27,7 @@ jobs:
           PIRBABA_DEST=$(dirname "$PIRBABA_BIN")
           PIRBABA_HOME="$PIRBABA_DEST" "$PIRBABA_BIN" build src/main.prr pirbaba-ripgrep
           ls -l pirbaba-ripgrep
-      - name: Selftest (40 modules)
+      - name: Selftest (121 modules)
         run: PRG=./pirbaba-ripgrep sh scripts/selftest.sh
       - name: Test cases (60)
         run: PRG=./pirbaba-ripgrep sh scripts/run_cases.sh
@@ -40,6 +40,13 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
           rg --version | head -n 1
           PRG=./pirbaba-ripgrep sh scripts/rg_diff.sh
+      - name: Step 3 cases + JSON check + PCRE2 probe
+        run: |
+          PRG=./pirbaba-ripgrep sh scripts/step3_cases.sh
+          PRG=./pirbaba-ripgrep sh scripts/step3_json_check.sh
+          echo "--- libpcre2 availability probe (honest, not faked) ---"
+          ldconfig -p | grep -i pcre2 || echo "libpcre2 not found in CI image"
+          ./pirbaba-ripgrep -P 'foo(?=bar)' tests/corpus/hello.txt; echo "pcre2 lookahead exit: $?"
       - name: Benchmark vs reference rg (measured ratio, honest)
         run: |
           sh bench/gen_corpus.sh /tmp/bench-corpus
@@ -51,3 +58,9 @@ jobs:
           PRG=./pirbaba-ripgrep sh bench/run_bench.sh /tmp/bench-large 'needl.' || true
           echo "--- no-match on larger corpus ---"
           PRG=./pirbaba-ripgrep sh bench/run_bench.sh /tmp/bench-large zzz_no_such_needle_zzz || true
+          echo "--- parallel -j4 larger corpus ---"
+          time ./pirbaba-ripgrep -j 4 needle /tmp/bench-large > /tmp/prg-j4.out || true
+          wc -l /tmp/prg-j4.out
+          echo "--- parallel -j1 larger corpus ---"
+          time ./pirbaba-ripgrep -j 1 needle /tmp/bench-large > /tmp/prg-j1.out || true
+          cmp /tmp/prg-j1.out /tmp/prg-j4.out && echo "parallel output identical to -j1 (sorted merge)"

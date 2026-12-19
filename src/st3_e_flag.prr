@@ -1,0 +1,618 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_e_flag.prr -- Step 3 selftest: -e / -f precedence model
+// (Banglish). Niyom holo:
+//   * -e / --regexp naksha dey, -f / --file file theke naksha
+//     dey (file-er prottek shari ekta naksha).
+//   * Ektao -e ba -f thakle prothom positional naksha noy,
+//     sheta poth (path); shob positional-i poth.
+//   * -e ar -f keu kauke batil kore noy: duitai thakle duitar
+//     naksha-i jog hoy, command line-er krom onujayi, OR hishebe.
+//   * -e/-f ektao na thakle prothom positional-i naksha, baki
+//     positional poth. Naksha ekebare na thakle bhul.
+//   * Dash diye shuru naksha bare lekha jay noy (sheta flag
+//     hishebe pora hoy); -e diye dite hoy: "-e -foo",
+//     "--regexp=-foo", "-e-foo", ba "--" -er pore positional.
+//   * Alada form ("-e", "--regexp", "-f", "--file") porer
+//     token-ta mulyo hishebe khay, sheta dash diye shuru holeo,
+//     emonki "-e" ba "--" holeo. Pore token na thakle bhul.
+//   * Soman form-e mulyo soman-chinher porei thake:
+//     "--regexp=PAT" mulyo 9 theke, "--file=FILE" mulyo 7
+//     theke. "--regexp=" khali naksha, sheta boidho; kintu
+//     "--file=" khali file-naam, sheta boidho noy.
+// Shob helper-er prefix: st3ef_ (st3_e_flag chara, jeta entry).
+//
+// Dhoron (token kind) code:
+//   1 e_alada "-e"          2 e_songjukto "-ePAT"
+//   3 regexp_alada          4 regexp_soman "--regexp=PAT"
+//   5 f_alada "-f"          6 f_songjukto "-fFILE"
+//   7 file_alada            8 file_soman "--file=FILE"
+//   9 dashdash "--"        10 onno_flag "-qux"
+//  11 positional "plain"   12 ek_dash "-"
+//  13 khali "" (khali positional)
+// Utsho (naksha kotha theke) code: 1 positional, 2 -e, 3 -f.
+// Bhumika code: 1 naksha, 2 poth. Obostha code: 1 positional
+// naksha, 2 -e/-f naksha, -1 bhul (naksha nai).
+//
+// Fixture token talika (id: token, lomba, dhoron):
+//   1 "-e" 2/1        2 "-foo" 4/10     3 "--regexp=-bar" 13/4
+//   4 "-e-baz" 6/2    5 "-f" 2/5        6 "pat.txt" 7/11
+//   7 "--file=pat.txt" 14/8             8 "--" 2/9
+//   9 "-qux" 5/10    10 "plain" 5/11   11 "--regexp=" 9/4
+//  12 "-fpat.txt" 9/6                  13 "--file" 6/7
+//  14 "--regexp" 8/3 15 "-" 1/12       16 "" 0/13
+//  17 "--file=" 7/8
+
+// Fixture-e koyta token ache.
+onirapod kaj st3ef_token_gona() -> songkhya {
+    ferot 17;
+}
+
+// Token id boidho kina: 1 <= id <= token_gona.
+onirapod kaj st3ef_boidho_token_kina(token_id: songkhya) -> songkhya {
+    jodi token_id < 1 { ferot 0; }
+    jodi st3ef_token_gona() < token_id { ferot 0; }
+    ferot 1;
+}
+
+// Fixture token-er lomba (byte); oboidho id hole -1.
+onirapod kaj st3ef_token_lomba(token_id: songkhya) -> songkhya {
+    jodi token_id == 1 { ferot 2; }
+    jodi token_id == 2 { ferot 4; }
+    jodi token_id == 3 { ferot 13; }
+    jodi token_id == 4 { ferot 6; }
+    jodi token_id == 5 { ferot 2; }
+    jodi token_id == 6 { ferot 7; }
+    jodi token_id == 7 { ferot 14; }
+    jodi token_id == 8 { ferot 2; }
+    jodi token_id == 9 { ferot 5; }
+    jodi token_id == 10 { ferot 5; }
+    jodi token_id == 11 { ferot 9; }
+    jodi token_id == 12 { ferot 9; }
+    jodi token_id == 13 { ferot 6; }
+    jodi token_id == 14 { ferot 8; }
+    jodi token_id == 15 { ferot 1; }
+    jodi token_id == 16 { ferot 0; }
+    jodi token_id == 17 { ferot 7; }
+    ferot 0 - 1;
+}
+
+// Fixture token-er dhoron code; oboidho id hole 0.
+onirapod kaj st3ef_token_dhoron(token_id: songkhya) -> songkhya {
+    jodi token_id == 1 { ferot 1; }
+    jodi token_id == 2 { ferot 10; }
+    jodi token_id == 3 { ferot 4; }
+    jodi token_id == 4 { ferot 2; }
+    jodi token_id == 5 { ferot 5; }
+    jodi token_id == 6 { ferot 11; }
+    jodi token_id == 7 { ferot 8; }
+    jodi token_id == 8 { ferot 9; }
+    jodi token_id == 9 { ferot 10; }
+    jodi token_id == 10 { ferot 11; }
+    jodi token_id == 11 { ferot 4; }
+    jodi token_id == 12 { ferot 6; }
+    jodi token_id == 13 { ferot 7; }
+    jodi token_id == 14 { ferot 3; }
+    jodi token_id == 15 { ferot 12; }
+    jodi token_id == 16 { ferot 13; }
+    jodi token_id == 17 { ferot 8; }
+    ferot 0;
+}
+
+// Dhoron code boidho kina: 1 theke 13.
+onirapod kaj st3ef_boidho_dhoron_kina(dhoron: songkhya) -> songkhya {
+    jodi dhoron < 1 { ferot 0; }
+    jodi 13 < dhoron { ferot 0; }
+    ferot 1;
+}
+
+// Alada form kina: mulyo porer token-e thake.
+onirapod kaj st3ef_alada_kina(dhoron: songkhya) -> songkhya {
+    jodi dhoron == 1 { ferot 1; }
+    jodi dhoron == 3 { ferot 1; }
+    jodi dhoron == 5 { ferot 1; }
+    jodi dhoron == 7 { ferot 1; }
+    ferot 0;
+}
+
+// Dhoron theke naksha-utsho: -e form 2, -f form 3,
+// positional 1, baki (flag/dashdash/ek_dash) 0, oboidho -1.
+onirapod kaj st3ef_utsho(dhoron: songkhya) -> songkhya {
+    jodi st3ef_boidho_dhoron_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi dhoron == 1 { ferot 2; }
+    jodi dhoron == 2 { ferot 2; }
+    jodi dhoron == 3 { ferot 2; }
+    jodi dhoron == 4 { ferot 2; }
+    jodi dhoron == 5 { ferot 3; }
+    jodi dhoron == 6 { ferot 3; }
+    jodi dhoron == 7 { ferot 3; }
+    jodi dhoron == 8 { ferot 3; }
+    jodi dhoron == 11 { ferot 1; }
+    jodi dhoron == 13 { ferot 1; }
+    ferot 0;
+}
+
+// Token-er bhitore mulyo kotha theke shuru. Songjukto form-e
+// 2 ("-ePAT", "-fFILE"), "--regexp=PAT" hole 9,
+// "--file=FILE" hole 7. Alada form-e -1 (mulyo porer token-e),
+// mulyo-hin dhoron-e -2.
+onirapod kaj st3ef_mulyo_shuru_dhoron(dhoron: songkhya) -> songkhya {
+    jodi dhoron == 2 { ferot 2; }
+    jodi dhoron == 6 { ferot 2; }
+    jodi dhoron == 4 { ferot 9; }
+    jodi dhoron == 8 { ferot 7; }
+    jodi st3ef_alada_kina(dhoron) == 1 { ferot 0 - 1; }
+    ferot 0 - 2;
+}
+
+// Fixture token-er mulyo shuru obosthan.
+onirapod kaj st3ef_mulyo_shuru(token_id: songkhya) -> songkhya {
+    ferot st3ef_mulyo_shuru_dhoron(st3ef_token_dhoron(token_id));
+}
+
+// Fixture token-er bhitore mulyo-r lomba: token lomba theke
+// shuru baad. "--regexp=" hole 0 (khali naksha, boidho).
+// Alada form-e -1, mulyo-hin ba oboidho token-e -2.
+onirapod kaj st3ef_mulyo_lomba(token_id: songkhya) -> songkhya {
+    dhoro shuru: songkhya = st3ef_mulyo_shuru(token_id);
+    jodi shuru < 0 { ferot shuru; }
+    ferot st3ef_token_lomba(token_id) - shuru;
+}
+
+// Ager token alada form hole porer token mulyo hishebe khawa
+// hoy, sheta dash-flag, "-e" ba "--" jai hok na keno.
+// Ager token alada na hole porer token nijer moto pora hoy.
+// Oboidho dhoron hole -1.
+onirapod kaj st3ef_mulyo_hishebe_kina(ager_dhoron: songkhya, token_dhoron: songkhya) -> songkhya {
+    jodi st3ef_boidho_dhoron_kina(ager_dhoron) == 0 { ferot 0 - 1; }
+    jodi st3ef_boidho_dhoron_kina(token_dhoron) == 0 { ferot 0 - 1; }
+    jodi st3ef_alada_kina(ager_dhoron) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Alada form-er pore token na thakle bhul (mulyo nai).
+// Songjukto/soman form-e kokhono ei bhul noy, khali mulyo
+// holeo noy. Oboidho dhoron ba poroborti_ache 0/1 na hole -1.
+onirapod kaj st3ef_bhul_kina(dhoron: songkhya, poroborti_ache: songkhya) -> songkhya {
+    jodi st3ef_boidho_dhoron_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi poroborti_ache < 0 { ferot 0 - 1; }
+    jodi 1 < poroborti_ache { ferot 0 - 1; }
+    jodi st3ef_alada_kina(dhoron) == 1 {
+        jodi poroborti_ache == 0 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Khali mulyo boidho kina. -e form-e khali naksha boidho
+// ("-e ''", "--regexp="), khali positional-o naksha hote pare.
+// -f form-e khali file-naam boidho noy. Mulyo-hin dhoron ba
+// negative lomba hole -1.
+onirapod kaj st3ef_khali_mulyo_boidho_kina(dhoron: songkhya, mulyo_lomba: songkhya) -> songkhya {
+    jodi mulyo_lomba < 0 { ferot 0 - 1; }
+    jodi st3ef_utsho(dhoron) == 2 { ferot 1; }
+    jodi st3ef_utsho(dhoron) == 1 { ferot 1; }
+    jodi st3ef_utsho(dhoron) == 3 {
+        jodi mulyo_lomba == 0 { ferot 0; }
+        ferot 1;
+    }
+    ferot 0 - 1;
+}
+
+// Dash diye shuru naksha kon upaye deya boidho.
+// Upay: 1 bare "-foo" (flag hishebe pora hoy, boidho noy),
+// 2 "-e -foo", 3 "--regexp=-foo", 4 "-e-foo",
+// 5 "-- -foo" (dashdash-er pore positional), 6 "--regexp -foo".
+// Oboidho upay hole -1.
+onirapod kaj st3ef_dash_naksha_boidho_kina(upay: songkhya) -> songkhya {
+    jodi upay == 1 { ferot 0; }
+    jodi upay == 2 { ferot 1; }
+    jodi upay == 3 { ferot 1; }
+    jodi upay == 4 { ferot 1; }
+    jodi upay == 5 { ferot 1; }
+    jodi upay == 6 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Naksha-obostha: -e ba -f ektao thakle 2 (positional tokhon
+// poth), na thakle positional thakle 1, kichui na thakle -1
+// bhul. Negative gona ba positional_ache 0/1 na hole -1.
+onirapod kaj st3ef_obostha(e_gona: songkhya, f_gona: songkhya, positional_ache: songkhya) -> songkhya {
+    jodi e_gona < 0 { ferot 0 - 1; }
+    jodi f_gona < 0 { ferot 0 - 1; }
+    jodi positional_ache < 0 { ferot 0 - 1; }
+    jodi 1 < positional_ache { ferot 0 - 1; }
+    jodi 0 < e_gona + f_gona { ferot 2; }
+    jodi positional_ache == 1 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Prothom positional-er bhumika: -e/-f thakle 2 (poth),
+// na thakle 1 (naksha). Negative gona hole -1.
+onirapod kaj st3ef_prothom_positional_bhumika(e_gona: songkhya, f_gona: songkhya) -> songkhya {
+    jodi e_gona < 0 { ferot 0 - 1; }
+    jodi f_gona < 0 { ferot 0 - 1; }
+    jodi 0 < e_gona + f_gona { ferot 2; }
+    ferot 1;
+}
+
+// "--" -er porer prothom positional naksha kina: -e/-f thakle
+// shetao poth (0), na thakle naksha (1), dash diye shuru
+// holeo. Negative gona hole -1.
+onirapod kaj st3ef_dashdash_pore_naksha_kina(e_gona: songkhya, f_gona: songkhya) -> songkhya {
+    jodi e_gona < 0 { ferot 0 - 1; }
+    jodi f_gona < 0 { ferot 0 - 1; }
+    jodi 0 < e_gona + f_gona { ferot 0; }
+    ferot 1;
+}
+
+// Positional gulo theke koyta poth: -e/-f thakle shob
+// positional-i poth; na thakle prothomta naksha, baki poth.
+// Naksha-i nai emon obosthay (positional 0, -e/-f 0) -1.
+onirapod kaj st3ef_poth_gona(e_gona: songkhya, f_gona: songkhya, positional_gona: songkhya) -> songkhya {
+    jodi e_gona < 0 { ferot 0 - 1; }
+    jodi f_gona < 0 { ferot 0 - 1; }
+    jodi positional_gona < 0 { ferot 0 - 1; }
+    jodi 0 < e_gona + f_gona { ferot positional_gona; }
+    jodi positional_gona == 0 { ferot 0 - 1; }
+    ferot positional_gona - 1;
+}
+
+// Mot naksha-utsho: -e gona + -f gona. Keu kauke batil kore
+// noy bole jogfol-i thake. Negative hole -1.
+onirapod kaj st3ef_mot_utsho(e_gona: songkhya, f_gona: songkhya) -> songkhya {
+    jodi e_gona < 0 { ferot 0 - 1; }
+    jodi f_gona < 0 { ferot 0 - 1; }
+    ferot e_gona + f_gona;
+}
+
+// -e ar -f ekta arektake batil kore kina: kokhonoi noy (0),
+// duitar naksha-i jog hoy. Negative gona hole -1.
+onirapod kaj st3ef_batil_kina(e_gona: songkhya, f_gona: songkhya) -> songkhya {
+    jodi e_gona < 0 { ferot 0 - 1; }
+    jodi f_gona < 0 { ferot 0 - 1; }
+    ferot 0;
+}
+
+// Mot naksha: -e theke paowa naksha + -f file-er shari gona
+// (prottek shari ekta naksha). Negative hole -1.
+onirapod kaj st3ef_mot_naksha(e_naksha: songkhya, f_shari: songkhya) -> songkhya {
+    jodi e_naksha < 0 { ferot 0 - 1; }
+    jodi f_shari < 0 { ferot 0 - 1; }
+    ferot e_naksha + f_shari;
+}
+
+// Krom songkhya-r ongko gona: jemon 232 mane -e, -f, -e ei
+// krome. Krom 0 ba negative hole 0.
+onirapod kaj st3ef_krom_lomba(krom: songkhya) -> songkhya {
+    dhoro bodlano baki: songkhya = krom;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon 0 < baki {
+        gona = gona + 1;
+        baki = baki / 10;
+    }
+    ferot gona;
+}
+
+// Dosh-er ghat: dosh ke ghat bar gun. Negative ghat hole -1.
+onirapod kaj st3ef_dosh_ghat(ghat: songkhya) -> songkhya {
+    jodi ghat < 0 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < ghat {
+        fol = fol * 10;
+        dhap = dhap + 1;
+    }
+    ferot fol;
+}
+
+// Krom boidho kina: prottek ongko 2 (-e) ba 3 (-f) hote hobe,
+// ar ontoto ekta utsho thakte hobe.
+onirapod kaj st3ef_krom_boidho_kina(krom: songkhya) -> songkhya {
+    jodi krom < 1 { ferot 0; }
+    dhoro bodlano baki: songkhya = krom;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon 0 < baki {
+        dhoro ongko: songkhya = baki % 10;
+        jodi ongko != 2 {
+            jodi ongko != 3 { ok = 0; }
+        }
+        baki = baki / 10;
+    }
+    ferot ok;
+}
+
+// Krom-er nirdishto sthan-e (0 theke, bam theke) kon utsho:
+// 2 ba 3. Sthan shimar baire hole -1.
+onirapod kaj st3ef_krom_utsho(krom: songkhya, sthan: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st3ef_krom_lomba(krom);
+    jodi sthan < 0 { ferot 0 - 1; }
+    jodi lomba <= sthan { ferot 0 - 1; }
+    dhoro bhag: songkhya = krom / st3ef_dosh_ghat(lomba - 1 - sthan);
+    ferot bhag % 10;
+}
+
+// Krom-e nirdishto utsho koybar ache. Oboidho krom ba utsho
+// (2/3 chara) hole -1.
+onirapod kaj st3ef_krom_gona(krom: songkhya, utsho: songkhya) -> songkhya {
+    jodi st3ef_krom_boidho_kina(krom) == 0 { ferot 0 - 1; }
+    jodi utsho != 2 {
+        jodi utsho != 3 { ferot 0 - 1; }
+    }
+    dhoro bodlano baki: songkhya = krom;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon 0 < baki {
+        jodi baki % 10 == utsho { gona = gona + 1; }
+        baki = baki / 10;
+    }
+    ferot gona;
+}
+
+// Check 1: fixture talika -- lomba, dhoron, utsho, alada kina.
+onirapod kaj st3ef_check_talika() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ef_token_gona() != 17 { ok = 0; }
+    jodi st3ef_token_lomba(3) != 13 { ok = 0; }
+    jodi st3ef_token_lomba(7) != 14 { ok = 0; }
+    jodi st3ef_token_lomba(11) != 9 { ok = 0; }
+    jodi st3ef_token_lomba(16) != 0 { ok = 0; }
+    jodi st3ef_token_lomba(0) != 0 - 1 { ok = 0; }
+    jodi st3ef_token_lomba(18) != 0 - 1 { ok = 0; }
+    jodi st3ef_token_dhoron(1) != 1 { ok = 0; }
+    jodi st3ef_token_dhoron(3) != 4 { ok = 0; }
+    jodi st3ef_token_dhoron(4) != 2 { ok = 0; }
+    jodi st3ef_token_dhoron(12) != 6 { ok = 0; }
+    jodi st3ef_token_dhoron(17) != 8 { ok = 0; }
+    jodi st3ef_token_dhoron(99) != 0 { ok = 0; }
+    jodi st3ef_boidho_token_kina(1) != 1 { ok = 0; }
+    jodi st3ef_boidho_token_kina(17) != 1 { ok = 0; }
+    jodi st3ef_boidho_token_kina(0) != 0 { ok = 0; }
+    jodi st3ef_utsho(1) != 2 { ok = 0; }
+    jodi st3ef_utsho(4) != 2 { ok = 0; }
+    jodi st3ef_utsho(5) != 3 { ok = 0; }
+    jodi st3ef_utsho(8) != 3 { ok = 0; }
+    jodi st3ef_utsho(11) != 1 { ok = 0; }
+    jodi st3ef_utsho(13) != 1 { ok = 0; }
+    jodi st3ef_utsho(9) != 0 { ok = 0; }
+    jodi st3ef_utsho(10) != 0 { ok = 0; }
+    jodi st3ef_utsho(12) != 0 { ok = 0; }
+    jodi st3ef_utsho(0) != 0 - 1 { ok = 0; }
+    jodi st3ef_utsho(14) != 0 - 1 { ok = 0; }
+    jodi st3ef_alada_kina(1) != 1 { ok = 0; }
+    jodi st3ef_alada_kina(3) != 1 { ok = 0; }
+    jodi st3ef_alada_kina(5) != 1 { ok = 0; }
+    jodi st3ef_alada_kina(7) != 1 { ok = 0; }
+    jodi st3ef_alada_kina(2) != 0 { ok = 0; }
+    jodi st3ef_alada_kina(4) != 0 { ok = 0; }
+    jodi st3ef_alada_kina(8) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: mulyo shuru ar lomba -- soman form, songjukto form,
+// khali "--regexp=", alada form-e mulyo porer token-e.
+onirapod kaj st3ef_check_mulyo() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // "--regexp=-bar": mulyo 9 theke, lomba 4 ("-bar").
+    jodi st3ef_mulyo_shuru(3) != 9 { ok = 0; }
+    jodi st3ef_mulyo_lomba(3) != 4 { ok = 0; }
+    // "-e-baz": mulyo 2 theke, lomba 4 ("-baz").
+    jodi st3ef_mulyo_shuru(4) != 2 { ok = 0; }
+    jodi st3ef_mulyo_lomba(4) != 4 { ok = 0; }
+    // "--file=pat.txt": mulyo 7 theke, lomba 7.
+    jodi st3ef_mulyo_shuru(7) != 7 { ok = 0; }
+    jodi st3ef_mulyo_lomba(7) != 7 { ok = 0; }
+    // "-fpat.txt": mulyo 2 theke, lomba 7.
+    jodi st3ef_mulyo_shuru(12) != 2 { ok = 0; }
+    jodi st3ef_mulyo_lomba(12) != 7 { ok = 0; }
+    // "--regexp=": khali naksha, lomba 0, tobu boidho.
+    jodi st3ef_mulyo_shuru(11) != 9 { ok = 0; }
+    jodi st3ef_mulyo_lomba(11) != 0 { ok = 0; }
+    jodi st3ef_khali_mulyo_boidho_kina(4, 0) != 1 { ok = 0; }
+    // "--file=": khali file-naam boidho noy.
+    jodi st3ef_mulyo_lomba(17) != 0 { ok = 0; }
+    jodi st3ef_khali_mulyo_boidho_kina(8, 0) != 0 { ok = 0; }
+    jodi st3ef_khali_mulyo_boidho_kina(8, 7) != 1 { ok = 0; }
+    // Alada form: mulyo ei token-e nai.
+    jodi st3ef_mulyo_shuru(1) != 0 - 1 { ok = 0; }
+    jodi st3ef_mulyo_lomba(1) != 0 - 1 { ok = 0; }
+    jodi st3ef_mulyo_shuru(14) != 0 - 1 { ok = 0; }
+    jodi st3ef_mulyo_shuru(13) != 0 - 1 { ok = 0; }
+    // Mulyo-hin token: positional, flag, dashdash.
+    jodi st3ef_mulyo_shuru(10) != 0 - 2 { ok = 0; }
+    jodi st3ef_mulyo_lomba(9) != 0 - 2 { ok = 0; }
+    jodi st3ef_mulyo_shuru(8) != 0 - 2 { ok = 0; }
+    jodi st3ef_mulyo_lomba(99) != 0 - 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: precedence -- -e/-f thakle positional poth, na
+// thakle prothom positional naksha, kichui na thakle bhul.
+// -e ar -f duitai thakle duitai jog hoy, batil noy.
+onirapod kaj st3ef_check_precedence() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ef_obostha(0, 0, 1) != 1 { ok = 0; }
+    jodi st3ef_obostha(1, 0, 1) != 2 { ok = 0; }
+    jodi st3ef_obostha(0, 1, 1) != 2 { ok = 0; }
+    jodi st3ef_obostha(1, 1, 1) != 2 { ok = 0; }
+    jodi st3ef_obostha(2, 3, 0) != 2 { ok = 0; }
+    jodi st3ef_obostha(0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3ef_obostha(0 - 1, 0, 1) != 0 - 1 { ok = 0; }
+    jodi st3ef_obostha(0, 0, 2) != 0 - 1 { ok = 0; }
+    jodi st3ef_prothom_positional_bhumika(0, 0) != 1 { ok = 0; }
+    jodi st3ef_prothom_positional_bhumika(1, 0) != 2 { ok = 0; }
+    jodi st3ef_prothom_positional_bhumika(0, 1) != 2 { ok = 0; }
+    jodi st3ef_prothom_positional_bhumika(1, 1) != 2 { ok = 0; }
+    jodi st3ef_poth_gona(0, 0, 3) != 2 { ok = 0; }
+    jodi st3ef_poth_gona(0, 0, 1) != 0 { ok = 0; }
+    jodi st3ef_poth_gona(1, 0, 3) != 3 { ok = 0; }
+    jodi st3ef_poth_gona(0, 1, 2) != 2 { ok = 0; }
+    jodi st3ef_poth_gona(1, 1, 0) != 0 { ok = 0; }
+    jodi st3ef_poth_gona(0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st3ef_mot_utsho(1, 1) != 2 { ok = 0; }
+    jodi st3ef_mot_utsho(2, 3) != 5 { ok = 0; }
+    jodi st3ef_mot_utsho(0, 0) != 0 { ok = 0; }
+    jodi st3ef_batil_kina(1, 1) != 0 { ok = 0; }
+    jodi st3ef_batil_kina(3, 2) != 0 { ok = 0; }
+    // 2 ta -e naksha + file-er 4 shari = mot 6 naksha.
+    jodi st3ef_mot_naksha(2, 4) != 6 { ok = 0; }
+    jodi st3ef_mot_naksha(0, 0) != 0 { ok = 0; }
+    jodi st3ef_mot_naksha(0 - 1, 4) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: dash naksha -- bare boidho noy, -e form gulo ar
+// dashdash-er pore boidho. Alada form porer dash token-keo
+// mulyo hishebe khay.
+onirapod kaj st3ef_check_dash() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ef_dash_naksha_boidho_kina(1) != 0 { ok = 0; }
+    jodi st3ef_dash_naksha_boidho_kina(2) != 1 { ok = 0; }
+    jodi st3ef_dash_naksha_boidho_kina(3) != 1 { ok = 0; }
+    jodi st3ef_dash_naksha_boidho_kina(4) != 1 { ok = 0; }
+    jodi st3ef_dash_naksha_boidho_kina(5) != 1 { ok = 0; }
+    jodi st3ef_dash_naksha_boidho_kina(6) != 1 { ok = 0; }
+    jodi st3ef_dash_naksha_boidho_kina(0) != 0 - 1 { ok = 0; }
+    jodi st3ef_dash_naksha_boidho_kina(7) != 0 - 1 { ok = 0; }
+    // "-e -foo": "-foo" (dhoron 10) mulyo, flag noy.
+    jodi st3ef_mulyo_hishebe_kina(1, 10) != 1 { ok = 0; }
+    // "--regexp --": "--" -o mulyo hishebe khawa hoy.
+    jodi st3ef_mulyo_hishebe_kina(3, 9) != 1 { ok = 0; }
+    // "-e -e": dwitiyo "-e" naksha nijei.
+    jodi st3ef_mulyo_hishebe_kina(1, 1) != 1 { ok = 0; }
+    // "-f -foo": file-naam hishebe khawa hoy.
+    jodi st3ef_mulyo_hishebe_kina(5, 10) != 1 { ok = 0; }
+    // Ager token alada na hole porer token mulyo noy.
+    jodi st3ef_mulyo_hishebe_kina(4, 10) != 0 { ok = 0; }
+    jodi st3ef_mulyo_hishebe_kina(11, 10) != 0 { ok = 0; }
+    jodi st3ef_mulyo_hishebe_kina(9, 10) != 0 { ok = 0; }
+    jodi st3ef_mulyo_hishebe_kina(0, 10) != 0 - 1 { ok = 0; }
+    // Dashdash-er pore: -e/-f na thakle naksha, thakle poth.
+    jodi st3ef_dashdash_pore_naksha_kina(0, 0) != 1 { ok = 0; }
+    jodi st3ef_dashdash_pore_naksha_kina(1, 0) != 0 { ok = 0; }
+    jodi st3ef_dashdash_pore_naksha_kina(0, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: krom -- -e/-f mishiye dile command line-er krom-i
+// thake: 232 mane -e, -f, -e; 323 mane -f, -e, -f.
+onirapod kaj st3ef_check_krom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ef_krom_lomba(232) != 3 { ok = 0; }
+    jodi st3ef_krom_lomba(2) != 1 { ok = 0; }
+    jodi st3ef_krom_lomba(0) != 0 { ok = 0; }
+    jodi st3ef_dosh_ghat(0) != 1 { ok = 0; }
+    jodi st3ef_dosh_ghat(2) != 100 { ok = 0; }
+    jodi st3ef_dosh_ghat(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3ef_krom_boidho_kina(232) != 1 { ok = 0; }
+    jodi st3ef_krom_boidho_kina(323) != 1 { ok = 0; }
+    jodi st3ef_krom_boidho_kina(2) != 1 { ok = 0; }
+    jodi st3ef_krom_boidho_kina(3) != 1 { ok = 0; }
+    jodi st3ef_krom_boidho_kina(21) != 0 { ok = 0; }
+    jodi st3ef_krom_boidho_kina(230) != 0 { ok = 0; }
+    jodi st3ef_krom_boidho_kina(0) != 0 { ok = 0; }
+    jodi st3ef_krom_utsho(232, 0) != 2 { ok = 0; }
+    jodi st3ef_krom_utsho(232, 1) != 3 { ok = 0; }
+    jodi st3ef_krom_utsho(232, 2) != 2 { ok = 0; }
+    jodi st3ef_krom_utsho(323, 0) != 3 { ok = 0; }
+    jodi st3ef_krom_utsho(323, 1) != 2 { ok = 0; }
+    jodi st3ef_krom_utsho(323, 2) != 3 { ok = 0; }
+    jodi st3ef_krom_utsho(232, 3) != 0 - 1 { ok = 0; }
+    jodi st3ef_krom_utsho(232, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3ef_krom_gona(232, 2) != 2 { ok = 0; }
+    jodi st3ef_krom_gona(232, 3) != 1 { ok = 0; }
+    jodi st3ef_krom_gona(323, 3) != 2 { ok = 0; }
+    jodi st3ef_krom_gona(222, 3) != 0 { ok = 0; }
+    jodi st3ef_krom_gona(232, 1) != 0 - 1 { ok = 0; }
+    jodi st3ef_krom_gona(21, 2) != 0 - 1 { ok = 0; }
+    // Krom-er gona jogfol mot utsho-r shoman.
+    jodi st3ef_krom_gona(232, 2) + st3ef_krom_gona(232, 3) != st3ef_mot_utsho(2, 1) { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: bhul ar khali mulyo -- alada form-e mulyo na
+// thakle bhul; soman form-e khali -e boidho, khali -f noy.
+onirapod kaj st3ef_check_bhul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ef_bhul_kina(1, 0) != 1 { ok = 0; }
+    jodi st3ef_bhul_kina(3, 0) != 1 { ok = 0; }
+    jodi st3ef_bhul_kina(5, 0) != 1 { ok = 0; }
+    jodi st3ef_bhul_kina(7, 0) != 1 { ok = 0; }
+    jodi st3ef_bhul_kina(1, 1) != 0 { ok = 0; }
+    jodi st3ef_bhul_kina(5, 1) != 0 { ok = 0; }
+    // Soman/songjukto form-e porer token na thakleo bhul noy.
+    jodi st3ef_bhul_kina(4, 0) != 0 { ok = 0; }
+    jodi st3ef_bhul_kina(8, 0) != 0 { ok = 0; }
+    jodi st3ef_bhul_kina(2, 0) != 0 { ok = 0; }
+    jodi st3ef_bhul_kina(11, 0) != 0 { ok = 0; }
+    jodi st3ef_bhul_kina(0, 0) != 0 - 1 { ok = 0; }
+    jodi st3ef_bhul_kina(1, 2) != 0 - 1 { ok = 0; }
+    // Khali naksha: "-e ''" ar khali positional boidho.
+    jodi st3ef_khali_mulyo_boidho_kina(1, 0) != 1 { ok = 0; }
+    jodi st3ef_khali_mulyo_boidho_kina(13, 0) != 1 { ok = 0; }
+    jodi st3ef_khali_mulyo_boidho_kina(11, 0) != 1 { ok = 0; }
+    // Khali file-naam boidho noy, naam thakle boidho.
+    jodi st3ef_khali_mulyo_boidho_kina(5, 0) != 0 { ok = 0; }
+    jodi st3ef_khali_mulyo_boidho_kina(7, 0) != 0 { ok = 0; }
+    jodi st3ef_khali_mulyo_boidho_kina(6, 7) != 1 { ok = 0; }
+    jodi st3ef_khali_mulyo_boidho_kina(9, 0) != 0 - 1 { ok = 0; }
+    jodi st3ef_khali_mulyo_boidho_kina(4, 0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: ghure dekha -- e, f, positional 0..3 shob mishron-e
+// obostha, bhumika ar poth gona poroshporer shathe mile.
+onirapod kaj st3ef_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano e_gona: songkhya = 0;
+    jotokkhon e_gona <= 3 {
+        dhoro bodlano f_gona: songkhya = 0;
+        jotokkhon f_gona <= 3 {
+            dhoro bodlano positional_gona: songkhya = 0;
+            jotokkhon positional_gona <= 3 {
+                dhoro bodlano positional_ache: songkhya = 0;
+                jodi 0 < positional_gona { positional_ache = 1; }
+                dhoro obostha: songkhya = st3ef_obostha(e_gona, f_gona, positional_ache);
+                jodi 0 < e_gona + f_gona {
+                    jodi obostha != 2 { ok = 0; }
+                    jodi st3ef_prothom_positional_bhumika(e_gona, f_gona) != 2 { ok = 0; }
+                    jodi st3ef_poth_gona(e_gona, f_gona, positional_gona) != positional_gona { ok = 0; }
+                    jodi st3ef_dashdash_pore_naksha_kina(e_gona, f_gona) != 0 { ok = 0; }
+                }
+                jodi e_gona + f_gona == 0 {
+                    jodi 0 < positional_gona {
+                        jodi obostha != 1 { ok = 0; }
+                        jodi st3ef_prothom_positional_bhumika(e_gona, f_gona) != 1 { ok = 0; }
+                        jodi st3ef_poth_gona(e_gona, f_gona, positional_gona) != positional_gona - 1 { ok = 0; }
+                    }
+                    jodi positional_gona == 0 {
+                        jodi obostha != 0 - 1 { ok = 0; }
+                        jodi st3ef_poth_gona(e_gona, f_gona, positional_gona) != 0 - 1 { ok = 0; }
+                    }
+                }
+                jodi st3ef_batil_kina(e_gona, f_gona) != 0 { ok = 0; }
+                jodi st3ef_mot_utsho(e_gona, f_gona) != e_gona + f_gona { ok = 0; }
+                positional_gona = positional_gona + 1;
+            }
+            f_gona = f_gona + 1;
+        }
+        e_gona = e_gona + 1;
+    }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_e_flag() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st3ef_check_talika();
+    pass_gona = pass_gona + st3ef_check_mulyo();
+    pass_gona = pass_gona + st3ef_check_precedence();
+    pass_gona = pass_gona + st3ef_check_dash();
+    pass_gona = pass_gona + st3ef_check_krom();
+    pass_gona = pass_gona + st3ef_check_bhul();
+    pass_gona = pass_gona + st3ef_check_ghure();
+    jodi pass_gona == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

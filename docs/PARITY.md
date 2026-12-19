@@ -114,3 +114,24 @@ Statuses above describe Step 1 **scope**, not measured results. The proof
 gate is CI on the exact commit; until it is green, treat every `done` and
 `subset` row as unverified, and treat this file as a map of intent and
 known gaps — not evidence of parity with ripgrep in behaviour or speed.
+
+## Step 3 status (supersedes "missing" rows above where named)
+
+Step 3 implemented the missing list as subsets, CI is the judge:
+parallel `-j`, mmap >=1MiB, types `-t/-T/--type-list/--type-add`,
+replace `-r` capture expansion (sequential subpattern subset),
+`--json`, `--sort/--sortr`, `-e/-f`, `--column`, `-b`,
+`--count-matches`, `--files-without-match`, `--files`,
+`--color/--colors`, `-U` multiline, POSIX classes, `\b\B\A\z`,
+inline flags, `(?:...)`, named groups, lazy quantifiers,
+leftmost-first `-o`, Unicode subset, global/parent gitignore +
+`.git/info/exclude`, `--no-require-git`, binary `-a/--binary`,
+flag precedence last-wins, `--pre`, `-z`, `--encoding`, `--stats`,
+config file, `--vimgrep`, `--heading`, `--max-columns`,
+`--max-filesize`, `--max-depth`, `-q`, `--null`, `--iglob`.
+
+Still missing / divergent, honestly: PCRE2 lookaround/backrefs
+(error, R17), full type registry, full Unicode tables (R19),
+capture spans for nested/alternating groups, JSON elapsed fields,
+explicit-binary notice wording, shell completions, man page,
+`--engine`, `--pcre2-version`, hyperlink formats.

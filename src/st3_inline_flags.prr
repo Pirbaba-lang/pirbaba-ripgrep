@@ -1,0 +1,650 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st3_inline_flags.prr -- Step 3 selftest: regex inline flag
+// directive-er model (Banglish). Char rokom:
+//   (?i) (?s) (?m) (?x)  -- ekhan theke group-er shesh porjonto
+//   (?-i)                -- flag bondho kora
+//   (?is:...)            -- shudhu ei group-er bhitore
+//   (?is-mx:...)         -- kichu chalu, kichu bondho
+// Flag code: 1 i (boro-chhoto horof upekkha), 2 s (dot newline-o
+// dhore), 3 m (multiline ^ $), 4 x (faka jayga upekkha).
+// Mask holo ozon-er jogfol: i 1, s 2, m 4, x 8; tai mask 0-15.
+// Bitwise kaj nai, shob bhag ar baki diye.
+//
+// Directive-er chinho code doshomik ghore sajano (packed):
+//   1 '('  2 '?'  3 ')'  4 ':'  5 '-'  6 i  7 s  8 m  9 x
+// Jemon (?i) = 1263, (?-i) = 12563, (?is:) = 12674,
+// (?is-mx:) = 12675894. Onno chinho 0, mane oboidho.
+// Parse fol code: dhoron * 10000 + notun_mask * 100 + khoroch,
+// dhoron 1 = global (?i), 2 = scoped (?is:), khoroch = koyta
+// chinho khawa holo. Oboidho hole -1. Ek-i flag dubar ele
+// khoti nai (idempotent); '-' er porer flag-i shesh kotha.
+//
+// Scope stack_code base-16 ghore sajano: khali stack_code 1 (sentinel),
+// push mane stack_code * 16 + mask, top mane stack_code % 16, pop mane
+// stack_code / 16. Obostha code: stack_code * 16 + global_mask. Bhitore
+// thakle bortoman mask stack_code-er top, baire global mask. Global
+// directive bhitore ele top bodlay, group shesh hole pop hoye
+// ager mask fire ashe -- baire-r mask kokhono bodlay na.
+// Model-e sorbochcho 8 stor nested scope.
+// Shob helper-er prefix: st3ifl_ (st3_inline_flags chara).
+
+// Flag code boidho kina: 1 theke 4.
+onirapod kaj st3ifl_flag_boidho_kina(flag: songkhya) -> songkhya {
+    jodi flag < 1 { ferot 0; }
+    jodi 4 < flag { ferot 0; }
+    ferot 1;
+}
+
+// Mask boidho kina: 0 theke 15.
+onirapod kaj st3ifl_mask_boidho_kina(mask: songkhya) -> songkhya {
+    jodi mask < 0 { ferot 0; }
+    jodi 15 < mask { ferot 0; }
+    ferot 1;
+}
+
+// Flag-er ozon: i 1, s 2, m 4, x 8. Oboidho hole -1.
+onirapod kaj st3ifl_ozon(flag: songkhya) -> songkhya {
+    jodi flag == 1 { ferot 1; }
+    jodi flag == 2 { ferot 2; }
+    jodi flag == 3 { ferot 4; }
+    jodi flag == 4 { ferot 8; }
+    ferot 0 - 1;
+}
+
+// Mask-e flag chalu ache kina. Oboidho mask/flag hole -1.
+onirapod kaj st3ifl_ache_kina(mask: songkhya, flag: songkhya) -> songkhya {
+    jodi st3ifl_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi st3ifl_flag_boidho_kina(flag) == 0 { ferot 0 - 1; }
+    ferot (mask / st3ifl_ozon(flag)) % 2;
+}
+
+// Flag chalu kora; age thekei chalu thakle mask bodlay na.
+onirapod kaj st3ifl_chalu(mask: songkhya, flag: songkhya) -> songkhya {
+    jodi st3ifl_ache_kina(mask, flag) == 0 - 1 { ferot 0 - 1; }
+    jodi st3ifl_ache_kina(mask, flag) == 1 { ferot mask; }
+    ferot mask + st3ifl_ozon(flag);
+}
+
+// Flag bondho kora; age thekei bondho thakle mask bodlay na.
+onirapod kaj st3ifl_bondho(mask: songkhya, flag: songkhya) -> songkhya {
+    jodi st3ifl_ache_kina(mask, flag) == 0 - 1 { ferot 0 - 1; }
+    jodi st3ifl_ache_kina(mask, flag) == 0 { ferot mask; }
+    ferot mask - st3ifl_ozon(flag);
+}
+
+// Ekta flag proyog: chalu_kina 1 hole chalu, 0 hole bondho,
+// onno man hole -1.
+onirapod kaj st3ifl_proyog(mask: songkhya, flag: songkhya, chalu_kina: songkhya) -> songkhya {
+    jodi chalu_kina == 1 { ferot st3ifl_chalu(mask, flag); }
+    jodi chalu_kina == 0 { ferot st3ifl_bondho(mask, flag); }
+    ferot 0 - 1;
+}
+
+// Mask-e koyta flag chalu ache. Oboidho mask hole -1.
+onirapod kaj st3ifl_gona(mask: songkhya) -> songkhya {
+    jodi st3ifl_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano flag: songkhya = 1;
+    jotokkhon flag <= 4 {
+        mot = mot + st3ifl_ache_kina(mask, flag);
+        flag = flag + 1;
+    }
+    ferot mot;
+}
+
+// Dosh-er ghat: 10^ghat. Ghat riner baire hole -1.
+onirapod kaj st3ifl_dosh_ghat(ghat: songkhya) -> songkhya {
+    jodi ghat < 0 { ferot 0 - 1; }
+    jodi 12 < ghat { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < ghat {
+        fol = fol * 10;
+        dhap = dhap + 1;
+    }
+    ferot fol;
+}
+
+// Packed directive-er idx-tomo chinho code (0 theke gona).
+// Riner baire hole -1.
+onirapod kaj st3ifl_chinho(packed: songkhya, lomba: songkhya, idx: songkhya) -> songkhya {
+    jodi packed < 0 { ferot 0 - 1; }
+    jodi lomba < 1 { ferot 0 - 1; }
+    jodi 12 < lomba { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi lomba <= idx { ferot 0 - 1; }
+    ferot (packed / st3ifl_dosh_ghat(lomba - 1 - idx)) % 10;
+}
+
+// Chinho code theke flag code: 6 i, 7 s, 8 m, 9 x; onno hole 0.
+onirapod kaj st3ifl_chinho_flag(chinho: songkhya) -> songkhya {
+    jodi chinho < 6 { ferot 0; }
+    jodi 9 < chinho { ferot 0; }
+    ferot chinho - 5;
+}
+
+// Directive parse: packed chinho, tar lomba, ar bortoman mask.
+// Fol code upore bola; oboidho hole -1. Lombay directive-er
+// pore aro chinho thakte pare (pattern-er baki), khoroch diye
+// bojha jay kothay shesh holo. Niyom: shuru "(?", tarpor flag,
+// chaile ekta '-' diye bondho-r flag, sheshe ')' ba ':'.
+// Kompokkhe ekta flag lagbe; '-' thakle tar poreo flag lagbe.
+onirapod kaj st3ifl_parse(packed: songkhya, lomba: songkhya, mask: songkhya) -> songkhya {
+    jodi st3ifl_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi lomba < 4 { ferot 0 - 1; }
+    jodi 12 < lomba { ferot 0 - 1; }
+    jodi packed < st3ifl_dosh_ghat(lomba - 1) { ferot 0 - 1; }
+    jodi st3ifl_dosh_ghat(lomba) <= packed { ferot 0 - 1; }
+    jodi st3ifl_chinho(packed, lomba, 0) != 1 { ferot 0 - 1; }
+    jodi st3ifl_chinho(packed, lomba, 1) != 2 { ferot 0 - 1; }
+    dhoro bodlano notun_mask: songkhya = mask;
+    dhoro bodlano idx: songkhya = 2;
+    dhoro bodlano bondho_dhap: songkhya = 0;
+    dhoro bodlano dekha: songkhya = 0;
+    dhoro bodlano dekha_bondho: songkhya = 0;
+    dhoro bodlano dhoron: songkhya = 0;
+    dhoro bodlano khoroch: songkhya = 0;
+    dhoro bodlano boidho: songkhya = 1;
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        jodi lomba <= idx {
+            boidho = 0;
+            cholbe = 0;
+        } nahole {
+            dhoro chinho: songkhya = st3ifl_chinho(packed, lomba, idx);
+            dhoro flag: songkhya = st3ifl_chinho_flag(chinho);
+            jodi 0 < flag {
+                jodi bondho_dhap == 0 {
+                    notun_mask = st3ifl_chalu(notun_mask, flag);
+                } nahole {
+                    notun_mask = st3ifl_bondho(notun_mask, flag);
+                    dekha_bondho = dekha_bondho + 1;
+                }
+                dekha = dekha + 1;
+                idx = idx + 1;
+            } nahole {
+                jodi chinho == 5 {
+                    jodi bondho_dhap == 1 { boidho = 0; }
+                    bondho_dhap = 1;
+                    idx = idx + 1;
+                } nahole {
+                    jodi chinho == 3 {
+                        dhoron = 1;
+                        khoroch = idx + 1;
+                        cholbe = 0;
+                    } nahole {
+                        jodi chinho == 4 {
+                            dhoron = 2;
+                            khoroch = idx + 1;
+                            cholbe = 0;
+                        } nahole {
+                            boidho = 0;
+                            cholbe = 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    jodi boidho == 0 { ferot 0 - 1; }
+    jodi dhoron == 0 { ferot 0 - 1; }
+    jodi dekha == 0 { ferot 0 - 1; }
+    jodi bondho_dhap == 1 {
+        jodi dekha_bondho == 0 { ferot 0 - 1; }
+    }
+    ferot dhoron * 10000 + notun_mask * 100 + khoroch;
+}
+
+// Parse fol code boidho kina: dhoron 1/2, mask 0-15,
+// khoroch 4-12.
+onirapod kaj st3ifl_parse_boidho_kina(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0; }
+    dhoro dhoron: songkhya = code / 10000;
+    dhoro mask: songkhya = (code / 100) % 100;
+    dhoro khoroch: songkhya = code % 100;
+    jodi dhoron < 1 { ferot 0; }
+    jodi 2 < dhoron { ferot 0; }
+    jodi st3ifl_mask_boidho_kina(mask) == 0 { ferot 0; }
+    jodi khoroch < 4 { ferot 0; }
+    jodi 12 < khoroch { ferot 0; }
+    ferot 1;
+}
+
+// Parse fol theke dhoron: 1 global, 2 scoped. Oboidho hole -1.
+onirapod kaj st3ifl_parse_dhoron(code: songkhya) -> songkhya {
+    jodi st3ifl_parse_boidho_kina(code) == 0 { ferot 0 - 1; }
+    ferot code / 10000;
+}
+
+// Parse fol theke notun mask. Oboidho hole -1.
+onirapod kaj st3ifl_parse_mask(code: songkhya) -> songkhya {
+    jodi st3ifl_parse_boidho_kina(code) == 0 { ferot 0 - 1; }
+    ferot (code / 100) % 100;
+}
+
+// Parse fol theke khoroch (koyta chinho khawa holo).
+// Oboidho hole -1.
+onirapod kaj st3ifl_parse_khoroch(code: songkhya) -> songkhya {
+    jodi st3ifl_parse_boidho_kina(code) == 0 { ferot 0 - 1; }
+    ferot code % 100;
+}
+
+// Stack code boidho kina: bar bar 16 diye bhag korle sheshe
+// sentinel 1-e pouchate hobe.
+onirapod kaj st3ifl_stack_boidho_kina(stack_code: songkhya) -> songkhya {
+    jodi stack_code < 1 { ferot 0; }
+    dhoro bodlano baki: songkhya = stack_code;
+    jotokkhon 1 < baki {
+        baki = baki / 16;
+    }
+    jodi baki == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Khali stack_code-er code: sentinel 1.
+onirapod kaj st3ifl_stack_khali() -> songkhya {
+    ferot 1;
+}
+
+// Stack-e koyta scope ache (govirota). Oboidho hole -1.
+onirapod kaj st3ifl_stack_govirota(stack_code: songkhya) -> songkhya {
+    jodi st3ifl_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    dhoro bodlano baki: songkhya = stack_code;
+    dhoro bodlano govirota: songkhya = 0;
+    jotokkhon 1 < baki {
+        baki = baki / 16;
+        govirota = govirota + 1;
+    }
+    ferot govirota;
+}
+
+// Stack khali kina. Oboidho hole -1.
+onirapod kaj st3ifl_stack_khali_kina(stack_code: songkhya) -> songkhya {
+    jodi st3ifl_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi stack_code == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Notun scope push: mask stack_code-er top hoy. Govirota 8 perole
+// ba oboidho hole -1.
+onirapod kaj st3ifl_stack_push(stack_code: songkhya, mask: songkhya) -> songkhya {
+    jodi st3ifl_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi st3ifl_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi 8 <= st3ifl_stack_govirota(stack_code) { ferot 0 - 1; }
+    ferot stack_code * 16 + mask;
+}
+
+// Stack-er top mask. Khali ba oboidho hole -1.
+onirapod kaj st3ifl_stack_top(stack_code: songkhya) -> songkhya {
+    jodi st3ifl_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi stack_code == 1 { ferot 0 - 1; }
+    ferot stack_code % 16;
+}
+
+// Scope shesh: top fele ager stack_code. Khali ba oboidho hole -1.
+onirapod kaj st3ifl_stack_pop(stack_code: songkhya) -> songkhya {
+    jodi st3ifl_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi stack_code == 1 { ferot 0 - 1; }
+    ferot stack_code / 16;
+}
+
+// Top-er mask bodle deya (bhitore global directive ele).
+// Khali ba oboidho hole -1.
+onirapod kaj st3ifl_stack_top_bodol(stack_code: songkhya, mask: songkhya) -> songkhya {
+    jodi st3ifl_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi st3ifl_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi stack_code == 1 { ferot 0 - 1; }
+    ferot (stack_code / 16) * 16 + mask;
+}
+
+// Obostha code banano: stack_code * 16 + global_mask.
+onirapod kaj st3ifl_obostha(stack_code: songkhya, global_mask: songkhya) -> songkhya {
+    jodi st3ifl_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi st3ifl_mask_boidho_kina(global_mask) == 0 { ferot 0 - 1; }
+    ferot stack_code * 16 + global_mask;
+}
+
+// Obostha code boidho kina.
+onirapod kaj st3ifl_obostha_boidho_kina(obostha: songkhya) -> songkhya {
+    jodi obostha < 16 { ferot 0; }
+    ferot st3ifl_stack_boidho_kina(obostha / 16);
+}
+
+// Obostha theke stack_code. Oboidho hole -1.
+onirapod kaj st3ifl_obostha_stack(obostha: songkhya) -> songkhya {
+    jodi st3ifl_obostha_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    ferot obostha / 16;
+}
+
+// Obostha theke global mask. Oboidho hole -1.
+onirapod kaj st3ifl_obostha_global(obostha: songkhya) -> songkhya {
+    jodi st3ifl_obostha_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    ferot obostha % 16;
+}
+
+// Bortoman karjokor mask: bhitore thakle top, baire global.
+onirapod kaj st3ifl_bortoman(obostha: songkhya) -> songkhya {
+    jodi st3ifl_obostha_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    dhoro stack_code: songkhya = st3ifl_obostha_stack(obostha);
+    jodi stack_code == 1 { ferot st3ifl_obostha_global(obostha); }
+    ferot st3ifl_stack_top(stack_code);
+}
+
+// Parse kora directive obosthay proyog. Global (?i) baire
+// global mask bodlay, bhitore top bodlay (group shesh hole
+// muche jay). Scoped (?is:) notun scope push kore.
+// Oboidho obostha/code hole -1.
+onirapod kaj st3ifl_obostha_proyog(obostha: songkhya, code: songkhya) -> songkhya {
+    jodi st3ifl_obostha_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    jodi st3ifl_parse_boidho_kina(code) == 0 { ferot 0 - 1; }
+    dhoro stack_code: songkhya = st3ifl_obostha_stack(obostha);
+    dhoro global_mask: songkhya = st3ifl_obostha_global(obostha);
+    dhoro notun_mask: songkhya = st3ifl_parse_mask(code);
+    jodi st3ifl_parse_dhoron(code) == 2 {
+        dhoro notun_stack: songkhya = st3ifl_stack_push(stack_code, notun_mask);
+        jodi notun_stack == 0 - 1 { ferot 0 - 1; }
+        ferot st3ifl_obostha(notun_stack, global_mask);
+    }
+    jodi stack_code == 1 {
+        ferot st3ifl_obostha(stack_code, notun_mask);
+    }
+    ferot st3ifl_obostha(st3ifl_stack_top_bodol(stack_code, notun_mask), global_mask);
+}
+
+// Group shesh: scope pop, ager mask fire ashe. Baire thakle
+// (mela-na khawa bondho) -1.
+onirapod kaj st3ifl_scope_shesh(obostha: songkhya) -> songkhya {
+    jodi st3ifl_obostha_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    dhoro stack_code: songkhya = st3ifl_obostha_stack(obostha);
+    jodi stack_code == 1 { ferot 0 - 1; }
+    ferot st3ifl_obostha(st3ifl_stack_pop(stack_code), st3ifl_obostha_global(obostha));
+}
+
+// i flag: boro-chhoto horof upekkha hobe kina.
+onirapod kaj st3ifl_horof_upekkha_kina(mask: songkhya) -> songkhya {
+    ferot st3ifl_ache_kina(mask, 1);
+}
+
+// s flag: dot newline-er shathe mile kina. Newline na hole
+// dot emnitei mile; newline hole shudhu s thaklei mile.
+onirapod kaj st3ifl_dot_mile_kina(mask: songkhya, newline_kina: songkhya) -> songkhya {
+    jodi st3ifl_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi newline_kina == 0 { ferot 1; }
+    jodi newline_kina == 1 { ferot st3ifl_ache_kina(mask, 2); }
+    ferot 0 - 1;
+}
+
+// m flag: ^ mile kina. Text-er shurute shobshomoy mile;
+// newline-er pore shudhu m thakle mile.
+onirapod kaj st3ifl_shuru_mile_kina(mask: songkhya, text_shuru_kina: songkhya, ager_newline_kina: songkhya) -> songkhya {
+    jodi st3ifl_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi text_shuru_kina == 1 { ferot 1; }
+    jodi text_shuru_kina != 0 { ferot 0 - 1; }
+    jodi ager_newline_kina == 0 { ferot 0; }
+    jodi ager_newline_kina == 1 { ferot st3ifl_ache_kina(mask, 3); }
+    ferot 0 - 1;
+}
+
+// m flag: $ mile kina. Text-er sheshe shobshomoy mile;
+// newline-er age shudhu m thakle mile.
+onirapod kaj st3ifl_shesh_mile_kina(mask: songkhya, text_shesh_kina: songkhya, porer_newline_kina: songkhya) -> songkhya {
+    jodi st3ifl_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi text_shesh_kina == 1 { ferot 1; }
+    jodi text_shesh_kina != 0 { ferot 0 - 1; }
+    jodi porer_newline_kina == 0 { ferot 0; }
+    jodi porer_newline_kina == 1 { ferot st3ifl_ache_kina(mask, 3); }
+    ferot 0 - 1;
+}
+
+// x flag: pattern-er faka jayga upekkha hobe kina.
+onirapod kaj st3ifl_faka_upekkha_kina(mask: songkhya) -> songkhya {
+    ferot st3ifl_ache_kina(mask, 4);
+}
+
+// Check 1: mask-er ozon, chalu/bondho, idempotent.
+onirapod kaj st3ifl_check_mask() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ifl_ozon(1) != 1 { ok = 0; }
+    jodi st3ifl_ozon(2) != 2 { ok = 0; }
+    jodi st3ifl_ozon(3) != 4 { ok = 0; }
+    jodi st3ifl_ozon(4) != 8 { ok = 0; }
+    jodi st3ifl_ozon(0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_ozon(5) != 0 - 1 { ok = 0; }
+    jodi st3ifl_ache_kina(15, 1) != 1 { ok = 0; }
+    jodi st3ifl_ache_kina(15, 4) != 1 { ok = 0; }
+    jodi st3ifl_ache_kina(0, 1) != 0 { ok = 0; }
+    jodi st3ifl_ache_kina(5, 1) != 1 { ok = 0; }
+    jodi st3ifl_ache_kina(5, 2) != 0 { ok = 0; }
+    jodi st3ifl_ache_kina(5, 3) != 1 { ok = 0; }
+    jodi st3ifl_ache_kina(16, 1) != 0 - 1 { ok = 0; }
+    jodi st3ifl_chalu(0, 1) != 1 { ok = 0; }
+    jodi st3ifl_chalu(1, 1) != 1 { ok = 0; }
+    jodi st3ifl_chalu(1, 2) != 3 { ok = 0; }
+    jodi st3ifl_chalu(3, 4) != 11 { ok = 0; }
+    jodi st3ifl_bondho(15, 1) != 14 { ok = 0; }
+    jodi st3ifl_bondho(14, 1) != 14 { ok = 0; }
+    jodi st3ifl_bondho(14, 4) != 6 { ok = 0; }
+    jodi st3ifl_proyog(0, 3, 1) != 4 { ok = 0; }
+    jodi st3ifl_proyog(4, 3, 0) != 0 { ok = 0; }
+    jodi st3ifl_proyog(0, 3, 2) != 0 - 1 { ok = 0; }
+    jodi st3ifl_gona(0) != 0 { ok = 0; }
+    jodi st3ifl_gona(5) != 2 { ok = 0; }
+    jodi st3ifl_gona(15) != 4 { ok = 0; }
+    jodi st3ifl_gona(0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: chinho ber kora ar flag chena.
+onirapod kaj st3ifl_check_chinho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ifl_dosh_ghat(0) != 1 { ok = 0; }
+    jodi st3ifl_dosh_ghat(3) != 1000 { ok = 0; }
+    jodi st3ifl_dosh_ghat(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3ifl_chinho(12674, 5, 0) != 1 { ok = 0; }
+    jodi st3ifl_chinho(12674, 5, 1) != 2 { ok = 0; }
+    jodi st3ifl_chinho(12674, 5, 2) != 6 { ok = 0; }
+    jodi st3ifl_chinho(12674, 5, 3) != 7 { ok = 0; }
+    jodi st3ifl_chinho(12674, 5, 4) != 4 { ok = 0; }
+    jodi st3ifl_chinho(12674, 5, 5) != 0 - 1 { ok = 0; }
+    jodi st3ifl_chinho_flag(6) != 1 { ok = 0; }
+    jodi st3ifl_chinho_flag(7) != 2 { ok = 0; }
+    jodi st3ifl_chinho_flag(8) != 3 { ok = 0; }
+    jodi st3ifl_chinho_flag(9) != 4 { ok = 0; }
+    jodi st3ifl_chinho_flag(5) != 0 { ok = 0; }
+    jodi st3ifl_chinho_flag(0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: global directive parse -- (?i) (?s) (?m) (?x) (?-i).
+onirapod kaj st3ifl_check_parse_global() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ifl_parse(1263, 4, 0) != 10104 { ok = 0; }
+    jodi st3ifl_parse(1273, 4, 0) != 10204 { ok = 0; }
+    jodi st3ifl_parse(1283, 4, 0) != 10404 { ok = 0; }
+    jodi st3ifl_parse(1293, 4, 0) != 10804 { ok = 0; }
+    jodi st3ifl_parse(12563, 5, 1) != 10005 { ok = 0; }
+    jodi st3ifl_parse(12563, 5, 15) != 11405 { ok = 0; }
+    jodi st3ifl_parse(12673, 5, 0) != 10305 { ok = 0; }
+    jodi st3ifl_parse(126573, 6, 2) != 10106 { ok = 0; }
+    jodi st3ifl_parse(12663, 5, 0) != 10105 { ok = 0; }
+    // Pore pattern-er baki chinho thakleo khoroch 4-i.
+    jodi st3ifl_parse(126300, 6, 0) != 10104 { ok = 0; }
+    dhoro code: songkhya = st3ifl_parse(1263, 4, 0);
+    jodi st3ifl_parse_dhoron(code) != 1 { ok = 0; }
+    jodi st3ifl_parse_mask(code) != 1 { ok = 0; }
+    jodi st3ifl_parse_khoroch(code) != 4 { ok = 0; }
+    jodi st3ifl_parse_dhoron(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse_mask(99999) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: scoped directive parse -- (?is:) (?is-mx:) (?-is:).
+onirapod kaj st3ifl_check_parse_scoped() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ifl_parse(12674, 5, 0) != 20305 { ok = 0; }
+    jodi st3ifl_parse(12675894, 8, 0) != 20308 { ok = 0; }
+    jodi st3ifl_parse(12675894, 8, 15) != 20308 { ok = 0; }
+    jodi st3ifl_parse(125674, 6, 15) != 21206 { ok = 0; }
+    jodi st3ifl_parse(1294, 4, 0) != 20804 { ok = 0; }
+    dhoro code: songkhya = st3ifl_parse(12675894, 8, 0);
+    jodi st3ifl_parse_dhoron(code) != 2 { ok = 0; }
+    jodi st3ifl_parse_mask(code) != 3 { ok = 0; }
+    jodi st3ifl_parse_khoroch(code) != 8 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: oboidho directive -- khali, bondho chara '-',
+// ajana chinho, shesh nai, bhul shuru.
+onirapod kaj st3ifl_check_parse_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ifl_parse(123, 3, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(1203, 4, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(124, 3, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(1253, 4, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(12653, 5, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(12554, 5, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(126, 3, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(1266, 4, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(2263, 4, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(1363, 4, 0) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(1263, 4, 16) != 0 - 1 { ok = 0; }
+    jodi st3ifl_parse(1263, 5, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: scope stack_code -- push, top, pop, govirota, sima.
+onirapod kaj st3ifl_check_stack() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro khali: songkhya = st3ifl_stack_khali();
+    jodi khali != 1 { ok = 0; }
+    jodi st3ifl_stack_khali_kina(khali) != 1 { ok = 0; }
+    jodi st3ifl_stack_govirota(khali) != 0 { ok = 0; }
+    jodi st3ifl_stack_top(khali) != 0 - 1 { ok = 0; }
+    jodi st3ifl_stack_pop(khali) != 0 - 1 { ok = 0; }
+    dhoro ek: songkhya = st3ifl_stack_push(khali, 3);
+    jodi ek != 19 { ok = 0; }
+    jodi st3ifl_stack_top(ek) != 3 { ok = 0; }
+    jodi st3ifl_stack_govirota(ek) != 1 { ok = 0; }
+    dhoro dui: songkhya = st3ifl_stack_push(ek, 10);
+    jodi dui != 314 { ok = 0; }
+    jodi st3ifl_stack_top(dui) != 10 { ok = 0; }
+    jodi st3ifl_stack_pop(dui) != ek { ok = 0; }
+    jodi st3ifl_stack_pop(ek) != khali { ok = 0; }
+    jodi st3ifl_stack_top_bodol(ek, 2) != 18 { ok = 0; }
+    jodi st3ifl_stack_top_bodol(khali, 2) != 0 - 1 { ok = 0; }
+    jodi st3ifl_stack_push(khali, 16) != 0 - 1 { ok = 0; }
+    jodi st3ifl_stack_boidho_kina(32) != 0 { ok = 0; }
+    jodi st3ifl_stack_boidho_kina(0) != 0 { ok = 0; }
+    // Aat stor porjonto push hoy, nobom-ta hoy na.
+    dhoro bodlano stack_code: songkhya = khali;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < 8 {
+        stack_code = st3ifl_stack_push(stack_code, dhap);
+        dhap = dhap + 1;
+    }
+    jodi st3ifl_stack_govirota(stack_code) != 8 { ok = 0; }
+    jodi st3ifl_stack_top(stack_code) != 7 { ok = 0; }
+    jodi st3ifl_stack_push(stack_code, 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: mishro krom -- (?i) baire, (?is:...) bhitore,
+// bhitore (?-i), nested (?x:...), group shesh hole ager
+// mask fire ashe, global mask kokhono bodlay na.
+onirapod kaj st3ifl_check_mishro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano obostha: songkhya = st3ifl_obostha(st3ifl_stack_khali(), 0);
+    jodi obostha != 16 { ok = 0; }
+    jodi st3ifl_bortoman(obostha) != 0 { ok = 0; }
+    jodi st3ifl_scope_shesh(obostha) != 0 - 1 { ok = 0; }
+    obostha = st3ifl_obostha_proyog(obostha, st3ifl_parse(1263, 4, st3ifl_bortoman(obostha)));
+    jodi obostha != 17 { ok = 0; }
+    jodi st3ifl_bortoman(obostha) != 1 { ok = 0; }
+    jodi st3ifl_obostha_global(obostha) != 1 { ok = 0; }
+    obostha = st3ifl_obostha_proyog(obostha, st3ifl_parse(12674, 5, st3ifl_bortoman(obostha)));
+    jodi obostha != 305 { ok = 0; }
+    jodi st3ifl_bortoman(obostha) != 3 { ok = 0; }
+    obostha = st3ifl_obostha_proyog(obostha, st3ifl_parse(12563, 5, st3ifl_bortoman(obostha)));
+    jodi obostha != 289 { ok = 0; }
+    jodi st3ifl_bortoman(obostha) != 2 { ok = 0; }
+    jodi st3ifl_obostha_global(obostha) != 1 { ok = 0; }
+    obostha = st3ifl_obostha_proyog(obostha, st3ifl_parse(1294, 4, st3ifl_bortoman(obostha)));
+    jodi st3ifl_bortoman(obostha) != 10 { ok = 0; }
+    jodi st3ifl_stack_govirota(st3ifl_obostha_stack(obostha)) != 2 { ok = 0; }
+    obostha = st3ifl_scope_shesh(obostha);
+    jodi obostha != 289 { ok = 0; }
+    jodi st3ifl_bortoman(obostha) != 2 { ok = 0; }
+    obostha = st3ifl_scope_shesh(obostha);
+    jodi obostha != 17 { ok = 0; }
+    jodi st3ifl_bortoman(obostha) != 1 { ok = 0; }
+    jodi st3ifl_scope_shesh(obostha) != 0 - 1 { ok = 0; }
+    jodi st3ifl_obostha_proyog(obostha, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st3ifl_bortoman(0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: flag-er ortho -- i horof, s dot-newline,
+// m ^ $, x faka jayga.
+onirapod kaj st3ifl_check_ortho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st3ifl_horof_upekkha_kina(1) != 1 { ok = 0; }
+    jodi st3ifl_horof_upekkha_kina(14) != 0 { ok = 0; }
+    jodi st3ifl_dot_mile_kina(0, 0) != 1 { ok = 0; }
+    jodi st3ifl_dot_mile_kina(0, 1) != 0 { ok = 0; }
+    jodi st3ifl_dot_mile_kina(2, 1) != 1 { ok = 0; }
+    jodi st3ifl_dot_mile_kina(13, 1) != 0 { ok = 0; }
+    jodi st3ifl_shuru_mile_kina(0, 1, 0) != 1 { ok = 0; }
+    jodi st3ifl_shuru_mile_kina(0, 0, 1) != 0 { ok = 0; }
+    jodi st3ifl_shuru_mile_kina(4, 0, 1) != 1 { ok = 0; }
+    jodi st3ifl_shuru_mile_kina(4, 0, 0) != 0 { ok = 0; }
+    jodi st3ifl_shesh_mile_kina(0, 1, 0) != 1 { ok = 0; }
+    jodi st3ifl_shesh_mile_kina(0, 0, 1) != 0 { ok = 0; }
+    jodi st3ifl_shesh_mile_kina(4, 0, 1) != 1 { ok = 0; }
+    jodi st3ifl_shesh_mile_kina(4, 0, 0) != 0 { ok = 0; }
+    jodi st3ifl_faka_upekkha_kina(8) != 1 { ok = 0; }
+    jodi st3ifl_faka_upekkha_kina(7) != 0 { ok = 0; }
+    jodi st3ifl_dot_mile_kina(16, 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: shob mask ghure dekha -- chalu kore bondho korle
+// ager mask, gona thik, push-pop-e stack_code fire ashe.
+onirapod kaj st3ifl_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano mask: songkhya = 0;
+    jotokkhon mask <= 15 {
+        dhoro bodlano flag: songkhya = 1;
+        jotokkhon flag <= 4 {
+            jodi st3ifl_bondho(st3ifl_chalu(mask, flag), flag) != st3ifl_bondho(mask, flag) { ok = 0; }
+            jodi st3ifl_chalu(st3ifl_bondho(mask, flag), flag) != st3ifl_chalu(mask, flag) { ok = 0; }
+            flag = flag + 1;
+        }
+        dhoro stack_code: songkhya = st3ifl_stack_push(st3ifl_stack_khali(), mask);
+        jodi st3ifl_stack_top(stack_code) != mask { ok = 0; }
+        jodi st3ifl_stack_pop(stack_code) != 1 { ok = 0; }
+        jodi st3ifl_bortoman(st3ifl_obostha(stack_code, 0)) != mask { ok = 0; }
+        mask = mask + 1;
+    }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st3_inline_flags() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st3ifl_check_mask();
+    passed = passed + st3ifl_check_chinho();
+    passed = passed + st3ifl_check_parse_global();
+    passed = passed + st3ifl_check_parse_scoped();
+    passed = passed + st3ifl_check_parse_oboidho();
+    passed = passed + st3ifl_check_stack();
+    passed = passed + st3ifl_check_mishro();
+    passed = passed + st3ifl_check_ortho();
+    passed = passed + st3ifl_check_ghure();
+    jodi passed == 9 {
+        ferot 1;
+    }
+    ferot 0;
+}
