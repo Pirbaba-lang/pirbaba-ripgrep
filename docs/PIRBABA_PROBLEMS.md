@@ -171,3 +171,15 @@ to the Pirbaba creator chat; this repo never patches the compiler.
   R-fix release yet, so all workarounds remain. Local pirba main has
   unreleased std/fs+regex+json modules; CI installs released only,
   so this repo does not depend on them.
+
+## R21 — Assembler error on literal-left comparison (Step 3, HIGH)
+- Repro: `onirapod kaj f(cp: songkhya) -> songkhya { jodi 90 < cp { ferot 0; } ferot 1; }`
+  and `jodi 65 <= c { ... }` in v0.10.1.
+- Actual: unlocated `EN: assembler error`; swapping to `cp > 90` /
+  `c >= 65` compiles. Bisected per-function in CI (run 50527528027):
+  every failing simple predicate had literal-left `<`/`<=` against a
+  variable; 77/81 Step 3 modules hit it.
+- Workaround: never write literal-left comparisons; script-swapped
+  across src/. Reserved identifiers `thik`/`bhul`/`arg`/`na`/`out`
+  as variables also error cryptically (R10 class) — renamed.
+- Severity: high (ordinary code, no location). Agents: 50.
