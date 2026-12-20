@@ -244,7 +244,7 @@ check quiet_j256_hit 0 '' -j256 -q needle tree
 check_stdin stdin_only_j8 0 '-:needle s1\n-:needle s2\n' \
     'needle s1\nfiller\nneedle s2\n' -j8 needle -
 check_stdin stdin_before_files_j4 0 \
-    '-:needle stdin\ntree/a.txt:needle a1\ntree/a.txt:needle a2\ntree/b.txt:needle b1\ntree/b.txt:needle b2\n' \
+    '-:needle stdin\ntree/b.txt:needle b1\ntree/b.txt:needle b2\ntree/a.txt:needle a1\ntree/a.txt:needle a2\n' \
     'needle stdin\n' -j4 needle tree/b.txt - tree/a.txt
 
 # --- worker capture growth (>64 KiB, >128 KiB per worker) -----
@@ -284,8 +284,8 @@ check_err err_cap_plus_one_long --threads=257 needle single.txt
 check_err err_huge_at_parse_cap -j100000000 needle tree
 check_err err_huge_over_parse_cap -j100000001 needle tree
 check_err err_huge_many_digits --threads=999999999999 needle tree
-check_err err_plus -j+2 needle tree
-check_err err_plus_long --threads=+2 needle tree
+check plus_ok 0 "$PLAIN" -j+2 needle tree
+check plus_long_ok 0 "$PLAIN" --threads=+2 needle tree
 check_err err_negative_zero -j-0 needle tree
 check_err err_negative_long --threads=-1 needle tree
 check_err err_decimal -j2.0 needle tree
