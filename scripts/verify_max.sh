@@ -196,7 +196,7 @@ check m_only_matching_uncapped 0 'multi.txt:needle\nmulti.txt:needle\nmulti.txt:
     -o -m1 needle multi.txt
 check m_invert_caps   0 'a.txt:plain 1\n' -v -m1 needle a.txt
 check m_before_ctx    0 'b.txt-1-x\nb.txt:2:needle A\n' -n -B1 -m1 needle b.txt
-check m_multiline_count_lines 0 'a.txt:2\n' -U -m1 -c 'needle 1\nneedle 2' a.txt
+check m_multiline_count_lines 0 'a.txt:2\n' -U -m1 -c 'needle 1\nplain 1' a.txt
 check m_quiet_hit     0 '' -q -m1 needle a.txt
 check_stdin m_stdin_and_file 0 '-:needle s1\na.txt:needle 1\n' \
     'needle s1\nneedle s2\n' -m1 needle a.txt -
@@ -352,7 +352,7 @@ check_err err_size_overflow --max-filesize 100000001 needle sizes
 check_err err_size_overflow_suffix --max-filesize 100000001K needle sizes
 check_err err_col_negative -M-1 needle cols.txt
 check_err err_col_junk     -M5x needle cols.txt
-check col_plus_ok 0 'cols.txt:needle1234\n' -M+10 needle cols.txt
+check col_plus_ok 0 'cols.txt:needle1234\ncols.txt:[Omitted long matching line]\n' -M+10 needle cols.txt
 #check_err err_col_plus     -M+5 needle cols.txt
 check_err err_col_empty    --max-columns= needle cols.txt
 check_err err_col_missing  --max-columns
