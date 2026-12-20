@@ -87,6 +87,20 @@ if (cd "$TMP/mini" && "$BIN" publish --prebuilt --registry "$TMP/minireg") >"$TM
 else
     echo "DIAG mini publish FAIL"; cat "$TMP/mini.out"
 fi
+for variant in unsafe recursion mutparam; do
+  mkdir -p "$TMP/$variant/src"
+  printf '[package]\nname = "%s_lib"\nversion = "0.1.0"\nentry = "src/lib.prr"\n' "$variant" > "$TMP/$variant/pirbaba.toml"
+done
+printf 'fn vb(s: &str, i: i64) -> i64 { unsafe { return load8(str_ptr(s), i); } }\n' > "$TMP/unsafe/src/lib.prr"
+printf 'fn vr(n: i64) -> i64 { if n <= 0 { return 0; } return vr(n - 1) + 1; }\n' > "$TMP/recursion/src/lib.prr"
+printf 'fn vm(mut n: i64) -> i64 { n = n + 1; return n; }\n' > "$TMP/mutparam/src/lib.prr"
+for variant in unsafe recursion mutparam; do
+  if (cd "$TMP/$variant" && "$BIN" publish --prebuilt --registry "$TMP/${variant}reg") >"$TMP/$variant.out" 2>&1; then
+    echo "DIAG $variant publish OK"
+  else
+    echo "DIAG $variant publish FAIL"; cat "$TMP/$variant.out"
+  fi
+done
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && "$BIN" publish --prebuilt --registry "$REG") \
         >"$TMP/publish.out" 2>&1; then
