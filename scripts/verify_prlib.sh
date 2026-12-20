@@ -110,6 +110,14 @@ if (cd "$TMP/manyfn" && "$BIN" publish --prebuilt --registry "$TMP/manyfnreg") >
 else
   echo "DIAG manyfn publish FAIL"; cat "$TMP/manyfn.out"
 fi
+mkdir -p "$TMP/nocomment/src"
+cp "$STAGE/pirbaba.toml" "$TMP/nocomment/pirbaba.toml"
+grep -v '^//' "$STAGE/src/lib.prr" > "$TMP/nocomment/src/lib.prr"
+if (cd "$TMP/nocomment" && "$BIN" publish --prebuilt --registry "$TMP/nocommentreg") >"$TMP/nocomment.out" 2>&1; then
+  echo "DIAG nocomment publish OK"
+else
+  echo "DIAG nocomment publish FAIL"; cat "$TMP/nocomment.out"
+fi
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && "$BIN" publish --prebuilt --registry "$REG") \
         >"$TMP/publish.out" 2>&1; then
