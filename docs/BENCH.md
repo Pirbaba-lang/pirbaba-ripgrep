@@ -365,3 +365,31 @@ Larger corpus (1000 files x 1000 lines): prg 463 ms vs rg 14 ms
 prg 96 ms vs rg 14 ms (prefilter skips search, file read+walk remain).
 Honest: still far from rg; parallel walk/search and mmap are the
 big remaining gaps (Pirbaba std has neither yet, R3).
+
+## Step 3 measured (CI run 50529832582, commit f6562e9, Pirbaba 0.10.1)
+
+Verification: rg_diff **122/122** vs ripgrep 15.1.0, shipped selftest
+40/40 plus 81/81 per-module selftests, cases 60/60 + Step 3 cases
+80/80, JSON differential 15/15.
+
+| Workload | pirbaba-ripgrep | rg | Ratio |
+|---|---:|---:|---:|
+| Small fixture (100 files x 1000 lines), `needle` | 28 ms/run | 6 ms | **4.67x slower** |
+| Large corpus (1000 x 1000), `needle` | 256 ms/run | 12 ms | **21.33x slower** |
+| Large corpus, regex `needl.` | 279 ms/run | 11 ms | **25.36x slower** |
+| Large corpus, no match | 56 ms/run | 11 ms | **5.09x slower** |
+| Large corpus `-j4` vs `-j1` | 0.113 s vs 0.256 s | — | output identical |
+
+Step 2 -> Step 3: small fixture ~6.14-6.86x slower -> 4.67x; large
+literal ~29-33x -> 21.33x. Parallel `-j` and mmap (>=1 MiB) are real.
+Still far from rg speed; no speed-parity claim.
+
+Honest limits: PCRE2 is not linked (`-P` lookaround/backreferences exit
+2 with an unavailable message), Unicode is a subset (ASCII + Latin-1
+folding, no full tables), and there is no true streaming chunked search
+in main (whole-file read or mmap; the stream module is a model only).
+
+Pirbaba problems R1-R22 are fixed in pirbaba-lang main
+(e59f3c83..3404e801, suite 1405/1405) but are **not** in released
+Pirbaba 0.10.1, so the workarounds in this repo remain until the next
+release (0.11 ordered after the movq fix).

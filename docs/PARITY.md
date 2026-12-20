@@ -1,8 +1,10 @@
 # Parity Matrix — pirbaba-ripgrep vs ripgrep
 
-> **Honest status, Step 2.** This is **not** a parity claim. pirbaba-ripgrep
-> is a Step 2 clone written in Pirbaba Banglish (`.prr`): literal/file search,
-> a regex-subset engine, and a directory-recursion probe. ripgrep is a mature,
+> **Honest status, Step 3.** This is **not** a parity claim. pirbaba-ripgrep
+> is a Step 3 clone written in Pirbaba Banglish (`.prr`): rg_diff 122/122
+> against ripgrep 15.1.0 on the Step 3 matrix (CI run 50529832582), with
+> parallel `-j`, mmap, types, replace, `--json`, sort and multiline subsets.
+> ripgrep is a mature,
 > heavily optimized tool; most of its surface is **missing** here, and several
 > features that exist exist only as a **subset**.
 >
