@@ -180,3 +180,14 @@ mask from `memchr_scan.prr` as-is.
 2–3 agents for (b) (stage0+stage1 builtin dispatch, own-assembler
 encoders for the SSE2 forms, trilingual tests + bootstrap check),
 sequenced after (a) if both are taken.
+
+
+## CI correction (Step 7 fix round)
+
+The classic haszero mask crashed `memchr_selftest` under released
+Pirbaba 0.11.0 in CI (exit 101, no output): the osongkhya64
+subtraction traps on underflow in the released compiler, contrary
+to the wrap assumption above. `memchr_scan` and `literal_fast`
+therefore keep the exact mask; the 32-byte unroll and binary lane
+resolve remain. This is a language problem candidate (unsigned
+wrapping subtraction) for the Pirbaba creator chat.

@@ -333,3 +333,14 @@ ager+delta and mot*100 overflow-panic (exit 101) before guard can run; guards mu
   same commit as R28), unreleased — CI here still installs Pirbaba
   0.11.0, so the workaround stays until a release carries the fix
   and CI proves `"\r"` in this binary.
+## R30 — osongkhya64 subtraction traps on underflow (released 0.11.0)
+
+- Found: Step 7 speed slice, CI run 50655046290. Classic SWAR
+  haszero mask `(x - ones) & ~x & highs` in `memchr_find` crashed
+  `--selftest` (exit 101, no output) at `memchr_selftest`.
+- Expected: unsigned 64-bit subtraction wraps (borrow), as SWAR
+  idioms require; or a documented wrapping-subtract builtin.
+- Actual: trap on underflow in released Pirbaba 0.11.0.
+- Workaround: exact mask `highs ^ ((((x & low7) + low7) | x) &
+  highs)` (no subtraction); 32-byte unroll kept.
+- Status: open, to send to Pirbaba creator chat. Suggested agents: 3 triage.
