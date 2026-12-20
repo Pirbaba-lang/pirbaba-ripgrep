@@ -6,14 +6,29 @@ speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
 
-## Status (Step 4, honest)
+## Status (Step 6, honest; Step 7 unverified)
 
-Step 4 adds `--engine`, `--generate` (bash/zsh/fish completions + man),
-`--hyperlink-format` and a real `--trim` to the binary; PCRE2 FFI, full
-Unicode, true streaming and SIMD are model-only (84 `st4_*` modules).
-CI run 50592784314 (Pirbaba 0.11.0): rg_diff 122/122, Step 4 rg-diff
-16/16, cases 60+80+37, selftests 40+81+84. Speed vs rg 15.1.0 measured
-6.00x slower small corpus, 26.45x large (docs/BENCH.md).
+Step 5 (CI green run 50604973154, Pirbaba 0.11.0) wired the memchr
+prefilter, Latin-1 folding and module-level std APIs into the binary:
+rg_diff 122/122 + wired 41/41, bench 6.20x slower small corpus,
+26.82x large. Step 6 (CI green run 50622381295, commit 600ac7f,
+Pirbaba 0.11.0, vs rg 15.1.0) adds real PCRE2 execution via dlopen
+(lookahead/backreference 21/21), Greek/Cyrillic Unicode folding
+(35/35), true streaming plain mode for files >=16MiB, env/TTY std
+API, SWAR line scan and binary-notice parity: rg_diff 122/122 +
+wired 41/41 + mainpath 51/51. Speed measured 5.71x slower small,
+28.62x large, 29.14x regex, 8.91x no-match — no improvement claimed
+(docs/BENCH.md).
+
+Honest Step 6 limits: flag surface ~117/190; main walk/stat still
+raw syscall (32 sites), SIGPIPE ignore not wired; streaming only
+plain mode >=16MiB with known defects (byte-offset wrong after first
+chunk, `-q`/`-m`/`-l` scan to EOF, stats matches not updated, read
+error = EOF); SIMD main scan not beyond memchr prefilter + line
+scan; `--pcre2-version` refused exit 2. Step 7 (streaming defect
+fixes, reusable library, walk/stat std API + SIGPIPE, wider flag
+surface, speed/SIMD, docs fold) is in the current push, **unverified**
+until CI is green on the exact commit.
 
 ## Step 3 base
 
@@ -44,14 +59,16 @@ Working subset, CI-verified only (no local-build claims). Step 3
 - `-a/--text`, `--binary`, `-z/--search-zip`, `--pre/--pre-glob`
   (fork/exec), `--encoding` utf-16le/be + BOM auto, `--stats`,
   config file via `RIPGREP_CONFIG_PATH` + `--no-config`.
-- `-P/--pcre2`: accepted; lookaround/backreferences error exit 2
-  "PCRE2 unavailable" — not faked (R17). Other patterns run on the
-  built-in engine.
+- `-P/--pcre2`: accepted; at Step 3 lookaround/backreferences errored
+  exit 2 "PCRE2 unavailable" — not faked (R17). Superseded by Step 6:
+  real PCRE2 execution via dlopen (see Status). Other patterns run on
+  the built-in engine.
 
-Honest limits: subset type registry, capture-span subset, Unicode
-subset (ASCII + Latin-1 + word bytes), JSON elapsed/bytes_printed
-zeroed, explicit binary files print matching lines (rg prints a
-notice), no shell completions/man parity. See
+Honest limits (Step 3 base; Step 6 status above supersedes where
+named): subset type registry, capture-span subset, Unicode subset
+(ASCII + Latin-1 + word bytes; Greek/Cyrillic folding added Step 6),
+JSON elapsed/bytes_printed zeroed, binary-notice parity landed
+Step 6. See
 [docs/PARITY.md](docs/PARITY.md). Speed vs reference `rg` is measured
 in CI bench, reported as a ratio — no parity claim beyond the
 measured number.
@@ -61,7 +78,7 @@ measured number.
 Install Pirbaba (latest release), then:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/turjaun985123/pirbaba-lang/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Pirbaba-lang/pirbaba-lang/main/install.sh | sh
 pirbaba build src/main.prr pirbaba-ripgrep
 ./pirbaba-ripgrep -n needle tests/corpus
 ./pirbaba-ripgrep --selftest
@@ -73,4 +90,4 @@ Not chosen yet — owner's choice pending. Reference ripgrep is
 MIT/Unlicense; this is a clean-room-style clone written from its
 documented behavior, no ripgrep source copied.
 
-Step 4: --engine/--generate/--hyperlink-format/real --trim in binary; completions+man in repo; 84 st4 model modules in CI. PCRE2/Unicode/streaming/SIMD model-only, -P lookaround honest exit 2. See docs/PARITY.md Step 4 status.
+Step 6: real PCRE2 via dlopen, Greek/Cyrillic folding, plain-mode streaming >=16MiB, env/TTY std API, SWAR line scan, binary-notice parity in binary (CI green 50622381295). Flag surface ~117/190, SIMD not beyond memchr + line scan. Step 7 unverified until CI green. See docs/PARITY.md Step 6/7 status.

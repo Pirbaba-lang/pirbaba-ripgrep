@@ -423,12 +423,28 @@ small corpus 30 vs rg 5 ms/run = 6.00x slower; large 1000x1000 needle
 noise is large between runs (Step 3 measured 4.67x/21.33x on the same
 fixtures); no speed improvement is claimed for Step 4.
 
-## Step 5
+## Step 5 measured (CI run 50604973154, docs commit de71836; code-green 1843432 / run 50604796127, Pirbaba 0.11.0)
 
-Step 5 benchmark results are pending and will be measured in CI.
-No Step 5 timing, ratio, or speed claim is made here. This section is a
-placeholder only: fill it in from the actual Step 5 CI run, recording
-the CI run, the Pirbaba version, the fixtures/workloads run, and the
-measured `pirbaba-rg` and `rg` times exactly as reported there. Until
-that measured-in-CI note replaces this placeholder, the honest status
-is: **Step 5 bench not yet measured.**
+Same fixtures as Step 3/4. Ratios only are recorded here (absolute
+times live in the CI run log): small corpus **6.20x slower**, large
+1000x1000 **26.82x slower**, regex `needl.` **28.64x slower**,
+no-match **5.60x slower**. No speed improvement is claimed for
+Step 5; CI runner noise between runs is large (Step 3 measured
+4.67x/21.33x, Step 4 6.00x/26.45x on the same fixtures).
+
+## Step 6 measured (CI run 50622381295, commit 600ac7f, Pirbaba 0.11.0, vs rg 15.1.0)
+
+Same fixtures. Ratios only recorded here: small **5.71x slower**,
+large **28.62x slower**, regex **29.14x slower**, no-match
+**8.91x slower**. No improvement claimed: the large, regex and
+no-match ratios are worse than Step 5's, and CI timing is a smoke
+check, not a publishable ratio (§2). Step 6 wired PCRE2 execution,
+Greek/Cyrillic folding, plain-mode streaming >=16MiB, env/TTY std
+API and SWAR line scan; none of that is a measured speed win.
+
+## Step 7
+
+Step 7 (streaming defect fixes, reusable library, walk/stat std API
++ SIGPIPE, wider flag surface, speed/SIMD, docs fold) is in the
+current push with **no CI verdict yet — unverified**. No Step 7
+timing, ratio, or speed claim exists until CI measures it.

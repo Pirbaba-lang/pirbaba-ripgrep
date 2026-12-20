@@ -126,36 +126,31 @@ onirapod kaj swar_mask_duto(shobdo: songkhya, a: songkhya, b: songkhya) -> songk
 }
 
 // Mask-er prothom flagged lane (0..7); flag na thakle -1.
+// Step 7: lane dhore loop-er bodle binary search, 3 tulona.
+// Flag shudhu lane-er uchu bit-e (7, 15, ..., 63) dhora.
 onirapod kaj swar_prothom_lane(mask: songkhya) -> songkhya {
-    dhoro mask_u: osongkhya64 = rupantor::<osongkhya64>(mask);
-    dhoro bodlano bit: osongkhya64 = 128;
+    jodi mask == 0 { ferot 0 - 1; }
+    dhoro bodlano m: songkhya = mask;
     dhoro bodlano lane: songkhya = 0;
-    jotokkhon lane < 8 {
-        jodi (mask_u & bit) != 0 {
-            ferot lane;
-        }
-        // Shesh lane-er por gun korle osongkhya64 periye jeto.
-        jodi lane < 7 { bit = bit * rupantor::<osongkhya64>(256); }
-        lane = lane + 1;
-    }
-    ferot 0 - 1;
+    // 2155905152 mane 0x80808080: nichu 4 lane-er flag.
+    jodi (m & 2155905152) == 0 { lane = lane + 4; m = m >> 32; }
+    // 32896 mane 0x8080: niche-r 2 lane-er flag.
+    jodi (m & 32896) == 0 { lane = lane + 2; m = m >> 16; }
+    jodi (m & 128) == 0 { lane = lane + 1; }
+    ferot lane;
 }
 
 // Mask-e kota flag ache (0..8). Exact mask bole eta-i shotti
-// mil-er gona.
+// mil-er gona. Step 7: lane loop-er bodle gun-trick -- flag
+// bit-gulo 7 ghore namiye (bit 0, 8, ..., 56) ones diye gun
+// korle shobcheye uchu bait-ei gona joma hoy; proti bait-er
+// jogfol 8-er beshi noy bole carry-o hoy na. Shorto: mask
+// swar_mask_*-er fol, mane flag shudhu uchu bit-gulo-te.
 onirapod kaj swar_gona_mask(mask: songkhya) -> songkhya {
     dhoro mask_u: osongkhya64 = rupantor::<osongkhya64>(mask);
-    dhoro bodlano bit: osongkhya64 = 128;
-    dhoro bodlano gona: songkhya = 0;
-    dhoro bodlano lane: songkhya = 0;
-    jotokkhon lane < 8 {
-        jodi (mask_u & bit) != 0 {
-            gona = gona + 1;
-        }
-        jodi lane < 7 { bit = bit * rupantor::<osongkhya64>(256); }
-        lane = lane + 1;
-    }
-    ferot gona;
+    dhoro namano: osongkhya64 = (mask_u >> 7) & swar_ones_u();
+    dhoro gun: osongkhya64 = namano * swar_ones_u();
+    ferot rupantor::<songkhya>(gun >> 56);
 }
 
 // ---- Raw thikana theke pora-bosano ----
@@ -232,20 +227,30 @@ onirapod kaj swar_khonja_duto(addr: songkhya, len: songkhya, a: songkhya, b: son
     // jothesto, ditiyo mask banano britha.
     dhoro bodlano ekoi: songkhya = 0;
     jodi lokkho_a == lokkho_b { ekoi = 1; }
+    // Step 7: loop-er bhitore kajer daka nai -- poro64 ar
+    // mask hisheb shorashori ekhanei. Upor-e buffer boidho
+    // kina dekha hoyeche bole proti word-e abar thikana
+    // porikkha (swar_poro_shobdo) britha chhilo; pos + 8
+    // <= len bole pora len-er baire jay na.
     dhoro bodlano pos: songkhya = 0;
     jotokkhon pos <= len - 8 {
-        dhoro shobdo: songkhya = swar_poro_shobdo(addr, pos);
-        dhoro bodlano mask: songkhya = swar_mask_chhorano(shobdo, chh_a, low7, highs);
+        dhoro bodlano shobdo: songkhya = 0;
+        onirapod { shobdo = poro64(addr + pos, 0); }
+        dhoro shobdo_u: osongkhya64 = rupantor::<osongkhya64>(shobdo);
+        dhoro x_a: osongkhya64 = shobdo_u ^ chh_a;
+        dhoro bodlano mask_u: osongkhya64 = ((((x_a & low7) + low7) | x_a) ^ rupantor::<osongkhya64>(0 - 1)) & highs;
         jodi ekoi == 0 {
-            mask = mask | swar_mask_chhorano(shobdo, chh_b, low7, highs);
+            dhoro x_b: osongkhya64 = shobdo_u ^ chh_b;
+            mask_u = mask_u | (((((x_b & low7) + low7) | x_b) ^ rupantor::<osongkhya64>(0 - 1)) & highs);
         }
-        jodi mask != 0 {
-            ferot pos + swar_prothom_lane(mask);
+        jodi mask_u != 0 {
+            ferot pos + swar_prothom_lane(rupantor::<songkhya>(mask_u));
         }
         pos = pos + 8;
     }
     jotokkhon pos < len {
-        dhoro bait: songkhya = swar_bait(addr, pos);
+        dhoro bodlano bait: songkhya = 0;
+        onirapod { bait = poro8(addr, pos); }
         jodi bait == lokkho_a {
             ferot pos;
         }
@@ -297,15 +302,24 @@ onirapod kaj swar_gona_bait(addr: songkhya, len: songkhya, lokkho: songkhya) -> 
     dhoro chhorano: osongkhya64 = swar_broadcast_u(chhoto_lokkho);
     dhoro low7: osongkhya64 = swar_low7_u();
     dhoro highs: osongkhya64 = swar_highs_u();
+    // Step 7: khonja-r motoi loop-e kajer daka nai; gona
+    // gun-trick-e (swar_gona_mask-er hisheb ekhanei).
+    dhoro ekok: osongkhya64 = swar_ones_u();
     dhoro bodlano gona: songkhya = 0;
     dhoro bodlano pos: songkhya = 0;
     jotokkhon pos <= len - 8 {
-        dhoro shobdo: songkhya = swar_poro_shobdo(addr, pos);
-        gona = gona + swar_gona_mask(swar_mask_chhorano(shobdo, chhorano, low7, highs));
+        dhoro bodlano shobdo: songkhya = 0;
+        onirapod { shobdo = poro64(addr + pos, 0); }
+        dhoro x: osongkhya64 = rupantor::<osongkhya64>(shobdo) ^ chhorano;
+        dhoro mask_u: osongkhya64 = ((((x & low7) + low7) | x) ^ rupantor::<osongkhya64>(0 - 1)) & highs;
+        dhoro namano: osongkhya64 = (mask_u >> 7) & ekok;
+        gona = gona + rupantor::<songkhya>((namano * ekok) >> 56);
         pos = pos + 8;
     }
     jotokkhon pos < len {
-        jodi swar_bait(addr, pos) == chhoto_lokkho {
+        dhoro bodlano bait: songkhya = 0;
+        onirapod { bait = poro8(addr, pos); }
+        jodi bait == chhoto_lokkho {
             gona = gona + 1;
         }
         pos = pos + 1;
@@ -469,6 +483,44 @@ onirapod kaj swar_selftest() -> songkhya {
     jodi swar_khonja_bait(buf, 40, 90 - 256) != 37 { ok = 0; }
     jodi swar_gona_bait(buf, 40, 256 + 10) != 1 { ok = 0; }
     jodi swar_broadcast(0 - 1) != 0 - 1 { ok = 0; }
+
+    // Check 23: Step 7 binary lane ar gun-gona -- prothom
+    // word-er prottek lane-e eka mil, ekshathe 0/2/7 lane-e
+    // mil (gona 3), shudhu shesh lane-e mil, ar puro word
+    // mile gele gona 8.
+    dhoro bodlano lane_i: songkhya = 0;
+    jotokkhon lane_i < 8 {
+        dhoro bodlano n: songkhya = 0;
+        jotokkhon n < 40 {
+            swar_bosao(buf, n, 97);
+            n = n + 1;
+        }
+        swar_bosao(buf, lane_i, 10);
+        jodi swar_khonja_newline(buf, 40) != lane_i { ok = 0; }
+        jodi swar_gona_newline(buf, 40) != 1 { ok = 0; }
+        lane_i = lane_i + 1;
+    }
+    dhoro bodlano n2: songkhya = 0;
+    jotokkhon n2 < 40 {
+        swar_bosao(buf, n2, 97);
+        n2 = n2 + 1;
+    }
+    swar_bosao(buf, 0, 10);
+    swar_bosao(buf, 2, 10);
+    swar_bosao(buf, 7, 10);
+    jodi swar_khonja_newline(buf, 8) != 0 { ok = 0; }
+    jodi swar_gona_newline(buf, 8) != 3 { ok = 0; }
+    swar_bosao(buf, 0, 97);
+    swar_bosao(buf, 2, 97);
+    jodi swar_khonja_newline(buf, 8) != 7 { ok = 0; }
+    jodi swar_gona_newline(buf, 8) != 1 { ok = 0; }
+    dhoro bodlano n3: songkhya = 0;
+    jotokkhon n3 < 8 {
+        swar_bosao(buf, n3, 10);
+        n3 = n3 + 1;
+    }
+    jodi swar_gona_newline(buf, 8) != 8 { ok = 0; }
+    jodi swar_khonja_newline(buf, 8) != 0 { ok = 0; }
 
     mukto(buf);
     ferot ok;

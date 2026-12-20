@@ -1,12 +1,18 @@
 # Parity Matrix — pirbaba-ripgrep vs ripgrep
 
-> **Honest status, Step 4.** This is **not** a parity claim. pirbaba-ripgrep
-> is a Step 4 clone written in Pirbaba Banglish (`.prr`): rg_diff 122/122
-> against ripgrep 15.1.0 plus Step 4 rg-diff 16/16 (CI run 50592784314,
-> Pirbaba 0.11.0), with parallel `-j`, mmap, types, replace, `--json`,
-> sort, multiline, `--engine`, `--generate` completions/man,
-> `--hyperlink-format` and real `--trim` subsets. PCRE2 FFI, full
-> Unicode, true streaming and SIMD remain model-only (84 st4 modules).
+> **Honest status, Step 6.** This is **not** a parity claim. pirbaba-ripgrep
+> is a Step 6 clone written in Pirbaba Banglish (`.prr`): rg_diff 122/122
+> against ripgrep 15.1.0 plus wired 41/41 and mainpath 51/51 (CI run
+> 50622381295, commit 600ac7f, Pirbaba 0.11.0), with parallel `-j`, mmap,
+> types, replace, `--json`, sort, multiline, `--engine`, `--generate`
+> completions/man, `--hyperlink-format`, real `--trim`, real PCRE2
+> execution via dlopen, Greek/Cyrillic Unicode folding, plain-mode
+> streaming for files >=16MiB, env/TTY std API, SWAR line scan and
+> binary-notice parity subsets. Flag surface is ~117/190, SIMD main
+> scan goes no further than memchr prefilter + line scan, and Step 7
+> work in the current push is **unverified** (no CI verdict yet).
+> The Step 1-5 sections below are snapshots; Step 6 status at the end
+> supersedes them where named.
 > ripgrep is a mature,
 > heavily optimized tool; most of its surface is **missing** here, and several
 > features that exist exist only as a **subset**.
@@ -152,16 +158,17 @@ flag scoping. Honest exit 2: `-P` lookaround/backreferences (PCRE2
 not linked). Missing: full type registry parity, `--engine` PCRE2
 backend, hyperlink host/wslprefix resolution beyond validation.
 
-## Step 5 status (in progress, unverified)
+## Step 5 status (CI green; table is the Step 5 snapshot)
 
-Step 5's gate is moving the Step 4 model-only rows into the shipped
+Step 5's gate was moving the Step 4 model-only rows into the shipped
 binary and removing the R1–R22 workarounds with Pirbaba 0.11 std APIs
-(see `docs/gate-ledger.md`). At writing, this work is in the working
-tree, not committed and not CI-proven: every row below is
-**unverified until CI is green on the exact commit**, and no Step 5
-speed or `rg_diff` number exists yet — the last measured numbers
-remain Step 4's (rg_diff 122/122+16/16, 6.0× small / 26.45× large
-slower than rg).
+(see `docs/gate-ledger.md`). It closed CI green: run 50604973154,
+docs commit de71836 (code-green 1843432 / run 50604796127), Pirbaba
+0.11.0 — rg_diff 122/122 + wired 41/41, bench 6.20x small / 26.82x
+large / 28.64x regex / 5.60x no-match slower than rg (no improvement
+claimed). The table below is the snapshot as written during Step 5;
+rows it calls pending/missing were partly closed by Step 6 — see
+Step 6 status below, which supersedes it.
 
 | Area | Step 5 status | Notes |
 |---|---|---|
@@ -173,4 +180,31 @@ slower than rg).
 | Type registry / flag surface | `subset` | `src/type_registry.prr` and `src/flag_surface.prr` added as Step 5 modules; full upstream type-registry and flag parity still missing until wired and diffed against rg. |
 | Capture / inline-flag scoping | `subset` | `src/capture_replace.prr` and `src/inline_flags.prr` added; nested/alternation capture spans and full inline-flag scoping remain unproven in the binary. |
 | Selftest surface | `subset` | Main `--selftest` grows 40/40 → 49/49 with the nine imported wired modules (memchr, swar, stream_search, unicode_fold, unicode_class, pcre2_dl, fs_walk, env_api, tty_detect); remaining wired modules run via `scripts/run_wired_selftests.py`. |
-| rg_diff / speed | `missing` | No Step 5 CI run, wired rg-diff, or bench number yet; `scripts/wired_rg_diff.sh` / `bench/wired_bench.sh` exist but their results are not recorded here until CI produces them. Do not quote Step 4 numbers as Step 5 results. |
+| rg_diff / speed | `subset` | Step 5 closed CI green (run 50604973154): rg_diff 122/122 + wired 41/41; bench 6.20x small / 26.82x large / 28.64x regex / 5.60x no-match slower, no improvement claimed. |
+
+## Step 6 status (CI green 50622381295, commit 600ac7f, Pirbaba 0.11.0, vs rg 15.1.0)
+
+Real in binary, CI-proven: PCRE2 execution via dlopen (lookahead/
+backreference 21/21 — the Step 5 probe-only limit is closed, via a
+hand-built trampoline around the std `dl` arity ceiling, R28),
+Unicode folding Greek/Cyrillic (35/35), true streaming plain mode
+for files >=16MiB, env/TTY via std API, SWAR line scan,
+binary-notice parity. rg_diff 122/122 + wired 41/41 + mainpath
+51/51. Bench: 5.71x small / 28.62x large / 29.14x regex / 8.91x
+no-match slower — no improvement claimed.
+
+Still missing / divergent, honestly: flag surface ~117/190; main
+walk/stat still raw syscall at 32 sites and SIGPIPE ignore not
+wired; streaming only plain mode >=16MiB, with defects — byte-offset
+wrong after the first chunk, `-q`/`-m`/`-l` scan to EOF, stats
+matches not updated, read error treated as EOF; SIMD main scan not
+beyond memchr prefilter + line scan; `--pcre2-version` refused
+exit 2; many verify_*.sh scripts are not CI gates.
+
+## Step 7 status (unverified)
+
+Step 7 — streaming defect fixes, reusable library, walk/stat std
+API + SIGPIPE, wider flag surface, speed/SIMD, docs fold — is in
+the current push with no CI verdict yet. Written is not working:
+no Step 7 parity, rg_diff, or speed claim exists until CI is green
+on the exact commit.

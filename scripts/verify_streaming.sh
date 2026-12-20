@@ -20,6 +20,13 @@
 # filler is 64-byte lines of 'x', so no filler line can match.
 # Fixture placement is itself verified with grep -b -o offsets.
 #
+# Step 7 defect cases (second fixture, defect.txt, below):
+# absolute -b offsets past the first 1MiB chunk, -q silence +
+# early exit, -l/-m caps, and --stats matches/matched-lines
+# counts on the streaming path. Read-error-as-EOF has no
+# honest CI trigger (see the limit note at the end), so it is
+# documented there instead of faked.
+#
 # Usage: PRG=./pirbaba-ripgrep bash scripts/verify_streaming.sh
 # Env: PRG (default ./pirbaba-ripgrep); a positional arg overrides it.
 # Missing/non-executable PRG is a FAIL. Prints PASS/FAIL counts;
@@ -167,5 +174,243 @@ else
     bad "PRG no-match exits 1" "exit prg=$prc grep=$grc"
 fi
 
+# --- Step 7 streaming defects ---------------------------------------
+# defect.txt: 270000 lines x 64 bytes = 17280000 bytes (>16MiB,
+# so plain modes take search_stream_fd). Needle lines:
+#   line     1  starts      0  "streamneedle head"      1 occurrence
+#   line 16385  starts 1048576 "xx streamneedle tail"   1 occurrence
+#               (= 1MiB exactly: first byte of the 2nd 1MiB chunk,
+#               needle itself at 1048579)
+#   line 200000 starts 12799936 "streamneedle streamneedle"
+#                                                        2 occurrences
+#   line 270000 starts 17279936 "tail streamneedle"      1 occurrence
+# Totals: 4 matched lines, 5 occurrences. -b prints the line's
+# absolute start offset (plain mode, no -o), so the expected
+# offsets are 0 / 1048576 / 12799936 / 17279936; a buffer-relative
+# offset (the Step 7 defect) fails cases 10-11. Expected files
+# are emitted by the same awk with the offsets/line numbers as
+# hand-computed literals; case 8 re-checks the needle positions
+# against grep -b -o so a generator slip cannot pass silently.
+awk '
+    function pad(s) { while (length(s) < 63) s = s "x"; return s }
+    BEGIN {
+        l1 = pad("streamneedle head")
+        l2 = pad("xx streamneedle tail")
+        l3 = pad("streamneedle streamneedle")
+        l4 = pad("tail streamneedle")
+        filler = pad("")
+        for (i = 1; i <= 270000; i++) {
+            if (i == 1) print l1
+            else if (i == 16385) print l2
+            else if (i == 200000) print l3
+            else if (i == 270000) print l4
+            else print filler
+        }
+        print "defect.txt:1:" l1 > "exp_n.txt"
+        print "defect.txt:16385:" l2 > "exp_n.txt"
+        print "defect.txt:200000:" l3 > "exp_n.txt"
+        print "defect.txt:270000:" l4 > "exp_n.txt"
+        print "defect.txt:1:0:" l1 > "exp_nb.txt"
+        print "defect.txt:16385:1048576:" l2 > "exp_nb.txt"
+        print "defect.txt:200000:12799936:" l3 > "exp_nb.txt"
+        print "defect.txt:270000:17279936:" l4 > "exp_nb.txt"
+        print "defect.txt:0:" l1 > "exp_b.txt"
+        print "defect.txt:1048576:" l2 > "exp_b.txt"
+        print "defect.txt:12799936:" l3 > "exp_b.txt"
+        print "defect.txt:17279936:" l4 > "exp_b.txt"
+        print "defect.txt:" l1 > "exp_plain.txt"
+        print "defect.txt:" l2 > "exp_plain.txt"
+        print "defect.txt:" l3 > "exp_plain.txt"
+        print "defect.txt:" l4 > "exp_plain.txt"
+        print "defect.txt:" l1 > "exp_m1.txt"
+        print "defect.txt:" l1 > "exp_m2.txt"
+        print "defect.txt:" l2 > "exp_m2.txt"
+    }
+' >defect.txt || { echo "FAIL verify_streaming: defect fixture generation" >&2; echo "verify_streaming: PASS $pass FAIL $((fail + 1))"; exit 1; }
+
+# 7. Defect fixture is exactly the planned size, over the gate.
+bytes=$(wc -c <defect.txt | tr -d '[:space:]')
+if [ "$bytes" -eq 17280000 ] && [ "$bytes" -gt 16777216 ]; then
+    ok "defect fixture size $bytes bytes (>16MiB)"
+else
+    bad "defect fixture size" "got $bytes, want 17280000"
+fi
+
+# 8. Needles really sit at the planned absolute offsets.
+LC_ALL=C grep -a -b -o 'streamneedle' defect.txt >doff.out 2>doff.err; grc=$?
+printf '%s\n' '0:streamneedle' '1048579:streamneedle' '12799936:streamneedle' \
+    '12799949:streamneedle' '17279941:streamneedle' >doff.exp
+if [ "$grc" -eq 0 ] && cmp -s doff.exp doff.out; then
+    ok "defect fixture needle offsets (1MiB boundary + tail)"
+else
+    bad "defect fixture needle offsets" "grep exit $grc"
+    diff -au doff.exp doff.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 9. -n line numbers exact past chunk boundaries, = grep -H -n.
+LC_ALL=C grep -H -n 'streamneedle' defect.txt >dgrep.out 2>dgrep.err; grc=$?
+"$PRG" -H -n 'streamneedle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ "$grc" -eq 0 ] && [ ! -s dprg.err ] \
+    && cmp -s exp_n.txt dprg.out && cmp -s dgrep.out dprg.out; then
+    ok "PRG -n line numbers 1/16385/200000/270000"
+else
+    bad "PRG -n line numbers" "exit prg=$prc grep=$grc"
+    diff -au exp_n.txt dprg.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 10. Defect 1: -n -b byte offsets are absolute, not chunk-relative.
+"$PRG" -H -n -b 'streamneedle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s dprg.err ] && cmp -s exp_nb.txt dprg.out; then
+    ok "PRG -n -b absolute offsets 0/1048576/12799936/17279936"
+else
+    bad "PRG -n -b absolute offsets" "exit $prc"
+    diff -au exp_nb.txt dprg.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 11. Defect 1, -b alone (no -n): same absolute offsets.
+"$PRG" -H -b 'streamneedle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s dprg.err ] && cmp -s exp_b.txt dprg.out; then
+    ok "PRG -b absolute offsets past first chunk"
+else
+    bad "PRG -b absolute offsets" "exit $prc"
+    diff -au exp_b.txt dprg.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 12. -c counts matched lines on the streaming path.
+"$PRG" -H -c 'streamneedle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+printf 'defect.txt:4\n' >exp_c.txt
+if [ "$prc" -eq 0 ] && [ ! -s dprg.err ] && cmp -s exp_c.txt dprg.out; then
+    ok "PRG -c count 4 on streaming path"
+else
+    bad "PRG -c count" "exit $prc, got '$(cat dprg.out)'"
+fi
+
+# 13. -l lists the file once, exit 0.
+"$PRG" -l 'streamneedle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+printf 'defect.txt\n' >exp_l.txt
+if [ "$prc" -eq 0 ] && [ ! -s dprg.err ] && cmp -s exp_l.txt dprg.out; then
+    ok "PRG -l lists streaming file once"
+else
+    bad "PRG -l" "exit $prc, got '$(cat dprg.out)'"
+fi
+
+# 14. -l no-match: exit 1, no output.
+"$PRG" -l 'zzz_no_such_needle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 1 ] && [ ! -s dprg.out ] && [ ! -s dprg.err ]; then
+    ok "PRG -l no-match exits 1"
+else
+    bad "PRG -l no-match exits 1" "exit $prc"
+fi
+
+# 15. -m 1 prints exactly the first matched line.
+"$PRG" -H -m 1 'streamneedle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s dprg.err ] && [ "$(lines dprg.out)" -eq 1 ] \
+    && cmp -s exp_m1.txt dprg.out; then
+    ok "PRG -m 1 prints 1 line"
+else
+    bad "PRG -m 1" "exit $prc, lines $(lines dprg.out)"
+fi
+
+# 16. -m 2 caps across the 1MiB chunk boundary (lines 1 + 16385).
+"$PRG" -H -m 2 'streamneedle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s dprg.err ] && [ "$(lines dprg.out)" -eq 2 ] \
+    && cmp -s exp_m2.txt dprg.out; then
+    ok "PRG -m 2 prints lines 1 and 16385 only"
+else
+    bad "PRG -m 2" "exit $prc, lines $(lines dprg.out)"
+    diff -au exp_m2.txt dprg.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 17. Defect 2: -q on a streaming match is silent, exit 0.
+"$PRG" -q 'streamneedle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s dprg.out ] && [ ! -s dprg.err ]; then
+    ok "PRG -q streaming match silent exit 0"
+else
+    bad "PRG -q streaming match" "exit $prc, stdout $(wc -c <dprg.out | tr -d '[:space:]') bytes"
+fi
+
+# 18. -q no-match scans everything, exit 1, silent.
+"$PRG" -q 'zzz_no_such_needle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 1 ] && [ ! -s dprg.out ] && [ ! -s dprg.err ]; then
+    ok "PRG -q no-match exits 1 silent"
+else
+    bad "PRG -q no-match exits 1" "exit $prc"
+fi
+
+# 19. Defect 2, early exit: match is on line 1 of defect.txt and
+#     the next path does not exist. Stopping at the match means
+#     the missing path is never touched: exit 0, no error. A
+#     scan-on implementation reports the missing path (exit 2).
+"$PRG" -q 'streamneedle' defect.txt nope_xyz.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s dprg.out ] && [ ! -s dprg.err ]; then
+    ok "PRG -q stops before missing next path"
+else
+    bad "PRG -q stops before missing next path" "exit $prc"
+    [ -s dprg.err ] && head -c 512 dprg.err >&2
+fi
+
+# 20. Defect 2, early exit under timeout: same shape with a FIFO
+#     as the next path; opening it would block, so returning at
+#     all proves -q stopped (124 = blocked). Cases 19-20 prove
+#     exit before the next path is opened; they do NOT prove
+#     the scan stopped mid-file -- suppress-output + scan to
+#     EOF + stop between files would also pass. No honest
+#     non-timing CI test separates those (a FIFO cannot be the
+#     >=16MiB file itself: its stat size is 0, under the gate),
+#     and a wall-clock assert on a bigger file would be flaky.
+#     Likewise -l/-m are per-file caps: rg proceeds to the next
+#     file, so no FIFO/missing-path trick applies, and cases
+#     13-16 assert only output/exit, not intra-file early exit.
+if command -v mkfifo >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+    mkfifo zfifo
+    timeout 5 "$PRG" -q 'streamneedle' defect.txt zfifo >dprg.out 2>dprg.err </dev/null; prc=$?
+    rm -f zfifo
+    if [ "$prc" -eq 0 ] && [ ! -s dprg.out ] && [ ! -s dprg.err ]; then
+        ok "PRG -q early exit before FIFO (timeout-guarded)"
+    else
+        bad "PRG -q early exit before FIFO" "exit $prc (124 = blocked on FIFO)"
+    fi
+else
+    echo "skip PRG -q early exit FIFO (mkfifo/timeout unavailable)"
+fi
+
+# 21. Defect 3: --stats counts occurrences (5) and matched
+#     lines (4) on the streaming path, byte-exact block.
+cat exp_plain.txt >exp_stats.txt
+printf '5 matches\n4 matched lines\n1 files searched\n17280000 bytes searched\n' >>exp_stats.txt
+"$PRG" --stats -H 'streamneedle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s dprg.err ] && cmp -s exp_stats.txt dprg.out; then
+    ok "PRG --stats 5 matches / 4 matched lines streaming"
+else
+    bad "PRG --stats streaming counts" "exit $prc"
+    diff -au exp_stats.txt dprg.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 22. --stats no-match: full scan totals, exit 1.
+printf '0 matches\n0 matched lines\n1 files searched\n17280000 bytes searched\n' >exp_stats_no.txt
+"$PRG" --stats -H 'zzz_no_such_needle' defect.txt >dprg.out 2>dprg.err </dev/null; prc=$?
+if [ "$prc" -eq 1 ] && [ ! -s dprg.err ] && cmp -s exp_stats_no.txt dprg.out; then
+    ok "PRG --stats no-match 0/0/1/17280000 exit 1"
+else
+    bad "PRG --stats no-match" "exit $prc"
+    diff -au exp_stats_no.txt dprg.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# Defect 4 (read error treated as EOF) is NOT covered here, on
+# purpose: there is no honest CI trigger for a mid-stream read
+# error. An explicit directory is recursed, never opened as a
+# file (verify_exitcodes empty_dir), so it never reaches
+# search_stream_fd; chmod 000 fails at open ("cannot open",
+# exit 2) before streaming starts and is ignored under root;
+# a FIFO/special file stats under the 16MiB gate. What remains
+# is truncating the file mid-read -- a race, not a test. This
+# script therefore proves nothing about defect 4; it needs a
+# unit-level fault injection or a manual check, not a fake case.
+
 echo "verify_streaming: PASS $pass FAIL $fail"
+if [ "$fail" -eq 0 ]; then
+    echo "STREAMING OK $pass/$((pass + fail))"
+else
+    echo "STREAMING FAIL $pass/$((pass + fail))"
+fi
 [ "$fail" -eq 0 ]

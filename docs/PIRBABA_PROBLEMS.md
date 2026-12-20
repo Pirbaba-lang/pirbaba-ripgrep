@@ -234,11 +234,15 @@ blockers for the model-only modules.
 
 ## Step 5 candidates (R26+) — UNVERIFIED until CI
 
-The three entries below are candidates logged during Step 5 wiring,
-before any CI run on the wired tree. None is a proven compiler bug
-yet: each needs a minimal repro confirmed in CI (released Pirbaba
-only) before it is forwarded as a real R-number. Until then, treat
-them as risks with planned workarounds, not findings.
+The entries below were candidates logged during Step 5 wiring,
+before any CI run on the wired tree. R28 has since been confirmed
+and fixed in pirbaba-lang main (unreleased; see its entry). The
+R26/R27 candidates still need a minimal repro confirmed in CI
+(released Pirbaba only) before forwarding as real findings; until
+then, treat them as risks with planned workarounds, not findings.
+(Note: the R26/R27 entries at the end of this file are separate
+Step 5 findings that reused those numbers — numbering collision
+left as-is, not silently renumbered.)
 
 ## R26 (candidate, unverified) — Reserved-word expansion may break new Step 5 modules
 - Context: R23 — 0.11.0 reserved-word additions (`talika`, `gun`,
@@ -281,7 +285,7 @@ them as risks with planned workarounds, not findings.
 - Severity: high if it recurs (blocks the wired binary).
   Agents: 50 (with R22) if CI confirms; 3-agent triage first.
 
-## R28 (candidate, unverified) — dlopen call_ptr arity limit blocks real PCRE2 calls
+## R28 — std `dl` call arity ceiling (<=3 args) blocks real PCRE2 calls (Step 5/6, fixed in main, unreleased)
 - Context: R17 — no dlopen/FFI story for libpcre2. Step 5 seat 11
   (`src/pcre2_dl.prr`) now probes libpcre2-8 via std `dl`
   (`dl_kholo`/`dl_chinno`/`dl_bondho`, `dl_dak2`/`dl_dak3` small
@@ -298,12 +302,34 @@ them as risks with planned workarounds, not findings.
   dlopen, so the shipped binary's linkage story needs CI proof.
 - Expected: std `dl` call variants up to at least 8 args (1:1:1),
   or a documented extern-linking path for released binaries.
-- Workaround: probe-only module; -P lookaround/backreferences
-  still error exit 2 "PCRE2 unavailable", never faked.
-- Severity: medium (blocks R17 closure). Agents: 20-30 (with R17)
-  if CI confirms the arity ceiling in the released std.
+- Workaround: Step 5 probe-only module (-P lookaround/backreferences
+  error exit 2 "PCRE2 unavailable", never faked); Step 6 real PCRE2
+  execution via a hand-built trampoline around the arity ceiling
+  (lookahead/backreference 21/21, CI green 50622381295).
+- Severity: medium (blocked R17 closure until the trampoline).
+  Agents: 20-30 (with R17).
+- Status: **fixed in pirbaba-lang main a902831e** (suite 1459/1459),
+  unreleased — CI here still installs Pirbaba 0.11.0, so the
+  trampoline workaround stays live until a release carries the fix
+  and CI proves the wider std `dl` calls in this binary.
 
 ## R26 (medium, 10 agents): no nijlekha -> &lekha coercion / slice-from-String API
 Building a nijlekha path then calling std fs APIs taking &lekha fails type mismatch; fat-slice construction via dhar_thikana also type-errors. Workaround used: internal fs_i_* ptr APIs. Repro: src/fs_stat.prr history Step 5 fix5/fix6.
 ## R27 (medium, 10 agents): overflow panics in checked arithmetic helpers
 ager+delta and mot*100 overflow-panic (exit 101) before guard can run; guards must pre-check bounds. Found in stats_report selftest.
+
+## R29 — No `\r` escape in string literals (Step 6)
+- Repro: a string literal containing `"\r"` does not produce a CR
+  (0x0D) byte; the escape is missing from the literal escape set.
+- Expected: `"\r"` yields the carriage-return byte, like the other
+  standard escapes, 1:1:1.
+- Actual: no CR byte from the literal; code needing CR (CRLF
+  handling, binary/line-ending checks) cannot write it directly.
+- Version: Pirbaba 0.11.0 (CI). Severity: low-medium (escape
+  completeness; silent wrong bytes if unnoticed).
+- Workaround: construct the CR byte numerically instead of via a
+  string literal escape.
+- Status: **fixed in pirbaba-lang main a902831e** (suite 1459/1459,
+  same commit as R28), unreleased — CI here still installs Pirbaba
+  0.11.0, so the workaround stays until a release carries the fix
+  and CI proves `"\r"` in this binary.

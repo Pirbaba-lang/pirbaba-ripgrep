@@ -1,0 +1,126 @@
+// lib.prr -- package library entry for the ripgrep_lib package
+// (pirbaba.toml, entry = "src/lib.prr"; publish requires exactly
+// this path). A package consumer does:
+//
+//   byabohar ripgrep_lib;
+//
+// and gets the small &lekha-level API below. The names/signatures are
+// the same as the in-repo facade src/ripgrep_lib.prr for the subset
+// exposed here (glob / ignore / literal), so code written against
+// the facade keeps working against the published package.
+//
+// Why the API is defined here instead of `byabohar ripgrep_lib;`
+// re-exporting the facade: the prebuilt (.prlib) partition scans
+// only this file's top-level items -- concrete fn bodies defined
+// here become OBJ exports with IFACE decl wrappers, while a use
+// line is copied verbatim into IFACE. Re-exporting the facade by
+// use line would therefore not make any facade function a prebuilt
+// export (the consumer would source-splice it instead), and
+// defining same-named wrappers on top of the facade import would
+// be duplicate definitions. So this entry defines the minimal real
+// API itself and delegates to the same core modules the facade
+// delegates to (glob.prr / ignore.prr / literal.prr).
+//
+// Conventions (same as the facade and core modules):
+//   - text/pattern/path arguments are &lekha; byte length is
+//     s.doirgho(), the raw address is lekha_thikana(s).
+//   - icase == 1 folds ASCII case; any other value is sensitive.
+//   - match/contains predicates return 1 = yes, 0 = no.
+//   - index search returns the first match index, -1 when absent,
+//     0 for an empty pattern.
+// Every function also has a Banglish alias wrapper with identical
+// behaviour (same alias names as the facade).
+
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar glob;
+byabohar ignore;
+byabohar literal;
+
+// Raw byte address of a lekha (facade rg_ptr pattern; named
+// rglib_ptr so splicing this entry next to the facade source can
+// never collide).
+onirapod kaj rglib_ptr(s: &lekha) -> songkhya {
+    onirapod { ferot lekha_thikana(s); }
+    ferot 0;
+}
+
+// Whole-name glob match: 1 = match, 0 = no match. '*' and '?' do
+// not cross '/', '**' does, [abc]/[^abc] classes and '\x' escapes
+// work (glob.prr rules). Delegates glob.prr glob_match.
+onirapod kaj rg_glob_match(pat: &lekha, name: &lekha) -> songkhya {
+    ferot glob_match(rglib_ptr(pat), pat.doirgho(), rglib_ptr(name), name.doirgho());
+}
+// Banglish alias: glob mile kina.
+onirapod kaj glob_mile(pat: &lekha, name: &lekha) -> songkhya {
+    ferot rg_glob_match(pat, name);
+}
+
+// One gitignore-subset pattern against one path: 1 = ignored,
+// 0 = not ignored. isdir != 0 means path is a directory. Negation
+// ('!foo') ordering across patterns stays the caller's job
+// (ignore.prr rules). Delegates ignore.prr ignore_match.
+onirapod kaj rg_ignore_match(pat: &lekha, path: &lekha, isdir: songkhya) -> songkhya {
+    ferot ignore_match(rglib_ptr(pat), pat.doirgho(), rglib_ptr(path), path.doirgho(), isdir);
+}
+// Banglish alias: upekkha (ignore) mile kina.
+onirapod kaj upekkha_mile(pat: &lekha, path: &lekha, isdir: songkhya) -> songkhya {
+    ferot rg_ignore_match(pat, path, isdir);
+}
+
+// Literal (fixed-string) search: first index of pat in text, -1
+// when absent, 0 for an empty pattern. Delegates literal.prr
+// lit_search (Boyer-Moore-Horspool).
+onirapod kaj rg_literal_search(text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    ferot lit_search(rglib_ptr(text), text.doirgho(), rglib_ptr(pat), pat.doirgho(), icase);
+}
+// Banglish alias: literal khonjo.
+onirapod kaj khonjo_literal(text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    ferot rg_literal_search(text, pat, icase);
+}
+
+// Literal contains: 1 when pat occurs in text, else 0. An empty
+// pattern is contained (search index 0), matching rg_literal_search.
+onirapod kaj rg_literal_contains(text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    jodi rg_literal_search(text, pat, icase) >= 0 { ferot 1; }
+    ferot 0;
+}
+// Banglish alias: literal ache kina.
+onirapod kaj literal_ache(text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    ferot rg_literal_contains(text, pat, icase);
+}
+
+// ------------------------------------------------------------------
+// Selftest: 1 = every assertion held, 0 = at least one failed.
+// ------------------------------------------------------------------
+onirapod kaj rglib_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj lib_selftest() -> songkhya {
+    dhoro bodlano truti: songkhya = 0;
+    // Glob: hit, miss, '*' must not cross '/', '**' crosses.
+    truti = truti + rglib_asha(rg_glob_match("*.prr", "main.prr"), 1);
+    truti = truti + rglib_asha(rg_glob_match("*.prr", "main.rs"), 0);
+    truti = truti + rglib_asha(rg_glob_match("*.prr", "src/main.prr"), 0);
+    truti = truti + rglib_asha(glob_mile("src/**", "src/main.prr"), 1);
+    // Ignore: basename at any depth, miss, directory-only pattern.
+    truti = truti + rglib_asha(rg_ignore_match("*.log", "build/app.log", 0), 1);
+    truti = truti + rglib_asha(rg_ignore_match("*.log", "src/main.prr", 0), 0);
+    truti = truti + rglib_asha(upekkha_mile("target/", "target", 1), 1);
+    truti = truti + rglib_asha(rg_ignore_match("target/", "target", 0), 0);
+    // Literal search/contains: hit index, miss, ASCII case fold.
+    truti = truti + rglib_asha(rg_literal_search("hello ripgrep world", "ripgrep", 0), 6);
+    truti = truti + rglib_asha(rg_literal_search("hello world", "ripgrep", 0), 0 - 1);
+    truti = truti + rglib_asha(khonjo_literal("Hello RipGrep", "ripgrep", 1), 6);
+    truti = truti + rglib_asha(rg_literal_contains("hello ripgrep world", "ripgrep", 0), 1);
+    truti = truti + rglib_asha(literal_ache("hello world", "ripgrep", 0), 0);
+    jodi truti == 0 { ferot 1; }
+    ferot 0;
+}
+// Banglish alias: nijer porikkha (selftest).
+onirapod kaj lib_nijporikkha() -> songkhya {
+    ferot lib_selftest();
+}

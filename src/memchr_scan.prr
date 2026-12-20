@@ -20,27 +20,29 @@ byabohar fs;
 //
 // SWAR hisheb: lokkho bait-ta 8 lane-e chhoriye (broadcast)
 // word-er shathe xor korle jekhane bait mile shekhane lane
-// shunno hoy. Shunno lane dhorar exact mask:
-//   t = ((x & nichu) + nichu) | x
-//   mask = uchu ^ (t & uchu)
-// jekhane nichu prottek lane-e 127, uchu prottek lane-e 128.
-// Lane-er nichu 7 bit-e 127 jog korle fol 254-er beshi hoy na,
-// tai lane theke lane-e carry jay na; shunno lane-ei kebol
-// uchu bit shunno thake, tai mask-er prottek flag shotti mil,
-// mithya flag nai. Classic biyog-wala mask ekhane bebohar hoy
-// ni: checked hishebe biyog underflow hole trap hoto, ar
-// dhar (borrow) porer lane-e mithya flag-o bosate parto.
-// Hisheb osongkhya64-e hoy: (x & nichu) + nichu kokhono
-// 2^64 chharay na, broadcast-o na (255 diye ekok mane
-// shob bit bosano, thik simay), tai trap-er bhoy nai.
-// 0.11-er bitwise operator (& | ^ << >>) diyei shob hoy.
+// shunno hoy. Step 7 theke classic haszero mask:
+//   mask = (x - ekok) & (x ^ shob) & uchu
+// jekhane ekok prottek lane-e 1, uchu prottek lane-e 128,
+// shob mane shob bit 1 (~x). Ei mask-e mithya flag aste pare,
+// kintu shudhu shotti shunno lane-er PORER lane-e: dhar
+// (borrow) shunno lane thekei shuru hoy, tai prothom flag
+// sobsomoy shotti mil. memchr_find shudhu prothom mil khonje
+// bole eta nirapod; gona-r jonno exact mask-i lagbe
+// (swar_scan-e shetai ache). Ager exact mask-er cheye ek
+// dhap kom kaj ar chhoto nirbhor-shringkhol. Hisheb
+// osongkhya64-e hoy bole biyog underflow-e trap hoy na
+// (ghure jay, shetai dhar), broadcast-o sima peroy na.
 //
-// poro64-er ditiyo jukti word-index, bait offset noy: i bait
-// offset hole poro64(addr, i / 8) addr + i thekei 8 bait pore.
-// i sobsomoy 8-er gunitok bole bhag-e kichu haray na. Thikana
-// 8 diye bhag na geleo x86-64-e unaligned pora chole.
-// Shesh 0 theke 7 bait (tail) ekta ekta kore poro8 diye dekha
-// hoy, tai len-er baire kokhono pora hoy na.
+// Step 7 aro: mul loop ekbare 32 bait (4 word) pore, 4 mask
+// or kore ekbar-i branch ney; hit hole word krom onujayi
+// prothom flag-wala word theke lane ber hoy binary search-e
+// (3 tulona, lane dhore shift-loop noy). Tarpor 8-bait loop,
+// sheshe scalar tail. poro64(addr + i, 0) diye pora hoy --
+// ager poro64(addr, i / 8)-er bhag proti word-e ar nai.
+// Thikana 8 diye bhag na geleo x86-64-e unaligned pora chole.
+// Kono loop-i len-er baire pore na: 32-bait loop shudhu
+// i <= len - 32 hole, 8-bait loop i <= len - 8 hole chole,
+// tail bait dhore.
 //
 // Acharon std-er moto: byte-ke 255 diye mask kora hoy, tai
 // 256 + 10 mane 10-i khonja hoy (rinattok -56 manew 200).
@@ -54,6 +56,22 @@ byabohar fs;
 // Std fs poth: lekha-r bhitore bait khonja, std-kei daka hoy.
 onirapod kaj msc_std_khonjo(text: &lekha, byte: songkhya) -> songkhya {
     ferot memchr_lekha(text, byte & 255);
+}
+
+// Mask-er prothom flag-wala lane (0..7), binary search-e.
+// Shorto: mask != 0 ar flag shudhu lane-er uchu bit-e
+// (7, 15, ..., 63). Classic mask-e prothom flag shotti mil
+// bole ei lane-i prothom mil-er lane.
+onirapod kaj msc_prothom_lane(mask: songkhya) -> songkhya {
+    dhoro bodlano m: songkhya = mask;
+    dhoro bodlano lane: songkhya = 0;
+    // Nichu 4 lane-e (bit 7,15,23,31) flag na thakle mil
+    // uchu ordheke: 2155905152 mane 0x80808080.
+    jodi (m & 2155905152) == 0 { lane = lane + 4; m = m >> 32; }
+    // 32896 mane 0x8080: niche-r 2 lane.
+    jodi (m & 32896) == 0 { lane = lane + 2; m = m >> 16; }
+    jodi (m & 128) == 0 { lane = lane + 1; }
+    ferot lane;
 }
 
 // Kacha thikana theke SWAR diye bait khonja.
@@ -71,24 +89,50 @@ onirapod kaj memchr_find(addr: songkhya, len: songkhya, byte: songkhya) -> songk
     dhoro nichu: osongkhya64 = 9187201950435737471;
     // Prottek lane-e 128: nichu jog ekok, lane-e carry nai.
     dhoro uchu: osongkhya64 = nichu + ekok;
+    // Shob bit 1: ~x banate x ^ shob.
+    dhoro shob: osongkhya64 = rupantor::<osongkhya64>(0 - 1);
     // Lokkho bait 8 lane-e chhorano.
     dhoro chhorano: osongkhya64 = rupantor::<osongkhya64>(b) * ekok;
     dhoro bodlano i: songkhya = 0;
-    // i + 8 noy: len i64 simar kache hole jog overflow korto.
+    // Mul loop: ekbare 32 bait. i + 32 noy, i <= len - 32:
+    // len chhoto hole dan dik rinattok, loop chole na; len
+    // i64 simar kache holeo biyog overflow kore na. addr + i
+    // + 24 < addr + len bole thikana jog-o ghore na.
+    jotokkhon i <= len - 32 {
+        dhoro bodlano w0: songkhya = 0;
+        dhoro bodlano w1: songkhya = 0;
+        dhoro bodlano w2: songkhya = 0;
+        dhoro bodlano w3: songkhya = 0;
+        onirapod { w0 = poro64(addr + i, 0); }
+        onirapod { w1 = poro64(addr + i + 8, 0); }
+        onirapod { w2 = poro64(addr + i + 16, 0); }
+        onirapod { w3 = poro64(addr + i + 24, 0); }
+        dhoro x0: osongkhya64 = rupantor::<osongkhya64>(w0) ^ chhorano;
+        dhoro x1: osongkhya64 = rupantor::<osongkhya64>(w1) ^ chhorano;
+        dhoro x2: osongkhya64 = rupantor::<osongkhya64>(w2) ^ chhorano;
+        dhoro x3: osongkhya64 = rupantor::<osongkhya64>(w3) ^ chhorano;
+        dhoro m0: osongkhya64 = (x0 - ekok) & (x0 ^ shob) & uchu;
+        dhoro m1: osongkhya64 = (x1 - ekok) & (x1 ^ shob) & uchu;
+        dhoro m2: osongkhya64 = (x2 - ekok) & (x2 ^ shob) & uchu;
+        dhoro m3: osongkhya64 = (x3 - ekok) & (x3 ^ shob) & uchu;
+        jodi (m0 | m1 | m2 | m3) != 0 {
+            // Krom onujayi prothom flag-wala word-i prothom
+            // mil dhore; porer word-er mil age hote pare na.
+            jodi m0 != 0 { ferot i + msc_prothom_lane(rupantor::<songkhya>(m0)); }
+            jodi m1 != 0 { ferot i + 8 + msc_prothom_lane(rupantor::<songkhya>(m1)); }
+            jodi m2 != 0 { ferot i + 16 + msc_prothom_lane(rupantor::<songkhya>(m2)); }
+            ferot i + 24 + msc_prothom_lane(rupantor::<songkhya>(m3));
+        }
+        i = i + 32;
+    }
+    // Baki 8 theke 31 bait: ek word kore.
     jotokkhon i <= len - 8 {
         dhoro bodlano w: songkhya = 0;
-        onirapod { w = poro64(addr, i / 8); }
+        onirapod { w = poro64(addr + i, 0); }
         dhoro x: osongkhya64 = rupantor::<osongkhya64>(w) ^ chhorano;
-        dhoro t: osongkhya64 = ((x & nichu) + nichu) | x;
-        dhoro mask: osongkhya64 = uchu ^ (t & uchu);
+        dhoro mask: osongkhya64 = (x - ekok) & (x ^ shob) & uchu;
         jodi mask != 0 {
-            // Flag ache mane ei word-ei mil ache; prothom
-            // mil lane-ta ber kore index ferot dao.
-            dhoro bodlano k: songkhya = 0;
-            jotokkhon k < 8 {
-                jodi ((w >> (k * 8)) & 255) == b { ferot i + k; }
-                k = k + 1;
-            }
+            ferot i + msc_prothom_lane(rupantor::<songkhya>(mask));
         }
         i = i + 8;
     }
@@ -133,10 +177,11 @@ onirapod kaj msc_asha(pawa: songkhya, asha: songkhya) -> songkhya {
 }
 
 // Shob check pass korle 1, ekta fail korlei 0.
-// Mot 23 check: faka, oboidho, ek bait, word pranto, tail,
+// Mot 25 check: faka, oboidho, ek bait, word pranto, tail,
 // sima-r baire, mithya flag, uchu bait, NUL, byte mask,
 // prothom mil, lomba scan, unaligned thikana, std mil,
-// tail-e uchu bait, helper oboidho, rinattok lokkho.
+// tail-e uchu bait, helper oboidho, rinattok lokkho,
+// 32-bait unroll pranto, classic mask-er mithya flag.
 onirapod kaj memchr_selftest() -> songkhya {
     dhoro buf: songkhya = boraddo(64);
     jodi buf == 0 { ferot 0; }
@@ -171,7 +216,7 @@ onirapod kaj memchr_selftest() -> songkhya {
     // 11: tail-er mil sima-r baire hole pawa jabe na.
     truti = truti + msc_asha(memchr_find(buf, 12, 10), 0 - 1);
     // 12: lokkho-r cheye 1 beshi bait-e bhora buffer-e mil
-    // nai; exact mask-e mithya flag ashe na.
+    // nai; shunno lane na thakle dhar-o nai, flag-o nai.
     dhoro b12: songkhya = msc_bhor(buf, 64, 11);
     truti = truti + msc_asha(memchr_find(buf, 32, 10), 0 - 1);
     // 13: uchu bait 255 khonja.
@@ -237,6 +282,52 @@ onirapod kaj memchr_selftest() -> songkhya {
     truti = truti + msc_asha(memchr_find(buf, 15, 10), 0 - 1);
     truti = truti + msc_asha(memchr_find(buf, 8, 10), 0 - 1);
     truti = truti + msc_asha(memchr_find(buf + 3, 13, 10), 12);
+    // 24: 32-bait unroll pranto: prothom block-er shesh bait
+    // (31), ditiyo block-er prothom bait (32), tar porer
+    // bait (33), 4th word-er prothom bait (24); thik 32
+    // len-e mil na thaka ar prothom ghore mil; dui block-e
+    // mil thakle age-r-tai; unroll-er pore tail-e mil (len
+    // 33, ghore 32) ar unroll chara len 31-e shesh ghore mil.
+    dhoro b24: songkhya = msc_bhor(buf, 64, 97);
+    dhoro s24a: songkhya = msc_bosao(buf, 31, 10);
+    truti = truti + msc_asha(memchr_find(buf, 64, 10), 31);
+    dhoro b24b: songkhya = msc_bhor(buf, 64, 97);
+    dhoro s24b: songkhya = msc_bosao(buf, 32, 10);
+    truti = truti + msc_asha(memchr_find(buf, 64, 10), 32);
+    truti = truti + msc_asha(memchr_find(buf, 33, 10), 32);
+    truti = truti + msc_asha(memchr_find(buf, 32, 10), 0 - 1);
+    dhoro b24c: songkhya = msc_bhor(buf, 64, 97);
+    dhoro s24c: songkhya = msc_bosao(buf, 33, 10);
+    truti = truti + msc_asha(memchr_find(buf, 64, 10), 33);
+    dhoro b24d: songkhya = msc_bhor(buf, 64, 97);
+    dhoro s24d: songkhya = msc_bosao(buf, 24, 10);
+    truti = truti + msc_asha(memchr_find(buf, 64, 10), 24);
+    dhoro s24e: songkhya = msc_bosao(buf, 40, 10);
+    dhoro s24f: songkhya = msc_bosao(buf, 9, 10);
+    truti = truti + msc_asha(memchr_find(buf, 64, 10), 9);
+    dhoro b24g: songkhya = msc_bhor(buf, 64, 97);
+    truti = truti + msc_asha(memchr_find(buf, 32, 10), 0 - 1);
+    dhoro s24g: songkhya = msc_bosao(buf, 0, 10);
+    truti = truti + msc_asha(memchr_find(buf, 32, 10), 0);
+    dhoro b24h: songkhya = msc_bhor(buf, 64, 97);
+    dhoro s24h: songkhya = msc_bosao(buf, 30, 10);
+    truti = truti + msc_asha(memchr_find(buf, 31, 10), 30);
+    // 25: classic mask-er mithya flag: mil-er porer lane-e
+    // lokkho+1 (11) thakle shekhane mithya flag uthte pare,
+    // kintu prothom flag shotti mil-i. 11-bhora buffer-e 10
+    // nai; 10,11,10,11 sajano-te 11 prothom 1-e, 10 0-te.
+    dhoro b25: songkhya = msc_bhor(buf, 64, 11);
+    dhoro s25a: songkhya = msc_bosao(buf, 0, 10);
+    truti = truti + msc_asha(memchr_find(buf, 64, 10), 0);
+    dhoro b25b: songkhya = msc_bhor(buf, 64, 11);
+    dhoro s25b: songkhya = msc_bosao(buf, 5, 10);
+    truti = truti + msc_asha(memchr_find(buf, 64, 10), 5);
+    dhoro b25c: songkhya = msc_bhor(buf, 64, 11);
+    truti = truti + msc_asha(memchr_find(buf, 64, 10), 0 - 1);
+    dhoro s25c: songkhya = msc_bosao(buf, 0, 10);
+    dhoro s25d: songkhya = msc_bosao(buf, 2, 10);
+    truti = truti + msc_asha(memchr_find(buf, 64, 11), 1);
+    truti = truti + msc_asha(memchr_find(buf, 64, 10), 0);
     dhoro muk: songkhya = mukto(buf);
     jodi truti == 0 { ferot 1; }
     ferot 0;

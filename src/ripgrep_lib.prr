@@ -1,0 +1,316 @@
+// ripgrep_lib.prr -- reusable library facade over the pirbaba-ripgrep
+// core modules. A consumer program does `byabohar ripgrep_lib;` and
+// gets a small lekha-level API instead of raw (address, length) pairs:
+//
+//   searcher : rg_literal_search / rg_regex_search / rg_find_byte
+//   matcher  : rg_line_matches_literal / rg_line_matches_regex
+//   glob     : rg_glob_match          (delegates glob.prr glob_match)
+//   ignore   : rg_ignore_match        (delegates ignore.prr ignore_match)
+//   lines    : rg_first_line_len / rg_next_line_offset (line.prr)
+//   printer  : rg_format_match / rg_print_match (iobuf.prr bahir_lekho)
+//
+// Every function also has a Banglish alias wrapper (khonjo_literal,
+// glob_mile, ...) with identical behaviour. Bangla-script identifiers
+// have no precedent anywhere in src/ and cannot be verified without a
+// build, so the Bangla side of the 1:1:1 API is Banglish for now; see
+// docs/LIBRARY.md.
+//
+// Conventions (same as the core modules):
+//   - text/pattern/path arguments are &lekha; byte length is
+//     s.doirgho(), the raw address is lekha_thikana(s).
+//   - icase == 1 folds ASCII case; any other value is case-sensitive
+//     for the literal searcher, and is passed through to rx_search
+//     for the regex searcher.
+//   - match predicates return 1 = match, 0 = no match.
+//   - index searches return the first match index, -1 when absent.
+//   - rg_regex_search returns -1 when the pattern does not compile
+//     (rx_compile returned 0); a compiled pattern that does not match
+//     returns 0. The compiled program is freed before returning, so
+//     the caller owns nothing.
+//
+// This is a source-module dependency: the consumer build must be able
+// to resolve ripgrep_lib and the modules it uses (glob, ignore,
+// literal, line, rx_engine, memchr_scan, iobuf) from the same src/
+// directory. Prebuilt .prlib packaging is NOT verified yet; see
+// docs/LIBRARY.md for the honest limits.
+
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar glob;
+byabohar ignore;
+byabohar literal;
+byabohar line;
+byabohar rx_engine;
+byabohar memchr_scan;
+byabohar iobuf;
+
+// Raw byte address of a lekha (main.prr lekha_ptr pattern).
+onirapod kaj rg_ptr(s: &lekha) -> songkhya {
+    onirapod { ferot lekha_thikana(s); }
+    ferot 0;
+}
+
+// ------------------------------------------------------------------
+// Searcher
+// ------------------------------------------------------------------
+
+// Literal (fixed-string) search: first index of pat in text, -1 when
+// absent, 0 for an empty pattern. Delegates literal.prr lit_search
+// (Boyer-Moore-Horspool).
+onirapod kaj rg_literal_search(text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    ferot lit_search(rg_ptr(text), text.doirgho(), rg_ptr(pat), pat.doirgho(), icase);
+}
+// Banglish alias: akkhorik (literal) khonja.
+onirapod kaj khonjo_literal(text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    ferot rg_literal_search(text, pat, icase);
+}
+
+// Regex search anywhere in text: 1 = match, 0 = no match,
+// -1 = pattern does not compile. Delegates rx_engine.prr
+// rx_compile + rx_search; the program buffer is freed here.
+onirapod kaj rg_regex_search(text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    dhoro prog: songkhya = rx_compile(rg_ptr(pat), pat.doirgho());
+    jodi prog == 0 { ferot 0 - 1; }
+    dhoro fol: songkhya = rx_search(prog, rg_ptr(text), text.doirgho(), icase);
+    dhoro muk: songkhya = mukto(prog);
+    jodi fol == 1 { ferot 1; }
+    ferot 0;
+}
+// Banglish alias: regex khonja.
+onirapod kaj khonjo_regex(text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    ferot rg_regex_search(text, pat, icase);
+}
+
+// First index of one byte in text, -1 when absent.
+// Delegates memchr_scan.prr memchr_find (SWAR scan).
+onirapod kaj rg_find_byte(text: &lekha, byte: songkhya) -> songkhya {
+    ferot memchr_find(rg_ptr(text), text.doirgho(), byte);
+}
+// Banglish alias: bait khonja.
+onirapod kaj bait_khonjo(text: &lekha, byte: songkhya) -> songkhya {
+    ferot rg_find_byte(text, byte);
+}
+
+// ------------------------------------------------------------------
+// Matcher (one line in, yes/no out)
+// ------------------------------------------------------------------
+
+// 1 when the line contains the literal pattern, else 0.
+onirapod kaj rg_line_matches_literal(line_text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    jodi rg_literal_search(line_text, pat, icase) >= 0 { ferot 1; }
+    ferot 0;
+}
+// Banglish alias: line-e literal mile kina.
+onirapod kaj line_mile_literal(line_text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    ferot rg_line_matches_literal(line_text, pat, icase);
+}
+
+// 1 when the line matches the regex, 0 when it does not,
+// -1 when the pattern does not compile.
+onirapod kaj rg_line_matches_regex(line_text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    ferot rg_regex_search(line_text, pat, icase);
+}
+// Banglish alias: line-e regex mile kina.
+onirapod kaj line_mile_regex(line_text: &lekha, pat: &lekha, icase: songkhya) -> songkhya {
+    ferot rg_line_matches_regex(line_text, pat, icase);
+}
+
+// ------------------------------------------------------------------
+// Glob and ignore
+// ------------------------------------------------------------------
+
+// Whole-name glob match: 1 = match, 0 = no match. '*' and '?' do not
+// cross '/', '**' does, [abc]/[^abc] classes and '\x' escapes work
+// (glob.prr rules). Delegates glob.prr glob_match.
+onirapod kaj rg_glob_match(pat: &lekha, name: &lekha) -> songkhya {
+    ferot glob_match(rg_ptr(pat), pat.doirgho(), rg_ptr(name), name.doirgho());
+}
+// Banglish alias: glob mile kina.
+onirapod kaj glob_mile(pat: &lekha, name: &lekha) -> songkhya {
+    ferot rg_glob_match(pat, name);
+}
+
+// One gitignore-subset pattern against one path: 1 = ignored,
+// 0 = not ignored. isdir != 0 means path is a directory. Negation
+// ('!foo') ordering across patterns stays the caller's job
+// (ignore.prr rules). Delegates ignore.prr ignore_match.
+onirapod kaj rg_ignore_match(pat: &lekha, path: &lekha, isdir: songkhya) -> songkhya {
+    ferot ignore_match(rg_ptr(pat), pat.doirgho(), rg_ptr(path), path.doirgho(), isdir);
+}
+// Banglish alias: upekkha (ignore) mile kina.
+onirapod kaj upekkha_mile(pat: &lekha, path: &lekha, isdir: songkhya) -> songkhya {
+    ferot rg_ignore_match(pat, path, isdir);
+}
+
+// ------------------------------------------------------------------
+// Lines
+// ------------------------------------------------------------------
+
+// Byte length of the first line in text, excluding the '\n' and one
+// trailing '\r'. Delegates line.prr line_len_at.
+onirapod kaj rg_first_line_len(text: &lekha) -> songkhya {
+    ferot line_len_at(rg_ptr(text), text.doirgho(), 0);
+}
+// Banglish alias: prothom line-er doirgho.
+onirapod kaj prothom_line_doirgho(text: &lekha) -> songkhya {
+    ferot rg_first_line_len(text);
+}
+
+// Offset where the line after pos starts (just past the next '\n'),
+// or the text length when there is no further line.
+// Delegates line.prr line_next_pos.
+onirapod kaj rg_next_line_offset(text: &lekha, pos: songkhya) -> songkhya {
+    ferot line_next_pos(rg_ptr(text), text.doirgho(), pos);
+}
+// Banglish alias: porer line-er shuru.
+onirapod kaj porer_line_shuru(text: &lekha, pos: songkhya) -> songkhya {
+    ferot rg_next_line_offset(text, pos);
+}
+
+// ------------------------------------------------------------------
+// Printer
+// ------------------------------------------------------------------
+
+// Copy src[0..n) into out at off; returns off + n, or -1 when the
+// copy would exceed outcap.
+onirapod kaj rg_fmt_copy(out: songkhya, outcap: songkhya, off: songkhya, src: songkhya, n: songkhya) -> songkhya {
+    jodi off + n > outcap { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < n {
+        dhoro bodlano b: songkhya = 0;
+        onirapod {
+            b = poro8(src, i);
+            dhoro r: songkhya = lekho8(out, off + i, b);
+        }
+        i = i + 1;
+    }
+    ferot off + n;
+}
+
+// Write one byte into out at off; returns off + 1, or -1 on overflow.
+onirapod kaj rg_fmt_byte(out: songkhya, outcap: songkhya, off: songkhya, b: songkhya) -> songkhya {
+    jodi off + 1 > outcap { ferot 0 - 1; }
+    onirapod { dhoro r: songkhya = lekho8(out, off, b & 255); }
+    ferot off + 1;
+}
+
+// Format one match line as "path:lineno:line\n" into the caller's
+// buffer out (capacity outcap bytes). lineno <= 0 omits the number:
+// "path:line\n". Returns the number of bytes written (no NUL
+// terminator), or -1 when out is null or the result does not fit.
+onirapod kaj rg_format_match(out: songkhya, outcap: songkhya, path: &lekha, lineno: songkhya, line_text: &lekha) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    dhoro bodlano off: songkhya = rg_fmt_copy(out, outcap, 0, rg_ptr(path), path.doirgho());
+    jodi off < 0 { ferot 0 - 1; }
+    off = rg_fmt_byte(out, outcap, off, 58);
+    jodi off < 0 { ferot 0 - 1; }
+    jodi lineno > 0 {
+        // Decimal digits, most significant first.
+        dhoro bodlano div: songkhya = 1;
+        jotokkhon lineno / div >= 10 {
+            div = div * 10;
+        }
+        dhoro bodlano baki: songkhya = lineno;
+        jotokkhon div >= 1 {
+            off = rg_fmt_byte(out, outcap, off, 48 + baki / div);
+            jodi off < 0 { ferot 0 - 1; }
+            baki = baki % div;
+            div = div / 10;
+        }
+        off = rg_fmt_byte(out, outcap, off, 58);
+        jodi off < 0 { ferot 0 - 1; }
+    }
+    off = rg_fmt_copy(out, outcap, off, rg_ptr(line_text), line_text.doirgho());
+    jodi off < 0 { ferot 0 - 1; }
+    off = rg_fmt_byte(out, outcap, off, 10);
+    ferot off;
+}
+// Banglish alias: match sajao (format).
+onirapod kaj match_sajao(out: songkhya, outcap: songkhya, path: &lekha, lineno: songkhya, line_text: &lekha) -> songkhya {
+    ferot rg_format_match(out, outcap, path, lineno, line_text);
+}
+
+// Print one match line to stdout in the rg_format_match layout.
+// Returns bytes written, or -1 when formatting/allocation fails.
+// Delegates the write to iobuf.prr bahir_lekho.
+onirapod kaj rg_print_match(path: &lekha, lineno: songkhya, line_text: &lekha) -> songkhya {
+    dhoro cap: songkhya = path.doirgho() + line_text.doirgho() + 32;
+    dhoro buf: songkhya = boraddo(cap);
+    jodi buf == 0 { ferot 0 - 1; }
+    dhoro n: songkhya = rg_format_match(buf, cap, path, lineno, line_text);
+    jodi n < 0 {
+        dhoro muk1: songkhya = mukto(buf);
+        ferot 0 - 1;
+    }
+    dhoro lekha_n: songkhya = bahir_lekho(buf, n);
+    dhoro muk2: songkhya = mukto(buf);
+    ferot lekha_n;
+}
+// Banglish alias: match chhapao.
+onirapod kaj match_chhapao(path: &lekha, lineno: songkhya, line_text: &lekha) -> songkhya {
+    ferot rg_print_match(path, lineno, line_text);
+}
+
+// ------------------------------------------------------------------
+// Selftest: 1 = every assertion held, 0 = at least one failed.
+// ------------------------------------------------------------------
+onirapod kaj rg_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj ripgrep_lib_selftest() -> songkhya {
+    dhoro bodlano truti: songkhya = 0;
+    // Glob: hit, miss, '*' must not cross '/'.
+    truti = truti + rg_asha(rg_glob_match("*.prr", "main.prr"), 1);
+    truti = truti + rg_asha(rg_glob_match("*.prr", "main.rs"), 0);
+    truti = truti + rg_asha(rg_glob_match("*.prr", "src/main.prr"), 0);
+    truti = truti + rg_asha(glob_mile("src/**", "src/main.prr"), 1);
+    // Ignore: basename at any depth, miss, directory-only pattern.
+    truti = truti + rg_asha(rg_ignore_match("*.log", "build/app.log", 0), 1);
+    truti = truti + rg_asha(rg_ignore_match("*.log", "src/main.prr", 0), 0);
+    truti = truti + rg_asha(upekkha_mile("target/", "target", 1), 1);
+    truti = truti + rg_asha(rg_ignore_match("target/", "target", 0), 0);
+    // Literal search: hit index, miss, ASCII case fold.
+    truti = truti + rg_asha(rg_literal_search("hello ripgrep world", "ripgrep", 0), 6);
+    truti = truti + rg_asha(rg_literal_search("hello world", "ripgrep", 0), 0 - 1);
+    truti = truti + rg_asha(khonjo_literal("Hello RipGrep", "ripgrep", 1), 6);
+    truti = truti + rg_asha(rg_line_matches_literal("hello ripgrep", "ripgrep", 0), 1);
+    truti = truti + rg_asha(line_mile_literal("hello world", "ripgrep", 0), 0);
+    // Regex search: hit, miss, uncompilable pattern.
+    truti = truti + rg_asha(rg_regex_search("abc123def", "[0-9]+", 0), 1);
+    truti = truti + rg_asha(rg_regex_search("abcdef", "[0-9]+", 0), 0);
+    truti = truti + rg_asha(khonjo_regex("abcdef", "(", 0), 0 - 1);
+    truti = truti + rg_asha(rg_line_matches_regex("abc123", "^[a-z]+[0-9]+$", 0), 1);
+    truti = truti + rg_asha(line_mile_regex("123abc", "^[a-z]+$", 0), 0);
+    // Byte scan and line helpers.
+    truti = truti + rg_asha(rg_find_byte("hello", 108), 2);
+    truti = truti + rg_asha(bait_khonjo("hello", 122), 0 - 1);
+    truti = truti + rg_asha(rg_first_line_len("abc\ndef"), 3);
+    truti = truti + rg_asha(prothom_line_doirgho("abc\r\ndef"), 3);
+    truti = truti + rg_asha(rg_next_line_offset("abc\ndef", 0), 4);
+    truti = truti + rg_asha(porer_line_shuru("abc\ndef", 4), 7);
+    // Printer format: "a.prr:12:hi\n" is 12 bytes, ':' at 5, '\n' last.
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf == 0 { ferot 0; }
+    dhoro n: songkhya = rg_format_match(buf, 64, "a.prr", 12, "hi");
+    truti = truti + rg_asha(n, 12);
+    dhoro bodlano b5: songkhya = 0;
+    dhoro bodlano blast: songkhya = 0;
+    onirapod {
+        b5 = poro8(buf, 5);
+        blast = poro8(buf, 11);
+    }
+    truti = truti + rg_asha(b5, 58);
+    truti = truti + rg_asha(blast, 10);
+    // Too-small buffer is an honest -1, never a truncation.
+    truti = truti + rg_asha(match_sajao(buf, 4, "a.prr", 12, "hi"), 0 - 1);
+    dhoro muk: songkhya = mukto(buf);
+    jodi truti == 0 { ferot 1; }
+    ferot 0;
+}
+// Banglish alias: nijer porikkha (selftest).
+onirapod kaj ripgrep_lib_nijporikkha() -> songkhya {
+    ferot ripgrep_lib_selftest();
+}

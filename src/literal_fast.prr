@@ -56,36 +56,82 @@ onirapod kaj litfast_boro(lo: songkhya) -> songkhya {
     ferot lo;
 }
 
+// Mask-er prothom flag-wala lane (0..7), binary search-e.
+// Shorto: mask != 0, flag shudhu lane-er uchu bit-e.
+onirapod kaj litfast_prothom_lane(mask: songkhya) -> songkhya {
+    dhoro bodlano m: songkhya = mask;
+    dhoro bodlano lane: songkhya = 0;
+    jodi (m & 2155905152) == 0 { lane = lane + 4; m = m >> 32; }
+    jodi (m & 32896) == 0 { lane = lane + 2; m = m >> 16; }
+    jodi (m & 128) == 0 { lane = lane + 1; }
+    ferot lane;
+}
+
 // SWAR memchr: addr theke len bait-er moddhe a ba b bait-er
-// prothom index, na pele 0-1. Exact haszero mask (mithya flag
-// nai): t = ((x & low7) + low7) | x, mask = highs ^ (t & highs).
-// Hisheb osongkhya64-e, tai checked jog-e trap hoy na.
+// prothom index, na pele 0-1. Step 7: classic haszero mask
+// (x - ekok) & ~x & highs, 32-bait unroll. Mithya flag shudhu
+// shotti mil-er porer lane-e uthte pare (dhar shunno lane
+// thekei shuru), tai dui lokkho-r mesha mask-eo prothom flag
+// shotti mil -- a-r mithya flag-er age a-r-i shotti mil
+// thake. Hisheb osongkhya64-e, trap nai. Caller nischit kore
+// addr..addr+len pora jay ar jog ghore na (litfast_find
+// porikkha kore dake); len-er baire pora hoy na.
 onirapod kaj litfast_memchr2(addr: songkhya, len: songkhya, a: songkhya, b: songkhya) -> songkhya {
     dhoro ekok: osongkhya64 = 72340172838076673;
     dhoro low7: osongkhya64 = 9187201950435737471;
     dhoro highs: osongkhya64 = low7 + ekok;
+    dhoro shob: osongkhya64 = rupantor::<osongkhya64>(0 - 1);
     dhoro chh_a: osongkhya64 = rupantor::<osongkhya64>(a & 255) * ekok;
     dhoro chh_b: osongkhya64 = rupantor::<osongkhya64>(b & 255) * ekok;
+    dhoro bodlano duto: songkhya = 0;
+    jodi a != b { duto = 1; }
     dhoro bodlano i: songkhya = 0;
+    jotokkhon i <= len - 32 {
+        dhoro bodlano w0: songkhya = 0;
+        dhoro bodlano w1: songkhya = 0;
+        dhoro bodlano w2: songkhya = 0;
+        dhoro bodlano w3: songkhya = 0;
+        onirapod { w0 = poro64(addr + i, 0); }
+        onirapod { w1 = poro64(addr + i + 8, 0); }
+        onirapod { w2 = poro64(addr + i + 16, 0); }
+        onirapod { w3 = poro64(addr + i + 24, 0); }
+        dhoro x0: osongkhya64 = rupantor::<osongkhya64>(w0) ^ chh_a;
+        dhoro x1: osongkhya64 = rupantor::<osongkhya64>(w1) ^ chh_a;
+        dhoro x2: osongkhya64 = rupantor::<osongkhya64>(w2) ^ chh_a;
+        dhoro x3: osongkhya64 = rupantor::<osongkhya64>(w3) ^ chh_a;
+        dhoro bodlano m0: osongkhya64 = (x0 - ekok) & (x0 ^ shob) & highs;
+        dhoro bodlano m1: osongkhya64 = (x1 - ekok) & (x1 ^ shob) & highs;
+        dhoro bodlano m2: osongkhya64 = (x2 - ekok) & (x2 ^ shob) & highs;
+        dhoro bodlano m3: osongkhya64 = (x3 - ekok) & (x3 ^ shob) & highs;
+        jodi duto == 1 {
+            dhoro y0: osongkhya64 = rupantor::<osongkhya64>(w0) ^ chh_b;
+            dhoro y1: osongkhya64 = rupantor::<osongkhya64>(w1) ^ chh_b;
+            dhoro y2: osongkhya64 = rupantor::<osongkhya64>(w2) ^ chh_b;
+            dhoro y3: osongkhya64 = rupantor::<osongkhya64>(w3) ^ chh_b;
+            m0 = m0 | ((y0 - ekok) & (y0 ^ shob) & highs);
+            m1 = m1 | ((y1 - ekok) & (y1 ^ shob) & highs);
+            m2 = m2 | ((y2 - ekok) & (y2 ^ shob) & highs);
+            m3 = m3 | ((y3 - ekok) & (y3 ^ shob) & highs);
+        }
+        jodi (m0 | m1 | m2 | m3) != 0 {
+            jodi m0 != 0 { ferot i + litfast_prothom_lane(rupantor::<songkhya>(m0)); }
+            jodi m1 != 0 { ferot i + 8 + litfast_prothom_lane(rupantor::<songkhya>(m1)); }
+            jodi m2 != 0 { ferot i + 16 + litfast_prothom_lane(rupantor::<songkhya>(m2)); }
+            ferot i + 24 + litfast_prothom_lane(rupantor::<songkhya>(m3));
+        }
+        i = i + 32;
+    }
     jotokkhon i <= len - 8 {
         dhoro bodlano w: songkhya = 0;
         onirapod { w = poro64(addr + i, 0); }
         dhoro x_a: osongkhya64 = rupantor::<osongkhya64>(w) ^ chh_a;
-        dhoro t_a: osongkhya64 = ((x_a & low7) + low7) | x_a;
-        dhoro bodlano mask: osongkhya64 = highs ^ (t_a & highs);
-        jodi a != b {
+        dhoro bodlano mask: osongkhya64 = (x_a - ekok) & (x_a ^ shob) & highs;
+        jodi duto == 1 {
             dhoro x_b: osongkhya64 = rupantor::<osongkhya64>(w) ^ chh_b;
-            dhoro t_b: osongkhya64 = ((x_b & low7) + low7) | x_b;
-            mask = mask | (highs ^ (t_b & highs));
+            mask = mask | ((x_b - ekok) & (x_b ^ shob) & highs);
         }
         jodi mask != 0 {
-            dhoro bodlano k: songkhya = 0;
-            jotokkhon k < 8 {
-                dhoro c: songkhya = (w >> (k * 8)) & 255;
-                jodi c == a { ferot i + k; }
-                jodi c == b { ferot i + k; }
-                k = k + 1;
-            }
+            ferot i + litfast_prothom_lane(rupantor::<songkhya>(mask));
         }
         i = i + 8;
     }
@@ -112,8 +158,22 @@ onirapod kaj litfast_laf(needle: songkhya, nlen: songkhya, c: songkhya, icase: s
 }
 
 // pos-e mil kina, shesh bait bade (ota agei milche): 1/0.
+// Step 7: icase na hole 8-bait word tulona age (i + 8 <=
+// nlen - 1 bole hay-er pos+nlen ar needle-er nlen, duitar-i
+// bhitore pora hoy), baki bait dhore. icase-e fold lagbe
+// bole bait pothei thake.
 onirapod kaj litfast_mile(hay: songkhya, pos: songkhya, needle: songkhya, nlen: songkhya, icase: songkhya) -> songkhya {
     dhoro bodlano i: songkhya = 0;
+    jodi icase == 0 {
+        jotokkhon i <= nlen - 9 {
+            dhoro bodlano hw: songkhya = 0;
+            dhoro bodlano nw: songkhya = 0;
+            onirapod { hw = poro64(hay + pos + i, 0); }
+            onirapod { nw = poro64(needle + i, 0); }
+            jodi hw != nw { ferot 0; }
+            i = i + 8;
+        }
+    }
     jotokkhon i < nlen - 1 {
         dhoro a: songkhya = litfast_fold(litfast_bait(hay, pos + i), icase);
         dhoro b: songkhya = litfast_fold(litfast_bait(needle, i), icase);
@@ -182,7 +242,7 @@ onirapod kaj litfast_asha(pawa: songkhya, asha: songkhya) -> songkhya {
     ferot 1;
 }
 
-// 20 check, shob pass korle 1, ekta fail korlei 0.
+// 22 check, shob pass korle 1, ekta fail korlei 0.
 onirapod kaj litfast_selftest() -> songkhya {
     dhoro hay: songkhya = boraddo(128);
     dhoro needle: songkhya = boraddo(32);
@@ -390,6 +450,60 @@ onirapod kaj litfast_selftest() -> songkhya {
     // 20: sima perono buffer-e crash noy, 0-1.
     dhoro shesh_sima: songkhya = 9223372036854775807;
     truti = truti + litfast_asha(litfast_find(shesh_sima - 4, 16, needle, 4, 0), 0 - 1);
+    // 21: Step 7 unroll pranto ar classic mask-er mithya
+    // flag: ek-bait needle 31/32/33 ghore; 11-bhora hay-te
+    // 10 shudhu 5-e (porer lane-e mithya flag uthleo fol 5);
+    // icase-e 'b' khonja: hay[0]='b', baki 'c' (lo+1) hole
+    // fol 0, shob 'c' hole mil nai.
+    r = litfast_bosao(needle, 0, 10);
+    r = litfast_bhor(hay, 64, 97);
+    r = litfast_bosao(hay, 31, 10);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 0), 31);
+    r = litfast_bhor(hay, 64, 97);
+    r = litfast_bosao(hay, 32, 10);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 0), 32);
+    r = litfast_bhor(hay, 64, 97);
+    r = litfast_bosao(hay, 33, 10);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 0), 33);
+    r = litfast_bhor(hay, 64, 11);
+    r = litfast_bosao(hay, 5, 10);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 0), 5);
+    r = litfast_bosao(needle, 0, 98);
+    r = litfast_bhor(hay, 64, 99);
+    r = litfast_bosao(hay, 0, 98);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 1), 0);
+    r = litfast_bhor(hay, 64, 99);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 1), 0 - 1);
+    // 22: Step 7 word verify: lomba needle (20 bait) 40-e;
+    // omil ditiyo word-e (offset 8) ar tail-e (offset 17)
+    // hole mil nai; thik 17-bait needle (verify 16 = dui
+    // word, tail nai) 3-e mile, offset 15 bodlale mile na.
+    i = 0;
+    jotokkhon i < 20 {
+        r = litfast_bosao(needle, i, 97 + i);
+        i = i + 1;
+    }
+    r = litfast_bhor(hay, 128, 46);
+    i = 0;
+    jotokkhon i < 20 {
+        r = litfast_bosao(hay, 40 + i, 97 + i);
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 20, 0), 40);
+    r = litfast_bosao(hay, 48, 46);
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 20, 0), 0 - 1);
+    r = litfast_bosao(hay, 48, 105);
+    r = litfast_bosao(hay, 57, 46);
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 20, 0), 0 - 1);
+    r = litfast_bhor(hay, 128, 46);
+    i = 0;
+    jotokkhon i < 17 {
+        r = litfast_bosao(hay, 3 + i, 97 + i);
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 17, 0), 3);
+    r = litfast_bosao(hay, 18, 46);
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 17, 0), 0 - 1);
     r = mukto(hay);
     r = mukto(needle);
     jodi truti == 0 { ferot 1; }
