@@ -78,6 +78,15 @@ mkdir -p "$STAGE/src"
 cp "$ROOT/pirbaba.toml" "$STAGE/pirbaba.toml"
 cp "$ROOT/src/lib.prr" "$STAGE/src/lib.prr"
 cp "$ROOT/LICENSE" "$STAGE/LICENSE" 2>/dev/null || true
+# Diagnostic: minimal known-good package publish in same env.
+mkdir -p "$TMP/mini/src"
+printf '[package]\nname = "mini_lib"\nversion = "0.1.0"\nentry = "src/lib.prr"\n' > "$TMP/mini/pirbaba.toml"
+printf 'fn mini_answer() -> i64 { return 42; }\nfn mini_greet(s: &str) -> i64 { return s.len(); }\n' > "$TMP/mini/src/lib.prr"
+if (cd "$TMP/mini" && "$BIN" publish --prebuilt --registry "$TMP/minireg") >"$TMP/mini.out" 2>&1; then
+    echo "DIAG mini publish OK"
+else
+    echo "DIAG mini publish FAIL"; cat "$TMP/mini.out"
+fi
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && "$BIN" publish --prebuilt --registry "$REG") \
         >"$TMP/publish.out" 2>&1; then
