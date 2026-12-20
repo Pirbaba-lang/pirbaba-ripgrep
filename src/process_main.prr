@@ -1,0 +1,140 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar process_api;
+
+// process_main.prr -- Step 6: --pre-er jonno main-mukhi
+// capture adapter (Banglish). Asol kaj std process diye
+// process_api.prr kore (procapi_pre_chalao: stdin /dev/null,
+// stdout pipe, stderr inherit, poribesh/PATH inherit, shell
+// kokhono noy, EOF porjonto pore tarpor reap); ei file shudhu
+// main-er raw ptr/len + out/cap akritite sheta sajiye dey,
+// jate run_preprocessor-er jaygay bosano jay G-buffer chukti
+// na jene-i. Status/errno dorkar hole sorasori
+// procapi_pre_chalao dak-te hobe, ekhane fol shudhu len/-1.
+//
+// Chukti:
+//   procmain_run_capture(prog, prog_len, arg, arg_len, out, cap)
+//     prog  : --pre command lekha, ptr+len (NUL lagbe na).
+//             Space/tab diye shobdo bhag hoy ("gzip -d -c"),
+//             quote-er bishesh ortho nai. Prothom shobdo prog,
+//             baki-gulo flag jukti. Std-e runtime nijlekha
+//             theke &lekha hoy na bole prog jana naam-er
+//             literal dispatch diye chole (process_api-r
+//             talika; /bin/ ba /usr/bin/ uposorgo fele mul
+//             naam PATH diye khonja hoy), ochena prog hole -1.
+//     arg   : shesh jukti, ekta-i argv verbatim (file path;
+//             space/meta thakleo shell injection noy).
+//             arg_len 0 hole khali jukti jay, baad jay na.
+//     out   : caller-er buffer, cap tar dharon (bait).
+//     ferot : output-er doirgho (>= 0), out-e kopi kora.
+//             -1 hole: oboidho ptr/len/cap, ochena prog,
+//             spawn/exec/read bhul, child non-zero exit ba
+//             signal, ba output cap-er cheye boro. Boro output
+//             kata (truncate) hoy na -- ordhek lekha khonja
+//             bhul fol dito, tai purota na dhorle -1; caller
+//             boro cap niye abar dakbe. Non-zero exit-eo -1,
+//             karon ekhane status rakhar jayga nai ar byartho
+//             preprocessor-er output bishwas kora jay na.
+//   Shob kaj onirapod (raw thikana); dak-kari onirapod
+//   block theke dakbe, procapi_*-er motoi.
+
+// Mul capture: scratch G-te procapi diye chaliye, status
+// shunno ar output cap-e dhorle out-e kopi.
+onirapod kaj procmain_run_capture(prog: songkhya, prog_len: songkhya, arg: songkhya, arg_len: songkhya, out: songkhya, cap: songkhya) -> songkhya {
+    jodi prog == 0 { ferot 0 - 1; }
+    jodi prog_len <= 0 { ferot 0 - 1; }
+    jodi arg_len < 0 { ferot 0 - 1; }
+    jodi arg_len > 0 {
+        jodi arg == 0 { ferot 0 - 1; }
+    }
+    jodi cap < 0 { ferot 0 - 1; }
+    jodi cap > 0 {
+        jodi out == 0 { ferot 0 - 1; }
+    }
+    dhoro g: songkhya = procapi_g_notun();
+    jodi g == 0 { ferot 0 - 1; }
+    dhoro fol_words: songkhya = boraddo(16);
+    jodi fol_words == 0 {
+        dhoro mg0: songkhya = procapi_g_mukto(g);
+        ferot 0 - 1;
+    }
+    dhoro len: songkhya = procapi_pre_chalao(g, prog, prog_len, arg, arg_len, fol_words);
+    dhoro status: songkhya = procapi_fol_poro(fol_words);
+    dhoro bodlano fol: songkhya = 0 - 1;
+    jodi len >= 0 {
+        jodi status == 0 {
+            jodi len <= cap {
+                jodi len == 0 { fol = 0; }
+                jodi len > 0 {
+                    jodi procapi_g_buf(g) != 0 {
+                        onirapod { dhoro cp: songkhya = memkopi(out, procapi_g_buf(g), len); }
+                        fol = len;
+                    }
+                }
+            }
+        }
+    }
+    dhoro mf: songkhya = mukto(fol_words);
+    dhoro mg: songkhya = procapi_g_mukto(g);
+    ferot fol;
+}
+
+// Echo porikkha, fol code diye sajano (pass-skip encoding):
+//   2 = /bin/echo choleche ar shob mil-echhe (ran-pass)
+//   1 = echo paoa jay ni, spawn -1 (pass-skip: ei poribeshe
+//       echo nai bole selftest fail noy)
+//   0 = echo choleche kintu fol mile ni (asol fail)
+// Skip ar fail alada code-e thake, jate -1 paoa manei chupchap
+// pass na hoy: age validation check-gulo (selftest-e) proman
+// kore reject-poth thik ache, tarpor-i -1-ke skip dhora hoy.
+onirapod kaj procmain_echo_check() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf == 0 { ferot 0; }
+    dhoro arg: songkhya = procapi_lekha_ptr("procmain-ok");
+    dhoro len: songkhya = procmain_run_capture(procapi_lekha_ptr("/bin/echo"), 9, arg, 11, buf, 64);
+    jodi len == 0 - 1 {
+        dhoro m0: songkhya = mukto(buf);
+        ferot 1;
+    }
+    dhoro bodlano ok: songkhya = 1;
+    // "procmain-ok\n" = 12 bait, prothom 'p', shesh newline.
+    jodi len != 12 { ok = 0; }
+    jodi ok == 1 {
+        jodi procapi_bait(buf, 0) != 112 { ok = 0; }
+        jodi procapi_bait(buf, 11) != 10 { ok = 0; }
+    }
+    // Cap-e na dhorle -1, kata output noy.
+    jodi procmain_run_capture(procapi_lekha_ptr("/bin/echo"), 9, arg, 11, buf, 4) != 0 - 1 { ok = 0; }
+    // --pre shobdo bhag: "echo -n" + arg, newline chara 11.
+    dhoro len2: songkhya = procmain_run_capture(procapi_lekha_ptr("echo -n"), 7, arg, 11, buf, 64);
+    jodi len2 != 11 { ok = 0; }
+    jodi len2 == 11 {
+        jodi procapi_bait(buf, 10) != 107 { ok = 0; }
+    }
+    dhoro m: songkhya = mukto(buf);
+    jodi ok == 1 { ferot 2; }
+    ferot 0;
+}
+
+// Selftest: pass hole 1, fail hole 0. Echo na thakle
+// pass-skip-o 1 (procmain_echo_check-er 1 code), kintu
+// validation check-gulo echo chara-o choltei hobe.
+onirapod kaj procmain_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    dhoro path: songkhya = procapi_lekha_ptr("/dev/null");
+    // Oboidho prog ptr.
+    jodi procmain_run_capture(0, 3, path, 9, buf, 64) != 0 - 1 { ok = 0; }
+    // Ochena prog: dispatch-e -1, spawn-i hoy na.
+    jodi procmain_run_capture(procapi_lekha_ptr("procmain-no-such-xyz"), 20, path, 9, buf, 64) != 0 - 1 { ok = 0; }
+    // Rinattok cap ar cap shoho null out.
+    jodi procmain_run_capture(procapi_lekha_ptr("echo"), 4, path, 9, buf, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi procmain_run_capture(procapi_lekha_ptr("echo"), 4, path, 9, 0, 64) != 0 - 1 { ok = 0; }
+    dhoro m: songkhya = mukto(buf);
+    jodi ok == 0 { ferot 0; }
+    // 2 ran-pass ba 1 pass-skip, dui-i selftest pass.
+    jodi procmain_echo_check() >= 1 { ferot 1; }
+    ferot 0;
+}

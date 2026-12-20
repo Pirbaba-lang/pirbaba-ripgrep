@@ -1,0 +1,110 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar signal_api;
+
+// signal_main.prr -- Step 6: main-er jibon-chokre SIGPIPE
+// upekkha, signal_api (std fs signal_upekkha) diye. Banglish.
+// Shob naam-er prefix sigmain_; selftest sigmain_selftest.
+//
+// signal_api holo nichu stor: signal number, boidhota, EPIPE
+// chinno, sesh code-er hisab. Ei file shetar upore main-er
+// chukti sajay, jate mul() ar lekhar poth-ke signal-er
+// bistarito jante na hoy:
+//
+//   1. mul()-er ekdom shurute, kono output ba thread shurur
+//      age, sigmain_shuru() ekbar dako. SIGPIPE upekkha boshe,
+//      tai pathok (head, less) pipe age bondho korle process
+//      signal-e more na (shell code 141 ashe na); porer write
+//      -32 (EPIPE) ferot dey.
+//   2. Prottek write-er fol ele sigmain_cholbe_kina diye thik
+//      koro aro lekha jabe kina: EPIPE ba onno rinattok fol
+//      ele thamte hobe, aro write cheshta orthohin.
+//   3. sigmain_truti_barta_kina bole truti-barta chhapbe kina:
+//      bhanga pipe-e chup (pathok ja cheyeche peye geche),
+//      onno rinattok fol-e (ENOSPC, EIO, EBADF) ashol truti,
+//      barta lagbe.
+//   4. Sesh-e sigmain_sesh_code(fol, mil): bhanga pipe hole 0
+//      (mil thakuk ba na thakuk, ripgrep-er achoron), onno
+//      rinattok fol hole 2, nahole mil thakle 0, na thakle 1.
+//
+// Obostha rakha hoy na: std-e disposition porar mukh nai, ar
+// upekkha bosano idempotent bole sigmain_shuru() abar dakleo
+// eki obostha abar boshe. Tai global potaka diye "bosano
+// hoyeche kina" mone rakhar dorkar nai, thread theke dakleo
+// eki fol. Shuru byartho hole (ferot 0) main chaile sotorko
+// korte pare, kintu thamte hobe na: tokhon purono achoron-i
+// thake, write-e EPIPE na eshe signal-e morar jhuki shoho.
+
+// Main-er shuru: SIGPIPE upekkha bosao. Shofol hole 1,
+// byartho hole 0. Idempotent, abar dakle khoti nai.
+onirapod kaj sigmain_shuru() -> songkhya {
+    ferot sigapi_shuru();
+}
+
+// Write-er fol bhanga pipe kina: thik -32 hole 1, nahole 0.
+onirapod kaj sigmain_epipe_kina(fol: songkhya) -> songkhya {
+    ferot sigapi_epipe_kina(fol);
+}
+
+// Aro lekha cholbe kina: fol rinattok na hole 1 (lekha
+// egobe), EPIPE ba onno rinattok fol hole 0 (ekhanei thamo,
+// porer write-o byartho hobe, ghure ghure cheshta noy).
+onirapod kaj sigmain_cholbe_kina(fol: songkhya) -> songkhya {
+    jodi fol < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Truti-barta chhapbe kina: bhanga pipe hole 0 (chupchap
+// shesh, barta noy), onno rinattok fol hole 1 (ashol truti),
+// fol thik thakle 0.
+onirapod kaj sigmain_truti_barta_kina(fol: songkhya) -> songkhya {
+    jodi sigapi_epipe_kina(fol) == 1 { ferot 0; }
+    jodi fol < 0 { ferot 1; }
+    ferot 0;
+}
+
+// Sesh code: bhanga pipe 0, onno rinattok fol 2, nahole
+// mil thakle 0 ar mil na thakle 1.
+onirapod kaj sigmain_sesh_code(fol: songkhya, mil: songkhya) -> songkhya {
+    ferot sigapi_sesh_code(fol, mil);
+}
+
+// Upekkha na bosale SIGPIPE-e morle shell je code dekhto:
+// 128 + 13 = 141. Ei code edano-i sigmain_shuru()-er kaj;
+// porikkha ar nothite ullekh-er jonno rakha.
+onirapod kaj sigmain_sigpipe_shell_code() -> songkhya {
+    ferot sigapi_shell_code(sigapi_sigpipe());
+}
+
+// Selftest: shob thik thakle 1, nahole 0. SIGPIPE upekkha
+// shotti-i bosano hoy (seta-i chawa obostha, ferot neya hoy
+// na), dubar bosiye idempotent kina dekha hoy, ar nichu
+// stor-er sigapi_selftest()-o chalano hoy jate duto stor
+// ekshathe mile kina bojha jay.
+onirapod kaj sigmain_selftest() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi sigmain_shuru() != 1 { ok = 0; }
+    jodi sigmain_shuru() != 1 { ok = 0; }
+    jodi sigapi_selftest() != 1 { ok = 0; }
+    jodi sigmain_epipe_kina(0 - 32) != 1 { ok = 0; }
+    jodi sigmain_epipe_kina(0 - 28) != 0 { ok = 0; }
+    jodi sigmain_epipe_kina(0) != 0 { ok = 0; }
+    jodi sigmain_epipe_kina(5) != 0 { ok = 0; }
+    jodi sigmain_cholbe_kina(5) != 1 { ok = 0; }
+    jodi sigmain_cholbe_kina(0) != 1 { ok = 0; }
+    jodi sigmain_cholbe_kina(0 - 32) != 0 { ok = 0; }
+    jodi sigmain_cholbe_kina(0 - 28) != 0 { ok = 0; }
+    jodi sigmain_truti_barta_kina(0 - 32) != 0 { ok = 0; }
+    jodi sigmain_truti_barta_kina(0 - 28) != 1 { ok = 0; }
+    jodi sigmain_truti_barta_kina(0 - 5) != 1 { ok = 0; }
+    jodi sigmain_truti_barta_kina(5) != 0 { ok = 0; }
+    jodi sigmain_sesh_code(0 - 32, 0) != 0 { ok = 0; }
+    jodi sigmain_sesh_code(0 - 32, 1) != 0 { ok = 0; }
+    jodi sigmain_sesh_code(0 - 28, 1) != 2 { ok = 0; }
+    jodi sigmain_sesh_code(0 - 28, 0) != 2 { ok = 0; }
+    jodi sigmain_sesh_code(5, 1) != 0 { ok = 0; }
+    jodi sigmain_sesh_code(5, 0) != 1 { ok = 0; }
+    jodi sigmain_sigpipe_shell_code() != 141 { ok = 0; }
+    ferot ok;
+}

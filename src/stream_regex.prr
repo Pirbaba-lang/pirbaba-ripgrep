@@ -1,0 +1,1289 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// stream_regex.prr -- Step 6: regex-er jonno tukro tukro
+// (chunked) rekha jora (Banglish). Caller tukro tukro bait dey,
+// sompurno rekha (newline porjonto ongsho) songe songe record
+// hisebe ber hoy, ar shesh angshik rekha bohon (carry) hisebe
+// theke porer tukro-r shathe jora lage. Tai rekha tukro simana
+// periye geleo haray na, dubar-o ashe na, ar regex engine
+// kokhono angshik rekha pay na: prottek record-i sompurno rekha.
+//
+// Pattern-agnostic: ei module pattern jane na, mil ba deya
+// (chhapano) siddhanto ney na. Prottek sompurno rekha-r-i record
+// hoy; caller record-er thikana ar lomba regex engine-ke diye
+// mil, ulta, case, capture -- ja khushi bichar kore. Multiline
+// pattern (newline perono mil) ei stor-er kaj noy, sheta caller
+// alada pothe korbe.
+//
+// Record: prottek sompurno rekha-r jonno chhoy word, stream_search
+// er siddhanto record-er dhache:
+//   0 rekha number (ek theke)
+//   1 file-e rekha shuru-r bait offset
+//   2 rekha lomba (kebol newline baad; CR rekha-r bait hisebe
+//     theke jay, rg-r shadharon mode-er moto -- --crlf chaile
+//     caller lomba theke CR baad diye regex-ke debe)
+//   3 ber buffer-e rekha bait kotha theke shuru
+//   4 newline ache kina (1 hole LF diye shesh, 0 hole EOF-e
+//     newline chara shesh rekha)
+//   5 mot lomba, newline shoho (porer rekha-r offset = ei
+//     rekha-r offset + mot lomba)
+// Rekha bait ber buffer-e nokol kora thake, tai caller
+// sregex_record_addr diye soja regex-ke dite pare. Record batch
+// kebol porer tukro_deo ba shesh_deo porjonto thake: porer deo
+// ager batch muche dey, tai caller-ke prottek deo-r por batch
+// pore nite hobe.
+//
+// Simito bohon (bounded carry): banao-te deya sima holo sorbochcho
+// rekha lomba (newline baad). Bohon kokhono sima peroy na, bohon
+// buffer-er dharon-o sima-r beshi hoy na. Rekha sima perole
+// tukro_deo rinattok dui (-2) ferot dey, obostha kharap hoy,
+// overflow gona bare -- kintu shei tukro theke kono record-i ber
+// hoy na, gona, mot bait ar ager bohon-o bodlay na (age puro
+// tukro jachai hoy, tarpor-i record bose). Tai lomba rekha
+// chupchap ketey regex-ke bhul rekha deya hoy na; caller sima
+// bariye abar_shuru diye notun kore chalabe, ba bhul janabe.
+// Ber batch-o simito: ek tukro-te ber bait tukro lomba + sima-r
+// beshi noy, record gona tukro-te newline gona-r beshi noy.
+//
+// Niyom: khali tukro (lomba shunno) EOF noy. EOF-e bohon thakle
+// sheta newline chara shesh rekha, ekbar record hoy; bohon khali
+// thakle barti khali rekha hoy na. Khali rekha (kebol newline)
+// lomba shunno-r record hoy. Shob thikana raw songkhya (addr),
+// lomba bait-e. Shob helper-er prefix sregex_, entry
+// streamregex_selftest. Ek function-e sorbochcho chhoy param.
+//
+// Obostha code (word 0):
+//   0 notun   banao ba abar_shuru-r por, ekhono tukro ashe ni
+//   1 khola   tukro cholche, bohon khali (newline-e shesh)
+//   2 bohon   tukro cholche, angshik rekha bohon-e ache
+//   3 shesh   EOF flush hoye geche, ar tukro neya hobe na
+//   4 kharap  oboidho deo, sima perono rekha, ba boraddo na
+//             pawa; abar_shuru diye notun file-er jonno fera
+//             jay, nahole mukto
+//
+// Obostha word sajano: 0 obostha, 1 bohon addr, 2 bohon lomba,
+// 3 bohon dharon, 4 sima, 5 rekha gona, 6 mot bait, 7 ber addr,
+// 8 ber lomba, 9 ber dharon, 10 record addr, 11 record gona,
+// 12 record dharon (record-e), 13 poroborti rekha offset,
+// 14 overflow gona, 15 boro bohon (ekhon porjonto sorbochcho
+// bohon lomba, sima-r moddhe thaka jachai-er jonno),
+// 16 jadu chinno (ajana thikana jachai; mukto-r por thikana
+// ar byabohar kora jabe na, jadu diye sheta dhora jay na).
+
+// Word ghor poro: idx word index, bait index noy.
+onirapod kaj sregex_poro(addr: songkhya, idx: songkhya) -> songkhya {
+    onirapod {
+        ferot poro64(addr, idx);
+    }
+    ferot 0;
+}
+
+// Word ghore man boshao.
+onirapod kaj sregex_boshao(addr: songkhya, idx: songkhya, man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(addr, idx, man);
+    }
+    ferot man;
+}
+
+// Ek bait poro.
+onirapod kaj sregex_bait(addr: songkhya, i: songkhya) -> songkhya {
+    onirapod {
+        ferot poro8(addr, i);
+    }
+    ferot 0;
+}
+
+// Ek bait boshao.
+onirapod kaj sregex_bait_boshao(addr: songkhya, i: songkhya, man: songkhya) -> songkhya {
+    onirapod {
+        lekho8(addr, i, man);
+    }
+    ferot man;
+}
+
+// Obostha thikana boidho kina: shunno noy, jadu chinno mile.
+// Buffer gulo alada kore jachai hoy na: banao byartho hole
+// angshik obostha-o sregex_mukto diye chharte hoy, ar sofol
+// banao shob buffer nishchit korei ferot dey. Bairer ajana
+// thikana dile pora nirapod noy, eta kebol nijer banano
+// obostha-r jachai.
+onirapod kaj sregex_thik_kina(st: songkhya) -> songkhya {
+    jodi st == 0 {
+        ferot 0;
+    }
+    jodi sregex_poro(st, 16) != 987654323 {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Bait nokol: src[src_shuru..] theke dst[dst_shuru..], lomba
+// bait. Ek-i buffer-e pichone sorano (dst_shuru chhoto) chole,
+// karon shamne theke porpor nokol hoy.
+onirapod kaj sregex_nokol(dst: songkhya, dst_shuru: songkhya, src: songkhya, src_shuru: songkhya, lomba: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < lomba {
+        sregex_bait_boshao(dst, dst_shuru + i, sregex_bait(src, src_shuru + i));
+        i = i + 1;
+    }
+    ferot lomba;
+}
+
+// Bohon buffer-e dorkar bait-er jayga nishchit koro. Dharon
+// dugun kore bare, kintu sima peroy na: dorkar sima-r beshi
+// hole shunno ferot, purono buffer thikache thake. Thik hole ek,
+// boraddo na peleo shunno.
+onirapod kaj sregex_bohon_jayga(st: songkhya, dorkar: songkhya) -> songkhya {
+    jodi dorkar < 0 {
+        ferot 0;
+    }
+    jodi dorkar > sregex_poro(st, 4) {
+        ferot 0;
+    }
+    jodi dorkar <= sregex_poro(st, 3) {
+        ferot 1;
+    }
+    dhoro bodlano notun_dharon: songkhya = sregex_poro(st, 3);
+    jodi notun_dharon < 64 {
+        notun_dharon = 64;
+    }
+    jodi notun_dharon > sregex_poro(st, 4) {
+        notun_dharon = sregex_poro(st, 4);
+    }
+    jotokkhon notun_dharon < dorkar {
+        notun_dharon = notun_dharon * 2;
+        jodi notun_dharon > sregex_poro(st, 4) {
+            notun_dharon = sregex_poro(st, 4);
+        }
+    }
+    dhoro bodlano notun_addr: songkhya = boraddo(notun_dharon);
+    jodi notun_addr == 0 {
+        ferot 0;
+    }
+    sregex_nokol(notun_addr, 0, sregex_poro(st, 1), 0, sregex_poro(st, 2));
+    jodi sregex_poro(st, 1) != 0 {
+        mukto(sregex_poro(st, 1));
+    }
+    sregex_boshao(st, 1, notun_addr);
+    sregex_boshao(st, 3, notun_dharon);
+    ferot 1;
+}
+
+// Ber buffer-e dorkar bait-er jayga, dharon dugun kore bare.
+// Ek batch-e dorkar tukro lomba + sima-r moddhei thake.
+onirapod kaj sregex_ber_jayga(st: songkhya, dorkar: songkhya) -> songkhya {
+    jodi dorkar < 0 {
+        ferot 0;
+    }
+    jodi dorkar <= sregex_poro(st, 9) {
+        ferot 1;
+    }
+    dhoro bodlano notun_dharon: songkhya = sregex_poro(st, 9);
+    jodi notun_dharon < 64 {
+        notun_dharon = 64;
+    }
+    jotokkhon notun_dharon < dorkar {
+        jodi notun_dharon > 1152921504606846976 {
+            ferot 0;
+        }
+        notun_dharon = notun_dharon * 2;
+    }
+    dhoro bodlano notun_addr: songkhya = boraddo(notun_dharon);
+    jodi notun_addr == 0 {
+        ferot 0;
+    }
+    sregex_nokol(notun_addr, 0, sregex_poro(st, 7), 0, sregex_poro(st, 8));
+    jodi sregex_poro(st, 7) != 0 {
+        mukto(sregex_poro(st, 7));
+    }
+    sregex_boshao(st, 7, notun_addr);
+    sregex_boshao(st, 9, notun_dharon);
+    ferot 1;
+}
+
+// Record buffer-e dorkar record-er jayga. Dharon record-e gona,
+// prottek record chhoy word, tai bait hisabe dharon 48 diye puron.
+onirapod kaj sregex_record_jayga(st: songkhya, dorkar: songkhya) -> songkhya {
+    jodi dorkar < 0 {
+        ferot 0;
+    }
+    jodi dorkar <= sregex_poro(st, 12) {
+        ferot 1;
+    }
+    dhoro bodlano notun_dharon: songkhya = sregex_poro(st, 12);
+    jodi notun_dharon < 16 {
+        notun_dharon = 16;
+    }
+    jotokkhon notun_dharon < dorkar {
+        // Record 48 bait: dharon * 48 upche pora atkate hobe.
+        jodi notun_dharon > 24019198012642688 {
+            ferot 0;
+        }
+        notun_dharon = notun_dharon * 2;
+    }
+    dhoro bodlano notun_addr: songkhya = boraddo(notun_dharon * 48);
+    jodi notun_addr == 0 {
+        ferot 0;
+    }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano mot_word: songkhya = sregex_poro(st, 11) * 6;
+    jotokkhon i < mot_word {
+        sregex_boshao(notun_addr, i, sregex_poro(sregex_poro(st, 10), i));
+        i = i + 1;
+    }
+    jodi sregex_poro(st, 10) != 0 {
+        mukto(sregex_poro(st, 10));
+    }
+    sregex_boshao(st, 10, notun_addr);
+    sregex_boshao(st, 12, notun_dharon);
+    ferot 1;
+}
+
+// Ek record boshao: jayga agei nishchit kora ache dhore neya hoy
+// (tukro_deo age jachai kore jayga baniye ney, tai record bosha
+// majhpothe byartho hoy na). Rekha gona ar poroborti offset egoy.
+onirapod kaj sregex_record_boshao(st: songkhya, lomba: songkhya, ber_shuru: songkhya, newline: songkhya) -> songkhya {
+    dhoro bodlano base: songkhya = sregex_poro(st, 11) * 6;
+    sregex_boshao(sregex_poro(st, 10), base, sregex_poro(st, 5) + 1);
+    sregex_boshao(sregex_poro(st, 10), base + 1, sregex_poro(st, 13));
+    sregex_boshao(sregex_poro(st, 10), base + 2, lomba);
+    sregex_boshao(sregex_poro(st, 10), base + 3, ber_shuru);
+    sregex_boshao(sregex_poro(st, 10), base + 4, newline);
+    sregex_boshao(sregex_poro(st, 10), base + 5, lomba + newline);
+    sregex_boshao(st, 5, sregex_poro(st, 5) + 1);
+    sregex_boshao(st, 13, sregex_poro(st, 13) + lomba + newline);
+    sregex_boshao(st, 11, sregex_poro(st, 11) + 1);
+    ferot 1;
+}
+
+// Shob buffer ar obostha mukto. Shunno dileo thikache ache,
+// ajana thikana hole rinattok ek, kichu mukto hoy na.
+onirapod kaj sregex_mukto(st: songkhya) -> songkhya {
+    jodi st == 0 {
+        ferot 0;
+    }
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    sregex_boshao(st, 16, 0);
+    jodi sregex_poro(st, 1) != 0 {
+        mukto(sregex_poro(st, 1));
+    }
+    jodi sregex_poro(st, 7) != 0 {
+        mukto(sregex_poro(st, 7));
+    }
+    jodi sregex_poro(st, 10) != 0 {
+        mukto(sregex_poro(st, 10));
+    }
+    mukto(st);
+    ferot 0;
+}
+
+// Notun obostha banao. Sima sorbochcho rekha lomba (newline
+// baad): shunno ba rinattok hole 1048576, 16777216-er beshi
+// hole shei sorbochcho-tei theme jay, nahole deya man-tai
+// (chhoto sima-o chole, porikkhay shetai lage). Bohon buffer
+// shuru-te sima ba 4096, jeta chhoto, toto-tuku; lagle sima
+// porjonto bare, tar beshi kokhono noy. Boraddo na pele shunno.
+onirapod kaj sregex_banao(sima: songkhya) -> songkhya {
+    dhoro bodlano sima_man: songkhya = sima;
+    jodi sima_man <= 0 {
+        sima_man = 1048576;
+    }
+    jodi sima_man > 16777216 {
+        sima_man = 16777216;
+    }
+    dhoro bodlano bohon_dharon: songkhya = sima_man;
+    jodi bohon_dharon > 4096 {
+        bohon_dharon = 4096;
+    }
+    dhoro bodlano st: songkhya = boraddo(136);
+    jodi st == 0 {
+        ferot 0;
+    }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 17 {
+        sregex_boshao(st, i, 0);
+        i = i + 1;
+    }
+    // Jadu agei boshe: pore boraddo byartho hole angshik
+    // obostha sregex_mukto diye chhara jabe.
+    sregex_boshao(st, 16, 987654323);
+    sregex_boshao(st, 1, boraddo(bohon_dharon));
+    sregex_boshao(st, 7, boraddo(4096));
+    sregex_boshao(st, 10, boraddo(768));
+    dhoro bodlano thikache: songkhya = 1;
+    jodi sregex_poro(st, 1) == 0 {
+        thikache = 0;
+    }
+    jodi sregex_poro(st, 7) == 0 {
+        thikache = 0;
+    }
+    jodi sregex_poro(st, 10) == 0 {
+        thikache = 0;
+    }
+    jodi thikache == 0 {
+        sregex_mukto(st);
+        ferot 0;
+    }
+    sregex_boshao(st, 0, 0);
+    sregex_boshao(st, 3, bohon_dharon);
+    sregex_boshao(st, 4, sima_man);
+    sregex_boshao(st, 9, 4096);
+    sregex_boshao(st, 12, 16);
+    ferot st;
+}
+
+// Ek tukro deo. Ager batch muche, age puro tukro jachai hoy:
+// kono rekha (bohon shoho) sima perole rinattok dui, obostha
+// kharap, overflow gona bare, kintu kono record ber hoy na ar
+// gona, mot bait, bohon bodlay na. Jachai pass korle ber ar
+// record-er jayga age baniye sompurno rekha-gulo record hoy,
+// angshik rekha bohon-e thake. Ferot ei tukro-te toiri record
+// gona; oboidho deo ba boraddo na pele rinattok ek, obostha
+// kharap. Kharap hole abar_shuru chara ar chalano jabe na.
+onirapod kaj sregex_tukro_deo(st: songkhya, tukro: songkhya, tukro_lomba: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    // Batch jachai-er agei muche: oboidho tukro-teo ager batch
+    // pore thake na, upore bola niyom moto.
+    sregex_boshao(st, 11, 0);
+    sregex_boshao(st, 8, 0);
+    jodi tukro_lomba > 2305843009213693952 {
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 1;
+    }
+    jodi sregex_poro(st, 0) < 0 {
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 1;
+    }
+    jodi sregex_poro(st, 0) > 2 {
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 1;
+    }
+    jodi tukro_lomba < 0 {
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 1;
+    }
+    jodi tukro_lomba > 0 {
+        jodi tukro == 0 {
+            sregex_boshao(st, 0, 4);
+            ferot 0 - 1;
+        }
+    }
+    // Jachai ghora: cholti rekha lomba (bohon theke shuru),
+    // newline gona, ber-e kototuku bait lagbe. Rekha sima
+    // perolei upche chinno, angshik rekha peroleo -- sheta
+    // ar kokhono sima-r moddhe firbe na.
+    dhoro bodlano purono_bohon: songkhya = sregex_poro(st, 2);
+    dhoro bodlano cholti: songkhya = purono_bohon;
+    dhoro bodlano newline_gona: songkhya = 0;
+    dhoro bodlano ber_dorkar: songkhya = 0;
+    dhoro bodlano upche: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < tukro_lomba {
+        jodi sregex_bait(tukro, i) == 10 {
+            jodi cholti > sregex_poro(st, 4) {
+                upche = 1;
+            }
+            ber_dorkar = ber_dorkar + cholti;
+            newline_gona = newline_gona + 1;
+            cholti = 0;
+        } nahole {
+            cholti = cholti + 1;
+            jodi cholti > sregex_poro(st, 4) {
+                upche = 1;
+            }
+        }
+        i = i + 1;
+    }
+    jodi upche == 1 {
+        sregex_boshao(st, 14, sregex_poro(st, 14) + 1);
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 2;
+    }
+    // Jayga age banano: cholti ekhon notun bohon lomba (newline
+    // na thakle purono bohon + tukro), sima-r moddhe jachai hoye
+    // geche. Boraddo na pele kono record-i bose ni.
+    jodi sregex_bohon_jayga(st, cholti) == 0 {
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 1;
+    }
+    jodi sregex_ber_jayga(st, ber_dorkar) == 0 {
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 1;
+    }
+    jodi sregex_record_jayga(st, newline_gona) == 0 {
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 1;
+    }
+    // Record ghora: prothom rekha-y bohon-er ongsho age ber-e
+    // jay, tarpor tukro-r ongsho; porer rekha shudhu tukro theke.
+    dhoro bodlano seg_shuru: songkhya = 0;
+    dhoro bodlano prothom: songkhya = 1;
+    i = 0;
+    jotokkhon i < tukro_lomba {
+        jodi sregex_bait(tukro, i) == 10 {
+            dhoro bodlano ongsho: songkhya = i - seg_shuru;
+            dhoro bodlano age_ongsho: songkhya = 0;
+            jodi prothom == 1 {
+                age_ongsho = purono_bohon;
+            }
+            dhoro bodlano ber_shuru: songkhya = sregex_poro(st, 8);
+            jodi age_ongsho > 0 {
+                sregex_nokol(sregex_poro(st, 7), ber_shuru, sregex_poro(st, 1), 0, age_ongsho);
+            }
+            sregex_nokol(sregex_poro(st, 7), ber_shuru + age_ongsho, tukro, seg_shuru, ongsho);
+            sregex_record_boshao(st, age_ongsho + ongsho, ber_shuru, 1);
+            sregex_boshao(st, 8, ber_shuru + age_ongsho + ongsho);
+            seg_shuru = i + 1;
+            prothom = 0;
+        }
+        i = i + 1;
+    }
+    // Bohon update: newline na thakle tukro purono bohon-er pore
+    // boshe; newline thakle shesh angshik ongsho bohon-er shuru-te.
+    jodi newline_gona == 0 {
+        sregex_nokol(sregex_poro(st, 1), purono_bohon, tukro, 0, tukro_lomba);
+    } nahole {
+        sregex_nokol(sregex_poro(st, 1), 0, tukro, seg_shuru, tukro_lomba - seg_shuru);
+    }
+    sregex_boshao(st, 2, cholti);
+    jodi cholti > sregex_poro(st, 15) {
+        sregex_boshao(st, 15, cholti);
+    }
+    sregex_boshao(st, 6, sregex_poro(st, 6) + tukro_lomba);
+    jodi cholti > 0 {
+        sregex_boshao(st, 0, 2);
+    } nahole {
+        sregex_boshao(st, 0, 1);
+    }
+    ferot sregex_poro(st, 11);
+}
+
+// EOF deo: bohon-e angshik rekha thakle sheta shesh rekha
+// hisebe ekbar record hoy (newline chinno shunno), na thakle
+// kono barti rekha noy. Ferot record gona (shunno ba ek).
+// Shesh-er por abar deo oboidho, rinattok ek ar obostha kharap.
+onirapod kaj sregex_shesh_deo(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    // Tukro_deo-r motoi: oboidho shesh_deo-teo ager batch thake na.
+    sregex_boshao(st, 11, 0);
+    sregex_boshao(st, 8, 0);
+    jodi sregex_poro(st, 0) < 0 {
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 1;
+    }
+    jodi sregex_poro(st, 0) > 2 {
+        sregex_boshao(st, 0, 4);
+        ferot 0 - 1;
+    }
+    jodi sregex_poro(st, 2) > 0 {
+        jodi sregex_ber_jayga(st, sregex_poro(st, 2)) == 0 {
+            sregex_boshao(st, 0, 4);
+            ferot 0 - 1;
+        }
+        jodi sregex_record_jayga(st, 1) == 0 {
+            sregex_boshao(st, 0, 4);
+            ferot 0 - 1;
+        }
+        sregex_nokol(sregex_poro(st, 7), 0, sregex_poro(st, 1), 0, sregex_poro(st, 2));
+        sregex_record_boshao(st, sregex_poro(st, 2), 0, 0);
+        sregex_boshao(st, 8, sregex_poro(st, 2));
+    }
+    sregex_boshao(st, 2, 0);
+    sregex_boshao(st, 0, 3);
+    ferot sregex_poro(st, 11);
+}
+
+// Porer file-er jonno abar shuru: sima ar buffer dharon thake,
+// bohon, batch ar shob gona muche obostha notun hoy. Kharap
+// obostha thekeo fera jay.
+onirapod kaj sregex_abar_shuru(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    sregex_boshao(st, 0, 0);
+    sregex_boshao(st, 2, 0);
+    sregex_boshao(st, 5, 0);
+    sregex_boshao(st, 6, 0);
+    sregex_boshao(st, 8, 0);
+    sregex_boshao(st, 11, 0);
+    sregex_boshao(st, 13, 0);
+    sregex_boshao(st, 14, 0);
+    sregex_boshao(st, 15, 0);
+    ferot 0;
+}
+
+// Obostha code, st shunno hole rinattok ek.
+onirapod kaj sregex_obostha(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 0);
+}
+
+// Sorbochcho rekha lomba-r sima.
+onirapod kaj sregex_sima(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 4);
+}
+
+// Ekhon bohon-e kototuku angshik rekha ache, sima-r moddhe.
+onirapod kaj sregex_bohon_lomba(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 2);
+}
+
+// Bohon buffer-er dharon, sima-r beshi kokhono noy.
+onirapod kaj sregex_bohon_dharon(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 3);
+}
+
+// Ekhon porjonto sorbochcho bohon lomba.
+onirapod kaj sregex_boro_bohon(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 15);
+}
+
+// Mot sompurno rekha gona (EOF shesh rekha shoho).
+onirapod kaj sregex_rekha_gona(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 5);
+}
+
+// Mot deya bait gona, shob sofol tukro mile. Overflow ba
+// oboidho tukro-r bait ekhane jog hoy na.
+onirapod kaj sregex_mot_bait(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 6);
+}
+
+// Poroborti rekha file-er kon offset theke shuru hobe.
+onirapod kaj sregex_poroborti_offset(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 13);
+}
+
+// Sima perono rekha-r jonno koybar upche hoyeche.
+onirapod kaj sregex_overflow_gona(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 14);
+}
+
+// Shesh deo-r batch-e record gona.
+onirapod kaj sregex_record_gona(st: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 11);
+}
+
+// Batch-er krom record-er khettro man. Krom ba khettro
+// sima-r baire hole rinattok ek.
+onirapod kaj sregex_record_man(st: songkhya, krom: songkhya, khettro: songkhya) -> songkhya {
+    jodi sregex_thik_kina(st) != 1 {
+        ferot 0 - 1;
+    }
+    jodi krom < 0 {
+        ferot 0 - 1;
+    }
+    jodi krom >= sregex_poro(st, 11) {
+        ferot 0 - 1;
+    }
+    jodi khettro < 0 {
+        ferot 0 - 1;
+    }
+    jodi khettro > 5 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(sregex_poro(st, 10), krom * 6 + khettro);
+}
+
+// Record-er rekha number.
+onirapod kaj sregex_record_rekha(st: songkhya, krom: songkhya) -> songkhya {
+    ferot sregex_record_man(st, krom, 0);
+}
+
+// Record-er rekha file-er kon bait offset theke shuru.
+onirapod kaj sregex_record_offset(st: songkhya, krom: songkhya) -> songkhya {
+    ferot sregex_record_man(st, krom, 1);
+}
+
+// Record-er rekha lomba, kebol newline baad (CR thake).
+// Regex engine-ke ei lomba-i dite hobe.
+onirapod kaj sregex_record_lomba(st: songkhya, krom: songkhya) -> songkhya {
+    ferot sregex_record_man(st, krom, 2);
+}
+
+// Record-er rekha newline diye shesh kina (EOF rekha-y shunno).
+onirapod kaj sregex_record_newline(st: songkhya, krom: songkhya) -> songkhya {
+    ferot sregex_record_man(st, krom, 4);
+}
+
+// Record-er mot lomba, newline shoho.
+onirapod kaj sregex_record_mot_lomba(st: songkhya, krom: songkhya) -> songkhya {
+    ferot sregex_record_man(st, krom, 5);
+}
+
+// Record-er rekha bait-er thikana ber buffer-e. Porer deo
+// porjonto thikache thake. Oboidho krom-e rinattok ek.
+onirapod kaj sregex_record_addr(st: songkhya, krom: songkhya) -> songkhya {
+    dhoro bodlano shuru: songkhya = sregex_record_man(st, krom, 3);
+    jodi shuru < 0 {
+        ferot 0 - 1;
+    }
+    ferot sregex_poro(st, 7) + shuru;
+}
+
+// Record-er rekha-r i-tomo bait. Sima-r baire rinattok ek.
+onirapod kaj sregex_record_bait(st: songkhya, krom: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano lomba: songkhya = sregex_record_man(st, krom, 2);
+    jodi lomba < 0 {
+        ferot 0 - 1;
+    }
+    jodi i < 0 {
+        ferot 0 - 1;
+    }
+    jodi i >= lomba {
+        ferot 0 - 1;
+    }
+    dhoro bodlano addr: songkhya = sregex_record_addr(st, krom);
+    jodi addr < 0 {
+        ferot 0 - 1;
+    }
+    ferot sregex_bait(addr, i);
+}
+
+// Selftest sahajjo: buffer-e porpor char bait boshao.
+onirapod kaj sregex_bhor4(buf: songkhya, off: songkhya, a: songkhya, b: songkhya, c: songkhya, d: songkhya) -> songkhya {
+    sregex_bait_boshao(buf, off, a);
+    sregex_bait_boshao(buf, off + 1, b);
+    sregex_bait_boshao(buf, off + 2, c);
+    sregex_bait_boshao(buf, off + 3, d);
+    ferot 4;
+}
+
+// Selftest sahajjo: ek-i bait gona-bar boshao.
+onirapod kaj sregex_bhor_ek(buf: songkhya, off: songkhya, man: songkhya, gona: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < gona {
+        sregex_bait_boshao(buf, off + i, man);
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Selftest sahajjo: buffer mukto, shunno holeo thikache.
+onirapod kaj sregex_test_mukto(buf: songkhya) -> songkhya {
+    jodi buf != 0 {
+        mukto(buf);
+    }
+    ferot 0;
+}
+
+// Check 1: ek tukro-te tin rekha, prottek-tai record -- number,
+// offset, lomba, newline chinno, mot lomba, ber bait, gona.
+onirapod kaj sregex_check_ek_tukro() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(32);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 120, 99, 97, 116);
+        sregex_bhor4(buf, 4, 10, 100, 111, 103);
+        sregex_bhor4(buf, 8, 10, 99, 97, 116);
+        sregex_bait_boshao(buf, 12, 120);
+        sregex_bait_boshao(buf, 13, 10);
+        st = sregex_banao(0);
+        jodi st == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_obostha(st) != 0 { thikache = 0; }
+        jodi sregex_sima(st) != 1048576 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf, 14) != 3 { thikache = 0; }
+        jodi sregex_record_gona(st) != 3 { thikache = 0; }
+        jodi sregex_record_rekha(st, 0) != 1 { thikache = 0; }
+        jodi sregex_record_offset(st, 0) != 0 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 4 { thikache = 0; }
+        jodi sregex_record_newline(st, 0) != 1 { thikache = 0; }
+        jodi sregex_record_mot_lomba(st, 0) != 5 { thikache = 0; }
+        jodi sregex_record_rekha(st, 1) != 2 { thikache = 0; }
+        jodi sregex_record_offset(st, 1) != 5 { thikache = 0; }
+        jodi sregex_record_lomba(st, 1) != 3 { thikache = 0; }
+        jodi sregex_record_mot_lomba(st, 1) != 4 { thikache = 0; }
+        jodi sregex_record_rekha(st, 2) != 3 { thikache = 0; }
+        jodi sregex_record_offset(st, 2) != 9 { thikache = 0; }
+        jodi sregex_record_lomba(st, 2) != 4 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 1) != 99 { thikache = 0; }
+        jodi sregex_record_bait(st, 1, 0) != 100 { thikache = 0; }
+        jodi sregex_record_bait(st, 2, 3) != 120 { thikache = 0; }
+        jodi sregex_rekha_gona(st) != 3 { thikache = 0; }
+        jodi sregex_mot_bait(st) != 14 { thikache = 0; }
+        jodi sregex_poroborti_offset(st) != 14 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 0 { thikache = 0; }
+        jodi sregex_obostha(st) != 1 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 2: rekha tukro simana periye -- prothom ongsho ek
+// tukro-te, baki porer tukro-te. Prothom deo-te record nai,
+// bohon thake; ditiyo deo-te puro rekha ek record-e ashe.
+onirapod kaj sregex_check_simana() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(32);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 120, 120, 32, 110);
+        sregex_bait_boshao(buf, 4, 101);
+        sregex_bait_boshao(buf, 5, 101);
+        sregex_bhor4(buf, 6, 100, 108, 101, 32);
+        sregex_bhor4(buf, 10, 121, 121, 10, 122);
+        sregex_bait_boshao(buf, 14, 122);
+        sregex_bait_boshao(buf, 15, 10);
+        st = sregex_banao(0);
+        jodi st == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_tukro_deo(st, buf, 6) != 0 { thikache = 0; }
+        jodi sregex_obostha(st) != 2 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 6 { thikache = 0; }
+        jodi sregex_boro_bohon(st) != 6 { thikache = 0; }
+        jodi sregex_record_gona(st) != 0 { thikache = 0; }
+        jodi sregex_rekha_gona(st) != 0 { thikache = 0; }
+        jodi sregex_poroborti_offset(st) != 0 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf + 6, 10) != 2 { thikache = 0; }
+        jodi sregex_record_rekha(st, 0) != 1 { thikache = 0; }
+        jodi sregex_record_offset(st, 0) != 0 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 12 { thikache = 0; }
+        jodi sregex_record_mot_lomba(st, 0) != 13 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 3) != 110 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 6) != 100 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 11) != 121 { thikache = 0; }
+        jodi sregex_record_rekha(st, 1) != 2 { thikache = 0; }
+        jodi sregex_record_offset(st, 1) != 13 { thikache = 0; }
+        jodi sregex_record_lomba(st, 1) != 2 { thikache = 0; }
+        jodi sregex_mot_bait(st) != 16 { thikache = 0; }
+        jodi sregex_poroborti_offset(st) != 16 { thikache = 0; }
+        jodi sregex_obostha(st) != 1 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 3: bait bait kore deo -- record kebol newline ashle,
+// bohon bare ar muche, rekha number thikache thake.
+onirapod kaj sregex_check_bait_bait() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(16);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 97, 98, 10, 99);
+        sregex_bhor4(buf, 4, 100, 97, 98, 10);
+        st = sregex_banao(0);
+        jodi st == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        dhoro bodlano mot_record: songkhya = 0;
+        dhoro bodlano i: songkhya = 0;
+        jotokkhon i < 8 {
+            dhoro bodlano fol: songkhya = sregex_tukro_deo(st, buf + i, 1);
+            jodi fol < 0 { thikache = 0; }
+            mot_record = mot_record + fol;
+            jodi i == 1 {
+                jodi fol != 0 { thikache = 0; }
+                jodi sregex_bohon_lomba(st) != 2 { thikache = 0; }
+                jodi sregex_obostha(st) != 2 { thikache = 0; }
+            }
+            jodi i == 2 {
+                jodi fol != 1 { thikache = 0; }
+                jodi sregex_record_lomba(st, 0) != 2 { thikache = 0; }
+                jodi sregex_record_offset(st, 0) != 0 { thikache = 0; }
+            }
+            i = i + 1;
+        }
+        jodi mot_record != 2 { thikache = 0; }
+        jodi sregex_record_rekha(st, 0) != 2 { thikache = 0; }
+        jodi sregex_record_offset(st, 0) != 3 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 4 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 2) != 97 { thikache = 0; }
+        jodi sregex_boro_bohon(st) != 4 { thikache = 0; }
+        jodi sregex_rekha_gona(st) != 2 { thikache = 0; }
+        jodi sregex_mot_bait(st) != 8 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 4: EOF-e newline chara shesh rekha ekbar record hoy
+// (newline chinno shunno), tarpor shesh obostha; dubar shesh
+// ba shesh-er por tukro oboidho.
+onirapod kaj sregex_check_shesh_angshik() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(16);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 111, 110, 101, 10);
+        sregex_bhor4(buf, 4, 116, 119, 111, 32);
+        sregex_bait_boshao(buf, 8, 99);
+        sregex_bait_boshao(buf, 9, 97);
+        sregex_bait_boshao(buf, 10, 116);
+        st = sregex_banao(0);
+        jodi st == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_tukro_deo(st, buf, 11) != 1 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 3 { thikache = 0; }
+        jodi sregex_obostha(st) != 2 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 7 { thikache = 0; }
+        jodi sregex_shesh_deo(st) != 1 { thikache = 0; }
+        jodi sregex_record_rekha(st, 0) != 2 { thikache = 0; }
+        jodi sregex_record_offset(st, 0) != 4 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 7 { thikache = 0; }
+        jodi sregex_record_newline(st, 0) != 0 { thikache = 0; }
+        jodi sregex_record_mot_lomba(st, 0) != 7 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 4) != 99 { thikache = 0; }
+        jodi sregex_obostha(st) != 3 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 0 { thikache = 0; }
+        jodi sregex_rekha_gona(st) != 2 { thikache = 0; }
+        jodi sregex_poroborti_offset(st) != 11 { thikache = 0; }
+        jodi sregex_shesh_deo(st) != 0 - 1 { thikache = 0; }
+        jodi sregex_record_gona(st) != 0 { thikache = 0; }
+        jodi sregex_obostha(st) != 4 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf, 1) != 0 - 1 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 5: pranto -- khali tukro EOF noy, newline-e shesh hole
+// barti rekha nai, khali file-e rekha nai, khali rekha lomba
+// shunno-r record hoy.
+onirapod kaj sregex_check_pranto() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(8);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    dhoro bodlano st2: songkhya = 0;
+    dhoro bodlano st3: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 99, 97, 116, 10);
+        st = sregex_banao(0);
+        st2 = sregex_banao(0);
+        st3 = sregex_banao(0);
+        jodi st == 0 { thikache = 0; }
+        jodi st2 == 0 { thikache = 0; }
+        jodi st3 == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_tukro_deo(st, buf, 0) != 0 { thikache = 0; }
+        jodi sregex_obostha(st) != 1 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf, 4) != 1 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 3 { thikache = 0; }
+        jodi sregex_shesh_deo(st) != 0 { thikache = 0; }
+        jodi sregex_rekha_gona(st) != 1 { thikache = 0; }
+        jodi sregex_obostha(st) != 3 { thikache = 0; }
+        jodi sregex_shesh_deo(st2) != 0 { thikache = 0; }
+        jodi sregex_rekha_gona(st2) != 0 { thikache = 0; }
+        jodi sregex_mot_bait(st2) != 0 { thikache = 0; }
+        sregex_bhor4(buf, 0, 10, 10, 120, 10);
+        jodi sregex_tukro_deo(st3, buf, 4) != 3 { thikache = 0; }
+        jodi sregex_record_lomba(st3, 0) != 0 { thikache = 0; }
+        jodi sregex_record_offset(st3, 0) != 0 { thikache = 0; }
+        jodi sregex_record_newline(st3, 0) != 1 { thikache = 0; }
+        jodi sregex_record_mot_lomba(st3, 0) != 1 { thikache = 0; }
+        jodi sregex_record_lomba(st3, 1) != 0 { thikache = 0; }
+        jodi sregex_record_offset(st3, 1) != 1 { thikache = 0; }
+        jodi sregex_record_lomba(st3, 2) != 1 { thikache = 0; }
+        jodi sregex_record_offset(st3, 2) != 2 { thikache = 0; }
+        jodi sregex_record_bait(st3, 2, 0) != 120 { thikache = 0; }
+        jodi sregex_shesh_deo(st3) != 0 { thikache = 0; }
+        jodi sregex_rekha_gona(st3) != 3 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_mukto(st2);
+    sregex_mukto(st3);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 6: CR rekha-r bait -- CRLF rekha lomba-te CR thake, ber
+// bait-eo thake, CR ar LF alada tukro-te ashle-o, EOF-e newline
+// chara CR thakleo.
+onirapod kaj sregex_check_crlf() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(16);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    dhoro bodlano st2: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 99, 97, 116, 13);
+        sregex_bhor4(buf, 4, 10, 100, 111, 103);
+        sregex_bait_boshao(buf, 8, 13);
+        sregex_bait_boshao(buf, 9, 10);
+        st = sregex_banao(0);
+        st2 = sregex_banao(0);
+        jodi st == 0 { thikache = 0; }
+        jodi st2 == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_tukro_deo(st, buf, 4) != 0 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 4 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf + 4, 6) != 2 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 4 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 3) != 13 { thikache = 0; }
+        jodi sregex_record_newline(st, 0) != 1 { thikache = 0; }
+        jodi sregex_record_mot_lomba(st, 0) != 5 { thikache = 0; }
+        jodi sregex_record_offset(st, 1) != 5 { thikache = 0; }
+        jodi sregex_record_lomba(st, 1) != 4 { thikache = 0; }
+        jodi sregex_record_bait(st, 1, 3) != 13 { thikache = 0; }
+        jodi sregex_tukro_deo(st2, buf, 4) != 0 { thikache = 0; }
+        jodi sregex_shesh_deo(st2) != 1 { thikache = 0; }
+        jodi sregex_record_lomba(st2, 0) != 4 { thikache = 0; }
+        jodi sregex_record_newline(st2, 0) != 0 { thikache = 0; }
+        jodi sregex_record_bait(st2, 0, 3) != 13 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_mukto(st2);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 7: sima-r thik soman rekha chole -- bohon sima porjonto
+// othe, dharon sima peroy na, tarpor newline ele record hoy.
+onirapod kaj sregex_check_sima_soman() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(16);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 49, 50, 51, 52);
+        sregex_bhor4(buf, 4, 53, 54, 55, 56);
+        sregex_bait_boshao(buf, 8, 10);
+        sregex_bhor4(buf, 9, 49, 50, 51, 52);
+        sregex_bhor4(buf, 13, 53, 54, 55, 10);
+        st = sregex_banao(8);
+        jodi st == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_sima(st) != 8 { thikache = 0; }
+        jodi sregex_bohon_dharon(st) != 8 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf, 8) != 0 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 8 { thikache = 0; }
+        jodi sregex_boro_bohon(st) != 8 { thikache = 0; }
+        jodi sregex_obostha(st) != 2 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf + 8, 1) != 1 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 8 { thikache = 0; }
+        jodi sregex_record_offset(st, 0) != 0 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 7) != 56 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf + 9, 8) != 1 { thikache = 0; }
+        jodi sregex_record_rekha(st, 0) != 2 { thikache = 0; }
+        jodi sregex_record_offset(st, 0) != 9 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 7 { thikache = 0; }
+        jodi sregex_bohon_dharon(st) > 8 { thikache = 0; }
+        jodi sregex_overflow_gona(st) != 0 { thikache = 0; }
+        jodi sregex_mot_bait(st) != 17 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 8: sima perono sompurno rekha -- upche rinattok dui,
+// shei tukro-r ager bhalo rekha-o record hoy na (jachai age),
+// gona, mot bait, bohon bodlay na; abar_shuru-te fera jay.
+onirapod kaj sregex_check_overflow_rekha() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(32);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 111, 107, 10, 49);
+        sregex_bhor4(buf, 4, 50, 51, 52, 53);
+        sregex_bhor4(buf, 8, 54, 55, 56, 57);
+        sregex_bait_boshao(buf, 12, 10);
+        st = sregex_banao(8);
+        jodi st == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_tukro_deo(st, buf, 13) != 0 - 2 { thikache = 0; }
+        jodi sregex_obostha(st) != 4 { thikache = 0; }
+        jodi sregex_overflow_gona(st) != 1 { thikache = 0; }
+        jodi sregex_record_gona(st) != 0 { thikache = 0; }
+        jodi sregex_rekha_gona(st) != 0 { thikache = 0; }
+        jodi sregex_mot_bait(st) != 0 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 0 { thikache = 0; }
+        jodi sregex_poroborti_offset(st) != 0 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf, 3) != 0 - 1 { thikache = 0; }
+        jodi sregex_abar_shuru(st) != 0 { thikache = 0; }
+        jodi sregex_obostha(st) != 0 { thikache = 0; }
+        jodi sregex_overflow_gona(st) != 0 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf, 3) != 1 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 2 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 0) != 111 { thikache = 0; }
+        jodi sregex_rekha_gona(st) != 1 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 9: sima perono angshik rekha -- newline ashar agei
+// upche, bohon sima-r moddhei thake. Bohon shoho perole-o,
+// khali theke ek tukro-te perole-o eki niyom.
+onirapod kaj sregex_check_overflow_bohon() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(32);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    dhoro bodlano st2: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 49, 50, 51, 52);
+        sregex_bhor4(buf, 4, 53, 54, 99, 100);
+        sregex_bait_boshao(buf, 8, 101);
+        sregex_bhor4(buf, 9, 49, 50, 51, 52);
+        sregex_bhor4(buf, 13, 53, 54, 55, 56);
+        sregex_bait_boshao(buf, 17, 57);
+        st = sregex_banao(8);
+        st2 = sregex_banao(8);
+        jodi st == 0 { thikache = 0; }
+        jodi st2 == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_tukro_deo(st, buf, 6) != 0 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 6 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf + 6, 3) != 0 - 2 { thikache = 0; }
+        jodi sregex_obostha(st) != 4 { thikache = 0; }
+        jodi sregex_overflow_gona(st) != 1 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 6 { thikache = 0; }
+        jodi sregex_boro_bohon(st) != 6 { thikache = 0; }
+        jodi sregex_mot_bait(st) != 6 { thikache = 0; }
+        jodi sregex_record_gona(st) != 0 { thikache = 0; }
+        jodi sregex_tukro_deo(st2, buf + 9, 9) != 0 - 2 { thikache = 0; }
+        jodi sregex_bohon_lomba(st2) != 0 { thikache = 0; }
+        jodi sregex_mot_bait(st2) != 0 { thikache = 0; }
+        jodi sregex_abar_shuru(st) != 0 { thikache = 0; }
+        jodi sregex_boro_bohon(st) != 0 { thikache = 0; }
+        sregex_bhor4(buf, 0, 97, 98, 10, 0);
+        jodi sregex_tukro_deo(st, buf, 3) != 1 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 2 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_mukto(st2);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 10: lomba rekha sima-r moddhe onek tukro-te jora --
+// bohon bare, dharon sima peroy na, sheshe puro rekha ek
+// record-e, ber bait thikache.
+onirapod kaj sregex_check_lomba_rekha() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(64);
+    dhoro bodlano buf2: songkhya = boraddo(8);
+    jodi buf == 0 { thikache = 0; }
+    jodi buf2 == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor_ek(buf, 0, 97, 50);
+        sregex_bhor4(buf2, 0, 99, 97, 116, 10);
+        st = sregex_banao(300);
+        jodi st == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_bohon_dharon(st) != 300 { thikache = 0; }
+        dhoro bodlano k: songkhya = 0;
+        jotokkhon k < 5 {
+            jodi sregex_tukro_deo(st, buf, 50) != 0 { thikache = 0; }
+            jodi sregex_bohon_lomba(st) != (k + 1) * 50 { thikache = 0; }
+            jodi sregex_obostha(st) != 2 { thikache = 0; }
+            k = k + 1;
+        }
+        jodi sregex_boro_bohon(st) != 250 { thikache = 0; }
+        jodi sregex_bohon_dharon(st) > 300 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf2, 4) != 1 { thikache = 0; }
+        jodi sregex_record_rekha(st, 0) != 1 { thikache = 0; }
+        jodi sregex_record_offset(st, 0) != 0 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 253 { thikache = 0; }
+        jodi sregex_record_mot_lomba(st, 0) != 254 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 249) != 97 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 250) != 99 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 252) != 116 { thikache = 0; }
+        jodi sregex_mot_bait(st) != 254 { thikache = 0; }
+        jodi sregex_bohon_lomba(st) != 0 { thikache = 0; }
+        jodi sregex_overflow_gona(st) != 0 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_test_mukto(buf);
+    sregex_test_mukto(buf2);
+    ferot thikache;
+}
+
+// Check 11: onek rekha ek tukro-te (record buffer bare) ar eki
+// data shat bait tukro-te (simana nana jaygay pore) -- dui
+// pothei challish rekha, offset shesh porjonto thik.
+onirapod kaj sregex_check_onek_rekha() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(160);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    dhoro bodlano st2: songkhya = 0;
+    jodi thikache == 1 {
+        dhoro bodlano k: songkhya = 0;
+        jotokkhon k < 40 {
+            sregex_bhor4(buf, k * 4, 99, 97, 116, 10);
+            k = k + 1;
+        }
+        st = sregex_banao(0);
+        st2 = sregex_banao(0);
+        jodi st == 0 { thikache = 0; }
+        jodi st2 == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_tukro_deo(st, buf, 160) != 40 { thikache = 0; }
+        jodi sregex_record_gona(st) != 40 { thikache = 0; }
+        jodi sregex_record_rekha(st, 0) != 1 { thikache = 0; }
+        jodi sregex_record_rekha(st, 39) != 40 { thikache = 0; }
+        jodi sregex_record_offset(st, 39) != 156 { thikache = 0; }
+        jodi sregex_record_lomba(st, 39) != 3 { thikache = 0; }
+        jodi sregex_record_bait(st, 39, 0) != 99 { thikache = 0; }
+        jodi sregex_record_bait(st, 39, 2) != 116 { thikache = 0; }
+        jodi sregex_poroborti_offset(st) != 160 { thikache = 0; }
+        dhoro bodlano mot_record: songkhya = 0;
+        dhoro bodlano off: songkhya = 0;
+        jotokkhon off < 160 {
+            dhoro bodlano lomba: songkhya = 7;
+            jodi 160 - off < 7 {
+                lomba = 160 - off;
+            }
+            dhoro bodlano fol: songkhya = sregex_tukro_deo(st2, buf + off, lomba);
+            jodi fol < 0 { thikache = 0; }
+            mot_record = mot_record + fol;
+            off = off + lomba;
+        }
+        jodi mot_record != 40 { thikache = 0; }
+        jodi sregex_rekha_gona(st2) != 40 { thikache = 0; }
+        jodi sregex_mot_bait(st2) != 160 { thikache = 0; }
+        jodi sregex_poroborti_offset(st2) != 160 { thikache = 0; }
+        jodi sregex_bohon_lomba(st2) != 0 { thikache = 0; }
+        jodi sregex_boro_bohon(st2) != 3 { thikache = 0; }
+        jodi sregex_shesh_deo(st2) != 0 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_mukto(st2);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Check 12: oboidho man, sima clamp, abar_shuru -- kharap
+// obostha theke fera, gona ar offset notun kore shuru, sima-r
+// baire record pora rinattok ek.
+onirapod kaj sregex_check_abar_oboidho() -> songkhya {
+    dhoro bodlano thikache: songkhya = 1;
+    dhoro bodlano buf: songkhya = boraddo(16);
+    jodi buf == 0 { thikache = 0; }
+    dhoro bodlano st: songkhya = 0;
+    dhoro bodlano st2: songkhya = 0;
+    dhoro bodlano st3: songkhya = 0;
+    jodi thikache == 1 {
+        sregex_bhor4(buf, 0, 100, 111, 103, 10);
+        sregex_bhor4(buf, 4, 99, 97, 116, 10);
+        jodi sregex_tukro_deo(0, buf, 1) != 0 - 1 { thikache = 0; }
+        jodi sregex_obostha(0) != 0 - 1 { thikache = 0; }
+        jodi sregex_sima(0) != 0 - 1 { thikache = 0; }
+        jodi sregex_mukto(0) != 0 { thikache = 0; }
+        st = sregex_banao(8);
+        st2 = sregex_banao(0 - 5);
+        st3 = sregex_banao(99999999);
+        jodi st == 0 { thikache = 0; }
+        jodi st2 == 0 { thikache = 0; }
+        jodi st3 == 0 { thikache = 0; }
+    }
+    jodi thikache == 1 {
+        jodi sregex_sima(st2) != 1048576 { thikache = 0; }
+        jodi sregex_bohon_dharon(st2) != 4096 { thikache = 0; }
+        jodi sregex_sima(st3) != 16777216 { thikache = 0; }
+        jodi sregex_bohon_dharon(st3) != 4096 { thikache = 0; }
+        jodi sregex_tukro_deo(st, 0, 5) != 0 - 1 { thikache = 0; }
+        jodi sregex_obostha(st) != 4 { thikache = 0; }
+        jodi sregex_record_gona(st) != 0 { thikache = 0; }
+        jodi sregex_abar_shuru(st) != 0 { thikache = 0; }
+        jodi sregex_obostha(st) != 0 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf, 4) != 1 { thikache = 0; }
+        jodi sregex_record_rekha(st, 0) != 1 { thikache = 0; }
+        jodi sregex_record_offset(st, 0) != 0 { thikache = 0; }
+        jodi sregex_shesh_deo(st) != 0 { thikache = 0; }
+        jodi sregex_abar_shuru(st) != 0 { thikache = 0; }
+        jodi sregex_rekha_gona(st) != 0 { thikache = 0; }
+        jodi sregex_mot_bait(st) != 0 { thikache = 0; }
+        jodi sregex_poroborti_offset(st) != 0 { thikache = 0; }
+        jodi sregex_boro_bohon(st) != 0 { thikache = 0; }
+        jodi sregex_tukro_deo(st, buf + 4, 4) != 1 { thikache = 0; }
+        jodi sregex_record_rekha(st, 0) != 1 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0) != 3 { thikache = 0; }
+        jodi sregex_record_lomba(st, 1) != 0 - 1 { thikache = 0; }
+        jodi sregex_record_lomba(st, 0 - 1) != 0 - 1 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 3) != 0 - 1 { thikache = 0; }
+        jodi sregex_record_bait(st, 0, 0) != 99 { thikache = 0; }
+        jodi sregex_record_addr(st, 5) != 0 - 1 { thikache = 0; }
+        jodi sregex_record_man(st, 0, 6) != 0 - 1 { thikache = 0; }
+    }
+    sregex_mukto(st);
+    sregex_mukto(st2);
+    sregex_mukto(st3);
+    sregex_test_mukto(buf);
+    ferot thikache;
+}
+
+// Baro check shob pass korle ek, ekta fail korlei shunno.
+onirapod kaj streamregex_selftest() -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    gona = gona + sregex_check_ek_tukro();
+    gona = gona + sregex_check_simana();
+    gona = gona + sregex_check_bait_bait();
+    gona = gona + sregex_check_shesh_angshik();
+    gona = gona + sregex_check_pranto();
+    gona = gona + sregex_check_crlf();
+    gona = gona + sregex_check_sima_soman();
+    gona = gona + sregex_check_overflow_rekha();
+    gona = gona + sregex_check_overflow_bohon();
+    gona = gona + sregex_check_lomba_rekha();
+    gona = gona + sregex_check_onek_rekha();
+    gona = gona + sregex_check_abar_oboidho();
+    jodi gona == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

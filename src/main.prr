@@ -33,6 +33,7 @@ byabohar stream_search;
 byabohar unicode_fold;
 byabohar unicode_class;
 byabohar pcre2_dl;
+byabohar pcre2_exec;
 byabohar fs_walk;
 byabohar env_api;
 byabohar tty_detect;
@@ -1111,43 +1112,9 @@ onirapod kaj type_list_print(g: songkhya) -> songkhya {
   dhoro o2: songkhya = chhapao_line("zig: *.zig");
   ferot 0;
 }
-// ---- env (/proc/self/environ; std env API nai) ----
+// ---- env (std env via env_api module; /proc parsing removed) ----
 onirapod kaj main_env_get(name: &lekha, buf: songkhya, cap: songkhya) -> songkhya {
-  dhoro bodlano fd: songkhya = 0;
-  onirapod { fd = systemcall(2, lekha_ptr("/proc/self/environ"), 0, 0); }
-  jodi fd < 0 { ferot 0 - 1; }
-  dhoro ebuf: songkhya = boraddo(65536);
-  dhoro elen: songkhya = read_fd_all(fd, ebuf, 65536);
-  dhoro bodlano cr: songkhya = 0;
-  onirapod { cr = systemcall(3, fd, 0, 0); }
-  dhoro nlen: songkhya = name.doirgho();
-  dhoro bodlano pos: songkhya = 0;
-  dhoro bodlano result: songkhya = 0 - 1;
-  jotokkhon pos < elen {
-    dhoro bodlano eol: songkhya = pos;
-    dhoro bodlano scanning: songkhya = 1;
-    jotokkhon scanning == 1 {
-      jodi eol >= elen { scanning = 0; }
-      jodi eol < elen {
-        jodi byte_at(ebuf, eol) == 0 { scanning = 0; }
-        nahole { eol = eol + 1; }
-      }
-    }
-    jodi eol - pos > nlen {
-      jodi byte_at(ebuf, pos + nlen) == 61 {
-        jodi bytes_eq(ebuf + pos, nlen, name) == 1 {
-          dhoro bodlano vlen: songkhya = eol - pos - nlen - 1;
-          jodi vlen >= cap { vlen = cap - 1; }
-          dhoro c: songkhya = copy_bytes(buf, ebuf + pos + nlen + 1, vlen);
-          dhoro z: songkhya = byte_put(buf, vlen, 0);
-          result = vlen;
-        }
-      }
-    }
-    pos = eol + 1;
-  }
-  dhoro m: songkhya = mukto(ebuf);
-  ferot result;
+  ferot envapi_get(name, buf, cap);
 }
 // ---- stat (raw syscall; std-te nai R5) ----
 // info word: 0 dev, 1 ino, 2 mode. Ferot 0 thik, -1 bhul.
@@ -2389,6 +2356,30 @@ onirapod kaj setup_search(g: songkhya) -> songkhya {
     use_pat = wrapped3;
     use_len = use_len + 4;
   }
+  jodi g_get(g, 528) == 1 {
+    // Real PCRE2 execution via dlopen trampoline (pcre2_exec module).
+    // State: 992 code, 1000 match_data, 1008 active.
+    jodi pcre2exec_obostha() == 1 {
+      dhoro errbuf: songkhya = boraddo(64);
+      dhoro bodlano opts: songkhya = 0;
+      jodi eff == 1 { opts = 8; }
+      dhoro code: songkhya = pcre2exec_compile(use_pat, use_len, opts, errbuf, errbuf + 8);
+      jodi code != 0 {
+        dhoro md: songkhya = pcre2exec_match_data_banao(code);
+        jodi md != 0 {
+          dhoro ps1: songkhya = g_set(g, 992, code);
+          dhoro ps2: songkhya = g_set(g, 1000, md);
+          dhoro ps3: songkhya = g_set(g, 1008, 1);
+          dhoro pspan: songkhya = boraddo(64);
+          dhoro ps4: songkhya = g_set(g, 288, pspan);
+          ferot 0;
+        }
+      }
+      ferot 0 - 1;
+    }
+    // library unavailable: fall through to builtin only if pattern
+    // has no PCRE2-only constructs (mul checks unsupported first)
+  }
   dhoro prog: songkhya = rx_compile(use_pat, use_len);
   jodi prog == 0 { ferot 0 - 1; }
   dhoro s4: songkhya = g_set(g, 24, prog);
@@ -2405,11 +2396,94 @@ onirapod kaj word_boundary_ok(p: songkhya, len: songkhya, start: songkhya, endpo
   }
   ferot 1;
 }
+
+// ---- Unicode simple case folding (main search path) ----
+// Packed decode: ferot cp*8+len, invalid byte hole byte*8+1.
+onirapod kaj utf8_decode_packed(p: songkhya, len: songkhya, i: songkhya) -> songkhya {
+  dhoro b0: songkhya = byte_at(p, i);
+  jodi b0 < 128 { ferot b0 * 8 + 1; }
+  jodi b0 >= 194 { jodi b0 <= 223 { jodi i + 1 < len {
+    dhoro b1: songkhya = byte_at(p, i + 1);
+    jodi b1 >= 128 { jodi b1 <= 191 { ferot ((b0 - 192) * 64 + (b1 - 128)) * 8 + 2; } }
+  } } }
+  jodi b0 >= 224 { jodi b0 <= 239 { jodi i + 2 < len {
+    dhoro c1: songkhya = byte_at(p, i + 1);
+    dhoro c2: songkhya = byte_at(p, i + 2);
+    jodi c1 >= 128 { jodi c1 <= 191 { jodi c2 >= 128 { jodi c2 <= 191 {
+      ferot ((b0 - 224) * 4096 + (c1 - 128) * 64 + (c2 - 128)) * 8 + 3;
+    } } } }
+  } } }
+  jodi b0 >= 240 { jodi b0 <= 244 { jodi i + 3 < len {
+    dhoro d1: songkhya = byte_at(p, i + 1);
+    dhoro d2: songkhya = byte_at(p, i + 2);
+    dhoro d3: songkhya = byte_at(p, i + 3);
+    jodi d1 >= 128 { jodi d1 <= 191 { jodi d2 >= 128 { jodi d2 <= 191 { jodi d3 >= 128 { jodi d3 <= 191 {
+      ferot ((b0 - 240) * 262144 + (d1 - 128) * 4096 + (d2 - 128) * 64 + (d3 - 128)) * 8 + 4;
+    } } } } } }
+  } } }
+  ferot b0 * 8 + 1;
+}
+onirapod kaj uni_fold_cp(cp: songkhya) -> songkhya {
+  jodi cp >= 65 { jodi cp <= 90 { ferot cp + 32; } }
+  jodi cp >= 192 { jodi cp <= 222 { jodi cp != 215 { ferot cp + 32; } } }
+  jodi cp >= 913 { jodi cp <= 929 { ferot cp + 32; } }
+  jodi cp >= 931 { jodi cp <= 939 { ferot cp + 32; } }
+  jodi cp >= 1024 { jodi cp <= 1039 { ferot cp + 80; } }
+  jodi cp >= 1040 { jodi cp <= 1071 { ferot cp + 32; } }
+  jodi cp >= 1329 { jodi cp <= 1366 { ferot cp + 48; } }
+  jodi cp >= 4256 { jodi cp <= 4293 { ferot cp + 48; } }
+  jodi cp >= 65313 { jodi cp <= 65338 { ferot cp + 32; } }
+  jodi cp == 8490 { ferot 107; }
+  jodi cp == 8491 { ferot 229; }
+  jodi cp == 7838 { ferot 223; }
+  ferot cp;
+}
+// Unicode-fold literal match at byte pos: ferot end pos ba -1.
+onirapod kaj uni_lit_match_at(p: songkhya, len: songkhya, pos: songkhya, pat: songkhya, patlen: songkhya) -> songkhya {
+  dhoro bodlano i: songkhya = pos;
+  dhoro bodlano j: songkhya = 0;
+  jotokkhon j < patlen {
+    jodi i >= len { ferot 0 - 1; }
+    dhoro a: songkhya = utf8_decode_packed(p, len, i);
+    dhoro b: songkhya = utf8_decode_packed(pat, patlen, j);
+    jodi uni_fold_cp(a / 8) != uni_fold_cp(b / 8) { ferot 0 - 1; }
+    i = i + a % 8;
+    j = j + b % 8;
+  }
+  ferot i;
+}
+onirapod kaj pat_has_nonascii(pat: songkhya, patlen: songkhya) -> songkhya {
+  dhoro bodlano k: songkhya = 0;
+  jotokkhon k < patlen {
+    jodi byte_at(pat, k) >= 128 { ferot 1; }
+    k = k + 1;
+  }
+  ferot 0;
+}
 onirapod kaj line_match(g: songkhya, p: songkhya, len: songkhya) -> songkhya {
   dhoro eff: songkhya = g_get(g, 248);
   jodi flag_ache(g, 4) == 1 {
     dhoro patlen: songkhya = g_get(g, 16);
     jodi patlen == 0 { ferot 1; }
+    jodi eff == 1 {
+      jodi pat_has_nonascii(g_get(g, 8), patlen) == 1 {
+        dhoro bodlano upos: songkhya = 0;
+        jotokkhon upos < len {
+          dhoro uend: songkhya = uni_lit_match_at(p, len, upos, g_get(g, 8), patlen);
+          jodi uend >= 0 {
+            jodi flag_ache(g, 64) == 1 {
+              jodi upos == 0 { jodi uend == len { ferot 1; } }
+            } nahole {
+              jodi flag_ache(g, 32) == 0 { ferot 1; }
+              jodi word_boundary_ok(p, len, upos, uend) == 1 { ferot 1; }
+            }
+          }
+          dhoro ustep: songkhya = utf8_decode_packed(p, len, upos);
+          upos = upos + ustep % 8;
+        }
+        ferot 0;
+      }
+    }
     jodi flag_ache(g, 64) == 1 {
       jodi len != patlen { ferot 0; }
       jodi lit_search_tbl(p, len, g_get(g, 8), patlen, eff, g_get(g, 240)) == 0 { ferot 1; }
@@ -2427,6 +2501,11 @@ onirapod kaj line_match(g: songkhya, p: songkhya, len: songkhya) -> songkhya {
         jodi pos > len { searching = 0; }
       }
     }
+    ferot 0;
+  }
+  jodi g_get(g, 1008) == 1 {
+    dhoro rc: songkhya = pcre2exec_match(g_get(g, 992), p, len, 0, 0, g_get(g, 1000));
+    jodi rc >= 0 { ferot 1; }
     ferot 0;
   }
   jodi g_get(g, 224) >= 1 {
@@ -2476,6 +2555,16 @@ onirapod kaj find_span_line(g: songkhya, buf: songkhya, pos: songkhya, llen: son
     }
     ferot 0;
   }
+  jodi g_get(g, 1008) == 1 {
+    jodi from > llen { ferot 0; }
+    dhoro rc2: songkhya = pcre2exec_match(g_get(g, 992), buf + pos, llen, from, 0, g_get(g, 1000));
+    jodi rc2 < 0 { ferot 0; }
+    dhoro ms2: songkhya = pcre2exec_ovector_pao(g_get(g, 1000), 0);
+    dhoro me2: songkhya = pcre2exec_ovector_pao(g_get(g, 1000), 1);
+    dhoro pa: songkhya = g_set(g_get(g, 288), 0, ms2);
+    dhoro pb: songkhya = g_set(g_get(g, 288), 8, me2);
+    ferot 1;
+  }
   ferot rx_find_span_from(g_get(g, 24), buf + pos, llen, eff, from, g_get(g, 288));
 }
 onirapod kaj count_occurrences(g: songkhya, buf: songkhya, pos: songkhya, llen: songkhya) -> songkhya {
@@ -2503,13 +2592,8 @@ onirapod kaj count_occurrences(g: songkhya, buf: songkhya, pos: songkhya, llen: 
 onirapod kaj color_on(g: songkhya) -> songkhya {
   jodi g_get(g, 392) == 1 { ferot 1; }
   jodi g_get(g, 392) == 2 { ferot 0; }
-  // auto: isatty(1) ioctl TCGETS
-  dhoro buf: songkhya = boraddo(128);
-  dhoro bodlano r: songkhya = 0;
-  onirapod { r = systemcall(16, 1, 21505, buf); }
-  dhoro m: songkhya = mukto(buf);
-  jodi r == 0 { ferot 1; }
-  ferot 0;
+  // auto: std terminal detection via tty_detect module
+  ferot tty_stdout_ki();
 }
 onirapod kaj out_ansi(g: songkhya, code: songkhya, bold: songkhya) -> songkhya {
   dhoro a: songkhya = out_char(g, 27);
@@ -3649,15 +3733,10 @@ onirapod kaj search_buf(g: songkhya, buf: songkhya, len: songkhya, ppath: songkh
     jodi pos >= len { done = 1; }
     jodi g_get(g, 280) == 1 { done = 1; }
     jodi done == 0 {
-      dhoro bodlano eol: songkhya = pos;
-      dhoro bodlano scanning: songkhya = 1;
-      jotokkhon scanning == 1 {
-        jodi eol >= len { scanning = 0; }
-        jodi eol < len {
-          jodi byte_at(buf, eol) == 10 { scanning = 0; }
-          nahole { eol = eol + 1; }
-        }
-      }
+      // SWAR/memchr line scan (main path): word-at-a-time newline find
+      dhoro bodlano rel: songkhya = memchr_find(buf + pos, len - pos, 10);
+      dhoro bodlano eol: songkhya = len;
+      jodi rel >= 0 { eol = pos + rel; }
       dhoro bodlano llen: songkhya = eol - pos;
       jodi llen > 0 {
         jodi byte_at(buf, pos + llen - 1) == 13 { llen = llen - 1; }
@@ -4061,6 +4140,164 @@ onirapod kaj cpu_count() -> songkhya {
   jodi n > 64 { ferot 64; }
   ferot n;
 }
+
+// ---- true streaming main path (bounded memory, plain line modes) ----
+// Chunk 1MiB, carry partial line; buffer grows only for a single
+// over-long line. Plain modes only: no json/multiline/context/-o/
+// count-matches/files-without/encoding; caller checks conditions.
+onirapod kaj search_stream_fd(g: songkhya, fd: songkhya, p: songkhya, len: songkhya, explicit: songkhya, fsize: songkhya) -> songkhya {
+  dhoro cp1: songkhya = g_set(g, 296, p);
+  dhoro cp2: songkhya = g_set(g, 304, len);
+  jodi g_get(g, 264) == 1 { dhoro fc: songkhya = g_set(g, 272, 1); }
+  dhoro bodlano cap: songkhya = 2097152;
+  dhoro bodlano buf: songkhya = boraddo(cap);
+  dhoro bodlano used: songkhya = 0;
+  dhoro bodlano lineno: songkhya = 1;
+  dhoro bodlano count: songkhya = 0;
+  dhoro bodlano total: songkhya = 0;
+  dhoro bodlano eof: songkhya = 0;
+  dhoro bodlano first: songkhya = 1;
+  dhoro bodlano stop: songkhya = 0;
+  jotokkhon stop == 0 {
+    jodi eof == 0 {
+      jodi used + 1048576 > cap {
+        dhoro ncap: songkhya = cap * 2;
+        dhoro nb: songkhya = boraddo(ncap);
+        dhoro cc: songkhya = copy_bytes(nb, buf, used);
+        dhoro mf: songkhya = mukto(buf);
+        buf = nb;
+        cap = ncap;
+      }
+      dhoro bodlano r: songkhya = 0;
+      onirapod { r = systemcall(0, fd, buf + used, 1048576); }
+      jodi r <= 0 { eof = 1; }
+      jodi r > 0 {
+        used = used + r;
+        total = total + r;
+        jodi first == 1 {
+          first = 0;
+          jodi explicit == 0 {
+            jodi g_get(g, 512) == 0 {
+              jodi bin_is_binary(buf, used) == 1 {
+                dhoro mb: songkhya = mukto(buf);
+                ferot 0;
+              }
+            }
+          }
+        }
+      }
+    }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano scanning: songkhya = 1;
+    jotokkhon scanning == 1 {
+      dhoro rel: songkhya = memchr_find(buf + pos, used - pos, 10);
+      jodi rel < 0 { scanning = 0; }
+      jodi rel >= 0 {
+        dhoro bodlano llen: songkhya = rel;
+        jodi llen > 0 {
+          jodi byte_at(buf, pos + llen - 1) == 13 { llen = llen - 1; }
+        }
+        dhoro matched: songkhya = line_match(g, buf + pos, llen);
+        dhoro bodlano selected: songkhya = matched;
+        jodi flag_ache(g, 128) == 1 { selected = 1 - matched; }
+        jodi selected == 1 {
+          jodi g_get(g, 96) < 0 {
+            count = count + 1;
+            dhoro sm: songkhya = g_set(g, 32, 1);
+            jodi flag_ache(g, 8) == 0 {
+              jodi flag_ache(g, 16) == 0 {
+                dhoro pl: songkhya = print_line(g, lineno, buf, pos, llen, 1);
+              }
+            }
+          } nahole {
+            jodi count < g_get(g, 96) {
+              count = count + 1;
+              dhoro sm2: songkhya = g_set(g, 32, 1);
+              jodi flag_ache(g, 8) == 0 {
+                jodi flag_ache(g, 16) == 0 {
+                  dhoro pl2: songkhya = print_line(g, lineno, buf, pos, llen, 1);
+                }
+              }
+            }
+          }
+        }
+        pos = pos + rel + 1;
+        lineno = lineno + 1;
+        jodi g_get(g, 280) == 1 { scanning = 0; stop = 1; }
+      }
+    }
+    jodi pos > 0 {
+      dhoro bodlano k: songkhya = 0;
+      jotokkhon pos + k < used {
+        dhoro w: songkhya = byte_put(buf, k, byte_at(buf, pos + k));
+        k = k + 1;
+      }
+      used = used - pos;
+    }
+    jodi eof == 1 {
+      jodi used > 0 {
+        dhoro bodlano llen2: songkhya = used;
+        jodi byte_at(buf, llen2 - 1) == 13 { llen2 = llen2 - 1; }
+        dhoro matched2: songkhya = line_match(g, buf, llen2);
+        dhoro bodlano selected2: songkhya = matched2;
+        jodi flag_ache(g, 128) == 1 { selected2 = 1 - matched2; }
+        jodi selected2 == 1 {
+          dhoro bodlano take: songkhya = 1;
+          jodi g_get(g, 96) >= 0 {
+            jodi count >= g_get(g, 96) { take = 0; }
+          }
+          jodi take == 1 {
+            count = count + 1;
+            dhoro sm3: songkhya = g_set(g, 32, 1);
+            jodi flag_ache(g, 8) == 0 {
+              jodi flag_ache(g, 16) == 0 {
+                dhoro pl3: songkhya = print_line(g, lineno, buf, 0, llen2, 1);
+              }
+            }
+          }
+        }
+        used = 0;
+      }
+      stop = 1;
+    }
+  }
+  dhoro mr: songkhya = mukto(buf);
+  dhoro st1: songkhya = g_set(g, 712, g_get(g, 712) + 1);
+  dhoro st2: songkhya = g_set(g, 720, g_get(g, 720) + total);
+  dhoro st3: songkhya = g_set(g, 728, g_get(g, 728) + count);
+  jodi count > 0 {
+    jodi flag_ache(g, 16) == 1 {
+      dhoro a: songkhya = out_write(g, p, len);
+      dhoro bodlano sepch: songkhya = 10;
+      jodi g_get(g, 680) == 1 { sepch = 0; }
+      dhoro b: songkhya = out_char(g, sepch);
+    }
+  }
+  jodi flag_ache(g, 8) == 1 {
+    dhoro bodlano show_c: songkhya = 0;
+    jodi count > 0 { show_c = 1; }
+    jodi g_get(g, 912) == 1 { show_c = 1; }
+    jodi show_c == 1 {
+      dhoro a2: songkhya = out_write(g, p, len);
+      dhoro b2: songkhya = out_char(g, 58);
+      dhoro c2: songkhya = out_num(g, count);
+      dhoro d2: songkhya = out_char(g, 10);
+    }
+  }
+  ferot count;
+}
+onirapod kaj stream_plain_ok(g: songkhya) -> songkhya {
+  jodi g_get(g, 352) == 1 { ferot 0; }
+  jodi g_get(g, 400) == 1 { ferot 0; }
+  jodi g_get(g, 104) > 0 { ferot 0; }
+  jodi g_get(g, 112) > 0 { ferot 0; }
+  jodi flag_ache(g, 256) == 1 { ferot 0; }
+  jodi g_get(g, 376) == 1 { ferot 0; }
+  jodi g_get(g, 384) == 1 { ferot 0; }
+  jodi g_get(g, 576) >= 2 { ferot 0; }
+  jodi g_get(g, 440) > 0 { ferot 0; }
+  ferot 1;
+}
 onirapod kaj search_file(g: songkhya, p: songkhya, len: songkhya, explicit: songkhya) -> songkhya {
   dhoro se0: songkhya = g_set(g, 888, explicit);
   jodi g_get(g, 464) >= 0 {
@@ -4124,6 +4361,15 @@ onirapod kaj search_file(g: songkhya, p: songkhya, len: songkhya, explicit: song
   dhoro bodlano fsize: songkhya = 0 - 1;
   jodi stat_full(p, len, info, 1) == 0 { fsize = g_get(info, 24); }
   dhoro mi: songkhya = mukto(info);
+  jodi fsize >= 16777216 {
+    jodi stream_plain_ok(g) == 1 {
+      dhoro scnt: songkhya = search_stream_fd(g, fd, p, len, explicit, fsize);
+      dhoro bodlano scr: songkhya = 0;
+      onirapod { scr = systemcall(3, fd, 0, 0); }
+      dhoro sm9: songkhya = mukto(scratch);
+      ferot scnt;
+    }
+  }
   jodi fsize >= 1048576 {
     dhoro bodlano mapped: songkhya = 0;
     onirapod { mapped = systemcall6(9, 0, fsize, 1, 2, fd, 0); }
@@ -4586,8 +4832,10 @@ onirapod kaj mul_asol() -> songkhya {
     dhoro s3: songkhya = g_set(g, 88, pat_idx);
     jodi g_get(g, 528) == 1 {
       jodi pcre2_unsupported(g) == 1 {
-        dhoro e2: songkhya = bhul_chhapao_line("pirbaba-ripgrep: PCRE2 (-P) unavailable in this build: lookaround/backreferences not supported");
+       jodi pcre2exec_obostha() != 1 {
+        dhoro e2: songkhya = bhul_chhapao_line("pirbaba-ripgrep: PCRE2 (-P) unavailable: libpcre2-8 not loadable");
         ferot 2;
+       }
       }
     }
     jodi setup_search(g) < 0 {
@@ -4605,8 +4853,10 @@ onirapod kaj mul_asol() -> songkhya {
   dhoro s3b: songkhya = g_set(g, 88, pat_idx);
   jodi g_get(g, 528) == 1 {
     jodi pcre2_unsupported(g) == 1 {
-      dhoro e5: songkhya = bhul_chhapao_line("pirbaba-ripgrep: PCRE2 (-P) unavailable in this build: lookaround/backreferences not supported");
+     jodi pcre2exec_obostha() != 1 {
+      dhoro e5: songkhya = bhul_chhapao_line("pirbaba-ripgrep: PCRE2 (-P) unavailable: libpcre2-8 not loadable");
       ferot 2;
+     }
     }
   }
   jodi setup_search(g) < 0 {

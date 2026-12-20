@@ -1,0 +1,282 @@
+// bench_scan.prr -- scan benchmark helper (Pirbaba Banglish, Step 6).
+// Prefix benchscan_ (distinct, onno module-er shathe naam mile na).
+// Kaj: nirdharito (deterministic) corpus banano, scan kernel chalano
+// (bait gona, line gona, checksum, ek-pass fingerprint, punorabritti),
+// ar goti-r hisheb (mot bait, target iters, warmup, bait/us, ns/bait).
+// Std-e ghori (clock) nai bole somoy baire theke mapte hoy; ekhane
+// shudhu khalis hisheb, tai fol sobsomoy eki ar selftest-e jachai joggo.
+//
+// Corpus pattern (benchscan_pattern_bait): proti 64 bait-e shesh-ta
+// newline (10), proti 256 bait-e 100 number ghore 'z' (122), baki
+// ghore 'a'..'y' (97..121) seed diye ghurnito. Tai len 1024 hole
+// newline thik 16, 'z' thik 4 -- benchmark-e asha kora mil age thekei
+// jana thake, scan bhul korle fingerprint-e dhora pore.
+// Fingerprint = (checksum + mil_gona * 1000003) % 1000000007, jekhane
+// checksum rolling h = (h * 31 + bait + 1) % 1000000007. Punorabritti
+// prottek scan-er fingerprint jog kore rakhe bole compiler scan-ta
+// fele dite pare na (fol byabohar na korleo acc bodlay).
+//
+// Oboidho input-e (thikana <= 0, rinattok len/iters, thikana+len ba
+// gun songkhya sima perole) fol 0-1, crash noy. len 0 hole gona,
+// checksum, fingerprint shob 0. Caller-ke nischit korte hobe thikana
+// theke len bait shotti pora/lekha jay.
+
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// Buffer boidho kina: 1 hole ha, 0 hole na.
+onirapod kaj benchscan_boidho(addr: songkhya, len: songkhya) -> songkhya {
+    jodi addr <= 0 { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    jodi len > 0 {
+        jodi len - 1 > 9223372036854775807 - addr { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Corpus-er i number ghorer bait. seed 255 diye mask hoy.
+// (i % 25) * 7 diye hisheb bole boro i-teo overflow hoy na.
+onirapod kaj benchscan_pattern_bait(i: songkhya, seed: songkhya) -> songkhya {
+    jodi i < 0 { ferot 0 - 1; }
+    jodi i % 64 == 63 { ferot 10; }
+    jodi i % 256 == 100 { ferot 122; }
+    ferot 97 + (((i % 25) * 7 + (seed & 255)) % 25);
+}
+
+// Buffer pattern diye bhor o. Fol len, oboidho hole 0-1.
+onirapod kaj benchscan_bhor(addr: songkhya, len: songkhya, seed: songkhya) -> songkhya {
+    jodi benchscan_boidho(addr, len) == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        onirapod { dhoro r: songkhya = lekho8(addr, i, benchscan_pattern_bait(i, seed)); }
+        i = i + 1;
+    }
+    ferot len;
+}
+
+// Ekta ghor e bait bosao (selftest / chhoto corpus-er jonno).
+onirapod kaj benchscan_bosao(addr: songkhya, idx: songkhya, maan: songkhya) -> songkhya {
+    jodi addr <= 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx > 9223372036854775807 - addr { ferot 0 - 1; }
+    onirapod { dhoro r: songkhya = lekho8(addr, idx, maan & 255); }
+    ferot 1;
+}
+
+// Byte koybar ache gono (byte 255 diye mask hoy). Oboidho hole 0-1.
+onirapod kaj benchscan_gono(addr: songkhya, len: songkhya, byte: songkhya) -> songkhya {
+    jodi benchscan_boidho(addr, len) == 0 { ferot 0 - 1; }
+    dhoro lokkho: songkhya = byte & 255;
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        dhoro bodlano c: songkhya = 0;
+        onirapod { c = poro8(addr, i); }
+        jodi c == lokkho { mot = mot + 1; }
+        i = i + 1;
+    }
+    ferot mot;
+}
+
+// Line gona mane newline (10) gona.
+onirapod kaj benchscan_line_gono(addr: songkhya, len: songkhya) -> songkhya {
+    ferot benchscan_gono(addr, len, 10);
+}
+
+// Rolling checksum, modulo 1000000007. Faka buffer-e 0.
+onirapod kaj benchscan_checksum(addr: songkhya, len: songkhya) -> songkhya {
+    jodi benchscan_boidho(addr, len) == 0 { ferot 0 - 1; }
+    dhoro bodlano h: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        dhoro bodlano c: songkhya = 0;
+        onirapod { c = poro8(addr, i); }
+        h = (h * 31 + c + 1) % 1000000007;
+        i = i + 1;
+    }
+    ferot h;
+}
+
+// Ek pass-e mil gona + checksum miliye fingerprint.
+// Benchmark kernel hishebe eta-i chalano hoy.
+onirapod kaj benchscan_scan_ekbar(addr: songkhya, len: songkhya, byte: songkhya) -> songkhya {
+    jodi benchscan_boidho(addr, len) == 0 { ferot 0 - 1; }
+    dhoro lokkho: songkhya = byte & 255;
+    dhoro bodlano h: songkhya = 0;
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        dhoro bodlano c: songkhya = 0;
+        onirapod { c = poro8(addr, i); }
+        h = (h * 31 + c + 1) % 1000000007;
+        jodi c == lokkho { mot = mot + 1; }
+        i = i + 1;
+    }
+    ferot (h + (mot % 1000000007) * 1000003) % 1000000007;
+}
+
+// iters bar scan chaliye fingerprint jog kore rakho (modulo prime).
+// iters 0 hole 0, rinattok hole 0-1. Boro iters mane lomba somoy,
+// sheta caller-er bachai.
+onirapod kaj benchscan_punorabritti(addr: songkhya, len: songkhya, byte: songkhya, iters: songkhya) -> songkhya {
+    jodi benchscan_boidho(addr, len) == 0 { ferot 0 - 1; }
+    jodi iters < 0 { ferot 0 - 1; }
+    dhoro fp: songkhya = benchscan_scan_ekbar(addr, len, byte);
+    dhoro bodlano acc: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < iters {
+        acc = (acc + fp) % 1000000007;
+        i = i + 1;
+    }
+    ferot acc;
+}
+
+// Mot koto bait scan holo: len * iters, overflow hole 0-1.
+onirapod kaj benchscan_mot_bait(len: songkhya, iters: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 1; }
+    jodi iters < 0 { ferot 0 - 1; }
+    jodi len == 0 { ferot 0; }
+    jodi iters > 9223372036854775807 / len { ferot 0 - 1; }
+    ferot len * iters;
+}
+
+// Target bait scan korte koy iters lagbe (ceil bhag).
+onirapod kaj benchscan_target_iters(len: songkhya, target_bait: songkhya) -> songkhya {
+    jodi len <= 0 { ferot 0 - 1; }
+    jodi target_bait <= 0 { ferot 0 - 1; }
+    dhoro bhag: songkhya = target_bait / len;
+    jodi target_bait % len != 0 { ferot bhag + 1; }
+    ferot bhag;
+}
+
+// Warmup iters: mot-er dosh bhager ek bhag, kompokkhe 1,
+// kintu ekmatro scan-ta warmup-e fele deya hoy na.
+onirapod kaj benchscan_warmup_iters(iters: songkhya) -> songkhya {
+    jodi iters <= 0 { ferot 0 - 1; }
+    jodi iters == 1 { ferot 0; }
+    dhoro w: songkhya = iters / 10;
+    jodi w < 1 { ferot 1; }
+    ferot w;
+}
+
+// (a / b) * 1000, bhognangsho shoho, overflow na kore.
+// a rinattok ba b dhonattok na hole 0-1; fol sima peroleo 0-1.
+onirapod kaj benchscan_bhag_x1000(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < 0 { ferot 0 - 1; }
+    jodi b <= 0 { ferot 0 - 1; }
+    dhoro q: songkhya = a / b;
+    dhoro r: songkhya = a % b;
+    jodi q > (9223372036854775807 - 1000) / 1000 { ferot 0 - 1; }
+    jodi r > 9223372036854775807 / 1000 { ferot 0 - 1; }
+    ferot q * 1000 + (r * 1000) / b;
+}
+
+// Goti: proti microsecond-e bait, gun 1000 (doshomik 3 ghor).
+onirapod kaj benchscan_goti_bait_us_x1000(mot_bait: songkhya, somoy_us: songkhya) -> songkhya {
+    ferot benchscan_bhag_x1000(mot_bait, somoy_us);
+}
+
+// Proti bait-e koto nanosecond, gun 1000.
+onirapod kaj benchscan_ns_proti_bait_x1000(mot_ns: songkhya, mot_bait: songkhya) -> songkhya {
+    ferot benchscan_bhag_x1000(mot_ns, mot_bait);
+}
+
+// Proti scan-e gar nanosecond.
+onirapod kaj benchscan_ns_proti_scan(mot_ns: songkhya, iters: songkhya) -> songkhya {
+    jodi mot_ns < 0 { ferot 0 - 1; }
+    jodi iters <= 0 { ferot 0 - 1; }
+    ferot mot_ns / iters;
+}
+
+// ---- Nij-porikkha (selftest) ----
+
+// Pawa asha-r soman hole 0 truti, nahole 1.
+onirapod kaj benchscan_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj benchscan_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(1024);
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano truti: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    // 1: pattern bait: shuru, ghurnon, newline ghor, 'z' ghor,
+    // seed mask, rinattok suchok.
+    truti = truti + benchscan_asha(benchscan_pattern_bait(0, 0), 97);
+    truti = truti + benchscan_asha(benchscan_pattern_bait(1, 0), 104);
+    truti = truti + benchscan_asha(benchscan_pattern_bait(63, 0), 10);
+    truti = truti + benchscan_asha(benchscan_pattern_bait(100, 0), 122);
+    truti = truti + benchscan_asha(benchscan_pattern_bait(0, 256), 97);
+    truti = truti + benchscan_asha(benchscan_pattern_bait(0, 3), 100);
+    truti = truti + benchscan_asha(benchscan_pattern_bait(0 - 1, 0), 0 - 1);
+    // 2: 1024 bait corpus: newline 16, 'z' 4, 'a' 39.
+    truti = truti + benchscan_asha(benchscan_bhor(buf, 1024, 0), 1024);
+    truti = truti + benchscan_asha(benchscan_line_gono(buf, 1024), 16);
+    truti = truti + benchscan_asha(benchscan_gono(buf, 1024, 122), 4);
+    truti = truti + benchscan_asha(benchscan_gono(buf, 1024, 97), 39);
+    truti = truti + benchscan_asha(benchscan_gono(buf, 1024, 122 + 256), 4);
+    // 3: checksum, fingerprint, punorabritti-r jog.
+    truti = truti + benchscan_asha(benchscan_checksum(buf, 1024), 813675521);
+    truti = truti + benchscan_asha(benchscan_scan_ekbar(buf, 1024, 122), 817675533);
+    truti = truti + benchscan_asha(benchscan_punorabritti(buf, 1024, 122, 5), 88377637);
+    truti = truti + benchscan_asha(benchscan_punorabritti(buf, 1024, 122, 0), 0);
+    truti = truti + benchscan_asha(benchscan_punorabritti(buf, 1024, 122, 0 - 1), 0 - 1);
+    // 4: seed bodlale corpus bodlay, abar bhorle eki fol (deterministic).
+    r = benchscan_bhor(buf, 128, 3);
+    truti = truti + benchscan_asha(benchscan_line_gono(buf, 128), 2);
+    truti = truti + benchscan_asha(benchscan_gono(buf, 128, 122), 1);
+    truti = truti + benchscan_asha(benchscan_checksum(buf, 128), 47770809);
+    r = benchscan_bhor(buf, 256, 0);
+    truti = truti + benchscan_asha(benchscan_checksum(buf, 256), 656515985);
+    // 5: haate banano chhoto corpus "ab\nab\nz".
+    r = benchscan_bosao(buf, 0, 97);
+    r = benchscan_bosao(buf, 1, 98);
+    r = benchscan_bosao(buf, 2, 10);
+    r = benchscan_bosao(buf, 3, 97);
+    r = benchscan_bosao(buf, 4, 98);
+    r = benchscan_bosao(buf, 5, 10);
+    r = benchscan_bosao(buf, 6, 122);
+    truti = truti + benchscan_asha(benchscan_gono(buf, 7, 97), 2);
+    truti = truti + benchscan_asha(benchscan_line_gono(buf, 7), 2);
+    truti = truti + benchscan_asha(benchscan_checksum(buf, 7), 822819916);
+    truti = truti + benchscan_asha(benchscan_scan_ekbar(buf, 7, 97), 824819922);
+    truti = truti + benchscan_asha(benchscan_bosao(0, 0, 97), 0 - 1);
+    truti = truti + benchscan_asha(benchscan_bosao(buf, 0 - 1, 97), 0 - 1);
+    // 6: faka ar oboidho buffer-e crash noy.
+    truti = truti + benchscan_asha(benchscan_gono(buf, 0, 97), 0);
+    truti = truti + benchscan_asha(benchscan_checksum(buf, 0), 0);
+    truti = truti + benchscan_asha(benchscan_scan_ekbar(buf, 0, 97), 0);
+    truti = truti + benchscan_asha(benchscan_bhor(buf, 0, 0), 0);
+    truti = truti + benchscan_asha(benchscan_gono(0, 8, 97), 0 - 1);
+    truti = truti + benchscan_asha(benchscan_gono(buf, 0 - 1, 97), 0 - 1);
+    truti = truti + benchscan_asha(benchscan_bhor(0, 8, 0), 0 - 1);
+    dhoro shesh_sima: songkhya = 9223372036854775807;
+    truti = truti + benchscan_asha(benchscan_checksum(shesh_sima - 4, 16), 0 - 1);
+    // 7: mot bait, target iters, warmup hisheb.
+    truti = truti + benchscan_asha(benchscan_mot_bait(1024, 977), 1000448);
+    truti = truti + benchscan_asha(benchscan_mot_bait(0, 5), 0);
+    truti = truti + benchscan_asha(benchscan_mot_bait(shesh_sima, 2), 0 - 1);
+    truti = truti + benchscan_asha(benchscan_mot_bait(1024, 0 - 1), 0 - 1);
+    truti = truti + benchscan_asha(benchscan_target_iters(1024, 1000000), 977);
+    truti = truti + benchscan_asha(benchscan_target_iters(1024, 1024), 1);
+    truti = truti + benchscan_asha(benchscan_target_iters(0, 10), 0 - 1);
+    truti = truti + benchscan_asha(benchscan_target_iters(1024, 0), 0 - 1);
+    truti = truti + benchscan_asha(benchscan_warmup_iters(100), 10);
+    truti = truti + benchscan_asha(benchscan_warmup_iters(9), 1);
+    truti = truti + benchscan_asha(benchscan_warmup_iters(1), 0);
+    truti = truti + benchscan_asha(benchscan_warmup_iters(0), 0 - 1);
+    // 8: goti hisheb: 1 MiB 1000 us-e mane 1048.576 bait/us.
+    truti = truti + benchscan_asha(benchscan_goti_bait_us_x1000(1048576, 1000), 1048576);
+    truti = truti + benchscan_asha(benchscan_ns_proti_bait_x1000(2000000, 1048576), 1907);
+    truti = truti + benchscan_asha(benchscan_ns_proti_scan(2000000, 5), 400000);
+    truti = truti + benchscan_asha(benchscan_bhag_x1000(1, 3), 333);
+    truti = truti + benchscan_asha(benchscan_goti_bait_us_x1000(100, 0), 0 - 1);
+    truti = truti + benchscan_asha(benchscan_ns_proti_scan(0 - 1, 5), 0 - 1);
+    truti = truti + benchscan_asha(benchscan_ns_proti_scan(100, 0), 0 - 1);
+    r = mukto(buf);
+    jodi truti == 0 { ferot 1; }
+    ferot 0;
+}

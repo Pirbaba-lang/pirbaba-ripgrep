@@ -1,0 +1,216 @@
+// mmap_main.prr -- Step 6: main-er jonno file map (Banglish).
+//
+// Std-te mmap ache (std/fs.prr failmanchitro_kholo), kintu sheta
+// ei chukti dite pare na: thikana gopon (gopon thikana), kono
+// ptr accessor nai, ar local failmanchitro scope sheshe
+// FeleDao diye nijei munmap kore fele -- ferot deoa ptr tokhon
+// mrito. Main-er search_buf kacha (ptr, lomba) chay, tai ekhane
+// raw systemcall wrapper: mmap (9) prothome, byartho hole
+// pora-fallback. Std gap: failmanchitro_thikana(&m) accessor
+// ele ei file std diyei hote parto.
+//
+// Chukti:
+//   mmapmain_map(path, len, out_len) -> ptr / 0
+//     path kacha bait thikana, len bait gona (main-er p, len
+//     jora-i). Embedded NUL prottakhyan. Sofol hole ptr != 0
+//     ar *out_len file-er akar; byartho/khali hole ptr 0 ar
+//     *out_len 0 (khali file bhul noy, tobu ptr nai).
+//   mmapmain_unmap(ptr, len) -> 0
+//     Dui pother ptr-i munmap diye chharte hoy, mukto diye
+//     NOY: fallback buffer-o anonymous mmap, boraddo noy.
+//     Tai dak-kari-ke jante hoy na kon poth esheche.
+// Poth: regular file ar akar > 0 hole PROT_READ(1) /
+// MAP_PRIVATE(2) mmap. Map byartho, akar ojana (proc/fifo/
+// device) ba regular noy hole fd theke pore anonymous
+// mmap-e (PROT_READ|WRITE 3, MAP_PRIVATE|ANONYMOUS 34)
+// rakha hoy, dorkare dwigun boro kore. fd shob pothei
+// bondho hoy; map file-ke banchiye rakhe.
+
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// Ekta bait poro: ptr thikana theke i dure.
+onirapod kaj mmapmain_bait(ptr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod { b = poro8(ptr, i); }
+    ferot b;
+}
+
+// Map chharo: ptr 0 ba lomba <= 0 hole no-op 0.
+onirapod kaj mmapmain_unmap(ptr: songkhya, len: songkhya) -> songkhya {
+    jodi ptr == 0 { ferot 0; }
+    jodi len <= 0 { ferot 0; }
+    dhoro bodlano r: songkhya = 0;
+    onirapod { r = systemcall(11, ptr, len, 0); }
+    ferot 0;
+}
+
+// Pora-fallback: fd-r ekhonkar obosthan theke shesh porjonto
+// pore anonymous mmap-e rakho. hint akar-er andaj (0 hole
+// ojana). Sofol hole ptr ar *out_len mot bait; khali ba
+// bhul hole 0 ar *out_len 0. fd bondho kore na, dak-kari-r.
+onirapod kaj mmapmain_pora(fd: songkhya, hint: songkhya, out_len: &bodlano songkhya) -> songkhya {
+    *out_len = 0;
+    dhoro bodlano cap: songkhya = hint;
+    jodi cap < 65536 { cap = 65536; }
+    // Page sajano: munmap jeno puro map-i chhare.
+    cap = ((cap + 4095) / 4096) * 4096;
+    dhoro bodlano buf: songkhya = 0;
+    onirapod { buf = systemcall6(9, 0, cap, 3, 34, 0 - 1, 0); }
+    jodi buf <= 4096 { ferot 0; }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    jotokkhon shesh == 0 {
+        jodi mot == cap {
+            // Bhore geche, aro thakte pare: dwigun map nao,
+            // nokol koro, purono chharo.
+            dhoro bodlano notun_cap: songkhya = cap * 2;
+            dhoro bodlano notun: songkhya = 0;
+            onirapod { notun = systemcall6(9, 0, notun_cap, 3, 34, 0 - 1, 0); }
+            jodi notun <= 4096 {
+                dhoro u0: songkhya = mmapmain_unmap(buf, cap);
+                ferot 0;
+            }
+            dhoro bodlano i: songkhya = 0;
+            jotokkhon i < mot {
+                onirapod { dhoro w: songkhya = lekho8(notun, i, poro8(buf, i)); }
+                i = i + 1;
+            }
+            dhoro u1: songkhya = mmapmain_unmap(buf, cap);
+            buf = notun;
+            cap = notun_cap;
+        }
+        dhoro bodlano got: songkhya = 0;
+        onirapod { got = systemcall(0, fd, buf + mot, cap - mot); }
+        jotokkhon got == 0 - 4 {
+            onirapod { got = systemcall(0, fd, buf + mot, cap - mot); }
+        }
+        jodi got < 0 {
+            dhoro u2: songkhya = mmapmain_unmap(buf, cap);
+            ferot 0;
+        }
+        jodi got == 0 { shesh = 1; }
+        mot = mot + got;
+    }
+    jodi mot == 0 {
+        dhoro u3: songkhya = mmapmain_unmap(buf, cap);
+        ferot 0;
+    }
+    *out_len = mot;
+    ferot buf;
+}
+
+// File map kholo: uporer chukti dekho.
+onirapod kaj mmapmain_map(path: songkhya, len: songkhya, out_len: &bodlano songkhya) -> songkhya {
+    *out_len = 0;
+    jodi path == 0 { ferot 0; }
+    jodi len <= 0 { ferot 0; }
+    // NUL-shesh nokol: systemcall poth NUL diye shesh chay.
+    dhoro scratch: songkhya = boraddo(len + 1);
+    jodi scratch == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        dhoro b: songkhya = mmapmain_bait(path, i);
+        jodi b == 0 {
+            dhoro m0: songkhya = mukto(scratch);
+            ferot 0;
+        }
+        onirapod { dhoro w: songkhya = lekho8(scratch, i, b); }
+        i = i + 1;
+    }
+    onirapod { dhoro w2: songkhya = lekho8(scratch, len, 0); }
+    dhoro bodlano fd: songkhya = 0;
+    onirapod { fd = systemcall(2, scratch, 0, 0); }
+    jotokkhon fd == 0 - 4 {
+        onirapod { fd = systemcall(2, scratch, 0, 0); }
+    }
+    dhoro m1: songkhya = mukto(scratch);
+    jodi fd < 0 { ferot 0; }
+    // fstat (5): struct stat 144 bait; mode word 3 (offset
+    // 24, nicher 32 bit), akar word 6 (offset 48).
+    dhoro bodlano akar: songkhya = 0;
+    dhoro bodlano regular: songkhya = 0;
+    dhoro st: songkhya = boraddo(144);
+    jodi st != 0 {
+        dhoro bodlano sr: songkhya = 0;
+        onirapod { sr = systemcall(5, fd, st, 0); }
+        jodi sr == 0 {
+            dhoro bodlano mode: songkhya = 0;
+            onirapod {
+                mode = poro64(st, 3) & 61440;
+                akar = poro64(st, 6);
+            }
+            jodi mode == 32768 { regular = 1; }
+        }
+        dhoro m2: songkhya = mukto(st);
+    }
+    dhoro bodlano ptr: songkhya = 0;
+    jodi regular == 1 {
+        jodi akar > 0 {
+            onirapod { ptr = systemcall6(9, 0, akar, 1, 2, fd, 0); }
+            // Bhul man rinattok errno (-4095..-1); main-er
+            // motoi 4096-er niche kichu-i boidho ptr noy.
+            jodi ptr > 4096 {
+                *out_len = akar;
+            }
+            jodi ptr <= 4096 { ptr = 0; }
+        }
+    }
+    jodi ptr == 0 {
+        // Map hoy ni / hobe na: pore nao. fd ekhono shurute,
+        // mmap byartho holeo obosthan bodlay na.
+        dhoro bodlano hint: songkhya = 0;
+        jodi regular == 1 { hint = akar; }
+        ptr = mmapmain_pora(fd, hint, out_len);
+    }
+    dhoro bodlano cr: songkhya = 0;
+    onirapod { cr = systemcall(3, fd, 0, 0); }
+    ferot ptr;
+}
+
+// Selftest: tests/corpus/hello.txt (279 bait, "hello world\n"
+// diye shuru, "\n" diye shesh). Map poth, pora-fallback poth,
+// ar na-thaka file -- tin-i jachai. Shob thik hole 1.
+onirapod kaj mmapmain_selftest() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro poth: songkhya = lekha_thikana("tests/corpus/hello.txt");
+    // 1) Map poth.
+    dhoro bodlano lomba: songkhya = 0 - 1;
+    dhoro ptr: songkhya = mmapmain_map(poth, 22, &bodlano lomba);
+    jodi ptr == 0 { ok = 0; }
+    jodi lomba != 279 { ok = 0; }
+    jodi ptr != 0 {
+        jodi mmapmain_bait(ptr, 0) != 104 { ok = 0; }
+        jodi mmapmain_bait(ptr, 4) != 111 { ok = 0; }
+        jodi mmapmain_bait(ptr, 5) != 32 { ok = 0; }
+        jodi mmapmain_bait(ptr, 6) != 119 { ok = 0; }
+        jodi mmapmain_bait(ptr, 11) != 10 { ok = 0; }
+        jodi mmapmain_bait(ptr, 278) != 10 { ok = 0; }
+        dhoro u0: songkhya = mmapmain_unmap(ptr, lomba);
+    }
+    // 2) Pora-fallback poth soja daka: eki bait, eki akar.
+    dhoro bodlano fd: songkhya = 0;
+    onirapod { fd = systemcall(2, poth, 0, 0); }
+    jodi fd < 0 { ok = 0; }
+    jodi fd >= 0 {
+        dhoro bodlano lomba2: songkhya = 0 - 1;
+        dhoro ptr2: songkhya = mmapmain_pora(fd, 0, &bodlano lomba2);
+        jodi ptr2 == 0 { ok = 0; }
+        jodi lomba2 != 279 { ok = 0; }
+        jodi ptr2 != 0 {
+            jodi mmapmain_bait(ptr2, 0) != 104 { ok = 0; }
+            jodi mmapmain_bait(ptr2, 278) != 10 { ok = 0; }
+            dhoro u1: songkhya = mmapmain_unmap(ptr2, lomba2);
+        }
+        dhoro bodlano cr: songkhya = 0;
+        onirapod { cr = systemcall(3, fd, 0, 0); }
+    }
+    // 3) Na-thaka file: ptr 0, out_len 0.
+    dhoro bodlano lomba3: songkhya = 0 - 1;
+    dhoro ptr3: songkhya = mmapmain_map(
+        lekha_thikana("tests/corpus/na-thaka-file.txt"), 30, &bodlano lomba3);
+    jodi ptr3 != 0 { ok = 0; }
+    jodi lomba3 != 0 { ok = 0; }
+    ferot ok;
+}

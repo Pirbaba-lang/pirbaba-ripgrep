@@ -1,0 +1,163 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar fs_stat;
+
+// stat_main.prr -- Step 6: main.prr-er raw stat_full-er
+// bodle std fs diye stat, hubuhu eki chukti (Banglish).
+//
+// Std 0.11 jachai (~/workspace/pirba/std/fs.prr): stat API
+// ache -- fail_tottho / fail_tottho_link (&lekha poth,
+// &bodlano failtottho) ar getter failtottho_jontro (dev),
+// failtottho_inode, failtottho_dhoron (mode),
+// failtottho_akar (size), failtottho_bodolsomoy (mtime).
+// Tai dev/ino/mode/size/mtime std thekei ashe, raw
+// systemcall (stat 4 / lstat 6) ar lagbe na.
+//
+// Exact std gap duto, lukano noy:
+// 1. atime/ctime nai: failtottho-te shudhu dhoron, akar,
+//    bodolsomoy, inode, jontro -- atime/ctime getter ba
+//    khettro-i nai. Tai word 4 (atime) ar word 6 (ctime)
+//    ekhane shobshomoy 0, purono stat_full struct stat
+//    theke ashol maan dito. main-er sort atime/ctime
+//    (info+32 / info+48 pora) ei adapter diye cholbe na;
+//    sheta chaile std-te atime/ctime jog korte hobe.
+// 2. Raw ptr+len poth-er variant nai: std &lekha chay
+//    (NUL-shesh), &nijlekha theke &lekha coercion-o nai.
+//    Shei setu fs_stat module-e agei ache
+//    (fsstat_poth_banao + fsstat_tottho), tai ekhane
+//    notun kore na baniye fsstat_tottho dakha hoy.
+//
+// Chukti, main stat_full-er hubuhu:
+//   statmain_info(p, len, info, follow) -> 0 shofol, 0-1 bhul
+//   p/len: poth bait thikana ar lomba (NUL lagbe na).
+//   info: dak-kari boraddo, ontoto 56 bait (main 64 dey).
+//     word 0 dev (bait 0)    word 1 ino (bait 8)
+//     word 2 mode (bait 16, nicher 32 bit-e kata)
+//     word 3 size (bait 24)  word 4 atime (bait 32, gap: 0)
+//     word 5 mtime (bait 40) word 6 ctime (bait 48, gap: 0)
+//   follow: 0 hole symlink nijei (lstat), onno jekono
+//     maan hole symlink periye target (stat) -- main-er
+//     niyom-i, tai ekhane 0/1-e sajiye fs_stat-ke deya hoy
+//     (fs_stat bhul follow prottakhyan kore).
+//
+// Duto ichhakrito parthokko, nirapottar jonno:
+// - Byartho hole info-r 7 word shunno kora hoy; purono
+//   stat_full purono maan rekhe dito. main-er dak-karira
+//   ferot 0 na hole info pore na, tai nirapod.
+// - Oboidho poth prottakhyan: p 0, len <= 0 ba > 4096,
+//   majhe NUL. Purono-ta len na dekhe 4096 buffer-e
+//   kopir korto (boro len-e upche porto).
+//
+// Sotorko akar: fsstat_tottho 10 word (80 bait) lekhe,
+// main-er info 64 bait -- shoja dile upche porto. Tai
+// nijer 80 bait temp-e niye shudhu word 0..6 kopi hoy.
+
+// Info-r word poro (suchi word-e, bait offset noy).
+onirapod kaj statmain_get(info: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro64(info, idx);
+    }
+    ferot man;
+}
+
+// Info-r word-e maan lekho.
+onirapod kaj statmain_set(info: songkhya, idx: songkhya, man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(info, idx, man);
+    }
+    ferot 0;
+}
+
+// Mul dak: uporer chukti dekho.
+onirapod kaj statmain_info(p: songkhya, len: songkhya, info: songkhya, follow: songkhya) -> songkhya {
+    jodi info == 0 { ferot 0 - 1; }
+    dhoro bodlano w: songkhya = 0;
+    jotokkhon w < 7 {
+        dhoro z: songkhya = statmain_set(info, w, 0);
+        w = w + 1;
+    }
+    dhoro bodlano follow1: songkhya = 1;
+    jodi follow == 0 { follow1 = 0; }
+    dhoro tmp: songkhya = boraddo(80);
+    jodi tmp == 0 { ferot 0 - 1; }
+    dhoro r: songkhya = fsstat_tottho(p, len, tmp, follow1);
+    jodi r != 0 {
+        dhoro m0: songkhya = mukto(tmp);
+        ferot 0 - 1;
+    }
+    dhoro bodlano mode: songkhya = fsstat_get(tmp, 2);
+    jodi mode < 0 { mode = 0; }
+    dhoro t0: songkhya = statmain_set(info, 0, fsstat_get(tmp, 0));
+    dhoro t1: songkhya = statmain_set(info, 1, fsstat_get(tmp, 1));
+    dhoro t2: songkhya = statmain_set(info, 2, mode % 4294967296);
+    dhoro t3: songkhya = statmain_set(info, 3, fsstat_get(tmp, 3));
+    // Word 4 atime ar word 6 ctime: std gap, shunno-i thake.
+    dhoro t5: songkhya = statmain_set(info, 5, fsstat_get(tmp, 5));
+    dhoro m1: songkhya = mukto(tmp);
+    ferot 0;
+}
+
+// Porikkhar poth buffer-e bait bosano.
+onirapod kaj statmain_bait_bosao(buf: songkhya, idx: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, idx, b);
+    }
+    ferot 0;
+}
+
+// Selftest: shob thik hole 1, nahole 0. "." ar "/" directory,
+// fs_stat-er shathe hubuhu mil, nei-poth-e byarthota ar
+// shunno info, oboidho dak prottakhyan, follow sajano.
+onirapod kaj statmain_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro info: songkhya = boraddo(64);
+    dhoro tmp: songkhya = boraddo(80);
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano t: songkhya = statmain_bait_bosao(buf, 0, 46);
+    // "." follow kore: directory, ino/mtime ache, gap word 0.
+    jodi statmain_info(buf, 1, info, 1) != 0 { ok = 0; }
+    jodi statmain_get(info, 1) < 1 { ok = 0; }
+    jodi statmain_get(info, 2) / 4096 % 16 != 4 { ok = 0; }
+    jodi statmain_get(info, 2) < 0 { ok = 0; }
+    jodi statmain_get(info, 2) >= 4294967296 { ok = 0; }
+    jodi statmain_get(info, 3) < 0 { ok = 0; }
+    jodi statmain_get(info, 5) <= 0 { ok = 0; }
+    jodi statmain_get(info, 4) != 0 { ok = 0; }
+    jodi statmain_get(info, 6) != 0 { ok = 0; }
+    // fs_stat-er shathe word-e word-e mil (mode kata shoho).
+    jodi fsstat_tottho(buf, 1, tmp, 1) != 0 { ok = 0; }
+    jodi statmain_get(info, 0) != fsstat_get(tmp, 0) { ok = 0; }
+    jodi statmain_get(info, 1) != fsstat_get(tmp, 1) { ok = 0; }
+    jodi statmain_get(info, 2) != fsstat_get(tmp, 2) % 4294967296 { ok = 0; }
+    jodi statmain_get(info, 3) != fsstat_get(tmp, 3) { ok = 0; }
+    jodi statmain_get(info, 5) != fsstat_get(tmp, 5) { ok = 0; }
+    // follow 2 main-er niyome stat-i: eki ino.
+    dhoro ino1: songkhya = statmain_get(info, 1);
+    jodi statmain_info(buf, 1, info, 2) != 0 { ok = 0; }
+    jodi statmain_get(info, 1) != ino1 { ok = 0; }
+    // "/" follow na koreo directory.
+    t = statmain_bait_bosao(buf, 0, 47);
+    jodi statmain_info(buf, 1, info, 0) != 0 { ok = 0; }
+    jodi statmain_get(info, 2) / 4096 % 16 != 4 { ok = 0; }
+    // Nei emon poth: byartho, purono info shunno hoye jay.
+    dhoro bodlano i: songkhya = 1;
+    jotokkhon i < 17 {
+        t = statmain_bait_bosao(buf, i, 120);
+        i = i + 1;
+    }
+    t = statmain_set(info, 1, 12345);
+    jodi statmain_info(buf, 17, info, 1) != 0 - 1 { ok = 0; }
+    jodi statmain_get(info, 1) != 0 { ok = 0; }
+    jodi statmain_info(buf, 17, info, 0) != 0 - 1 { ok = 0; }
+    // Oboidho dak.
+    jodi statmain_info(buf, 0, info, 1) != 0 - 1 { ok = 0; }
+    jodi statmain_info(0, 1, info, 1) != 0 - 1 { ok = 0; }
+    jodi statmain_info(buf, 1, 0, 1) != 0 - 1 { ok = 0; }
+    dhoro m1: songkhya = mukto(tmp);
+    dhoro m2: songkhya = mukto(info);
+    dhoro m3: songkhya = mukto(buf);
+    t = t + 0;
+    ferot ok;
+}

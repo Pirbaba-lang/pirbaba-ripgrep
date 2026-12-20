@@ -1,0 +1,709 @@
+// stream_main.prr -- Step 6: main-er jonno bounded chunked line
+// search state machine, literal pattern (Banglish).
+//
+// stream_search theke alada: sheta bohon/ber/siddhanto buffer
+// dorkar hole bariye ney ar ek tukro-r shob rekha-r siddhanto
+// batch-e rakhe. Eta kokhonoi bare na: banao-te ekbarei boraddo
+// hoy 256 bait header + cap bait rekha-prefix + pattern + KMP
+// table (patlen word), erpor joto boro file ba rekha-i ashuk
+// sriti eki thake. Rekha cap-er cheye lomba hole prothom cap
+// bait rakha hoy, kata=1 diye jana jay, kintu khonja KMP
+// obostha diye choltei thake -- cap perono ongsho-te mil
+// thakleo dhora pore, ashol lomba-o thik gona hoy.
+//
+// Pull model: caller tukro dey (deo), tarpor poro dakte thake;
+// prottek poro hoy ekta sompurno rekha-r record dey (1), noy
+// bole aro tukro lagbe (0). Ek tukro-te onek rekha thakleo ek
+// bare ekta record-i thake, tai batch buffer lage na. Tukro-r
+// thikana caller-er: poro 0 na bola porjonto tukro bodlano ba
+// mukto kora jabe na. Record porer deo/poro/shesh/abar porjonto
+// boidho; chhapate hole tar agei pore nite hobe. Angshik rekha
+// bohon hisebe theke jay: rakha prefix, ashol lomba, mil
+// obostha ar KMP angshik mil (k) -- tai rekha ba pattern tukro
+// simana periye geleo mil haray na, dubar-o hoy na.
+//
+// Chukti:
+//   streammain_banao(cap, pat, patlen, icase) -> state / 0
+//     cap rakha prefix-er sima: 0 hole 65536, 8..16777216
+//     boidho, er baire 0. patlen 0..65536, patlen > 0 hole
+//     pat boidho thikana hote hobe; pattern nokol kore rakha
+//     hoy, caller-er pat pore bodlaleo khonja bodlay na.
+//     Khali pattern prottek rekha-y pos 0-te mile. Pattern-e
+//     newline thakle kokhonoi mile na (rekha-r bhetore khonja;
+//     CLI-te newline mane alada pattern, sheta caller-er kaj).
+//     icase != 0 hole ASCII A-Z ar Latin-1 192..222 (215 bade)
+//     +32 fold hoy, literal_fast-er motoi.
+//   streammain_deo(state, chunk, len) -> 1 / 0-1
+//     Notun tukro. Ager tukro poro diye shesh na hole, EOF-er
+//     por, ba oboidho len/thikana hole 0-1, obostha bodlay na.
+//     Khali tukro (len 0) boidho, EOF noy.
+//   streammain_poro(state) -> 1 record / 0 aro tukro / 0-1 bhul
+//   streammain_shesh(state) -> 1 shesh record / 0 nai / 0-1
+//     EOF: tukro baki thakle 0-1 (age poro diye shesh koro,
+//     tarpor abar shesh daka jay). Bohon-e angshik rekha
+//     thakle sheta newline chara shesh rekha hisebe ekbar
+//     record hoy; file newline-e shesh hole ba khali hole
+//     barti rekha hoy na. Ditiyo shesh 0-1.
+//   streammain_abar(state) -> 1 / 0-1
+//     Porer file-er jonno reset: cap/pattern/icase thake,
+//     gona, bohon, baki tukro ar EOF muche jay.
+//   streammain_mukto(state) -> 0
+// Record pora (record na thakle -1, thikana 0):
+//   rekha_no (ek theke), mile (1/0), pos (prothom mil, na
+//   mille 0-1), lomba (newline baad, CR rekha-r bait hisebe
+//   thake), rakha_lomba, rakha_addr (rakha prefix-er thikana),
+//   kata (lomba > rakha_lomba hole 1), mil_gona (rekha-y
+//   non-overlapping mil gona; khali pattern-e 1).
+// Gona/obostha: mot_rekha, mil_rekha, mot_bait (khaowa bait,
+// newline shoho), bohon_lomba, bohon_rakha, cap, dharon (mot
+// boraddo bait, kokhono bodlay na), obostha (0 tukro lagbe,
+// 1 tukro baki, 2 EOF shesh).
+//
+// Header word sajano: 0 jadu, 1 cap, 2 dharon, 3 pat_addr,
+// 4 patlen, 5 icase, 6 pi_addr, 7 buf_addr, 8 pend_addr,
+// 9 pend_len, 10 pend_pos, 11 cur_len, 12 cur_rakha,
+// 13 cur_mile, 14 cur_pos, 15 cur_mil_gona, 16 kmp_k,
+// 17 rekha_gona, 18 mil_rekha_gona, 19 mot_bait, 20 eof,
+// 21 rec_boidho, 22 rec_no, 23 rec_mile, 24 rec_pos,
+// 25 rec_len, 26 rec_rakha, 27 rec_mil_gona. Header 32 word.
+
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// Header word poro (idx word index, bait index noy).
+onirapod kaj streammain_ghor(st: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod { v = poro64(st, idx); }
+    ferot v;
+}
+
+// Header word-e man boshao, man-i ferot.
+onirapod kaj streammain_boshao(st: songkhya, idx: songkhya, man: songkhya) -> songkhya {
+    onirapod { dhoro r: songkhya = lekho64(st, idx, man); }
+    ferot man;
+}
+
+// Ek bait poro.
+onirapod kaj streammain_bait(addr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod { b = poro8(addr, i); }
+    ferot b;
+}
+
+// Ek bait boshao.
+onirapod kaj streammain_bait_boshao(addr: songkhya, i: songkhya, man: songkhya) -> songkhya {
+    onirapod { dhoro r: songkhya = lekho8(addr, i, man & 255); }
+    ferot 0;
+}
+
+// State boidho kina: thikana ar jadu chinno. Bairer ajana
+// thikana dile pora nirapod noy, eta kebol banao-r deya
+// state-er jachai (mukto-r por state ar byabohar kora jabe na).
+onirapod kaj streammain_thik_kina(st: songkhya) -> songkhya {
+    jodi st <= 0 { ferot 0; }
+    jodi streammain_ghor(st, 0) != 202612206 { ferot 0; }
+    ferot 1;
+}
+
+// ASCII + Latin-1 fold, kebol icase hole.
+onirapod kaj streammain_fold(c: songkhya, icase: songkhya) -> songkhya {
+    jodi icase != 0 {
+        jodi c >= 65 { jodi c <= 90 { ferot c + 32; } }
+        jodi c >= 192 { jodi c <= 222 { jodi c != 215 { ferot c + 32; } } }
+    }
+    ferot c;
+}
+
+// Notun rekha shuru: bohon khali, KMP k shunno. Khali pattern
+// rekha shuru thekei mile thake pos 0-te.
+onirapod kaj streammain_cur_shuru(st: songkhya) -> songkhya {
+    dhoro r0: songkhya = streammain_boshao(st, 11, 0);
+    dhoro r1: songkhya = streammain_boshao(st, 12, 0);
+    dhoro r2: songkhya = streammain_boshao(st, 16, 0);
+    jodi streammain_ghor(st, 4) == 0 {
+        dhoro r3: songkhya = streammain_boshao(st, 13, 1);
+        dhoro r4: songkhya = streammain_boshao(st, 14, 0);
+        dhoro r5: songkhya = streammain_boshao(st, 15, 1);
+    } nahole {
+        dhoro r6: songkhya = streammain_boshao(st, 13, 0);
+        dhoro r7: songkhya = streammain_boshao(st, 14, 0 - 1);
+        dhoro r8: songkhya = streammain_boshao(st, 15, 0);
+    }
+    ferot 0;
+}
+
+// Cholti rekha shesh: record baniye gona barano, porer rekha
+// shuru. Rakha prefix buffer-ei thake record-er jonno; porer
+// poro sheta upor diye likhbe bole record tokhon oboidho.
+onirapod kaj streammain_rekha_shesh(st: songkhya) -> songkhya {
+    dhoro no: songkhya = streammain_ghor(st, 17) + 1;
+    dhoro r0: songkhya = streammain_boshao(st, 17, no);
+    jodi streammain_ghor(st, 13) == 1 {
+        dhoro r1: songkhya = streammain_boshao(st, 18, streammain_ghor(st, 18) + 1);
+    }
+    dhoro r2: songkhya = streammain_boshao(st, 22, no);
+    dhoro r3: songkhya = streammain_boshao(st, 23, streammain_ghor(st, 13));
+    dhoro r4: songkhya = streammain_boshao(st, 24, streammain_ghor(st, 14));
+    dhoro r5: songkhya = streammain_boshao(st, 25, streammain_ghor(st, 11));
+    dhoro r6: songkhya = streammain_boshao(st, 26, streammain_ghor(st, 12));
+    dhoro r7: songkhya = streammain_boshao(st, 27, streammain_ghor(st, 15));
+    dhoro r8: songkhya = streammain_boshao(st, 21, 1);
+    dhoro r9: songkhya = streammain_cur_shuru(st);
+    ferot 1;
+}
+
+// State banao: uporer chukti dekho. Ekbare boraddo, ar bare na.
+onirapod kaj streammain_banao(cap: songkhya, pat: songkhya, patlen: songkhya, icase: songkhya) -> songkhya {
+    jodi patlen < 0 { ferot 0; }
+    jodi patlen > 65536 { ferot 0; }
+    jodi patlen > 0 { jodi pat <= 0 { ferot 0; } }
+    dhoro bodlano cap2: songkhya = cap;
+    jodi cap2 == 0 { cap2 = 65536; }
+    jodi cap2 < 8 { ferot 0; }
+    jodi cap2 > 16777216 { ferot 0; }
+    dhoro cap_sajano: songkhya = ((cap2 + 7) / 8) * 8;
+    dhoro pat_sajano: songkhya = ((patlen + 7) / 8) * 8;
+    dhoro mot: songkhya = 256 + cap_sajano + pat_sajano + patlen * 8;
+    dhoro st: songkhya = boraddo(mot);
+    jodi st == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 32 {
+        dhoro rz: songkhya = streammain_boshao(st, i, 0);
+        i = i + 1;
+    }
+    dhoro buf_addr: songkhya = st + 256;
+    dhoro pat_addr: songkhya = buf_addr + cap_sajano;
+    dhoro pi_addr: songkhya = pat_addr + pat_sajano;
+    dhoro r0: songkhya = streammain_boshao(st, 1, cap2);
+    dhoro r1: songkhya = streammain_boshao(st, 2, mot);
+    dhoro r2: songkhya = streammain_boshao(st, 3, pat_addr);
+    dhoro r3: songkhya = streammain_boshao(st, 4, patlen);
+    dhoro bodlano icase2: songkhya = 0;
+    jodi icase != 0 { icase2 = 1; }
+    dhoro r4: songkhya = streammain_boshao(st, 5, icase2);
+    dhoro r5: songkhya = streammain_boshao(st, 6, pi_addr);
+    dhoro r6: songkhya = streammain_boshao(st, 7, buf_addr);
+    // Pattern nokol.
+    i = 0;
+    jotokkhon i < patlen {
+        dhoro rb: songkhya = streammain_bait_boshao(pat_addr, i, streammain_bait(pat, i));
+        i = i + 1;
+    }
+    // KMP pi table (fold kora bait diye).
+    jodi patlen > 0 {
+        dhoro rp0: songkhya = streammain_boshao(pi_addr, 0, 0);
+    }
+    dhoro bodlano k: songkhya = 0;
+    i = 1;
+    jotokkhon i < patlen {
+        dhoro bodlano cholbe: songkhya = 1;
+        jotokkhon cholbe == 1 {
+            dhoro a: songkhya = streammain_fold(streammain_bait(pat_addr, i), icase2);
+            dhoro b: songkhya = streammain_fold(streammain_bait(pat_addr, k), icase2);
+            jodi a == b {
+                k = k + 1;
+                cholbe = 0;
+            } nahole jodi k == 0 {
+                cholbe = 0;
+            } nahole {
+                k = streammain_ghor(pi_addr, k - 1);
+            }
+        }
+        dhoro rp: songkhya = streammain_boshao(pi_addr, i, k);
+        i = i + 1;
+    }
+    dhoro r7: songkhya = streammain_cur_shuru(st);
+    // Jadu shesh-e: angshik state kokhono boidho dekhay na.
+    dhoro r8: songkhya = streammain_boshao(st, 0, 202612206);
+    ferot st;
+}
+
+// Notun tukro deo: uporer chukti dekho.
+onirapod kaj streammain_deo(st: songkhya, chunk: songkhya, len: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0 - 1; }
+    jodi streammain_ghor(st, 20) == 1 { ferot 0 - 1; }
+    jodi streammain_ghor(st, 10) < streammain_ghor(st, 9) { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi len > 0 { jodi chunk <= 0 { ferot 0 - 1; } }
+    dhoro r0: songkhya = streammain_boshao(st, 21, 0);
+    dhoro r1: songkhya = streammain_boshao(st, 8, chunk);
+    dhoro r2: songkhya = streammain_boshao(st, 9, len);
+    dhoro r3: songkhya = streammain_boshao(st, 10, 0);
+    ferot 1;
+}
+
+// Ek bait KMP-te deo. cur_len agei barano hoyeche bole mil
+// shesh hole pos = cur_len - patlen. Mil-er por k shunno:
+// mil_gona non-overlapping (rg --count-matches-er moto).
+onirapod kaj streammain_kmp_deo(st: songkhya, bait: songkhya) -> songkhya {
+    dhoro patlen: songkhya = streammain_ghor(st, 4);
+    jodi patlen == 0 { ferot 0; }
+    dhoro pat_addr: songkhya = streammain_ghor(st, 3);
+    dhoro pi_addr: songkhya = streammain_ghor(st, 6);
+    dhoro icase: songkhya = streammain_ghor(st, 5);
+    dhoro c: songkhya = streammain_fold(bait, icase);
+    dhoro bodlano k: songkhya = streammain_ghor(st, 16);
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        dhoro p: songkhya = streammain_fold(streammain_bait(pat_addr, k), icase);
+        jodi p == c {
+            k = k + 1;
+            cholbe = 0;
+        } nahole jodi k == 0 {
+            cholbe = 0;
+        } nahole {
+            k = streammain_ghor(pi_addr, k - 1);
+        }
+    }
+    jodi k == patlen {
+        jodi streammain_ghor(st, 13) == 0 {
+            dhoro r0: songkhya = streammain_boshao(st, 13, 1);
+            dhoro r1: songkhya = streammain_boshao(st, 14, streammain_ghor(st, 11) - patlen);
+        }
+        dhoro r2: songkhya = streammain_boshao(st, 15, streammain_ghor(st, 15) + 1);
+        k = 0;
+    }
+    dhoro r3: songkhya = streammain_boshao(st, 16, k);
+    ferot 0;
+}
+
+// Porer record nao, ba aro tukro chao.
+onirapod kaj streammain_poro(st: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0 - 1; }
+    dhoro r0: songkhya = streammain_boshao(st, 21, 0);
+    jotokkhon streammain_ghor(st, 10) < streammain_ghor(st, 9) {
+        dhoro pos: songkhya = streammain_ghor(st, 10);
+        dhoro b: songkhya = streammain_bait(streammain_ghor(st, 8), pos);
+        dhoro r1: songkhya = streammain_boshao(st, 10, pos + 1);
+        dhoro r2: songkhya = streammain_boshao(st, 19, streammain_ghor(st, 19) + 1);
+        jodi b == 10 {
+            ferot streammain_rekha_shesh(st);
+        }
+        // Bohon-e rakho cap porjonto; er beshi hole kebol gona
+        // ar KMP chole, sriti bare na.
+        jodi streammain_ghor(st, 12) < streammain_ghor(st, 1) {
+            dhoro rb: songkhya = streammain_bait_boshao(
+                streammain_ghor(st, 7), streammain_ghor(st, 12), b);
+            dhoro r3: songkhya = streammain_boshao(st, 12, streammain_ghor(st, 12) + 1);
+        }
+        dhoro r4: songkhya = streammain_boshao(st, 11, streammain_ghor(st, 11) + 1);
+        dhoro r5: songkhya = streammain_kmp_deo(st, b);
+    }
+    ferot 0;
+}
+
+// EOF: uporer chukti dekho.
+onirapod kaj streammain_shesh(st: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0 - 1; }
+    jodi streammain_ghor(st, 20) == 1 { ferot 0 - 1; }
+    jodi streammain_ghor(st, 10) < streammain_ghor(st, 9) { ferot 0 - 1; }
+    dhoro r0: songkhya = streammain_boshao(st, 20, 1);
+    dhoro r1: songkhya = streammain_boshao(st, 21, 0);
+    jodi streammain_ghor(st, 11) > 0 {
+        ferot streammain_rekha_shesh(st);
+    }
+    ferot 0;
+}
+
+// Porer file-er jonno reset.
+onirapod kaj streammain_abar(st: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 8;
+    jotokkhon i <= 21 {
+        dhoro rz: songkhya = streammain_boshao(st, i, 0);
+        i = i + 1;
+    }
+    dhoro r0: songkhya = streammain_cur_shuru(st);
+    ferot 1;
+}
+
+// State chharo. Nijer noy emon thikana mukto kora hoy na.
+onirapod kaj streammain_mukto(st: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0; }
+    dhoro r0: songkhya = streammain_boshao(st, 0, 0);
+    dhoro r1: songkhya = mukto(st);
+    ferot 0;
+}
+
+// ---- Record ar gona pora ----
+
+onirapod kaj streammain_record_ghor(st: songkhya, idx: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0 - 1; }
+    jodi streammain_ghor(st, 21) == 0 { ferot 0 - 1; }
+    ferot streammain_ghor(st, idx);
+}
+
+onirapod kaj streammain_rekha_no(st: songkhya) -> songkhya {
+    ferot streammain_record_ghor(st, 22);
+}
+
+onirapod kaj streammain_mile(st: songkhya) -> songkhya {
+    ferot streammain_record_ghor(st, 23);
+}
+
+onirapod kaj streammain_pos(st: songkhya) -> songkhya {
+    ferot streammain_record_ghor(st, 24);
+}
+
+onirapod kaj streammain_lomba(st: songkhya) -> songkhya {
+    ferot streammain_record_ghor(st, 25);
+}
+
+onirapod kaj streammain_rakha_lomba(st: songkhya) -> songkhya {
+    ferot streammain_record_ghor(st, 26);
+}
+
+onirapod kaj streammain_mil_gona(st: songkhya) -> songkhya {
+    ferot streammain_record_ghor(st, 27);
+}
+
+onirapod kaj streammain_kata(st: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0 - 1; }
+    jodi streammain_ghor(st, 21) == 0 { ferot 0 - 1; }
+    jodi streammain_ghor(st, 25) > streammain_ghor(st, 26) { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj streammain_rakha_addr(st: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0; }
+    jodi streammain_ghor(st, 21) == 0 { ferot 0; }
+    ferot streammain_ghor(st, 7);
+}
+
+onirapod kaj streammain_gona_ghor(st: songkhya, idx: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0 - 1; }
+    ferot streammain_ghor(st, idx);
+}
+
+onirapod kaj streammain_mot_rekha(st: songkhya) -> songkhya {
+    ferot streammain_gona_ghor(st, 17);
+}
+
+onirapod kaj streammain_mil_rekha(st: songkhya) -> songkhya {
+    ferot streammain_gona_ghor(st, 18);
+}
+
+onirapod kaj streammain_mot_bait(st: songkhya) -> songkhya {
+    ferot streammain_gona_ghor(st, 19);
+}
+
+onirapod kaj streammain_bohon_lomba(st: songkhya) -> songkhya {
+    ferot streammain_gona_ghor(st, 11);
+}
+
+onirapod kaj streammain_bohon_rakha(st: songkhya) -> songkhya {
+    ferot streammain_gona_ghor(st, 12);
+}
+
+onirapod kaj streammain_cap(st: songkhya) -> songkhya {
+    ferot streammain_gona_ghor(st, 1);
+}
+
+onirapod kaj streammain_dharon(st: songkhya) -> songkhya {
+    ferot streammain_gona_ghor(st, 2);
+}
+
+onirapod kaj streammain_obostha(st: songkhya) -> songkhya {
+    jodi streammain_thik_kina(st) == 0 { ferot 0 - 1; }
+    jodi streammain_ghor(st, 20) == 1 { ferot 2; }
+    jodi streammain_ghor(st, 10) < streammain_ghor(st, 9) { ferot 1; }
+    ferot 0;
+}
+
+// ---- Nij-porikkha (selftest) ----
+
+// Pawa asha-r soman hole 0 truti, nahole 1.
+onirapod kaj streammain_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+// 18 check, shob pass korle 1, ekta fail korlei 0.
+onirapod kaj streammain_selftest() -> songkhya {
+    dhoro bodlano truti: songkhya = 0;
+    dhoro bodlano st: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    // 1: ek tukro, dui sompurno rekha + angshik shesh rekha.
+    st = streammain_banao(64, lekha_thikana("cat"), 3, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("a cat\ndog\ncat"), 13), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_rekha_no(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 2);
+    truti = truti + streammain_asha(streammain_lomba(st), 5);
+    truti = truti + streammain_asha(streammain_rakha_lomba(st), 5);
+    truti = truti + streammain_asha(streammain_kata(st), 0);
+    truti = truti + streammain_asha(streammain_mil_gona(st), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_rekha_no(st), 2);
+    truti = truti + streammain_asha(streammain_mile(st), 0);
+    truti = truti + streammain_asha(streammain_pos(st), 0 - 1);
+    truti = truti + streammain_asha(streammain_lomba(st), 3);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_bohon_lomba(st), 3);
+    truti = truti + streammain_asha(streammain_shesh(st), 1);
+    truti = truti + streammain_asha(streammain_rekha_no(st), 3);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 0);
+    truti = truti + streammain_asha(streammain_mot_rekha(st), 3);
+    truti = truti + streammain_asha(streammain_mil_rekha(st), 2);
+    truti = truti + streammain_asha(streammain_mot_bait(st), 13);
+    truti = truti + streammain_asha(streammain_obostha(st), 2);
+    truti = truti + streammain_asha(streammain_shesh(st), 0 - 1);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("x"), 1), 0 - 1);
+    r = streammain_mukto(st);
+    // 2: pattern ar rekha dutoi tukro simana peroy.
+    st = streammain_banao(64, lekha_thikana("needle"), 6, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("xx nee"), 6), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_bohon_lomba(st), 6);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("dle yy\n"), 7), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 3);
+    truti = truti + streammain_asha(streammain_lomba(st), 12);
+    truti = truti + streammain_asha(streammain_shesh(st), 0);
+    r = streammain_mukto(st);
+    // 3: ek bait kore tukro.
+    st = streammain_banao(64, lekha_thikana("ab"), 2, 0);
+    dhoro base3: songkhya = lekha_thikana("zab\n");
+    dhoro bodlano i3: songkhya = 0;
+    jotokkhon i3 < 3 {
+        truti = truti + streammain_asha(streammain_deo(st, base3 + i3, 1), 1);
+        truti = truti + streammain_asha(streammain_poro(st), 0);
+        i3 = i3 + 1;
+    }
+    truti = truti + streammain_asha(streammain_deo(st, base3 + 3, 1), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 1);
+    r = streammain_mukto(st);
+    // 4: bounded: cap 8, rekha 23, mil cap periye 20-te.
+    dhoro hay4: songkhya = boraddo(32);
+    dhoro bodlano i4: songkhya = 0;
+    jotokkhon i4 < 20 {
+        r = streammain_bait_boshao(hay4, i4, 97);
+        i4 = i4 + 1;
+    }
+    r = streammain_bait_boshao(hay4, 20, 120);
+    r = streammain_bait_boshao(hay4, 21, 121);
+    r = streammain_bait_boshao(hay4, 22, 122);
+    r = streammain_bait_boshao(hay4, 23, 10);
+    st = streammain_banao(8, lekha_thikana("xyz"), 3, 0);
+    truti = truti + streammain_asha(streammain_dharon(st), 296);
+    truti = truti + streammain_asha(streammain_deo(st, hay4, 15), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_bohon_lomba(st), 15);
+    truti = truti + streammain_asha(streammain_bohon_rakha(st), 8);
+    truti = truti + streammain_asha(streammain_deo(st, hay4 + 15, 9), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 20);
+    truti = truti + streammain_asha(streammain_lomba(st), 23);
+    truti = truti + streammain_asha(streammain_rakha_lomba(st), 8);
+    truti = truti + streammain_asha(streammain_kata(st), 1);
+    truti = truti + streammain_asha(streammain_bait(streammain_rakha_addr(st), 0), 97);
+    truti = truti + streammain_asha(streammain_dharon(st), 296);
+    r = streammain_mukto(st);
+    r = mukto(hay4);
+    // 5: icase ASCII, icase chara mil nai.
+    st = streammain_banao(64, lekha_thikana("Hello"), 5, 1);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("hELLo\n"), 6), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 0);
+    r = streammain_mukto(st);
+    st = streammain_banao(64, lekha_thikana("Hello"), 5, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("hELLo\n"), 6), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 0);
+    r = streammain_mukto(st);
+    // 6: icase Latin-1: hay 192,201; pattern 224,233.
+    dhoro pat6: songkhya = boraddo(8);
+    dhoro hay6: songkhya = boraddo(8);
+    r = streammain_bait_boshao(pat6, 0, 224);
+    r = streammain_bait_boshao(pat6, 1, 233);
+    r = streammain_bait_boshao(hay6, 0, 192);
+    r = streammain_bait_boshao(hay6, 1, 201);
+    r = streammain_bait_boshao(hay6, 2, 10);
+    st = streammain_banao(64, pat6, 2, 1);
+    truti = truti + streammain_asha(streammain_deo(st, hay6, 3), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 0);
+    r = streammain_mukto(st);
+    r = mukto(pat6);
+    r = mukto(hay6);
+    // 7: khali pattern prottek rekha-y mile, khali rekha-o.
+    st = streammain_banao(64, 0, 0, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana(" \n\nx"), 4), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_lomba(st), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_lomba(st), 0);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_shesh(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_mot_rekha(st), 3);
+    truti = truti + streammain_asha(streammain_mil_rekha(st), 3);
+    r = streammain_mukto(st);
+    // 8: khali file-e rekha nai; newline-e shesh hole barti nai.
+    st = streammain_banao(64, lekha_thikana("a"), 1, 0);
+    truti = truti + streammain_asha(streammain_shesh(st), 0);
+    truti = truti + streammain_asha(streammain_mot_rekha(st), 0);
+    truti = truti + streammain_asha(streammain_abar(st), 1);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("\n"), 1), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_lomba(st), 0);
+    truti = truti + streammain_asha(streammain_mile(st), 0);
+    truti = truti + streammain_asha(streammain_shesh(st), 0);
+    truti = truti + streammain_asha(streammain_mot_rekha(st), 1);
+    r = streammain_mukto(st);
+    // 9: CRLF: CR rekha-r bait, lomba-y gona hoy.
+    st = streammain_banao(64, lekha_thikana("ab"), 2, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("ab\r\ncd\r\n"), 8), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_lomba(st), 3);
+    truti = truti + streammain_asha(streammain_bait(streammain_rakha_addr(st), 2), 13);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 0);
+    truti = truti + streammain_asha(streammain_lomba(st), 3);
+    r = streammain_mukto(st);
+    // 10: mil_gona non-overlapping; abar gona reset kore.
+    st = streammain_banao(64, lekha_thikana("aa"), 2, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("aaaa\n"), 5), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mil_gona(st), 2);
+    truti = truti + streammain_asha(streammain_abar(st), 1);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("aaa\n"), 4), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mil_gona(st), 1);
+    truti = truti + streammain_asha(streammain_mot_rekha(st), 1);
+    truti = truti + streammain_asha(streammain_mot_bait(st), 4);
+    r = streammain_mukto(st);
+    // 11: KMP pichano: "aa"+"ab" rekha-y "aab" pos 1-e;
+    // "ababa"+"b" rekha-y "abab" pos 0-te, mil_gona 1.
+    st = streammain_banao(64, lekha_thikana("aab"), 3, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("aa"), 2), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("ab\n"), 3), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 1);
+    r = streammain_mukto(st);
+    st = streammain_banao(64, lekha_thikana("abab"), 4, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("ababa"), 5), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("b\n"), 2), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 0);
+    truti = truti + streammain_asha(streammain_mil_gona(st), 1);
+    r = streammain_mukto(st);
+    // 12: tukro baki thakle deo/shesh prottakhyan, khoti nai.
+    st = streammain_banao(64, lekha_thikana("a"), 1, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("a\nb\n"), 4), 1);
+    truti = truti + streammain_asha(streammain_obostha(st), 1);
+    truti = truti + streammain_asha(streammain_shesh(st), 0 - 1);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("z\n"), 2), 0 - 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_rekha_no(st), 2);
+    truti = truti + streammain_asha(streammain_mile(st), 0);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_shesh(st), 0);
+    r = streammain_mukto(st);
+    // 13: oboidho deo-te 0 ba 0-1, crash noy.
+    truti = truti + streammain_asha(streammain_banao(4, lekha_thikana("a"), 1, 0), 0);
+    truti = truti + streammain_asha(streammain_banao(16777217, lekha_thikana("a"), 1, 0), 0);
+    truti = truti + streammain_asha(streammain_banao(64, lekha_thikana("a"), 0 - 1, 0), 0);
+    truti = truti + streammain_asha(streammain_banao(64, 0, 3, 0), 0);
+    truti = truti + streammain_asha(streammain_banao(64, lekha_thikana("a"), 65537, 0), 0);
+    truti = truti + streammain_asha(streammain_deo(0, lekha_thikana("a"), 1), 0 - 1);
+    truti = truti + streammain_asha(streammain_poro(0), 0 - 1);
+    truti = truti + streammain_asha(streammain_shesh(0), 0 - 1);
+    truti = truti + streammain_asha(streammain_mile(0), 0 - 1);
+    truti = truti + streammain_asha(streammain_rakha_addr(0), 0);
+    truti = truti + streammain_asha(streammain_mukto(0), 0);
+    // 14: NUL ar uchu bait shadharon bait.
+    dhoro pat14: songkhya = boraddo(8);
+    dhoro hay14: songkhya = boraddo(8);
+    r = streammain_bait_boshao(pat14, 0, 0);
+    r = streammain_bait_boshao(pat14, 1, 200);
+    r = streammain_bait_boshao(hay14, 0, 255);
+    r = streammain_bait_boshao(hay14, 1, 0);
+    r = streammain_bait_boshao(hay14, 2, 200);
+    r = streammain_bait_boshao(hay14, 3, 10);
+    st = streammain_banao(64, pat14, 2, 0);
+    truti = truti + streammain_asha(streammain_deo(st, hay14, 4), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 1);
+    truti = truti + streammain_asha(streammain_lomba(st), 3);
+    r = streammain_mukto(st);
+    r = mukto(pat14);
+    r = mukto(hay14);
+    // 15: pattern-e newline thakle rekha-y kokhonoi mile na.
+    st = streammain_banao(64, lekha_thikana("a\nb"), 3, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("a\nb\n"), 4), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 0);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 0);
+    truti = truti + streammain_asha(streammain_mil_rekha(st), 0);
+    r = streammain_mukto(st);
+    // 16: ek tukro-y panch rekha, ek ek kore record.
+    st = streammain_banao(64, lekha_thikana("x"), 1, 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("x\nx\nx\nx\nx\n"), 10), 1);
+    dhoro bodlano gona16: songkhya = 0;
+    dhoro bodlano cholbe16: songkhya = 1;
+    jotokkhon cholbe16 == 1 {
+        dhoro p16: songkhya = streammain_poro(st);
+        jodi p16 == 1 {
+            gona16 = gona16 + 1;
+            truti = truti + streammain_asha(streammain_mile(st), 1);
+            truti = truti + streammain_asha(streammain_rekha_no(st), gona16);
+        } nahole {
+            cholbe16 = 0;
+            truti = truti + streammain_asha(p16, 0);
+        }
+    }
+    truti = truti + streammain_asha(gona16, 5);
+    truti = truti + streammain_asha(streammain_mot_rekha(st), 5);
+    truti = truti + streammain_asha(streammain_mil_rekha(st), 5);
+    truti = truti + streammain_asha(streammain_mot_bait(st), 10);
+    r = streammain_mukto(st);
+    // 17: khali tukro EOF noy; shesh rekha newline chara.
+    st = streammain_banao(64, lekha_thikana("end"), 3, 0);
+    truti = truti + streammain_asha(streammain_deo(st, 0, 0), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("the end"), 7), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_bohon_lomba(st), 7);
+    truti = truti + streammain_asha(streammain_shesh(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 1);
+    truti = truti + streammain_asha(streammain_pos(st), 4);
+    truti = truti + streammain_asha(streammain_lomba(st), 7);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    r = streammain_mukto(st);
+    // 18: abar angshik bohon fele dey; cap 0 mane 65536.
+    st = streammain_banao(0, lekha_thikana("cat"), 3, 0);
+    truti = truti + streammain_asha(streammain_cap(st), 65536);
+    truti = truti + streammain_asha(streammain_dharon(st), 65824);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("partial cat"), 11), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 0);
+    truti = truti + streammain_asha(streammain_abar(st), 1);
+    truti = truti + streammain_asha(streammain_bohon_lomba(st), 0);
+    truti = truti + streammain_asha(streammain_deo(st, lekha_thikana("dog\n"), 4), 1);
+    truti = truti + streammain_asha(streammain_poro(st), 1);
+    truti = truti + streammain_asha(streammain_rekha_no(st), 1);
+    truti = truti + streammain_asha(streammain_mile(st), 0);
+    truti = truti + streammain_asha(streammain_mot_bait(st), 4);
+    r = streammain_mukto(st);
+    jodi truti == 0 { ferot 1; }
+    ferot 0;
+}

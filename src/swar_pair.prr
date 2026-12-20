@@ -1,0 +1,406 @@
+// swar_pair.prr -- Step 6: dui-bait jora-r SWAR khonja
+// (Pirbaba Banglish). Shob helper-er prefix swarpair_;
+// mul API swarpair_find, swarpair_find_from,
+// swarpair_count, swarpair_selftest.
+//
+// buf kacha bait thikana (songkhya), len bait gona.
+// Jora mane pasapasi (a, b): i jekhane buf[i] == a ar
+// buf[i + 1] == b. Literal-er prothom dui bait ek pass-e
+// khunjle ek-bait prefilter-er cheye mithya prarthi onek
+// kom, tai eta literal khonja-r shokto prefilter.
+//
+// Ekta 64-bit shobdo mane pasapasi 8 bait lane, lane 0
+// memory-te prothom bait (little-endian). Lokkho bait 8
+// lane-e chhoriye (broadcast) shobdo-r shathe xor korle
+// mile-jawa lane shunno hoy; exact haszero mask
+// ~(((x & low7) + low7) | x) & highs shei lane-e 128
+// bosay (low7 prottek lane-e 127, highs prottek lane-e
+// 128). Lane-e 127 jog-e carry porer lane-e jay na bole
+// mithya flag nai -- gona-o thik, classic biyog-mask-er
+// borrow faand ekhane nai. Hisheb osongkhya64-e hoy,
+// nahole uchu bait-e signed jog trap korto.
+//
+// Jora mask: mask_b >> 8 korle b-er flag ek lane niche
+// neme a-er flag-er ghore ashe; mask_a & sheta jekhane
+// flag, shekhane-i jora shuru (lane 0..6). Shobdo-r
+// lane 7-e a thakle jora porer shobdo/tail-e jete pare,
+// tai shei pranto alada kore dekha hoy: lane 7-e a ar
+// porer bait b holei jora. In-word jora pranto jora-r
+// age bole krom thik thake, ar prottek jora-shuru thik
+// ekbar-i gonno hoy (overlap jora-o, jemn "aaa"-te
+// "aa" 2 ta).
+//
+// poro64(buf + pos, 0): ditiyo man word-index, tai bait
+// obosthan thikana-te jog. Word loop shudhu pos + 8 <=
+// len hole chole, shesh angsho (tail) bait dhore;
+// len-er baire kokhono pora hoy na, shesh jora-shuru
+// len - 2. Unaligned buf-o chole (x86-64). Bait man
+// 255 diye mask hoy: 456 mane 200, -56 mane 200. Na
+// pele -1, gona-te 0; oboidho buf/len/start-eo tai.
+
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// ---- Bhitti ----
+
+// buf/len boidho kina: buf > 0, len >= 2 (jora-r jonno
+// ontoto dui bait), ar buffer songkhya sima peroy na.
+// Perole thikana hisheb ghure rinattok jaygay pora hoto.
+onirapod kaj swarpair_boidho(buf: songkhya, len: songkhya) -> songkhya {
+    jodi buf <= 0 { ferot 0; }
+    jodi len < 2 { ferot 0; }
+    jodi len - 1 > 9223372036854775807 - buf { ferot 0; }
+    ferot 1;
+}
+
+// Prottek lane-e 1: broadcast-er ekok.
+onirapod kaj swarpair_ones_u() -> osongkhya64 {
+    ferot 72340172838076673;
+}
+
+// Prottek lane-e 127.
+onirapod kaj swarpair_low7_u() -> osongkhya64 {
+    ferot swarpair_ones_u() * rupantor::<osongkhya64>(127);
+}
+
+// Prottek lane-e 128.
+onirapod kaj swarpair_highs_u() -> osongkhya64 {
+    ferot swarpair_ones_u() * rupantor::<osongkhya64>(128);
+}
+
+// Bait-ta 8 lane-e chhorano. Age 255 diye mask, tai
+// gunfol kokhono osongkhya64 sima peroy na.
+onirapod kaj swarpair_broadcast_u(bait: songkhya) -> osongkhya64 {
+    ferot rupantor::<osongkhya64>(bait & 255) * swarpair_ones_u();
+}
+
+// Shobdo-te lokkho jekhane mile shei lane-e 128, baki 0.
+// Chhorano lokkho ar dhrubok baire theke ashe, loop-e
+// proti shobdo-te abar hisheb hoy na.
+onirapod kaj swarpair_mask_u(shobdo: songkhya, chhorano: osongkhya64, low7: osongkhya64, highs: osongkhya64) -> osongkhya64 {
+    dhoro xored: osongkhya64 = rupantor::<osongkhya64>(shobdo) ^ chhorano;
+    dhoro tola: osongkhya64 = (xored & low7) + low7;
+    dhoro mesha: osongkhya64 = tola | xored;
+    dhoro ulto: osongkhya64 = mesha ^ rupantor::<osongkhya64>(0 - 1);
+    ferot ulto & highs;
+}
+
+// Ek shobdo-r jora mask: lane 0..6-er moddhe jekhane
+// jora shuru shekhane 128. Lane 7-er jora ekhane ashe
+// na, ota pranto hishebe alada dekha hoy.
+onirapod kaj swarpair_jora_mask(shobdo: songkhya, chh_a: osongkhya64, chh_b: osongkhya64, low7: osongkhya64, highs: osongkhya64) -> osongkhya64 {
+    dhoro mask_a: osongkhya64 = swarpair_mask_u(shobdo, chh_a, low7, highs);
+    jodi mask_a == 0 { ferot 0; }
+    dhoro mask_b: osongkhya64 = swarpair_mask_u(shobdo, chh_b, low7, highs);
+    ferot mask_a & (mask_b >> 8);
+}
+
+// Mask-er prothom flagged lane (0..7); flag na thakle -1.
+onirapod kaj swarpair_prothom_lane(mask: osongkhya64) -> songkhya {
+    dhoro bodlano bit: osongkhya64 = 128;
+    dhoro bodlano lane: songkhya = 0;
+    jotokkhon lane < 8 {
+        jodi (mask & bit) != 0 { ferot lane; }
+        jodi lane < 7 { bit = bit * rupantor::<osongkhya64>(256); }
+        lane = lane + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Mask-e kota flag (0..8). Exact mask bole eta-i jora
+// gona oi shobdo-r bhitore.
+onirapod kaj swarpair_gona_mask(mask: osongkhya64) -> songkhya {
+    dhoro bodlano bit: osongkhya64 = 128;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano lane: songkhya = 0;
+    jotokkhon lane < 8 {
+        jodi (mask & bit) != 0 { gona = gona + 1; }
+        jodi lane < 7 { bit = bit * rupantor::<osongkhya64>(256); }
+        lane = lane + 1;
+    }
+    ferot gona;
+}
+
+// Ek bait poro. Oboidho thikana/suchoke 0.
+onirapod kaj swarpair_bait(buf: songkhya, i: songkhya) -> songkhya {
+    jodi buf <= 0 { ferot 0; }
+    jodi i < 0 { ferot 0; }
+    jodi i > 9223372036854775807 - buf { ferot 0; }
+    onirapod {
+        ferot poro8(buf, i);
+    }
+    ferot 0;
+}
+
+// pos theke 8 bait ek shobdo. Oboidho hole 0.
+onirapod kaj swarpair_shobdo(buf: songkhya, pos: songkhya) -> songkhya {
+    jodi buf <= 0 { ferot 0; }
+    jodi pos < 0 { ferot 0; }
+    jodi pos > 9223372036854775807 - buf { ferot 0; }
+    onirapod {
+        ferot poro64(buf + pos, 0);
+    }
+    ferot 0;
+}
+
+// ---- Mul API ----
+
+// start theke prothom jora-r obosthan; na pele -1.
+// start oboidho (< 0 ba len - 2 er beshi) holeo -1.
+// Mil-er porer mil khunjte start = ager fol + 1 dilei
+// overlap jora-o pawa jay.
+onirapod kaj swarpair_find_from(buf: songkhya, len: songkhya, a: songkhya, b: songkhya, start: songkhya) -> songkhya {
+    jodi swarpair_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi start < 0 { ferot 0 - 1; }
+    jodi start > len - 2 { ferot 0 - 1; }
+    dhoro lokkho_a: songkhya = a & 255;
+    dhoro lokkho_b: songkhya = b & 255;
+    dhoro chh_a: osongkhya64 = swarpair_broadcast_u(lokkho_a);
+    dhoro chh_b: osongkhya64 = swarpair_broadcast_u(lokkho_b);
+    dhoro low7: osongkhya64 = swarpair_low7_u();
+    dhoro highs: osongkhya64 = swarpair_highs_u();
+    dhoro bodlano pos: songkhya = start;
+    jotokkhon pos <= len - 8 {
+        dhoro shobdo: songkhya = swarpair_shobdo(buf, pos);
+        dhoro jora: osongkhya64 = swarpair_jora_mask(shobdo, chh_a, chh_b, low7, highs);
+        jodi jora != 0 {
+            ferot pos + swarpair_prothom_lane(jora);
+        }
+        // Pranto jora: lane 7-e a, porer bait-e b.
+        jodi swarpair_bait(buf, pos + 7) == lokkho_a {
+            jodi pos + 8 < len {
+                jodi swarpair_bait(buf, pos + 8) == lokkho_b {
+                    ferot pos + 7;
+                }
+            }
+        }
+        pos = pos + 8;
+    }
+    jotokkhon pos < len - 1 {
+        jodi swarpair_bait(buf, pos) == lokkho_a {
+            jodi swarpair_bait(buf, pos + 1) == lokkho_b {
+                ferot pos;
+            }
+        }
+        pos = pos + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Prothom jora-r obosthan; na pele -1.
+onirapod kaj swarpair_find(buf: songkhya, len: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    ferot swarpair_find_from(buf, len, a, b, 0);
+}
+
+// Mot kota jora ache, overlap shoho ("aaa"-te "aa" 2
+// ta). Oboidho/khali-te 0.
+onirapod kaj swarpair_count(buf: songkhya, len: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    jodi swarpair_boidho(buf, len) == 0 { ferot 0; }
+    dhoro lokkho_a: songkhya = a & 255;
+    dhoro lokkho_b: songkhya = b & 255;
+    dhoro chh_a: osongkhya64 = swarpair_broadcast_u(lokkho_a);
+    dhoro chh_b: osongkhya64 = swarpair_broadcast_u(lokkho_b);
+    dhoro low7: osongkhya64 = swarpair_low7_u();
+    dhoro highs: osongkhya64 = swarpair_highs_u();
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos <= len - 8 {
+        dhoro shobdo: songkhya = swarpair_shobdo(buf, pos);
+        dhoro jora: osongkhya64 = swarpair_jora_mask(shobdo, chh_a, chh_b, low7, highs);
+        jodi jora != 0 {
+            gona = gona + swarpair_gona_mask(jora);
+        }
+        jodi swarpair_bait(buf, pos + 7) == lokkho_a {
+            jodi pos + 8 < len {
+                jodi swarpair_bait(buf, pos + 8) == lokkho_b {
+                    gona = gona + 1;
+                }
+            }
+        }
+        pos = pos + 8;
+    }
+    jotokkhon pos < len - 1 {
+        jodi swarpair_bait(buf, pos) == lokkho_a {
+            jodi swarpair_bait(buf, pos + 1) == lokkho_b {
+                gona = gona + 1;
+            }
+        }
+        pos = pos + 1;
+    }
+    ferot gona;
+}
+
+// ---- Nij-porikkha (selftest) ----
+
+// Buffer-e bait bosao (shudhu selftest). Oboidho-te kichu na.
+onirapod kaj swarpair_bosao(buf: songkhya, i: songkhya, man: songkhya) -> songkhya {
+    jodi buf <= 0 { ferot 0; }
+    jodi i < 0 { ferot 0; }
+    jodi i > 9223372036854775807 - buf { ferot 0; }
+    onirapod {
+        lekho8(buf, i, man & 255);
+    }
+    ferot 0;
+}
+
+// Prothom len ghor ek bait diye bhor o.
+onirapod kaj swarpair_bhor(buf: songkhya, len: songkhya, man: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        dhoro r: songkhya = swarpair_bosao(buf, i, man);
+        i = i + 1;
+    }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0. Mot 14
+// check: oboidho, overlap gona, sajano jora, pranto
+// jora, tail, unaligned, uchu bait/NUL, bait mask,
+// borrow faand, signed faand, len kata, overflow,
+// shesh jora, lomba scan, find_from diye ghora.
+onirapod kaj swarpair_selftest() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano r: songkhya = swarpair_bhor(buf, 48, 97);
+
+    // Check 1: oboidho input-e -1/0, crash noy.
+    jodi swarpair_find(0, 48, 97, 97) != 0 - 1 { ok = 0; }
+    jodi swarpair_find(buf, 1, 97, 97) != 0 - 1 { ok = 0; }
+    jodi swarpair_find(buf, 0, 97, 97) != 0 - 1 { ok = 0; }
+    jodi swarpair_count(buf, 1, 97, 97) != 0 { ok = 0; }
+    jodi swarpair_find_from(buf, 48, 97, 97, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi swarpair_find_from(buf, 48, 97, 97, 47) != 0 - 1 { ok = 0; }
+    // Check 2: shudhu 'a' -- "aa" overlap shoho 47 ta,
+    // "ab" nai, shesh shuru 46.
+    jodi swarpair_find(buf, 48, 97, 97) != 0 { ok = 0; }
+    jodi swarpair_count(buf, 48, 97, 97) != 47 { ok = 0; }
+    jodi swarpair_find(buf, 48, 97, 98) != 0 - 1 { ok = 0; }
+    jodi swarpair_count(buf, 48, 97, 98) != 0 { ok = 0; }
+    jodi swarpair_find_from(buf, 48, 97, 97, 46) != 46 { ok = 0; }
+    jodi swarpair_count(buf, 16, 97, 97) != 15 { ok = 0; }
+    jodi swarpair_count(buf, 2, 97, 97) != 1 { ok = 0; }
+
+    // Sajano: Z=90 ghore 5,15,20,21,38; newline=10
+    // ghore 6,13,16,27,39; baki 'a'.
+    r = swarpair_bosao(buf, 5, 90);
+    r = swarpair_bosao(buf, 6, 10);
+    r = swarpair_bosao(buf, 13, 10);
+    r = swarpair_bosao(buf, 15, 90);
+    r = swarpair_bosao(buf, 16, 10);
+    r = swarpair_bosao(buf, 20, 90);
+    r = swarpair_bosao(buf, 21, 90);
+    r = swarpair_bosao(buf, 27, 10);
+    r = swarpair_bosao(buf, 38, 90);
+    r = swarpair_bosao(buf, 39, 10);
+    // Check 3: Z-newline 5,15,38 ghore mot 3 ta; 'a'-Z
+    // 4,14,19,37 ghore mot 4 ta; newline-Z kothao nai;
+    // ZZ shudhu 20-te (a == b jora-o chole).
+    jodi swarpair_find(buf, 48, 90, 10) != 5 { ok = 0; }
+    jodi swarpair_count(buf, 48, 90, 10) != 3 { ok = 0; }
+    jodi swarpair_find(buf, 48, 97, 90) != 4 { ok = 0; }
+    jodi swarpair_count(buf, 48, 97, 90) != 4 { ok = 0; }
+    jodi swarpair_find(buf, 48, 10, 90) != 0 - 1 { ok = 0; }
+    jodi swarpair_count(buf, 48, 10, 90) != 0 { ok = 0; }
+    jodi swarpair_find(buf, 48, 90, 90) != 20 { ok = 0; }
+    jodi swarpair_count(buf, 48, 90, 90) != 1 { ok = 0; }
+    // Check 4: find_from diye porer mil -- 6 theke porer
+    // Z-newline 15-e (pranto jora: Z lane 7-e, newline
+    // porer shobdo-r lane 0-te), 16 theke 38-e, 39 theke
+    // ar nai.
+    jodi swarpair_find_from(buf, 48, 90, 10, 6) != 15 { ok = 0; }
+    jodi swarpair_find_from(buf, 48, 90, 10, 16) != 38 { ok = 0; }
+    jodi swarpair_find_from(buf, 48, 90, 10, 39) != 0 - 1 { ok = 0; }
+    jodi swarpair_find(buf + 8, 32, 90, 10) != 7 { ok = 0; }
+    // Check 5: tail -- buf + 32 len 8-e Z-newline 6-e,
+    // len 7-e ditiyo bait baire bole nai; gona-o tai.
+    jodi swarpair_find(buf + 32, 8, 90, 10) != 6 { ok = 0; }
+    jodi swarpair_find(buf + 32, 7, 90, 10) != 0 - 1 { ok = 0; }
+    jodi swarpair_count(buf + 32, 8, 90, 10) != 1 { ok = 0; }
+    jodi swarpair_count(buf + 32, 7, 90, 10) != 0 { ok = 0; }
+    jodi swarpair_find(buf + 32, 8, 97, 90) != 5 { ok = 0; }
+    // Check 6: unaligned shuru -- buf + 1 theke Z-newline
+    // 4-e mot 3 ta, buf + 3 theke ZZ 17-e.
+    jodi swarpair_find(buf + 1, 39, 90, 10) != 4 { ok = 0; }
+    jodi swarpair_count(buf + 1, 39, 90, 10) != 3 { ok = 0; }
+    jodi swarpair_find(buf + 3, 37, 90, 90) != 17 { ok = 0; }
+
+    // Check 7: uchu bait ar NUL, pranto jora shoho:
+    // 200 ghore 7 ar 23 (dutoi lane 7), 0 ghore 8 ar
+    // 24, 255 ghore 9.
+    r = swarpair_bhor(buf, 48, 97);
+    r = swarpair_bosao(buf, 7, 200);
+    r = swarpair_bosao(buf, 8, 0);
+    r = swarpair_bosao(buf, 9, 255);
+    r = swarpair_bosao(buf, 23, 200);
+    r = swarpair_bosao(buf, 24, 0);
+    jodi swarpair_find(buf, 48, 200, 0) != 7 { ok = 0; }
+    jodi swarpair_count(buf, 48, 200, 0) != 2 { ok = 0; }
+    jodi swarpair_find(buf, 48, 0, 255) != 8 { ok = 0; }
+    jodi swarpair_count(buf, 48, 0, 255) != 1 { ok = 0; }
+    jodi swarpair_find_from(buf, 48, 200, 0, 8) != 23 { ok = 0; }
+    // Check 8: bait mask -- 456 mane 200, 256 mane 0,
+    // -56 mane 200.
+    jodi swarpair_find(buf, 48, 456, 256) != 7 { ok = 0; }
+    jodi swarpair_count(buf, 48, 200 - 256, 0) != 2 { ok = 0; }
+
+    // Check 9: borrow faand -- 1 bhora buffer-e 0 ghore
+    // 0 ar 16: exact mask-e mithya flag nai bole 0,1
+    // jora thik 2 ta, 1,0 shudhu 15-e, 1,1 mot 44 ta.
+    r = swarpair_bhor(buf, 48, 1);
+    r = swarpair_bosao(buf, 0, 0);
+    r = swarpair_bosao(buf, 16, 0);
+    jodi swarpair_find(buf, 48, 0, 1) != 0 { ok = 0; }
+    jodi swarpair_count(buf, 48, 0, 1) != 2 { ok = 0; }
+    jodi swarpair_find(buf, 48, 1, 0) != 15 { ok = 0; }
+    jodi swarpair_count(buf, 48, 1, 0) != 1 { ok = 0; }
+    jodi swarpair_count(buf, 48, 1, 1) != 44 { ok = 0; }
+    // Check 10: signed faand -- prottek lane 127 hole
+    // tola 0xfefe... hoy; osongkhya64 pothe trap nai.
+    r = swarpair_bhor(buf, 48, 127);
+    jodi swarpair_find(buf, 48, 127, 127) != 0 { ok = 0; }
+    jodi swarpair_count(buf, 48, 127, 127) != 47 { ok = 0; }
+    jodi swarpair_find(buf, 48, 0, 127) != 0 - 1 { ok = 0; }
+
+    // Check 11: len kata -- Z 11-e, newline 12-e; len
+    // 12-te ditiyo bait baire, len 13-te jora ache.
+    r = swarpair_bhor(buf, 48, 97);
+    r = swarpair_bosao(buf, 11, 90);
+    r = swarpair_bosao(buf, 12, 10);
+    jodi swarpair_find(buf, 12, 90, 10) != 0 - 1 { ok = 0; }
+    jodi swarpair_find(buf, 13, 90, 10) != 11 { ok = 0; }
+    jodi swarpair_count(buf, 12, 90, 10) != 0 { ok = 0; }
+    jodi swarpair_count(buf, 13, 90, 10) != 1 { ok = 0; }
+    // Check 12: oboidho/overflow -- rinattok buf/len ar
+    // sima perono buffer-e -1/0.
+    dhoro shesh_sima: songkhya = 9223372036854775807;
+    jodi swarpair_find(0 - 8, 48, 97, 97) != 0 - 1 { ok = 0; }
+    jodi swarpair_count(buf, 0 - 3, 97, 97) != 0 { ok = 0; }
+    jodi swarpair_find(shesh_sima - 4, 16, 97, 97) != 0 - 1 { ok = 0; }
+    jodi swarpair_count(shesh_sima - 4, 16, 97, 97) != 0 { ok = 0; }
+
+    // Check 13: shesh-e jora ar overlap -- 'b' bhora
+    // buffer-e 37,38,39 ghore 'a': prothom jora 37-e,
+    // mot 2 ta, len 39-e shudhu 1 ta.
+    r = swarpair_bhor(buf, 48, 98);
+    r = swarpair_bosao(buf, 37, 97);
+    r = swarpair_bosao(buf, 38, 97);
+    r = swarpair_bosao(buf, 39, 97);
+    jodi swarpair_find(buf, 40, 97, 97) != 37 { ok = 0; }
+    jodi swarpair_count(buf, 40, 97, 97) != 2 { ok = 0; }
+    jodi swarpair_count(buf, 39, 97, 97) != 1 { ok = 0; }
+    jodi swarpair_find_from(buf, 40, 97, 97, 38) != 38 { ok = 0; }
+    // Check 14: lomba scan shesh ghore mil -- 'a' bhora
+    // 48-e newline 47-e: jora 46-e, unaligned shuru
+    // thekeo thik index.
+    r = swarpair_bhor(buf, 48, 97);
+    r = swarpair_bosao(buf, 47, 10);
+    jodi swarpair_find(buf, 48, 97, 10) != 46 { ok = 0; }
+    jodi swarpair_count(buf, 48, 97, 10) != 1 { ok = 0; }
+    jodi swarpair_find(buf + 5, 43, 97, 10) != 41 { ok = 0; }
+    jodi swarpair_find(buf, 48, 10, 97) != 0 - 1 { ok = 0; }
+
+    mukto(buf);
+    ferot ok;
+}

@@ -1,0 +1,397 @@
+// literal_fast.prr -- druto literal khonja: SWAR memchr prefilter
+// + Boyer-Moore-Horspool (Pirbaba Banglish, Step 6).
+// hay/needle kacha bait thikana (songkhya), len/nlen bait gona.
+// icase_latin1 != 0 hole ASCII A-Z ar Latin-1 192..222 (215 bade,
+// ota gun chinho) +32 kore fold hoy; 247-e fold hoy na.
+// Fol: prothom mil-er index, na pele 0-1, faka needle-e 0.
+//
+// Poth bachai nlen diye:
+// - nlen <= 8: shesh bait-er dui rup (chhoto/boro) SWAR diye
+//   ekbare 8 bait kore khonja hoy (memchr prefilter). Hit mane
+//   candidate pos = hit - (nlen - 1); tar age-r kono pos mil
+//   hote pare na, karon tader shesh bait hit-er age pore ar
+//   shekhane shesh bait-er kono rup-i nai.
+// - nlen > 8: BMH laf SWAR-er 8-er cheye boro hote pare bole
+//   soja BMH: window-er shesh bait dekhe laf.
+// Candidate mile na gele BMH laf-i egoy: shesh bait needle-er
+// shesh-bade ongsho-te (0..nlen-2) sesh kothay ache, laf =
+// nlen - 1 - shei pos, na thakle laf = nlen. Ei laf-e kono mil
+// haray na (Horspool niyom). Skip table nai: laf ber korte
+// pichhon theke scan-er khoroch laf-er beshi noy (mile gele
+// scan = laf, na mile scan = nlen - 1 < laf = nlen), tai
+// boraddo/table bananor khoroch charai mot scan O(len).
+// Verify shesh bait bade baki ongsho dekhe, karon candidate-e
+// shesh bait milche bolei jana. Kharap khetre (jemn needle
+// "aaab", hay shob "a") verify barbar hote pare: O(len*nlen).
+//
+// Oboidho thikana (<= 0), rinattok len, ba thikana+len songkhya
+// sima perole 0-1, crash noy. Caller-ke nischit korte hobe
+// thikana theke len/nlen bait shotti pora jay. Lane sajano
+// little-endian dhora (x86-64/ARM64/Wasm-e shotti); len-er
+// baire kokhono pora hoy na, tail bait dhore dekha hoy.
+
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// Ekta bait poro.
+onirapod kaj litfast_bait(addr: songkhya, i: songkhya) -> songkhya {
+    onirapod { ferot poro8(addr, i); }
+    ferot 0;
+}
+
+// ASCII + Latin-1 fold (shudhu icase hole).
+onirapod kaj litfast_fold(c: songkhya, icase: songkhya) -> songkhya {
+    jodi icase != 0 {
+        jodi c >= 65 { jodi c <= 90 { ferot c + 32; } }
+        jodi c >= 192 { jodi c <= 222 { jodi c != 215 { ferot c + 32; } } }
+    }
+    ferot c;
+}
+
+// Fold kora chhoto rup theke boro rup; jora na thakle eki bait.
+onirapod kaj litfast_boro(lo: songkhya) -> songkhya {
+    jodi lo >= 97 { jodi lo <= 122 { ferot lo - 32; } }
+    jodi lo >= 224 { jodi lo <= 254 { jodi lo != 247 { ferot lo - 32; } } }
+    ferot lo;
+}
+
+// SWAR memchr: addr theke len bait-er moddhe a ba b bait-er
+// prothom index, na pele 0-1. Exact haszero mask (mithya flag
+// nai): t = ((x & low7) + low7) | x, mask = highs ^ (t & highs).
+// Hisheb osongkhya64-e, tai checked jog-e trap hoy na.
+onirapod kaj litfast_memchr2(addr: songkhya, len: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    dhoro ekok: osongkhya64 = 72340172838076673;
+    dhoro low7: osongkhya64 = 9187201950435737471;
+    dhoro highs: osongkhya64 = low7 + ekok;
+    dhoro chh_a: osongkhya64 = rupantor::<osongkhya64>(a & 255) * ekok;
+    dhoro chh_b: osongkhya64 = rupantor::<osongkhya64>(b & 255) * ekok;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i <= len - 8 {
+        dhoro bodlano w: songkhya = 0;
+        onirapod { w = poro64(addr + i, 0); }
+        dhoro x_a: osongkhya64 = rupantor::<osongkhya64>(w) ^ chh_a;
+        dhoro t_a: osongkhya64 = ((x_a & low7) + low7) | x_a;
+        dhoro bodlano mask: osongkhya64 = highs ^ (t_a & highs);
+        jodi a != b {
+            dhoro x_b: osongkhya64 = rupantor::<osongkhya64>(w) ^ chh_b;
+            dhoro t_b: osongkhya64 = ((x_b & low7) + low7) | x_b;
+            mask = mask | (highs ^ (t_b & highs));
+        }
+        jodi mask != 0 {
+            dhoro bodlano k: songkhya = 0;
+            jotokkhon k < 8 {
+                dhoro c: songkhya = (w >> (k * 8)) & 255;
+                jodi c == a { ferot i + k; }
+                jodi c == b { ferot i + k; }
+                k = k + 1;
+            }
+        }
+        i = i + 8;
+    }
+    jotokkhon i < len {
+        dhoro c: songkhya = litfast_bait(addr, i);
+        jodi c == a { ferot i; }
+        jodi c == b { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// BMH laf: fold kora c needle-er 0..nlen-2 ongsho-te sesh
+// kothay ache sheta diye; laf sobsomoy 1..nlen.
+onirapod kaj litfast_laf(needle: songkhya, nlen: songkhya, c: songkhya, icase: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = nlen - 2;
+    jotokkhon i >= 0 {
+        jodi litfast_fold(litfast_bait(needle, i), icase) == c {
+            ferot nlen - 1 - i;
+        }
+        i = i - 1;
+    }
+    ferot nlen;
+}
+
+// pos-e mil kina, shesh bait bade (ota agei milche): 1/0.
+onirapod kaj litfast_mile(hay: songkhya, pos: songkhya, needle: songkhya, nlen: songkhya, icase: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < nlen - 1 {
+        dhoro a: songkhya = litfast_fold(litfast_bait(hay, pos + i), icase);
+        dhoro b: songkhya = litfast_fold(litfast_bait(needle, i), icase);
+        jodi a != b { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Mul API: prothom mil-er index, na pele 0-1, faka needle-e 0.
+onirapod kaj litfast_find(hay: songkhya, len: songkhya, needle: songkhya, nlen: songkhya, icase_latin1: songkhya) -> songkhya {
+    jodi nlen <= 0 { ferot 0; }
+    jodi hay <= 0 { ferot 0 - 1; }
+    jodi needle <= 0 { ferot 0 - 1; }
+    jodi len < nlen { ferot 0 - 1; }
+    jodi len - 1 > 9223372036854775807 - hay { ferot 0 - 1; }
+    jodi nlen - 1 > 9223372036854775807 - needle { ferot 0 - 1; }
+    dhoro lo: songkhya = litfast_fold(litfast_bait(needle, nlen - 1), icase_latin1);
+    dhoro bodlano hi: songkhya = lo;
+    jodi icase_latin1 != 0 { hi = litfast_boro(lo); }
+    dhoro limit: songkhya = len - nlen;
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos <= limit {
+        dhoro bodlano candidate: songkhya = 1;
+        jodi nlen <= 8 {
+            // Prefilter: shesh bait-er porer hit-i candidate.
+            dhoro hit: songkhya = litfast_memchr2(hay + pos + nlen - 1, limit - pos + 1, lo, hi);
+            jodi hit < 0 { ferot 0 - 1; }
+            pos = pos + hit;
+        } nahole {
+            dhoro c: songkhya = litfast_fold(litfast_bait(hay, pos + nlen - 1), icase_latin1);
+            jodi c != lo {
+                pos = pos + litfast_laf(needle, nlen, c, icase_latin1);
+                candidate = 0;
+            }
+        }
+        jodi candidate == 1 {
+            jodi litfast_mile(hay, pos, needle, nlen, icase_latin1) == 1 {
+                ferot pos;
+            }
+            pos = pos + litfast_laf(needle, nlen, lo, icase_latin1);
+        }
+    }
+    ferot 0 - 1;
+}
+
+// ---- Nij-porikkha (selftest) ----
+
+onirapod kaj litfast_bosao(addr: songkhya, idx: songkhya, maan: songkhya) -> songkhya {
+    onirapod { dhoro r: songkhya = lekho8(addr, idx, maan & 255); }
+    ferot 0;
+}
+
+onirapod kaj litfast_bhor(addr: songkhya, len: songkhya, maan: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        dhoro r: songkhya = litfast_bosao(addr, i, maan);
+        i = i + 1;
+    }
+    ferot 0;
+}
+
+// Pawa asha-r soman hole 0 truti, nahole 1.
+onirapod kaj litfast_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+// 20 check, shob pass korle 1, ekta fail korlei 0.
+onirapod kaj litfast_selftest() -> songkhya {
+    dhoro hay: songkhya = boraddo(128);
+    dhoro needle: songkhya = boraddo(32);
+    jodi hay == 0 { ferot 0; }
+    jodi needle == 0 { ferot 0; }
+    dhoro bodlano truti: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    // 1: faka needle 0, lomba needle ar oboidho thikana 0-1.
+    r = litfast_bhor(hay, 64, 97);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 0, 0), 0);
+    truti = truti + litfast_asha(litfast_find(hay, 4, needle, 5, 0), 0 - 1);
+    truti = truti + litfast_asha(litfast_find(0, 64, needle, 1, 0), 0 - 1);
+    truti = truti + litfast_asha(litfast_find(hay, 64, 0, 1, 0), 0 - 1);
+    truti = truti + litfast_asha(litfast_find(hay, 0 - 3, needle, 1, 0), 0 - 1);
+    // 2: ek bait, tail-e mil; onuposthit bait-e mil nai.
+    r = litfast_bosao(hay, 63, 122);
+    r = litfast_bosao(needle, 0, 122);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 0), 63);
+    r = litfast_bosao(needle, 0, 121);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 0), 0 - 1);
+    // 3: ek bait icase: "A" khonja "a" diye mile, icase chara na.
+    r = litfast_bhor(hay, 64, 120);
+    r = litfast_bosao(hay, 10, 65);
+    r = litfast_bosao(needle, 0, 97);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 1), 10);
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 1, 0), 0 - 1);
+    // 4: "needle" majhkhane (20), shesh-e (58), len katle nai.
+    r = litfast_bosao(needle, 0, 110);
+    r = litfast_bosao(needle, 1, 101);
+    r = litfast_bosao(needle, 2, 101);
+    r = litfast_bosao(needle, 3, 100);
+    r = litfast_bosao(needle, 4, 108);
+    r = litfast_bosao(needle, 5, 101);
+    r = litfast_bhor(hay, 64, 46);
+    i = 0;
+    jotokkhon i < 6 {
+        r = litfast_bosao(hay, 20 + i, litfast_bait(needle, i));
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 6, 0), 20);
+    r = litfast_bhor(hay, 64, 46);
+    i = 0;
+    jotokkhon i < 6 {
+        r = litfast_bosao(hay, 58 + i, litfast_bait(needle, i));
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 6, 0), 58);
+    truti = truti + litfast_asha(litfast_find(hay, 63, needle, 6, 0), 0 - 1);
+    // 5: shuru-te mil, puro hay-i needle.
+    r = litfast_bhor(hay, 64, 46);
+    i = 0;
+    jotokkhon i < 6 {
+        r = litfast_bosao(hay, i, litfast_bait(needle, i));
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 6, 0), 0);
+    truti = truti + litfast_asha(litfast_find(hay, 6, needle, 6, 0), 0);
+    // 6: mithya candidate: "axc.axc.abc"-te "abc" shudhu 8-e.
+    r = litfast_bhor(hay, 32, 46);
+    r = litfast_bosao(hay, 0, 97);
+    r = litfast_bosao(hay, 1, 120);
+    r = litfast_bosao(hay, 2, 99);
+    r = litfast_bosao(hay, 4, 97);
+    r = litfast_bosao(hay, 5, 120);
+    r = litfast_bosao(hay, 6, 99);
+    r = litfast_bosao(hay, 8, 97);
+    r = litfast_bosao(hay, 9, 98);
+    r = litfast_bosao(hay, 10, 99);
+    r = litfast_bosao(needle, 0, 97);
+    r = litfast_bosao(needle, 1, 98);
+    r = litfast_bosao(needle, 2, 99);
+    truti = truti + litfast_asha(litfast_find(hay, 11, needle, 3, 0), 8);
+    // 7: repeat: "aaaaab"-e "aaab" 2-e; b na thakle mil nai.
+    r = litfast_bhor(hay, 16, 97);
+    r = litfast_bosao(hay, 5, 98);
+    r = litfast_bosao(needle, 0, 97);
+    r = litfast_bosao(needle, 1, 97);
+    r = litfast_bosao(needle, 2, 97);
+    r = litfast_bosao(needle, 3, 98);
+    truti = truti + litfast_asha(litfast_find(hay, 16, needle, 4, 0), 2);
+    r = litfast_bosao(hay, 5, 97);
+    truti = truti + litfast_asha(litfast_find(hay, 16, needle, 4, 0), 0 - 1);
+    // 8: laf 1-er khetre: "aaab"-e "aab" 1-e, mil haray na.
+    r = litfast_bhor(hay, 8, 97);
+    r = litfast_bosao(hay, 3, 98);
+    r = litfast_bosao(needle, 2, 98);
+    truti = truti + litfast_asha(litfast_find(hay, 4, needle, 3, 0), 1);
+    // 9: BMH laf mil haray na: "abceabcd"-te "abcd" 4-e.
+    r = litfast_bhor(hay, 16, 46);
+    r = litfast_bosao(hay, 0, 97);
+    r = litfast_bosao(hay, 1, 98);
+    r = litfast_bosao(hay, 2, 99);
+    r = litfast_bosao(hay, 3, 101);
+    r = litfast_bosao(hay, 4, 97);
+    r = litfast_bosao(hay, 5, 98);
+    r = litfast_bosao(hay, 6, 99);
+    r = litfast_bosao(hay, 7, 100);
+    r = litfast_bosao(needle, 0, 97);
+    r = litfast_bosao(needle, 1, 98);
+    r = litfast_bosao(needle, 2, 99);
+    r = litfast_bosao(needle, 3, 100);
+    truti = truti + litfast_asha(litfast_find(hay, 8, needle, 4, 0), 4);
+    // 10: lomba needle (12, BMH poth) 50-e; shesh bait bodlale nai.
+    r = litfast_bhor(hay, 128, 46);
+    i = 0;
+    jotokkhon i < 12 {
+        r = litfast_bosao(needle, i, 97 + i);
+        r = litfast_bosao(hay, 50 + i, 97 + i);
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 12, 0), 50);
+    r = litfast_bosao(hay, 61, 120);
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 12, 0), 0 - 1);
+    // 11: lomba needle icase: boro hater hay, chhoto needle.
+    i = 0;
+    jotokkhon i < 12 {
+        r = litfast_bosao(hay, 50 + i, 65 + i);
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 12, 1), 50);
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 12, 0), 0 - 1);
+    // 12: icase ASCII: "HeLLo"-te "hello" 5-e, icase chara nai.
+    r = litfast_bhor(hay, 32, 46);
+    r = litfast_bosao(hay, 5, 72);
+    r = litfast_bosao(hay, 6, 101);
+    r = litfast_bosao(hay, 7, 76);
+    r = litfast_bosao(hay, 8, 76);
+    r = litfast_bosao(hay, 9, 111);
+    r = litfast_bosao(needle, 0, 104);
+    r = litfast_bosao(needle, 1, 101);
+    r = litfast_bosao(needle, 2, 108);
+    r = litfast_bosao(needle, 3, 108);
+    r = litfast_bosao(needle, 4, 111);
+    truti = truti + litfast_asha(litfast_find(hay, 32, needle, 5, 1), 5);
+    truti = truti + litfast_asha(litfast_find(hay, 32, needle, 5, 0), 0 - 1);
+    // 13: icase Latin-1: 192,201 hay-te, 224,233 needle-e, 7-e mil.
+    r = litfast_bhor(hay, 32, 46);
+    r = litfast_bosao(hay, 7, 192);
+    r = litfast_bosao(hay, 8, 201);
+    r = litfast_bosao(needle, 0, 224);
+    r = litfast_bosao(needle, 1, 233);
+    truti = truti + litfast_asha(litfast_find(hay, 32, needle, 2, 1), 7);
+    truti = truti + litfast_asha(litfast_find(hay, 32, needle, 2, 0), 0 - 1);
+    // 14: 215 ar 247 fold hoy na; exact 215 mile.
+    r = litfast_bhor(hay, 16, 46);
+    r = litfast_bosao(hay, 3, 215);
+    r = litfast_bosao(needle, 0, 247);
+    truti = truti + litfast_asha(litfast_find(hay, 16, needle, 1, 1), 0 - 1);
+    r = litfast_bosao(needle, 0, 215);
+    truti = truti + litfast_asha(litfast_find(hay, 16, needle, 1, 1), 3);
+    // 15: uchu bait ar NUL: 255,0,200 thik 9-e.
+    r = litfast_bhor(hay, 32, 46);
+    r = litfast_bosao(hay, 9, 255);
+    r = litfast_bosao(hay, 10, 0);
+    r = litfast_bosao(hay, 11, 200);
+    r = litfast_bosao(needle, 0, 255);
+    r = litfast_bosao(needle, 1, 0);
+    r = litfast_bosao(needle, 2, 200);
+    truti = truti + litfast_asha(litfast_find(hay, 32, needle, 3, 0), 9);
+    // 16: word pranto: "abcd" 7-e ar 16-e (shesh bait porer word-e).
+    r = litfast_bosao(needle, 0, 97);
+    r = litfast_bosao(needle, 1, 98);
+    r = litfast_bosao(needle, 2, 99);
+    r = litfast_bosao(needle, 3, 100);
+    r = litfast_bhor(hay, 64, 46);
+    i = 0;
+    jotokkhon i < 4 {
+        r = litfast_bosao(hay, 7 + i, 97 + i);
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 4, 0), 7);
+    r = litfast_bhor(hay, 64, 46);
+    i = 0;
+    jotokkhon i < 4 {
+        r = litfast_bosao(hay, 16 + i, 97 + i);
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 64, needle, 4, 0), 16);
+    // 17: unaligned shuru: hay+1 theke mil 15-e.
+    truti = truti + litfast_asha(litfast_find(hay + 1, 63, needle, 4, 0), 15);
+    // 18: len kata: "needle" 60-e, len 65-e nai, 66-e ache.
+    r = litfast_bosao(needle, 0, 110);
+    r = litfast_bosao(needle, 1, 101);
+    r = litfast_bosao(needle, 2, 101);
+    r = litfast_bosao(needle, 3, 100);
+    r = litfast_bosao(needle, 4, 108);
+    r = litfast_bosao(needle, 5, 101);
+    r = litfast_bhor(hay, 128, 46);
+    i = 0;
+    jotokkhon i < 6 {
+        r = litfast_bosao(hay, 60 + i, litfast_bait(needle, i));
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 65, needle, 6, 0), 0 - 1);
+    truti = truti + litfast_asha(litfast_find(hay, 66, needle, 6, 0), 60);
+    // 19: lomba scan-er shesh-e: "a"*127+"b"-te "aaab" 124-e.
+    r = litfast_bhor(hay, 128, 97);
+    r = litfast_bosao(hay, 127, 98);
+    r = litfast_bosao(needle, 0, 97);
+    r = litfast_bosao(needle, 1, 97);
+    r = litfast_bosao(needle, 2, 97);
+    r = litfast_bosao(needle, 3, 98);
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 4, 0), 124);
+    // 20: sima perono buffer-e crash noy, 0-1.
+    dhoro shesh_sima: songkhya = 9223372036854775807;
+    truti = truti + litfast_asha(litfast_find(shesh_sima - 4, 16, needle, 4, 0), 0 - 1);
+    r = mukto(hay);
+    r = mukto(needle);
+    jodi truti == 0 { ferot 1; }
+    ferot 0;
+}

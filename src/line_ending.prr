@@ -1,0 +1,389 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// line_ending.prr -- Step 6: puro buffer-er shari-shesh
+// dhoron chinno kora (Banglish). Shob naam-er prefix
+// lineend_; selftest lineend_selftest. Eta crlf_mode.prr
+// theke alada: sheta ^/$ anchor-er niyom, eta shudhu
+// buffer-e kon dhoroner shesh ache, koyta, konta beshi --
+// tai bole. Kono mode/potaka ekhane nai.
+//
+// Dhoron kod: 0 = ektao nai, 1 = LF (10), 2 = CRLF
+// (13,10 jora, ekta-i shesh), 3 = CR (13 eka),
+// 4 = mishro (ekadhik dhoron). Scan CRLF jora-ke ek
+// dhap-e periye jay, tai jora-r LF alada LF hishabe
+// gona hoy na. Oboidho buffer/doirgho/kod hole fol
+// 0 - 1. Khali buffer (len 0, thikana boidho) dhoron 0.
+
+// CR bait-er man.
+onirapod kaj lineend_cr() -> songkhya { ferot 13; }
+
+// LF bait-er man.
+onirapod kaj lineend_lf() -> songkhya { ferot 10; }
+
+// Buffer boidho kina: thikana shunno noy, doirgho
+// rinattok noy.
+onirapod kaj lineend_boidho(buf: songkhya, len: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Gona-r kod boidho kina: shudhu 1, 2 ba 3.
+onirapod kaj lineend_kod_boidho(kod: songkhya) -> songkhya {
+    jodi kod == 1 { ferot 1; }
+    jodi kod == 2 { ferot 1; }
+    jodi kod == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Buffer-er pos-tomo bait; baire ba oboidho hole 0 - 1.
+onirapod kaj lineend_bait(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0 - 1;
+    jodi lineend_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi len <= pos { ferot 0 - 1; }
+    onirapod {
+        v = poro8(buf, pos);
+    }
+    ferot v;
+}
+
+// Pos-e shuru shesh-er dhoron: CRLF jora 2, eka LF 1,
+// eka CR 3, shesh na hole 0, pos baire/oboidho hole
+// 0 - 1. (Scan jora periye jay bole jora-r LF ekhane
+// alada kore dhora pore na.)
+onirapod kaj lineend_pos_dhoron(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano c: songkhya = lineend_bait(buf, len, pos);
+    jodi c < 0 { ferot 0 - 1; }
+    jodi c == lineend_lf() { ferot 1; }
+    jodi c == lineend_cr() {
+        jodi lineend_bait(buf, len, pos + 1) == lineend_lf() { ferot 2; }
+        ferot 3;
+    }
+    ferot 0;
+}
+
+// Dhoron-er lomba bait-e: CRLF 2, LF/CR 1, nai 0,
+// oboidho kod 0 - 1.
+onirapod kaj lineend_lomba(kod: songkhya) -> songkhya {
+    jodi kod == 0 { ferot 0; }
+    jodi kod == 2 { ferot 2; }
+    jodi kod == 1 { ferot 1; }
+    jodi kod == 3 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Pos-er token periye porer obosthan: shesh hole tar
+// lomba, nahole ek bait. Oboidho hole 0 - 1.
+onirapod kaj lineend_porer_i(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano kod: songkhya = lineend_pos_dhoron(buf, len, pos);
+    jodi kod < 0 { ferot 0 - 1; }
+    jodi kod == 0 { ferot pos + 1; }
+    ferot pos + lineend_lomba(kod);
+}
+
+// Puro buffer-e ek dhoron-er shesh koyta; oboidho
+// buffer ba kod (1/2/3 chara) hole 0 - 1.
+onirapod kaj lineend_gona(buf: songkhya, len: songkhya, kod: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jodi lineend_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi lineend_kod_boidho(kod) == 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        jodi lineend_pos_dhoron(buf, len, i) == kod {
+            gona = gona + 1;
+        }
+        i = lineend_porer_i(buf, len, i);
+    }
+    ferot gona;
+}
+
+// Shob dhoron mile mot shesh koyta; oboidho hole 0 - 1.
+onirapod kaj lineend_mot(buf: songkhya, len: songkhya) -> songkhya {
+    jodi lineend_boidho(buf, len) == 0 { ferot 0 - 1; }
+    ferot lineend_gona(buf, len, 1) + lineend_gona(buf, len, 2) + lineend_gona(buf, len, 3);
+}
+
+// Buffer-er dhoron: shesh na thakle 0, ek dhoron-i
+// thakle shei kod (1/2/3), ekadhik thakle 4 (mishro).
+// Oboidho hole 0 - 1.
+onirapod kaj lineend_dhoron(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano uposthit: songkhya = 0;
+    dhoro bodlano ekmatro: songkhya = 0;
+    dhoro bodlano kod: songkhya = 1;
+    jodi lineend_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jotokkhon kod <= 3 {
+        jodi lineend_gona(buf, len, kod) > 0 {
+            uposthit = uposthit + 1;
+            ekmatro = kod;
+        }
+        kod = kod + 1;
+    }
+    jodi uposthit == 0 { ferot 0; }
+    jodi uposthit == 1 { ferot ekmatro; }
+    ferot 4;
+}
+
+// Mishro kina: ekadhik dhoron thakle 1, nahole 0,
+// oboidho hole 0 - 1.
+onirapod kaj lineend_mishro_kina(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano d: songkhya = lineend_dhoron(buf, len);
+    jodi d < 0 { ferot 0 - 1; }
+    jodi d == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Ek dhoron-i kina: shesh ache ar shob ek dhoron hole
+// 1; shesh na thakle ba mishro hole 0; oboidho 0 - 1.
+onirapod kaj lineend_ek_kina(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano d: songkhya = lineend_dhoron(buf, len);
+    jodi d < 0 { ferot 0 - 1; }
+    jodi d == 0 { ferot 0; }
+    jodi d == 4 { ferot 0; }
+    ferot 1;
+}
+
+// Prodhan dhoron: shobcheye beshi jeta. Shesh na
+// thakle 0, shirshe soman hole 4, oboidho hole 0 - 1.
+onirapod kaj lineend_prodhan(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano lf: songkhya = 0;
+    dhoro bodlano crlf: songkhya = 0;
+    dhoro bodlano cr: songkhya = 0;
+    jodi lineend_boidho(buf, len) == 0 { ferot 0 - 1; }
+    lf = lineend_gona(buf, len, 1);
+    crlf = lineend_gona(buf, len, 2);
+    cr = lineend_gona(buf, len, 3);
+    jodi lf + crlf + cr == 0 { ferot 0; }
+    jodi lf > crlf {
+        jodi lf > cr { ferot 1; }
+    }
+    jodi crlf > lf {
+        jodi crlf > cr { ferot 2; }
+    }
+    jodi cr > lf {
+        jodi cr > crlf { ferot 3; }
+    }
+    ferot 4;
+}
+
+// Prothom shesh-er dhoron; shesh na thakle 0,
+// oboidho hole 0 - 1.
+onirapod kaj lineend_prothom(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano uttor: songkhya = 0;
+    jodi lineend_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        jodi uttor == 0 {
+            uttor = lineend_pos_dhoron(buf, len, i);
+        }
+        i = lineend_porer_i(buf, len, i);
+    }
+    ferot uttor;
+}
+
+// Shesh shesh-er dhoron; shesh na thakle 0,
+// oboidho hole 0 - 1.
+onirapod kaj lineend_shesh(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano kod: songkhya = 0;
+    dhoro bodlano uttor: songkhya = 0;
+    jodi lineend_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        kod = lineend_pos_dhoron(buf, len, i);
+        jodi kod > 0 { uttor = kod; }
+        i = lineend_porer_i(buf, len, i);
+    }
+    ferot uttor;
+}
+
+// Fixture-er doirgho dhoron onujayi; oboidho hole 0 - 1.
+// 1 mishro, 2 LF, 3 CRLF, 4 CR, 5 nai, 6 CRLF-prodhan.
+onirapod kaj lineend_fixture_len(dhoron: songkhya) -> songkhya {
+    jodi dhoron == 1 { ferot 8; }
+    jodi dhoron == 2 { ferot 4; }
+    jodi dhoron == 3 { ferot 6; }
+    jodi dhoron == 4 { ferot 4; }
+    jodi dhoron == 5 { ferot 3; }
+    jodi dhoron == 6 { ferot 8; }
+    ferot 0 - 1;
+}
+
+// Fixture buffer banao; thikana ferot, na parle 0.
+// 1: "a" CRLF "b" LF "c" CR "d"   2: "a" LF "b" LF
+// 3: "a" CRLF "b" CRLF            4: "a" CR "b" CR
+// 5: "abc"                        6: "a" CRLF "b" CRLF "c" LF
+onirapod kaj lineend_fixture(dhoron: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi lineend_fixture_len(dhoron) < 0 { ferot 0; }
+    buf = boraddo(16);
+    jodi buf == 0 { ferot 0; }
+    onirapod {
+        r = lekho8(buf, 0, 97);
+        r = lekho8(buf, 1, 98);
+        r = lekho8(buf, 2, 99);
+    }
+    jodi dhoron == 1 {
+        onirapod {
+            r = lekho8(buf, 1, 13);
+            r = lekho8(buf, 2, 10);
+            r = lekho8(buf, 3, 98);
+            r = lekho8(buf, 4, 10);
+            r = lekho8(buf, 5, 99);
+            r = lekho8(buf, 6, 13);
+            r = lekho8(buf, 7, 100);
+        }
+    }
+    jodi dhoron == 2 {
+        onirapod {
+            r = lekho8(buf, 1, 10);
+            r = lekho8(buf, 2, 98);
+            r = lekho8(buf, 3, 10);
+        }
+    }
+    jodi dhoron == 3 {
+        onirapod {
+            r = lekho8(buf, 1, 13);
+            r = lekho8(buf, 2, 10);
+            r = lekho8(buf, 3, 98);
+            r = lekho8(buf, 4, 13);
+            r = lekho8(buf, 5, 10);
+        }
+    }
+    jodi dhoron == 4 {
+        onirapod {
+            r = lekho8(buf, 1, 13);
+            r = lekho8(buf, 2, 98);
+            r = lekho8(buf, 3, 13);
+        }
+    }
+    jodi dhoron == 6 {
+        onirapod {
+            r = lekho8(buf, 1, 13);
+            r = lekho8(buf, 2, 10);
+            r = lekho8(buf, 3, 98);
+            r = lekho8(buf, 4, 13);
+            r = lekho8(buf, 5, 10);
+            r = lekho8(buf, 6, 99);
+            r = lekho8(buf, 7, 10);
+        }
+    }
+    ferot buf;
+}
+
+// Ekta jachai: pawa asha-r shoman hole 1, nahole 0.
+onirapod kaj lineend_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 1; }
+    ferot 0;
+}
+
+// Check 1: mishro fixture -- prottek dhoron ekta kore,
+// dhoron 4, prodhan soman bole 4, prothom CRLF, shesh CR.
+onirapod kaj lineend_check_mishro(buf: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + lineend_asha(lineend_gona(buf, 8, 1), 1);
+    p = p + lineend_asha(lineend_gona(buf, 8, 2), 1);
+    p = p + lineend_asha(lineend_gona(buf, 8, 3), 1);
+    p = p + lineend_asha(lineend_mot(buf, 8), 3);
+    p = p + lineend_asha(lineend_dhoron(buf, 8), 4);
+    p = p + lineend_asha(lineend_mishro_kina(buf, 8), 1);
+    p = p + lineend_asha(lineend_ek_kina(buf, 8), 0);
+    p = p + lineend_asha(lineend_prodhan(buf, 8), 4);
+    p = p + lineend_asha(lineend_prothom(buf, 8), 2);
+    p = p + lineend_asha(lineend_shesh(buf, 8), 3);
+    jodi p == 10 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: ek-dhoron fixture-gulo -- LF 1, CRLF 2, CR 3;
+// CRLF jora-r LF alada LF hishabe gona hoy na.
+onirapod kaj lineend_check_ek() -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano buf: songkhya = lineend_fixture(2);
+    jodi buf == 0 { ferot 0; }
+    p = p + lineend_asha(lineend_dhoron(buf, 4), 1);
+    p = p + lineend_asha(lineend_gona(buf, 4, 1), 2);
+    p = p + lineend_asha(lineend_prodhan(buf, 4), 1);
+    p = p + lineend_asha(lineend_ek_kina(buf, 4), 1);
+    mukto(buf);
+    buf = lineend_fixture(3);
+    jodi buf == 0 { ferot 0; }
+    p = p + lineend_asha(lineend_dhoron(buf, 6), 2);
+    p = p + lineend_asha(lineend_gona(buf, 6, 2), 2);
+    p = p + lineend_asha(lineend_gona(buf, 6, 1), 0);
+    p = p + lineend_asha(lineend_gona(buf, 6, 3), 0);
+    p = p + lineend_asha(lineend_mot(buf, 6), 2);
+    mukto(buf);
+    buf = lineend_fixture(4);
+    jodi buf == 0 { ferot 0; }
+    p = p + lineend_asha(lineend_dhoron(buf, 4), 3);
+    p = p + lineend_asha(lineend_gona(buf, 4, 3), 2);
+    p = p + lineend_asha(lineend_shesh(buf, 4), 3);
+    mukto(buf);
+    jodi p == 12 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: nai/khali ar CRLF-prodhan mishro.
+onirapod kaj lineend_check_prodhan() -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano buf: songkhya = lineend_fixture(5);
+    jodi buf == 0 { ferot 0; }
+    p = p + lineend_asha(lineend_dhoron(buf, 3), 0);
+    p = p + lineend_asha(lineend_mot(buf, 3), 0);
+    p = p + lineend_asha(lineend_prodhan(buf, 3), 0);
+    p = p + lineend_asha(lineend_prothom(buf, 3), 0);
+    p = p + lineend_asha(lineend_shesh(buf, 3), 0);
+    p = p + lineend_asha(lineend_ek_kina(buf, 3), 0);
+    p = p + lineend_asha(lineend_dhoron(buf, 0), 0);
+    mukto(buf);
+    buf = lineend_fixture(6);
+    jodi buf == 0 { ferot 0; }
+    p = p + lineend_asha(lineend_dhoron(buf, 8), 4);
+    p = p + lineend_asha(lineend_prodhan(buf, 8), 2);
+    p = p + lineend_asha(lineend_gona(buf, 8, 2), 2);
+    p = p + lineend_asha(lineend_gona(buf, 8, 1), 1);
+    p = p + lineend_asha(lineend_prothom(buf, 8), 2);
+    p = p + lineend_asha(lineend_shesh(buf, 8), 1);
+    mukto(buf);
+    jodi p == 13 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4: pos-dhoron, lomba, oboidho fol.
+onirapod kaj lineend_check_pos(buf: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + lineend_asha(lineend_pos_dhoron(buf, 8, 1), 2);
+    p = p + lineend_asha(lineend_pos_dhoron(buf, 8, 4), 1);
+    p = p + lineend_asha(lineend_pos_dhoron(buf, 8, 6), 3);
+    p = p + lineend_asha(lineend_pos_dhoron(buf, 8, 0), 0);
+    p = p + lineend_asha(lineend_pos_dhoron(buf, 8, 8), 0 - 1);
+    p = p + lineend_asha(lineend_lomba(2), 2);
+    p = p + lineend_asha(lineend_lomba(1), 1);
+    p = p + lineend_asha(lineend_lomba(4), 0 - 1);
+    p = p + lineend_asha(lineend_dhoron(0, 8), 0 - 1);
+    p = p + lineend_asha(lineend_dhoron(buf, 0 - 1), 0 - 1);
+    p = p + lineend_asha(lineend_gona(buf, 8, 4), 0 - 1);
+    p = p + lineend_asha(lineend_gona(buf, 8, 0), 0 - 1);
+    p = p + lineend_asha(lineend_prodhan(0, 8), 0 - 1);
+    jodi p == 13 { ferot 1; }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj lineend_selftest() -> songkhya {
+    dhoro bodlano buf: songkhya = lineend_fixture(1);
+    dhoro bodlano passed: songkhya = 0;
+    jodi buf == 0 { ferot 0; }
+    passed = passed + lineend_check_mishro(buf);
+    passed = passed + lineend_check_pos(buf);
+    mukto(buf);
+    passed = passed + lineend_check_ek();
+    passed = passed + lineend_check_prodhan();
+    jodi passed == 4 {
+        ferot 1;
+    }
+    ferot 0;
+}

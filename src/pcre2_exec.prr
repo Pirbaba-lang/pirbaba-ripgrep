@@ -1,0 +1,416 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar dl;
+byabohar pcre2_dl;
+
+// pcre2_exec.prr -- Step 6: ashol PCRE2 compile/match daka
+// (Banglish). pcre2_dl library khule chinno miliye rakhe,
+// kintu compile/match dake na; ei module shei daka-tai kore.
+//
+// Badha, hubehu: std dl kebol dl_dak0..dl_dak3 dey
+// (~/workspace/pirba/std/dl.prr: "at most 3 arguments",
+// call_ptr/call_ptr2/call_ptr3-er upore kono rup nai,
+// compiler-eo call_ptr4+ nai). Kintu
+//   pcre2_compile_8(pattern, lomba, options, bhul_code*,
+//                   bhul_obosthan*, compile_ctx*)  -- 6 man
+//   pcre2_match_8(code, subject, lomba, shuru, options,
+//                 match_data, match_ctx*)          -- 7 man
+// Tai soja dl_dak3 diye daka jay na: rcx/r8/r9 ar stack-er
+// shaptom man-e aborjona thakto, folafol bhua ba crash.
+// extern "C" diye soja ghoshona kore --link -lpcre2-8 dile
+// library na thakle program-i shuru hoto na, probe-pass
+// ("na thakle shothik 0") noshto hoto; tai shei poth noy.
+//
+// Somadhan: chhoto x86-64 trampoline. Ek page mmap RW,
+// byte lekha, mprotect RX (W^X: kokhonoi RWX noy), tarpor
+// dl_dak3(stub, lokkho_chinno, man_buffer, 0) diye stub
+// daka hoy. Stub man_buffer-er 7 word theke rdi/rsi/rdx/
+// rcx/r8/r9 sajay, shaptom-ta stack-e push kore, lokkho-ke
+// call kore, stack porishkar kore ferot ashe. Push+call-e
+// SysV stack sajano (callee probesh-e rsp%16==8, shaptom
+// man [rsp+8]-e) thik thake. Compile-er khetre shaptom
+// word upekkha hoy, khoti nai. Stub page cache hoy, mukto
+// hoy na (ek page, process-er jibonkal); prothom daka
+// parallel khonja shurur age, pcre2_dl probe-er motoi.
+//
+// API (shob onirapod kaj, onirapod block-e dakte hobe):
+//   pcre2exec_obostha() -> 1 prostut, 2 library nai,
+//     3 x86_64 noy (trampoline cholbe na), 4 stub page
+//     boraddo/mprotect byartho
+//   pcre2exec_compile(pattern_ptr, lomba, options,
+//                     bhul_code_ptr, bhul_obosthan_ptr)
+//     -> code ptr, byartho/unavailable hole 0. lomba sposhto
+//     (>=0), compile context khali (NULL).
+//   pcre2exec_match_data_banao(code) -> match_data ptr ba 0
+//   pcre2exec_match(code, subject_ptr, lomba, shuru,
+//                   options, match_data)
+//     -> PCRE2 folafol (dhanattok mil, -1 mil nai, onno
+//     rinattok bhul); oboidho man/unavailable hole -1000
+//     (eta amader chinno, PCRE2-r noy). Match context khali.
+//   pcre2exec_ovector_ptr(match_data) -> ovector ptr ba 0
+//   pcre2exec_ovector_pao(match_data, idx) -> word man
+//     (jora idx*2 shuru, idx*2+1 shesh; na-mila jora-y
+//     PCRE2_UNSET, shob bit ek)
+//   pcre2exec_match_data_mukto(match_data) -> 0
+//   pcre2exec_code_mukto(code) -> 0
+//   pcre2exec_selftest() -> 1 pass, 0 fail. Library na
+//     thakle probe-pass: probe-er shothik 0 ar compile-er
+//     0 jachai kore 1. x86_64 na holeo ek-i dhoroner pass,
+//     kintu obostha 3 diye alada chena jay. Library thakle
+//     ashol compile/match/ovector/bhul jachai hoy.
+//
+// Shima: Linux x86-64 kebol (uname machine jachai; onno
+// arch-e banano daka hoy na, obostha 3). Options kancha
+// uint32 man hishebe jay, ortho daka-r jayga-r. Pattern/
+// subject ptr ar lomba-r boidhota daka-r dayitto, C-r
+// motoi. pcre2dl_bondho() code/match_data baki thakle
+// daka jabe na (pcre2_dl-er niyom ekhaneo).
+
+sthayi bodlano P2EX_STUB: songkhya = 0;
+sthayi bodlano P2EX_OBOSTHA_CACHE: songkhya = 0;
+
+onirapod kaj p2ex_stub_pao() -> songkhya {
+    onirapod { ferot P2EX_STUB; }
+}
+
+onirapod kaj p2ex_stub_rakho(man: songkhya) -> songkhya {
+    onirapod { P2EX_STUB = man; }
+    ferot man;
+}
+
+onirapod kaj p2ex_cache_pao() -> songkhya {
+    onirapod { ferot P2EX_OBOSTHA_CACHE; }
+}
+
+onirapod kaj p2ex_cache_rakho(man: songkhya) -> songkhya {
+    onirapod { P2EX_OBOSTHA_CACHE = man; }
+    ferot man;
+}
+
+// C int ferot sign-extend (pcre2_dl-er p2dl_i32-r moto):
+// dl_dak*-er uporer bit nishchit noy.
+onirapod kaj p2ex_i32(man: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = man % 4294967296;
+    jodi v < 0 { v = v + 4294967296; }
+    jodi v >= 2147483648 { v = v - 4294967296; }
+    ferot v;
+}
+
+onirapod kaj p2ex_byte_pao(buf: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod { man = poro8(buf, idx); }
+    ferot man;
+}
+
+// uname(2) machine khettro "x86_64" kina. utsname-er proti
+// khettro 65 byte, machine panchom (obosthan 260).
+onirapod kaj p2ex_x86_64_kina() -> songkhya {
+    dhoro buf: songkhya = boraddo(512);
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano fol: songkhya = 0;
+    onirapod { fol = systemcall(63, buf, 0, 0); }
+    dhoro bodlano ok: songkhya = 1;
+    jodi fol != 0 { ok = 0; }
+    jodi p2ex_byte_pao(buf, 260) != 120 { ok = 0; }
+    jodi p2ex_byte_pao(buf, 261) != 56 { ok = 0; }
+    jodi p2ex_byte_pao(buf, 262) != 54 { ok = 0; }
+    jodi p2ex_byte_pao(buf, 263) != 95 { ok = 0; }
+    jodi p2ex_byte_pao(buf, 264) != 54 { ok = 0; }
+    jodi p2ex_byte_pao(buf, 265) != 52 { ok = 0; }
+    jodi p2ex_byte_pao(buf, 266) != 0 { ok = 0; }
+    dhoro mukto_fol: songkhya = mukto(buf);
+    ferot ok;
+}
+
+onirapod kaj p2ex_stub_byte(buf: songkhya, idx: songkhya, man: songkhya) -> songkhya {
+    onirapod { dhoro r: songkhya = lekho8(buf, idx, man); }
+    ferot 0;
+}
+
+// Trampoline byte: rdi=lokkho, rsi=man_buffer (7 word).
+//   mov rax,rdi; push [rsi+48]; mov rdi,[rsi];
+//   mov rdx,[rsi+16]; mov rcx,[rsi+24]; mov r8,[rsi+32];
+//   mov r9,[rsi+40]; mov rsi,[rsi+8]; call rax;
+//   add rsp,8; ret
+onirapod kaj p2ex_stub_lekho(buf: songkhya) -> songkhya {
+    dhoro bodlano r: songkhya = 0;
+    r = p2ex_stub_byte(buf, 0, 72);
+    r = p2ex_stub_byte(buf, 1, 137);
+    r = p2ex_stub_byte(buf, 2, 248);
+    r = p2ex_stub_byte(buf, 3, 255);
+    r = p2ex_stub_byte(buf, 4, 118);
+    r = p2ex_stub_byte(buf, 5, 48);
+    r = p2ex_stub_byte(buf, 6, 72);
+    r = p2ex_stub_byte(buf, 7, 139);
+    r = p2ex_stub_byte(buf, 8, 62);
+    r = p2ex_stub_byte(buf, 9, 72);
+    r = p2ex_stub_byte(buf, 10, 139);
+    r = p2ex_stub_byte(buf, 11, 86);
+    r = p2ex_stub_byte(buf, 12, 16);
+    r = p2ex_stub_byte(buf, 13, 72);
+    r = p2ex_stub_byte(buf, 14, 139);
+    r = p2ex_stub_byte(buf, 15, 78);
+    r = p2ex_stub_byte(buf, 16, 24);
+    r = p2ex_stub_byte(buf, 17, 76);
+    r = p2ex_stub_byte(buf, 18, 139);
+    r = p2ex_stub_byte(buf, 19, 70);
+    r = p2ex_stub_byte(buf, 20, 32);
+    r = p2ex_stub_byte(buf, 21, 76);
+    r = p2ex_stub_byte(buf, 22, 139);
+    r = p2ex_stub_byte(buf, 23, 78);
+    r = p2ex_stub_byte(buf, 24, 40);
+    r = p2ex_stub_byte(buf, 25, 72);
+    r = p2ex_stub_byte(buf, 26, 139);
+    r = p2ex_stub_byte(buf, 27, 118);
+    r = p2ex_stub_byte(buf, 28, 8);
+    r = p2ex_stub_byte(buf, 29, 255);
+    r = p2ex_stub_byte(buf, 30, 208);
+    r = p2ex_stub_byte(buf, 31, 72);
+    r = p2ex_stub_byte(buf, 32, 131);
+    r = p2ex_stub_byte(buf, 33, 196);
+    r = p2ex_stub_byte(buf, 34, 8);
+    r = p2ex_stub_byte(buf, 35, 195);
+    ferot 36;
+}
+
+// Stub page banano/cache: mmap RW (prot 3, PRIVATE|ANON
+// 34), byte lekha, mprotect RX (prot 5). Byartho hole 0,
+// ordhek page munmap kore cache-e rakha hoy na.
+onirapod kaj p2ex_stub_banao() -> songkhya {
+    dhoro ache: songkhya = p2ex_stub_pao();
+    jodi ache != 0 { ferot ache; }
+    dhoro bodlano page: songkhya = 0;
+    onirapod { page = systemcall6(9, 0, 4096, 3, 34, 0 - 1, 0); }
+    jodi page == 0 { ferot 0; }
+    jodi page < 0 {
+        jodi page > 0 - 4096 { ferot 0; }
+    }
+    dhoro lekha: songkhya = p2ex_stub_lekho(page);
+    dhoro bodlano fol: songkhya = 0;
+    onirapod { fol = systemcall(10, page, 4096, 5); }
+    jodi fol != 0 {
+        dhoro bodlano bondho: songkhya = 0;
+        onirapod { bondho = systemcall(11, page, 4096, 0); }
+        ferot 0;
+    }
+    dhoro rakha: songkhya = p2ex_stub_rakho(page);
+    ferot page;
+}
+
+onirapod kaj pcre2exec_obostha() -> songkhya {
+    jodi pcre2dl_probe() == 0 { ferot 2; }
+    dhoro cache: songkhya = p2ex_cache_pao();
+    jodi cache != 0 { ferot cache; }
+    jodi p2ex_x86_64_kina() != 1 {
+        dhoro rakha3: songkhya = p2ex_cache_rakho(3);
+        ferot 3;
+    }
+    jodi p2ex_stub_banao() == 0 {
+        dhoro rakha4: songkhya = p2ex_cache_rakho(4);
+        ferot 4;
+    }
+    dhoro rakha1: songkhya = p2ex_cache_rakho(1);
+    ferot 1;
+}
+
+// 7 word man sajiye trampoline diye lokkho daka.
+// Prostut na hole ba chinno na thakle 0.
+onirapod kaj p2ex_dako7(chinno: songkhya, a0: songkhya, a1: songkhya, a2: songkhya, a3: songkhya, a4: songkhya, a5: songkhya, a6: songkhya) -> songkhya {
+    jodi chinno == 0 { ferot 0; }
+    jodi pcre2exec_obostha() != 1 { ferot 0; }
+    dhoro stub: songkhya = p2ex_stub_pao();
+    jodi stub == 0 { ferot 0; }
+    dhoro man_buf: songkhya = boraddo(56);
+    jodi man_buf == 0 { ferot 0; }
+    onirapod {
+        dhoro r0: songkhya = lekho64(man_buf, 0, a0);
+        dhoro r1: songkhya = lekho64(man_buf, 1, a1);
+        dhoro r2: songkhya = lekho64(man_buf, 2, a2);
+        dhoro r3: songkhya = lekho64(man_buf, 3, a3);
+        dhoro r4: songkhya = lekho64(man_buf, 4, a4);
+        dhoro r5: songkhya = lekho64(man_buf, 5, a5);
+        dhoro r6: songkhya = lekho64(man_buf, 6, a6);
+    }
+    dhoro bodlano fol: songkhya = 0;
+    onirapod { fol = dl_dak3(stub, chinno, man_buf, 0); }
+    dhoro mukto_fol: songkhya = mukto(man_buf);
+    ferot fol;
+}
+
+onirapod kaj pcre2exec_compile(pattern: songkhya, lomba: songkhya, options: songkhya, bhul_code: songkhya, bhul_obosthan: songkhya) -> songkhya {
+    jodi pattern == 0 { ferot 0; }
+    jodi lomba < 0 { ferot 0; }
+    jodi bhul_code == 0 { ferot 0; }
+    jodi bhul_obosthan == 0 { ferot 0; }
+    ferot p2ex_dako7(pcre2dl_sym_at(0), pattern, lomba, options,
+                     bhul_code, bhul_obosthan, 0, 0);
+}
+
+onirapod kaj pcre2exec_match_data_banao(code: songkhya) -> songkhya {
+    jodi code == 0 { ferot 0; }
+    jodi pcre2exec_obostha() != 1 { ferot 0; }
+    dhoro chinno: songkhya = pcre2dl_sym_at(3);
+    jodi chinno == 0 { ferot 0; }
+    dhoro bodlano fol: songkhya = 0;
+    onirapod { fol = dl_dak2(chinno, code, 0); }
+    ferot fol;
+}
+
+onirapod kaj pcre2exec_match(code: songkhya, subject: songkhya, lomba: songkhya, shuru: songkhya, options: songkhya, match_data: songkhya) -> songkhya {
+    jodi code == 0 { ferot 0 - 1000; }
+    jodi subject == 0 { ferot 0 - 1000; }
+    jodi lomba < 0 { ferot 0 - 1000; }
+    jodi shuru < 0 { ferot 0 - 1000; }
+    jodi shuru > lomba { ferot 0 - 1000; }
+    jodi match_data == 0 { ferot 0 - 1000; }
+    jodi pcre2exec_obostha() != 1 { ferot 0 - 1000; }
+    dhoro fol: songkhya = p2ex_dako7(pcre2dl_sym_at(1), code, subject,
+                                     lomba, shuru, options, match_data, 0);
+    ferot p2ex_i32(fol);
+}
+
+onirapod kaj pcre2exec_ovector_ptr(match_data: songkhya) -> songkhya {
+    jodi match_data == 0 { ferot 0; }
+    jodi pcre2exec_obostha() != 1 { ferot 0; }
+    dhoro chinno: songkhya = pcre2dl_sym_at(5);
+    jodi chinno == 0 { ferot 0; }
+    dhoro bodlano fol: songkhya = 0;
+    onirapod { fol = dl_dak1(chinno, match_data); }
+    ferot fol;
+}
+
+onirapod kaj pcre2exec_ovector_pao(match_data: songkhya, idx: songkhya) -> songkhya {
+    jodi idx < 0 { ferot 0 - 1; }
+    dhoro ovec: songkhya = pcre2exec_ovector_ptr(match_data);
+    jodi ovec == 0 { ferot 0 - 1; }
+    dhoro bodlano man: songkhya = 0;
+    onirapod { man = poro64(ovec, idx); }
+    ferot man;
+}
+
+onirapod kaj pcre2exec_match_data_mukto(match_data: songkhya) -> songkhya {
+    jodi match_data == 0 { ferot 0; }
+    dhoro chinno: songkhya = pcre2dl_sym_at(4);
+    jodi chinno != 0 {
+        onirapod { dhoro r: songkhya = dl_dak1(chinno, match_data); }
+    }
+    ferot 0;
+}
+
+onirapod kaj pcre2exec_code_mukto(code: songkhya) -> songkhya {
+    jodi code == 0 { ferot 0; }
+    dhoro chinno: songkhya = pcre2dl_sym_at(2);
+    jodi chinno != 0 {
+        onirapod { dhoro r: songkhya = dl_dak1(chinno, code); }
+    }
+    ferot 0;
+}
+
+// ---- check ----
+
+// Library/arch na thakle probe-pass: obostha 2 ba 3,
+// compile 0, match -1000, banano folafol nai.
+onirapod kaj p2ex_check_unavailable() -> songkhya {
+    dhoro obostha: songkhya = pcre2exec_obostha();
+    jodi obostha == 1 { ferot 1; }
+    jodi obostha == 4 { ferot 0; }
+    dhoro bhul: songkhya = boraddo(16);
+    jodi bhul == 0 { ferot 0; }
+    dhoro bodlano pattern: songkhya = 0;
+    onirapod { pattern = lekha_thikana("a+"); }
+    dhoro code: songkhya = pcre2exec_compile(pattern, 2, 0, bhul, bhul + 8);
+    dhoro bodlano ok: songkhya = 1;
+    jodi code != 0 { ok = 0; }
+    jodi pcre2exec_match(1, pattern, 2, 0, 0, 1) != 0 - 1000 { ok = 0; }
+    jodi pcre2exec_match_data_banao(1) != 0 { ok = 0; }
+    dhoro mukto_fol: songkhya = mukto(bhul);
+    ferot ok;
+}
+
+// Ashol compile/match: "a(b+)c" banam "xxabbbcyy" --
+// puro mil 2..7, dol 1 holo 3..6, folafol 2. Mil-nai
+// "xyz" folafol -1. Bhul pattern "(" code 0, bhul_code
+// shunno noy.
+onirapod kaj p2ex_check_exec() -> songkhya {
+    jodi pcre2exec_obostha() != 1 { ferot 1; }
+    dhoro bhul: songkhya = boraddo(16);
+    jodi bhul == 0 { ferot 0; }
+    onirapod {
+        dhoro z0: songkhya = lekho64(bhul, 0, 0);
+        dhoro z1: songkhya = lekho64(bhul, 1, 0);
+    }
+    dhoro bodlano pattern: songkhya = 0;
+    dhoro bodlano subject: songkhya = 0;
+    dhoro bodlano nomatch: songkhya = 0;
+    dhoro bodlano kharap: songkhya = 0;
+    onirapod {
+        pattern = lekha_thikana("a(b+)c");
+        subject = lekha_thikana("xxabbbcyy");
+        nomatch = lekha_thikana("xyz");
+        kharap = lekha_thikana("(");
+    }
+    dhoro bodlano ok: songkhya = 1;
+    dhoro code: songkhya = pcre2exec_compile(pattern, 6, 0, bhul, bhul + 8);
+    jodi code == 0 { ok = 0; }
+    dhoro bodlano match_data: songkhya = 0;
+    jodi code != 0 {
+        match_data = pcre2exec_match_data_banao(code);
+        jodi match_data == 0 { ok = 0; }
+    }
+    jodi match_data != 0 {
+        jodi pcre2exec_match(code, subject, 9, 0, 0, match_data) != 2 {
+            ok = 0;
+        }
+        jodi pcre2exec_ovector_pao(match_data, 0) != 2 { ok = 0; }
+        jodi pcre2exec_ovector_pao(match_data, 1) != 7 { ok = 0; }
+        jodi pcre2exec_ovector_pao(match_data, 2) != 3 { ok = 0; }
+        jodi pcre2exec_ovector_pao(match_data, 3) != 6 { ok = 0; }
+        jodi pcre2exec_match(code, nomatch, 3, 0, 0, match_data) != 0 - 1 {
+            ok = 0;
+        }
+        dhoro mukto_md: songkhya = pcre2exec_match_data_mukto(match_data);
+    }
+    jodi code != 0 {
+        dhoro mukto_code: songkhya = pcre2exec_code_mukto(code);
+    }
+    onirapod {
+        dhoro z2: songkhya = lekho64(bhul, 0, 0);
+        dhoro z3: songkhya = lekho64(bhul, 1, 0);
+    }
+    dhoro kharap_code: songkhya = pcre2exec_compile(kharap, 1, 0, bhul, bhul + 8);
+    jodi kharap_code != 0 { ok = 0; }
+    dhoro bodlano bhul_man: songkhya = 0;
+    onirapod { bhul_man = poro64(bhul, 0); }
+    jodi p2ex_i32(bhul_man) == 0 { ok = 0; }
+    jodi kharap_code != 0 {
+        dhoro mukto_kharap: songkhya = pcre2exec_code_mukto(kharap_code);
+    }
+    dhoro mukto_fol: songkhya = mukto(bhul);
+    ferot ok;
+}
+
+// Oboidho man crash kore na, shothik chinno dey.
+onirapod kaj p2ex_check_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi pcre2exec_compile(0, 2, 0, 8, 16) != 0 { ok = 0; }
+    jodi pcre2exec_compile(8, 0 - 1, 0, 8, 16) != 0 { ok = 0; }
+    jodi pcre2exec_compile(8, 2, 0, 0, 16) != 0 { ok = 0; }
+    jodi pcre2exec_match(0, 8, 2, 0, 0, 8) != 0 - 1000 { ok = 0; }
+    jodi pcre2exec_match(8, 8, 2, 3, 0, 8) != 0 - 1000 { ok = 0; }
+    jodi pcre2exec_match_data_banao(0) != 0 { ok = 0; }
+    jodi pcre2exec_ovector_pao(0, 0) != 0 - 1 { ok = 0; }
+    jodi pcre2exec_ovector_pao(8, 0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+onirapod kaj pcre2exec_selftest() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + p2ex_check_unavailable();
+    passed = passed + p2ex_check_exec();
+    passed = passed + p2ex_check_oboidho();
+    jodi passed == 3 {
+        ferot 1;
+    }
+    ferot 0;
+}

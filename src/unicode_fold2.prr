@@ -1,0 +1,913 @@
+byabohar alloc;
+byabohar string;
+
+// unicode_fold2.prr -- Step 6: Latin-1-er baire full-ish
+// Unicode simple case folding (Banglish), nijer table diye
+// (std unicode-er upor nirbhor noy). Ek codepoint theke ek
+// codepoint; full fold (sharp s -> ss, ligature khola) nai,
+// ogulo identity. Oboidho codepoint (rinattok, 1114111-er
+// beshi, surrogate 55296-57343) fold-e -1.
+//
+// Ja ache: ASCII, Latin-1, Latin Extended-A jora, Greek
+// (tonos, Alpha-Omega, shesher sigma -> sigma, purono ar
+// symbol roop, Greek Extended boro hater), Cyrillic (mul
+// block, jora jora baki block, palochka, Supplement,
+// Extended-B jora, Extended-C chhoto variant), Armenian
+// 1329-1366 (+48), Georgian Asomtavruli -> Nuskhuri (+7264)
+// ar Mtavruli -> Mkhit Qatali (-3008), fullwidth A-Z
+// 65313-65338 (+32), Kelvin 8490 -> k, Angstrom 8491 ->
+// a-ring, Ohm 8486 -> omega, micro 181 -> mu, lomba s
+// 383 -> s, boro sharp s 7838 -> 223.
+// SIMA: uporer baire script (Cherokee, Deseret, Osage,
+// Adlam, Latin Extended-B theke) identity; Turkic niyom
+// nai; normalization nai.
+//
+// API (shob songkhya, thikana 0 mane khali):
+//   unifold2_fold_cp(cp)               fold codepoint / -1
+//   unifold2_soman_cp(a, b)            1 / 0
+//   unifold2_bodlay_kina(cp)           fold-e bodlay 1 / 0
+//   unifold2_utf8_len(cp)              1-4, oboidho hole 0
+//   unifold2_utf8_byte(cp, idx)        idx-tomo bait / -1
+//   unifold2_utf8_encode(buf,pos,cp)   lekha lomba / 0
+//   unifold2_utf8_decode(buf,pos,mot)  codepoint / -1
+//   unifold2_utf8_decode_len(buf,pos,mot) egonor lomba:
+//                                      boidho 1-4, oboidho 1,
+//                                      simar baire 0
+//   unifold2_fold_bait(src,lomba,dst,dharon)
+//                                      fold foler lomba / -1
+//                                      (oboidho UTF-8, jaiga
+//                                      kom, overlap hole -1)
+//   unifold2_soman_bait(a,a_lomba,b,b_lomba) 1 / 0 / -1
+// UTF-8 decode kothor: overlong, surrogate, 1114111-er
+// boro, kata sequence, continuation na thaka -- shob -1.
+
+// cp lo..hi simar moddhe kina.
+onirapod kaj unifold2_range_kina(cp: songkhya, lo: songkhya, hi: songkhya) -> songkhya {
+    jodi cp < lo { ferot 0; }
+    jodi cp > hi { ferot 0; }
+    ferot 1;
+}
+
+// Codepoint boidho kina: 0..1114111, surrogate baad.
+onirapod kaj unifold2_boidho_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0; }
+    jodi cp > 1114111 { ferot 0; }
+    jodi unifold2_range_kina(cp, 55296, 57343) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Songkhya jor (even) kina.
+onirapod kaj unifold2_jor_kina(cp: songkhya) -> songkhya {
+    jodi cp % 2 == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Simple case fold: bishesh mapping age, tarpor script
+// onujayi range, baki boidho codepoint identity.
+onirapod kaj unifold2_fold_cp(cp: songkhya) -> songkhya {
+    jodi unifold2_boidho_kina(cp) == 0 { ferot 0 - 1; }
+    // Bishesh ekla mapping.
+    jodi cp == 181 { ferot 956; }
+    jodi cp == 376 { ferot 255; }
+    jodi cp == 383 { ferot 115; }
+    jodi cp == 837 { ferot 953; }
+    jodi cp == 895 { ferot 1011; }
+    jodi cp == 962 { ferot 963; }
+    jodi cp == 975 { ferot 983; }
+    jodi cp == 976 { ferot 946; }
+    jodi cp == 977 { ferot 952; }
+    jodi cp == 981 { ferot 966; }
+    jodi cp == 982 { ferot 960; }
+    jodi cp == 1008 { ferot 954; }
+    jodi cp == 1009 { ferot 961; }
+    jodi cp == 1012 { ferot 952; }
+    jodi cp == 1013 { ferot 949; }
+    jodi cp == 1017 { ferot 1010; }
+    jodi cp == 1216 { ferot 1231; }
+    jodi cp == 7296 { ferot 1074; }
+    jodi cp == 7297 { ferot 1076; }
+    jodi cp == 7298 { ferot 1086; }
+    jodi cp == 7299 { ferot 1089; }
+    jodi cp == 7300 { ferot 1090; }
+    jodi cp == 7301 { ferot 1090; }
+    jodi cp == 7302 { ferot 1098; }
+    jodi cp == 7303 { ferot 1123; }
+    jodi cp == 7304 { ferot 42571; }
+    jodi cp == 7838 { ferot 223; }
+    jodi cp == 8126 { ferot 953; }
+    jodi cp == 8172 { ferot 8165; }
+    jodi cp == 8486 { ferot 969; }
+    jodi cp == 8490 { ferot 107; }
+    jodi cp == 8491 { ferot 229; }
+    jodi cp == 8498 { ferot 8526; }
+    // ASCII ar Latin-1 (215 gun, 247 bhag chinno baad).
+    jodi unifold2_range_kina(cp, 65, 90) == 1 { ferot cp + 32; }
+    jodi unifold2_range_kina(cp, 192, 214) == 1 { ferot cp + 32; }
+    jodi unifold2_range_kina(cp, 216, 222) == 1 { ferot cp + 32; }
+    // Latin Extended-A jora: jor jaigai besir bhag, bijor
+    // jaigai 313-327 ar 377-381. 304 dotted boro I simple
+    // fold-e sthir, tai range-er baire rakha.
+    jodi unifold2_range_kina(cp, 256, 302) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 306, 310) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 313, 327) == 1 {
+        jodi unifold2_jor_kina(cp) == 0 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 330, 374) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 377, 381) == 1 {
+        jodi unifold2_jor_kina(cp) == 0 { ferot cp + 1; }
+    }
+    // Greek: tonos-ola, Alpha-Rho, Sigma-Iota dialytika
+    // (930 khali jaiga baad), purono jora, 1021-1023.
+    jodi cp == 902 { ferot 940; }
+    jodi unifold2_range_kina(cp, 904, 906) == 1 { ferot cp + 37; }
+    jodi cp == 908 { ferot 972; }
+    jodi unifold2_range_kina(cp, 910, 911) == 1 { ferot cp + 63; }
+    jodi unifold2_range_kina(cp, 913, 929) == 1 { ferot cp + 32; }
+    jodi unifold2_range_kina(cp, 931, 939) == 1 { ferot cp + 32; }
+    jodi cp == 880 { ferot cp + 1; }
+    jodi cp == 882 { ferot cp + 1; }
+    jodi cp == 886 { ferot cp + 1; }
+    jodi unifold2_range_kina(cp, 984, 1006) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    jodi cp == 1015 { ferot cp + 1; }
+    jodi cp == 1018 { ferot cp + 1; }
+    jodi unifold2_range_kina(cp, 1021, 1023) == 1 { ferot cp - 130; }
+    // Greek Extended boro hater: besir bhag -8, shesher
+    // koyekta onno durotte.
+    jodi unifold2_range_kina(cp, 7944, 7951) == 1 { ferot cp - 8; }
+    jodi unifold2_range_kina(cp, 7960, 7965) == 1 { ferot cp - 8; }
+    jodi unifold2_range_kina(cp, 7976, 7983) == 1 { ferot cp - 8; }
+    jodi unifold2_range_kina(cp, 7992, 7999) == 1 { ferot cp - 8; }
+    jodi unifold2_range_kina(cp, 8008, 8013) == 1 { ferot cp - 8; }
+    jodi cp == 8025 { ferot cp - 8; }
+    jodi cp == 8027 { ferot cp - 8; }
+    jodi cp == 8029 { ferot cp - 8; }
+    jodi cp == 8031 { ferot cp - 8; }
+    jodi unifold2_range_kina(cp, 8040, 8047) == 1 { ferot cp - 8; }
+    jodi unifold2_range_kina(cp, 8120, 8121) == 1 { ferot cp - 8; }
+    jodi unifold2_range_kina(cp, 8122, 8123) == 1 { ferot cp - 74; }
+    jodi unifold2_range_kina(cp, 8136, 8139) == 1 { ferot cp - 86; }
+    jodi unifold2_range_kina(cp, 8152, 8153) == 1 { ferot cp - 8; }
+    jodi unifold2_range_kina(cp, 8154, 8155) == 1 { ferot cp - 100; }
+    jodi unifold2_range_kina(cp, 8168, 8169) == 1 { ferot cp - 8; }
+    jodi unifold2_range_kina(cp, 8170, 8171) == 1 { ferot cp - 112; }
+    jodi unifold2_range_kina(cp, 8184, 8185) == 1 { ferot cp - 128; }
+    jodi unifold2_range_kina(cp, 8186, 8187) == 1 { ferot cp - 126; }
+    // Cyrillic: 1024-1039 +80, 1040-1071 +32, baki jora
+    // jora (1154-1161 jog chinno baad), Supplement jora,
+    // Extended-B jora.
+    jodi unifold2_range_kina(cp, 1024, 1039) == 1 { ferot cp + 80; }
+    jodi unifold2_range_kina(cp, 1040, 1071) == 1 { ferot cp + 32; }
+    jodi unifold2_range_kina(cp, 1120, 1152) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 1162, 1214) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 1217, 1229) == 1 {
+        jodi unifold2_jor_kina(cp) == 0 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 1232, 1278) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 1280, 1326) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 42560, 42604) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    jodi unifold2_range_kina(cp, 42624, 42650) == 1 {
+        jodi unifold2_jor_kina(cp) == 1 { ferot cp + 1; }
+    }
+    // Armenian boro hater +48.
+    jodi unifold2_range_kina(cp, 1329, 1366) == 1 { ferot cp + 48; }
+    // Georgian: Asomtavruli -> Nuskhuri +7264 (4294, 4296-
+    // 4300 khali/onnanno bole baad), Mtavruli -> Mkhit
+    // Qatali -3008 (7355-7356 baad).
+    jodi unifold2_range_kina(cp, 4256, 4293) == 1 { ferot cp + 7264; }
+    jodi cp == 4295 { ferot cp + 7264; }
+    jodi cp == 4301 { ferot cp + 7264; }
+    jodi unifold2_range_kina(cp, 7312, 7354) == 1 { ferot cp - 3008; }
+    jodi unifold2_range_kina(cp, 7357, 7359) == 1 { ferot cp - 3008; }
+    // Fullwidth boro A-Z +32.
+    jodi unifold2_range_kina(cp, 65313, 65338) == 1 { ferot cp + 32; }
+    ferot cp;
+}
+
+// Dui codepoint fold kore soman kina. Oboidho karo soman noy.
+onirapod kaj unifold2_soman_cp(a: songkhya, b: songkhya) -> songkhya {
+    jodi unifold2_boidho_kina(a) == 0 { ferot 0; }
+    jodi unifold2_boidho_kina(b) == 0 { ferot 0; }
+    jodi unifold2_fold_cp(a) == unifold2_fold_cp(b) { ferot 1; }
+    ferot 0;
+}
+
+// Fold-e codepoint bodlay kina. Oboidho hole 0.
+onirapod kaj unifold2_bodlay_kina(cp: songkhya) -> songkhya {
+    jodi unifold2_boidho_kina(cp) == 0 { ferot 0; }
+    jodi unifold2_fold_cp(cp) != cp { ferot 1; }
+    ferot 0;
+}
+
+// Buffer-er i number bait poro / boshao.
+onirapod kaj unifold2_bait_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+onirapod kaj unifold2_bait_boshao(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Codepoint likhte koy bait lagbe; oboidho hole 0.
+onirapod kaj unifold2_utf8_len(cp: songkhya) -> songkhya {
+    jodi unifold2_boidho_kina(cp) == 0 { ferot 0; }
+    jodi cp < 128 { ferot 1; }
+    jodi cp < 2048 { ferot 2; }
+    jodi cp < 65536 { ferot 3; }
+    ferot 4;
+}
+
+// Codepoint-er UTF-8 rooper idx-tomo bait (0 theke).
+// Oboidho codepoint ba simar baire idx hole -1.
+onirapod kaj unifold2_utf8_byte(cp: songkhya, idx: songkhya) -> songkhya {
+    dhoro lomba: songkhya = unifold2_utf8_len(cp);
+    jodi lomba == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx > lomba - 1 { ferot 0 - 1; }
+    jodi lomba == 1 { ferot cp; }
+    jodi lomba == 2 {
+        jodi idx == 0 { ferot 192 + cp / 64; }
+        ferot 128 + cp % 64;
+    }
+    jodi lomba == 3 {
+        jodi idx == 0 { ferot 224 + cp / 4096; }
+        jodi idx == 1 { ferot 128 + (cp / 64) % 64; }
+        ferot 128 + cp % 64;
+    }
+    jodi idx == 0 { ferot 240 + cp / 262144; }
+    jodi idx == 1 { ferot 128 + (cp / 4096) % 64; }
+    jodi idx == 2 { ferot 128 + (cp / 64) % 64; }
+    ferot 128 + cp % 64;
+}
+
+// Codepoint buf-r pos theke UTF-8 kore likho, lekha lomba
+// ferot. Khali buf, rinattok pos ba oboidho cp hole 0,
+// kichu lekha hoy na. Jaiga ache kina dakkar dayitto.
+onirapod kaj unifold2_utf8_encode(buf: songkhya, pos: songkhya, cp: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi pos < 0 { ferot 0; }
+    dhoro lomba: songkhya = unifold2_utf8_len(cp);
+    jodi lomba == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jotokkhon i < lomba {
+        x = unifold2_bait_boshao(buf, pos + i, unifold2_utf8_byte(cp, i));
+        i = i + 1;
+    }
+    ferot lomba;
+}
+
+// Lead bait dekhe sequence-er lomba: 0-127 -> 1, 192-223
+// -> 2, 224-239 -> 3, 240-247 -> 4, baki (eka
+// continuation, 248-255) -> 0. Overlong lead 192/193
+// decode-e codepoint sima diye dhora pore.
+onirapod kaj unifold2_lead_lomba(b0: songkhya) -> songkhya {
+    jodi b0 < 0 { ferot 0; }
+    jodi b0 > 255 { ferot 0; }
+    jodi b0 < 128 { ferot 1; }
+    jodi b0 < 192 { ferot 0; }
+    jodi b0 < 224 { ferot 2; }
+    jodi b0 < 240 { ferot 3; }
+    jodi b0 < 248 { ferot 4; }
+    ferot 0;
+}
+
+// Continuation bait kina: 128-191.
+onirapod kaj unifold2_cont_kina(b: songkhya) -> songkhya {
+    jodi unifold2_range_kina(b, 128, 191) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// buf-r pos theke ek codepoint kothor UTF-8 decode koro;
+// mot holo buffer-er mot lomba. Boidho hole codepoint,
+// oboidho ba simar baire hole -1. Codepoint oi lombay
+// lekha jay kina (overlong, surrogate, 1114111-er boro)
+// shesh-e jachai hoy.
+onirapod kaj unifold2_utf8_decode(buf: songkhya, pos: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi mot <= pos { ferot 0 - 1; }
+    dhoro b0: songkhya = unifold2_bait_poro(buf, pos);
+    dhoro lomba: songkhya = unifold2_lead_lomba(b0);
+    jodi lomba == 0 { ferot 0 - 1; }
+    jodi lomba == 1 { ferot b0; }
+    jodi mot < pos + lomba { ferot 0 - 1; }
+    dhoro bodlano cp: songkhya = 0;
+    jodi lomba == 2 { cp = b0 % 32; }
+    jodi lomba == 3 { cp = b0 % 16; }
+    jodi lomba == 4 { cp = b0 % 8; }
+    dhoro bodlano i: songkhya = 1;
+    jotokkhon i < lomba {
+        dhoro b: songkhya = unifold2_bait_poro(buf, pos + i);
+        jodi unifold2_cont_kina(b) == 0 { ferot 0 - 1; }
+        cp = cp * 64 + b % 64;
+        i = i + 1;
+    }
+    jodi unifold2_utf8_len(cp) != lomba { ferot 0 - 1; }
+    ferot cp;
+}
+
+// Decode kore koy bait egote hobe: boidho hole 1-4,
+// oboidho hole 1, simar baire hole 0.
+onirapod kaj unifold2_utf8_decode_len(buf: songkhya, pos: songkhya, mot: songkhya) -> songkhya {
+    jodi pos < 0 { ferot 0; }
+    jodi mot <= pos { ferot 0; }
+    jodi unifold2_utf8_decode(buf, pos, mot) < 0 { ferot 1; }
+    ferot unifold2_lead_lomba(unifold2_bait_poro(buf, pos));
+}
+
+// src-r lomba bait fold kore dst-te likho; foler lomba
+// ferot. Oboidho UTF-8, oboidho jukti, jaiga kom ba
+// src/dst overlap hole -1.
+onirapod kaj unifold2_fold_bait(src: songkhya, lomba: songkhya, dst: songkhya, dharon: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi dharon < 0 { ferot 0 - 1; }
+    jodi lomba > 0 {
+        jodi src == 0 { ferot 0 - 1; }
+    }
+    jodi dharon > 0 {
+        jodi dst == 0 { ferot 0 - 1; }
+    }
+    jodi lomba == 0 { ferot 0; }
+    jodi dst < src + lomba {
+        jodi src < dst + dharon { ferot 0 - 1; }
+    }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano out: songkhya = 0;
+    jotokkhon pos < lomba {
+        dhoro cp: songkhya = unifold2_utf8_decode(src, pos, lomba);
+        jodi cp < 0 { ferot 0 - 1; }
+        dhoro folded: songkhya = unifold2_fold_cp(cp);
+        dhoro dorkar: songkhya = unifold2_utf8_len(folded);
+        jodi out + dorkar > dharon { ferot 0 - 1; }
+        dhoro likha: songkhya = unifold2_utf8_encode(dst, out, folded);
+        jodi likha != dorkar { ferot 0 - 1; }
+        out = out + dorkar;
+        pos = pos + unifold2_utf8_decode_len(src, pos, lomba);
+    }
+    ferot out;
+}
+
+// Dui bait buffer fold kore soman kina: 1 soman, 0 alada,
+// -1 oboidho jukti ba oboidho UTF-8.
+onirapod kaj unifold2_soman_bait(a: songkhya, a_lomba: songkhya, b: songkhya, b_lomba: songkhya) -> songkhya {
+    jodi a_lomba < 0 { ferot 0 - 1; }
+    jodi b_lomba < 0 { ferot 0 - 1; }
+    jodi a_lomba > 0 {
+        jodi a == 0 { ferot 0 - 1; }
+    }
+    jodi b_lomba > 0 {
+        jodi b == 0 { ferot 0 - 1; }
+    }
+    dhoro bodlano a_pos: songkhya = 0;
+    dhoro bodlano b_pos: songkhya = 0;
+    jotokkhon a_pos < a_lomba {
+        jodi b_pos > b_lomba - 1 { ferot 0; }
+        dhoro a_cp: songkhya = unifold2_utf8_decode(a, a_pos, a_lomba);
+        dhoro b_cp: songkhya = unifold2_utf8_decode(b, b_pos, b_lomba);
+        jodi a_cp < 0 { ferot 0 - 1; }
+        jodi b_cp < 0 { ferot 0 - 1; }
+        jodi unifold2_fold_cp(a_cp) != unifold2_fold_cp(b_cp) { ferot 0; }
+        a_pos = a_pos + unifold2_utf8_decode_len(a, a_pos, a_lomba);
+        b_pos = b_pos + unifold2_utf8_decode_len(b, b_pos, b_lomba);
+    }
+    jodi b_pos < b_lomba { ferot 0; }
+    ferot 1;
+}
+
+// got == want hole kharap oporibortito, nahole kharap + 1.
+onirapod kaj unifold2_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Check 1: ASCII pranto.
+onirapod kaj unifold2_check01() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(65), 97);
+    k = unifold2_jachai(k, unifold2_fold_cp(90), 122);
+    k = unifold2_jachai(k, unifold2_fold_cp(64), 64);
+    k = unifold2_jachai(k, unifold2_fold_cp(91), 91);
+    k = unifold2_jachai(k, unifold2_fold_cp(97), 97);
+    k = unifold2_jachai(k, unifold2_soman_cp(75, 107), 1);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: Latin-1, gun/bhag chinno baad, sharp s sthir.
+onirapod kaj unifold2_check02() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(192), 224);
+    k = unifold2_jachai(k, unifold2_fold_cp(214), 246);
+    k = unifold2_jachai(k, unifold2_fold_cp(216), 248);
+    k = unifold2_jachai(k, unifold2_fold_cp(222), 254);
+    k = unifold2_jachai(k, unifold2_fold_cp(215), 215);
+    k = unifold2_jachai(k, unifold2_fold_cp(223), 223);
+    k = unifold2_jachai(k, unifold2_fold_cp(247), 247);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: Latin Extended-A jora ar byatikrom.
+onirapod kaj unifold2_check03() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(256), 257);
+    k = unifold2_jachai(k, unifold2_fold_cp(302), 303);
+    k = unifold2_jachai(k, unifold2_fold_cp(304), 304);
+    k = unifold2_jachai(k, unifold2_fold_cp(305), 305);
+    k = unifold2_jachai(k, unifold2_fold_cp(313), 314);
+    k = unifold2_jachai(k, unifold2_fold_cp(327), 328);
+    k = unifold2_jachai(k, unifold2_fold_cp(376), 255);
+    k = unifold2_jachai(k, unifold2_fold_cp(381), 382);
+    k = unifold2_jachai(k, unifold2_fold_cp(383), 115);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4: Greek tonos-ola boro hater.
+onirapod kaj unifold2_check04() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(902), 940);
+    k = unifold2_jachai(k, unifold2_fold_cp(904), 941);
+    k = unifold2_jachai(k, unifold2_fold_cp(906), 943);
+    k = unifold2_jachai(k, unifold2_fold_cp(908), 972);
+    k = unifold2_jachai(k, unifold2_fold_cp(910), 973);
+    k = unifold2_jachai(k, unifold2_fold_cp(911), 974);
+    k = unifold2_jachai(k, unifold2_fold_cp(903), 903);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 5: Greek Alpha-Omega, 930 khali, sigma tin rokom.
+onirapod kaj unifold2_check05() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(913), 945);
+    k = unifold2_jachai(k, unifold2_fold_cp(924), 956);
+    k = unifold2_jachai(k, unifold2_fold_cp(929), 961);
+    k = unifold2_jachai(k, unifold2_fold_cp(930), 930);
+    k = unifold2_jachai(k, unifold2_fold_cp(931), 963);
+    k = unifold2_jachai(k, unifold2_fold_cp(937), 969);
+    k = unifold2_jachai(k, unifold2_fold_cp(939), 971);
+    k = unifold2_jachai(k, unifold2_fold_cp(962), 963);
+    k = unifold2_jachai(k, unifold2_soman_cp(931, 962), 1);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 6: Greek purono ar symbol roop.
+onirapod kaj unifold2_check06() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(880), 881);
+    k = unifold2_jachai(k, unifold2_fold_cp(895), 1011);
+    k = unifold2_jachai(k, unifold2_fold_cp(975), 983);
+    k = unifold2_jachai(k, unifold2_fold_cp(976), 946);
+    k = unifold2_jachai(k, unifold2_fold_cp(977), 952);
+    k = unifold2_jachai(k, unifold2_fold_cp(981), 966);
+    k = unifold2_jachai(k, unifold2_fold_cp(982), 960);
+    k = unifold2_jachai(k, unifold2_fold_cp(984), 985);
+    k = unifold2_jachai(k, unifold2_fold_cp(1006), 1007);
+    k = unifold2_jachai(k, unifold2_fold_cp(1008), 954);
+    k = unifold2_jachai(k, unifold2_fold_cp(1009), 961);
+    k = unifold2_jachai(k, unifold2_fold_cp(1012), 952);
+    k = unifold2_jachai(k, unifold2_fold_cp(1013), 949);
+    k = unifold2_jachai(k, unifold2_fold_cp(1017), 1010);
+    k = unifold2_jachai(k, unifold2_fold_cp(1021), 891);
+    k = unifold2_jachai(k, unifold2_fold_cp(1023), 893);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 7: Greek Extended boro hater.
+onirapod kaj unifold2_check07() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(7944), 7936);
+    k = unifold2_jachai(k, unifold2_fold_cp(7951), 7943);
+    k = unifold2_jachai(k, unifold2_fold_cp(7960), 7952);
+    k = unifold2_jachai(k, unifold2_fold_cp(8025), 8017);
+    k = unifold2_jachai(k, unifold2_fold_cp(8047), 8039);
+    k = unifold2_jachai(k, unifold2_fold_cp(8120), 8112);
+    k = unifold2_jachai(k, unifold2_fold_cp(8122), 8048);
+    k = unifold2_jachai(k, unifold2_fold_cp(8126), 953);
+    k = unifold2_jachai(k, unifold2_fold_cp(8136), 8050);
+    k = unifold2_jachai(k, unifold2_fold_cp(8154), 8054);
+    k = unifold2_jachai(k, unifold2_fold_cp(8170), 8058);
+    k = unifold2_jachai(k, unifold2_fold_cp(8172), 8165);
+    k = unifold2_jachai(k, unifold2_fold_cp(8186), 8060);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 8: Cyrillic mul block (+80 ar +32 ongsho).
+onirapod kaj unifold2_check08() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(1024), 1104);
+    k = unifold2_jachai(k, unifold2_fold_cp(1039), 1119);
+    k = unifold2_jachai(k, unifold2_fold_cp(1040), 1072);
+    k = unifold2_jachai(k, unifold2_fold_cp(1071), 1103);
+    k = unifold2_jachai(k, unifold2_fold_cp(1072), 1072);
+    k = unifold2_jachai(k, unifold2_fold_cp(1104), 1104);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 9: Cyrillic jora jora, jog chinno baad, palochka.
+onirapod kaj unifold2_check09() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(1120), 1121);
+    k = unifold2_jachai(k, unifold2_fold_cp(1152), 1153);
+    k = unifold2_jachai(k, unifold2_fold_cp(1154), 1154);
+    k = unifold2_jachai(k, unifold2_fold_cp(1162), 1163);
+    k = unifold2_jachai(k, unifold2_fold_cp(1214), 1215);
+    k = unifold2_jachai(k, unifold2_fold_cp(1216), 1231);
+    k = unifold2_jachai(k, unifold2_fold_cp(1217), 1218);
+    k = unifold2_jachai(k, unifold2_fold_cp(1229), 1230);
+    k = unifold2_jachai(k, unifold2_fold_cp(1232), 1233);
+    k = unifold2_jachai(k, unifold2_fold_cp(1278), 1279);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 10: Cyrillic Supplement, Extended-B, Extended-C.
+onirapod kaj unifold2_check10() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(1280), 1281);
+    k = unifold2_jachai(k, unifold2_fold_cp(1326), 1327);
+    k = unifold2_jachai(k, unifold2_fold_cp(1327), 1327);
+    k = unifold2_jachai(k, unifold2_fold_cp(42560), 42561);
+    k = unifold2_jachai(k, unifold2_fold_cp(42604), 42605);
+    k = unifold2_jachai(k, unifold2_fold_cp(42624), 42625);
+    k = unifold2_jachai(k, unifold2_fold_cp(42650), 42651);
+    k = unifold2_jachai(k, unifold2_fold_cp(7296), 1074);
+    k = unifold2_jachai(k, unifold2_fold_cp(7300), 1090);
+    k = unifold2_jachai(k, unifold2_fold_cp(7304), 42571);
+    k = unifold2_jachai(k, unifold2_soman_cp(7296, 1042), 1);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 11: Armenian +48, pranto, chhoto hater sthir.
+onirapod kaj unifold2_check11() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(1329), 1377);
+    k = unifold2_jachai(k, unifold2_fold_cp(1341), 1389);
+    k = unifold2_jachai(k, unifold2_fold_cp(1366), 1414);
+    k = unifold2_jachai(k, unifold2_fold_cp(1328), 1328);
+    k = unifold2_jachai(k, unifold2_fold_cp(1367), 1367);
+    k = unifold2_jachai(k, unifold2_fold_cp(1377), 1377);
+    k = unifold2_jachai(k, unifold2_fold_cp(1414), 1414);
+    k = unifold2_jachai(k, unifold2_soman_cp(1329, 1377), 1);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 12: Georgian Asomtavruli -> Nuskhuri.
+onirapod kaj unifold2_check12() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(4256), 11520);
+    k = unifold2_jachai(k, unifold2_fold_cp(4293), 11557);
+    k = unifold2_jachai(k, unifold2_fold_cp(4294), 4294);
+    k = unifold2_jachai(k, unifold2_fold_cp(4295), 11559);
+    k = unifold2_jachai(k, unifold2_fold_cp(4301), 11565);
+    k = unifold2_jachai(k, unifold2_fold_cp(11520), 11520);
+    k = unifold2_jachai(k, unifold2_soman_cp(4256, 11520), 1);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 13: Georgian Mtavruli -> Mkhit Qatali.
+onirapod kaj unifold2_check13() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(7312), 4304);
+    k = unifold2_jachai(k, unifold2_fold_cp(7354), 4346);
+    k = unifold2_jachai(k, unifold2_fold_cp(7355), 7355);
+    k = unifold2_jachai(k, unifold2_fold_cp(7357), 4349);
+    k = unifold2_jachai(k, unifold2_fold_cp(7359), 4351);
+    k = unifold2_jachai(k, unifold2_fold_cp(4304), 4304);
+    k = unifold2_jachai(k, unifold2_soman_cp(7312, 4304), 1);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 14: fullwidth A-Z, ank ar chhoto hater sthir.
+onirapod kaj unifold2_check14() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(65313), 65345);
+    k = unifold2_jachai(k, unifold2_fold_cp(65338), 65370);
+    k = unifold2_jachai(k, unifold2_fold_cp(65312), 65312);
+    k = unifold2_jachai(k, unifold2_fold_cp(65339), 65339);
+    k = unifold2_jachai(k, unifold2_fold_cp(65345), 65345);
+    k = unifold2_jachai(k, unifold2_fold_cp(65296), 65296);
+    k = unifold2_jachai(k, unifold2_soman_cp(65313, 65345), 1);
+    k = unifold2_jachai(k, unifold2_soman_cp(65313, 97), 0);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 15: Kelvin, Angstrom, Ohm, micro, boro sharp s.
+onirapod kaj unifold2_check15() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(8490), 107);
+    k = unifold2_jachai(k, unifold2_fold_cp(8491), 229);
+    k = unifold2_jachai(k, unifold2_fold_cp(8486), 969);
+    k = unifold2_jachai(k, unifold2_fold_cp(8498), 8526);
+    k = unifold2_jachai(k, unifold2_fold_cp(181), 956);
+    k = unifold2_jachai(k, unifold2_fold_cp(7838), 223);
+    k = unifold2_jachai(k, unifold2_soman_cp(8490, 75), 1);
+    k = unifold2_jachai(k, unifold2_soman_cp(8491, 197), 1);
+    k = unifold2_jachai(k, unifold2_soman_cp(181, 924), 1);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 16: oboidho codepoint ar pranto.
+onirapod kaj unifold2_check16() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_fold_cp(0 - 1), 0 - 1);
+    k = unifold2_jachai(k, unifold2_fold_cp(1114112), 0 - 1);
+    k = unifold2_jachai(k, unifold2_fold_cp(55296), 0 - 1);
+    k = unifold2_jachai(k, unifold2_fold_cp(57343), 0 - 1);
+    k = unifold2_jachai(k, unifold2_fold_cp(0), 0);
+    k = unifold2_jachai(k, unifold2_fold_cp(1114111), 1114111);
+    k = unifold2_jachai(k, unifold2_soman_cp(0 - 1, 0 - 1), 0);
+    k = unifold2_jachai(k, unifold2_bodlay_kina(55296), 0);
+    k = unifold2_jachai(k, unifold2_bodlay_kina(913), 1);
+    k = unifold2_jachai(k, unifold2_bodlay_kina(945), 0);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 17: ghure dekha -- 0..9000 fold dubar korle eki
+// fol, fol boidho, nijer fold-er soman.
+onirapod kaj unifold2_check17() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    dhoro bodlano cp: songkhya = 0;
+    jotokkhon cp < 9001 {
+        jodi unifold2_boidho_kina(unifold2_fold_cp(cp)) != 1 { k = k + 1; }
+        jodi unifold2_fold_cp(unifold2_fold_cp(cp)) != unifold2_fold_cp(cp) { k = k + 1; }
+        jodi unifold2_soman_cp(cp, unifold2_fold_cp(cp)) != 1 { k = k + 1; }
+        cp = cp + 1;
+    }
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 18: UTF-8 lomba pranto.
+onirapod kaj unifold2_check18() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_utf8_len(0), 1);
+    k = unifold2_jachai(k, unifold2_utf8_len(127), 1);
+    k = unifold2_jachai(k, unifold2_utf8_len(128), 2);
+    k = unifold2_jachai(k, unifold2_utf8_len(2047), 2);
+    k = unifold2_jachai(k, unifold2_utf8_len(2048), 3);
+    k = unifold2_jachai(k, unifold2_utf8_len(65535), 3);
+    k = unifold2_jachai(k, unifold2_utf8_len(65536), 4);
+    k = unifold2_jachai(k, unifold2_utf8_len(1114111), 4);
+    k = unifold2_jachai(k, unifold2_utf8_len(55296), 0);
+    k = unifold2_jachai(k, unifold2_utf8_len(0 - 1), 0);
+    k = unifold2_jachai(k, unifold2_utf8_len(1114112), 0);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 19: UTF-8 bait ber kora, simar baire idx.
+onirapod kaj unifold2_check19() -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_utf8_byte(97, 0), 97);
+    k = unifold2_jachai(k, unifold2_utf8_byte(233, 0), 195);
+    k = unifold2_jachai(k, unifold2_utf8_byte(233, 1), 169);
+    k = unifold2_jachai(k, unifold2_utf8_byte(913, 0), 206);
+    k = unifold2_jachai(k, unifold2_utf8_byte(913, 1), 145);
+    k = unifold2_jachai(k, unifold2_utf8_byte(8490, 0), 226);
+    k = unifold2_jachai(k, unifold2_utf8_byte(8490, 1), 132);
+    k = unifold2_jachai(k, unifold2_utf8_byte(8490, 2), 170);
+    k = unifold2_jachai(k, unifold2_utf8_byte(128512, 0), 240);
+    k = unifold2_jachai(k, unifold2_utf8_byte(128512, 3), 128);
+    k = unifold2_jachai(k, unifold2_utf8_byte(97, 1), 0 - 1);
+    k = unifold2_jachai(k, unifold2_utf8_byte(97, 0 - 1), 0 - 1);
+    k = unifold2_jachai(k, unifold2_utf8_byte(55296, 0), 0 - 1);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 20: encode buffer-e, offset, oboidho-te 0.
+onirapod kaj unifold2_check20() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano k: songkhya = 0;
+    k = unifold2_jachai(k, unifold2_utf8_encode(buf, 0, 1040), 2);
+    k = unifold2_jachai(k, unifold2_bait_poro(buf, 0), 208);
+    k = unifold2_jachai(k, unifold2_bait_poro(buf, 1), 144);
+    k = unifold2_jachai(k, unifold2_utf8_encode(buf, 2, 65313), 3);
+    k = unifold2_jachai(k, unifold2_bait_poro(buf, 2), 239);
+    k = unifold2_jachai(k, unifold2_bait_poro(buf, 3), 188);
+    k = unifold2_jachai(k, unifold2_bait_poro(buf, 4), 161);
+    k = unifold2_jachai(k, unifold2_utf8_encode(buf, 0, 55296), 0);
+    k = unifold2_jachai(k, unifold2_utf8_encode(buf, 0 - 1, 97), 0);
+    k = unifold2_jachai(k, unifold2_utf8_encode(0, 0, 97), 0);
+    k = unifold2_jachai(k, unifold2_bait_poro(buf, 0), 208);
+    mukto(buf);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 21: decode boidho 1-4 bait, offset, lomba.
+onirapod kaj unifold2_check21() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano k: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = unifold2_bait_boshao(buf, 0, 97);
+    x = unifold2_bait_boshao(buf, 1, 206);
+    x = unifold2_bait_boshao(buf, 2, 145);
+    x = unifold2_bait_boshao(buf, 3, 226);
+    x = unifold2_bait_boshao(buf, 4, 132);
+    x = unifold2_bait_boshao(buf, 5, 170);
+    x = unifold2_bait_boshao(buf, 6, 240);
+    x = unifold2_bait_boshao(buf, 7, 159);
+    x = unifold2_bait_boshao(buf, 8, 152);
+    x = unifold2_bait_boshao(buf, 9, 128);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 0, 10), 97);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 1, 10), 913);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 3, 10), 8490);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 6, 10), 128512);
+    k = unifold2_jachai(k, unifold2_utf8_decode_len(buf, 1, 10), 2);
+    k = unifold2_jachai(k, unifold2_utf8_decode_len(buf, 3, 10), 3);
+    k = unifold2_jachai(k, unifold2_utf8_decode_len(buf, 6, 10), 4);
+    k = unifold2_jachai(k, unifold2_utf8_decode_len(buf, 10, 10), 0);
+    mukto(buf);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 22: decode oboidho -- overlong, surrogate, boro,
+// kata, continuation nai, eka continuation.
+onirapod kaj unifold2_check22() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano k: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = unifold2_bait_boshao(buf, 0, 192);
+    x = unifold2_bait_boshao(buf, 1, 128);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 0, 2), 0 - 1);
+    k = unifold2_jachai(k, unifold2_utf8_decode_len(buf, 0, 2), 1);
+    x = unifold2_bait_boshao(buf, 0, 237);
+    x = unifold2_bait_boshao(buf, 1, 160);
+    x = unifold2_bait_boshao(buf, 2, 128);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 0, 3), 0 - 1);
+    x = unifold2_bait_boshao(buf, 0, 244);
+    x = unifold2_bait_boshao(buf, 1, 144);
+    x = unifold2_bait_boshao(buf, 2, 128);
+    x = unifold2_bait_boshao(buf, 3, 128);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 0, 4), 0 - 1);
+    x = unifold2_bait_boshao(buf, 0, 224);
+    x = unifold2_bait_boshao(buf, 1, 166);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 0, 2), 0 - 1);
+    x = unifold2_bait_boshao(buf, 1, 97);
+    x = unifold2_bait_boshao(buf, 2, 133);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 0, 3), 0 - 1);
+    x = unifold2_bait_boshao(buf, 0, 128);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 0, 1), 0 - 1);
+    x = unifold2_bait_boshao(buf, 0, 255);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 0, 1), 0 - 1);
+    k = unifold2_jachai(k, unifold2_utf8_decode(buf, 0 - 1, 1), 0 - 1);
+    k = unifold2_jachai(k, unifold2_utf8_decode(0, 0, 1), 0 - 1);
+    mukto(buf);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 23: encode-decode round-trip ghure, fold kora
+// codepoint-o round-trip kore.
+onirapod kaj unifold2_check23() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano k: songkhya = 0;
+    dhoro bodlano cp: songkhya = 0;
+    jotokkhon cp < 1114112 {
+        jodi unifold2_boidho_kina(cp) == 1 {
+            dhoro lomba: songkhya = unifold2_utf8_encode(buf, 0, cp);
+            jodi lomba != unifold2_utf8_len(cp) { k = k + 1; }
+            jodi unifold2_utf8_decode(buf, 0, lomba) != cp { k = k + 1; }
+            dhoro folded: songkhya = unifold2_fold_cp(cp);
+            dhoro f_lomba: songkhya = unifold2_utf8_encode(buf, 0, folded);
+            jodi unifold2_utf8_decode(buf, 0, f_lomba) != folded { k = k + 1; }
+        }
+        cp = cp + 997;
+    }
+    mukto(buf);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 24: bait fold mishro script-e -- Greek 913,
+// Cyrillic 1040, Armenian 1329, Georgian Mtavruli 7312,
+// fullwidth 65313, Kelvin 8490 (tin bait theke ek).
+onirapod kaj unifold2_check24() -> songkhya {
+    dhoro src: songkhya = boraddo(64);
+    dhoro dst: songkhya = boraddo(64);
+    dhoro bodlano k: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    pos = pos + unifold2_utf8_encode(src, pos, 913);
+    pos = pos + unifold2_utf8_encode(src, pos, 1040);
+    pos = pos + unifold2_utf8_encode(src, pos, 1329);
+    pos = pos + unifold2_utf8_encode(src, pos, 7312);
+    pos = pos + unifold2_utf8_encode(src, pos, 65313);
+    pos = pos + unifold2_utf8_encode(src, pos, 8490);
+    k = unifold2_jachai(k, pos, 15);
+    dhoro out: songkhya = unifold2_fold_bait(src, pos, dst, 64);
+    k = unifold2_jachai(k, out, 13);
+    k = unifold2_jachai(k, unifold2_utf8_decode(dst, 0, out), 945);
+    k = unifold2_jachai(k, unifold2_utf8_decode(dst, 2, out), 1072);
+    k = unifold2_jachai(k, unifold2_utf8_decode(dst, 4, out), 1377);
+    k = unifold2_jachai(k, unifold2_utf8_decode(dst, 6, out), 4304);
+    k = unifold2_jachai(k, unifold2_utf8_decode(dst, 9, out), 65345);
+    k = unifold2_jachai(k, unifold2_utf8_decode(dst, 12, out), 107);
+    k = unifold2_jachai(k, unifold2_soman_bait(src, pos, dst, out), 1);
+    mukto(src);
+    mukto(dst);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 25: bait fold/soman sima -- khali, jaiga kom,
+// overlap, oboidho UTF-8, alada akkhor, lomba na mila.
+onirapod kaj unifold2_check25() -> songkhya {
+    dhoro a: songkhya = boraddo(64);
+    dhoro b: songkhya = boraddo(64);
+    dhoro bodlano k: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = unifold2_bait_boshao(a, 0, 65);
+    x = unifold2_bait_boshao(b, 0, 97);
+    k = unifold2_jachai(k, unifold2_fold_bait(0, 0, 0, 0), 0);
+    k = unifold2_jachai(k, unifold2_fold_bait(a, 1, b, 0), 0 - 1);
+    k = unifold2_jachai(k, unifold2_fold_bait(a, 1, a, 64), 0 - 1);
+    k = unifold2_jachai(k, unifold2_fold_bait(0, 1, b, 64), 0 - 1);
+    k = unifold2_jachai(k, unifold2_soman_bait(a, 1, b, 1), 1);
+    x = unifold2_bait_boshao(b, 0, 98);
+    k = unifold2_jachai(k, unifold2_soman_bait(a, 1, b, 1), 0);
+    k = unifold2_jachai(k, unifold2_soman_bait(a, 1, b, 0), 0);
+    k = unifold2_jachai(k, unifold2_soman_bait(0, 0, 0, 0), 1);
+    x = unifold2_bait_boshao(a, 0, 255);
+    k = unifold2_jachai(k, unifold2_fold_bait(a, 1, b, 64), 0 - 1);
+    k = unifold2_jachai(k, unifold2_soman_bait(a, 1, b, 1), 0 - 1);
+    k = unifold2_jachai(k, unifold2_soman_bait(a, 0 - 1, b, 1), 0 - 1);
+    mukto(a);
+    mukto(b);
+    jodi k == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Shob 25 check pass korle 1, ekta fail korlei 0.
+onirapod kaj unifold2_selftest() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + unifold2_check01();
+    pass_gona = pass_gona + unifold2_check02();
+    pass_gona = pass_gona + unifold2_check03();
+    pass_gona = pass_gona + unifold2_check04();
+    pass_gona = pass_gona + unifold2_check05();
+    pass_gona = pass_gona + unifold2_check06();
+    pass_gona = pass_gona + unifold2_check07();
+    pass_gona = pass_gona + unifold2_check08();
+    pass_gona = pass_gona + unifold2_check09();
+    pass_gona = pass_gona + unifold2_check10();
+    pass_gona = pass_gona + unifold2_check11();
+    pass_gona = pass_gona + unifold2_check12();
+    pass_gona = pass_gona + unifold2_check13();
+    pass_gona = pass_gona + unifold2_check14();
+    pass_gona = pass_gona + unifold2_check15();
+    pass_gona = pass_gona + unifold2_check16();
+    pass_gona = pass_gona + unifold2_check17();
+    pass_gona = pass_gona + unifold2_check18();
+    pass_gona = pass_gona + unifold2_check19();
+    pass_gona = pass_gona + unifold2_check20();
+    pass_gona = pass_gona + unifold2_check21();
+    pass_gona = pass_gona + unifold2_check22();
+    pass_gona = pass_gona + unifold2_check23();
+    pass_gona = pass_gona + unifold2_check24();
+    pass_gona = pass_gona + unifold2_check25();
+    jodi pass_gona == 25 {
+        ferot 1;
+    }
+    ferot 0;
+}

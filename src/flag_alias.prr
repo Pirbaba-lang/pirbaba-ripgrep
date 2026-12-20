@@ -1,0 +1,351 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// flag_alias.prr -- Step 6: rg long flag-er alias ar ulto
+// (negation) rup-ke ek canonical id-te map (Banglish).
+// flag_surface.prr songkhya sari model, flag_surface2.prr
+// chena/kinar kind model; eta tar theke alada: naam dhore
+// bole dey ei rup kon canonical flag, chalu (1) na bondho/
+// porishkar (0), ar rup-ta ki dhoroner. Parser ekhane nai:
+// man-er syntax, last-wins proyog, side effect -- shob
+// dak-karir kaj. Utsa: docs/step4/FLAG_AUDIT.md-er
+// "Negations and aliases" talika (rg 14.1.0 oracle).
+//
+// Rup (kind):
+//  0 ojna: rg-te nai ba ekhane map nai. --pretty 0 --
+//    ota alias noy, composition (color=always+heading+
+//    line-number); --auto-hybrid-regex / --pcre2-unicode
+//    jora-o 0, deprecated bole refuse-er poth, map noy.
+//    Onuman kore ulto rup banano hoy na: --no-null,
+//    --no-max-depth, --no-null-data, --no-stop-on-nonmatch,
+//    --no-passthru, --config -- shob 0, audit-e nai bole.
+//  1 canonical bool/man-ala rup nijei (--hidden, --sort).
+//  2 ulto bool rup (--no-hidden): polarity 0.
+//  3 alias bool (--print0, --passthrough, --sort-files).
+//  4 alias man-ala (--maxdepth): man lage, = ba porer ongsho.
+//  5 man/list porishkar kora ulto rup (--no-encoding,
+//    --no-pre, --no-context-separator, --no-sort-files,
+//    --no-ignore-files): polarity 0, kintu bool toggle noy,
+//    ager joma man/list muche dey.
+// Canonical id sthir: 1 max-depth, 2 passthru, 3 null,
+// 4 sort, 5 hidden, 6 follow, 7 heading, 8 filename,
+// 9 line-number, 10 ignore, 11 ignore-dot, 12 ignore-global,
+// 13 ignore-parent, 14 ignore-vcs, 15 ignore-exclude,
+// 16 ignore-files, 17 ignore-messages, 18 require-git,
+// 19 messages, 20 config, 21 binary, 22 crlf,
+// 23 fixed-strings, 24 invert-match, 25 text, 26 multiline,
+// 27 multiline-dotall, 28 pcre2, 29 search-zip, 30 json,
+// 31 stats, 32 byte-offset, 33 column, 34 include-zero,
+// 35 max-columns-preview, 36 trim, 37 unicode, 38 mmap,
+// 39 one-file-system, 40 glob-case-insensitive,
+// 41 ignore-file-case-insensitive, 42 encoding, 43 pre,
+// 44 context-separator, 45 line-buffered, 46 block-buffered,
+// 47 null-data, 48 stop-on-nonmatch.
+// Asymmetry kheyal: --with-filename canonical 8-er chalu
+// rup, --filename bole kichu nai; --no-config-i ekmatro
+// config rup (polarity 0); --no-mmap polarity 0 holeo
+// ortho "kokhonoi noy", auto-te ferot noy; --no-line-
+// buffered / --no-block-buffered ulto dike auto-te feray.
+// --sort-files deprecated alias, tobu rg ekhono ney bole
+// map ache; flagalias_deprecated diye alada chena jay.
+//
+// Token: "--naam", "naam", "--naam=man" -- tin-i chole.
+// =man shudhu man-ala canonical (kind 1, maan_lage 1) ba
+// alias man-ala (kind 4) rup-e boidho; bool, alias bool ar
+// shob ulto rup-e =man thakle ojna (rg-teo oboidho).
+// Khali man (--maxdepth=) ekhane boidho kina bola hoy na,
+// man-er syntax parser-er. Ptr 0 / lomba <= 0 hole ojna.
+
+// Naam hubuhu s kina: 1 mile, 0 mile na.
+onirapod kaj flagalias_mil(p: songkhya, lomba: songkhya, s: &lekha) -> songkhya {
+    jodi lomba != s.doirgho() { ferot 0; }
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < lomba {
+        onirapod {
+            jodi poro8(p, k) != poro8(lekha_thikana(s), k) { ferot 0; }
+        }
+        k = k + 1;
+    }
+    ferot 1;
+}
+
+// Fol packed: id * 100 + polarity * 10 + kind. 0 mane ojna.
+onirapod kaj flagalias_pack(id: songkhya, polarity: songkhya, kind: songkhya) -> songkhya {
+    ferot id * 100 + polarity * 10 + kind;
+}
+
+// Canonical id-te man lage kina: 1 lage, 0 bool, -1 oboidho id.
+onirapod kaj flagalias_maan_lage(id: songkhya) -> songkhya {
+    jodi id < 1 { ferot 0 - 1; }
+    jodi id > 48 { ferot 0 - 1; }
+    jodi id == 1 { ferot 1; }
+    jodi id == 4 { ferot 1; }
+    jodi id == 42 { ferot 1; }
+    jodi id == 43 { ferot 1; }
+    jodi id == 44 { ferot 1; }
+    ferot 0;
+}
+
+// Khali naam (uposorgo/=man kata) theke packed, ojna hole 0.
+onirapod kaj flagalias_naam(p: songkhya, n: songkhya) -> songkhya {
+    // Alias gulo age: canonical-er shathe guliye jabe na.
+    jodi flagalias_mil(p, n, "maxdepth") == 1 { ferot flagalias_pack(1, 1, 4); }
+    jodi flagalias_mil(p, n, "passthrough") == 1 { ferot flagalias_pack(2, 1, 3); }
+    jodi flagalias_mil(p, n, "print0") == 1 { ferot flagalias_pack(3, 1, 3); }
+    jodi flagalias_mil(p, n, "sort-files") == 1 { ferot flagalias_pack(4, 1, 3); }
+    jodi flagalias_mil(p, n, "no-sort-files") == 1 { ferot flagalias_pack(4, 0, 5); }
+    // Man-ala canonical ar tader porishkar-kora ulto rup.
+    jodi flagalias_mil(p, n, "max-depth") == 1 { ferot flagalias_pack(1, 1, 1); }
+    jodi flagalias_mil(p, n, "sort") == 1 { ferot flagalias_pack(4, 1, 1); }
+    jodi flagalias_mil(p, n, "encoding") == 1 { ferot flagalias_pack(42, 1, 1); }
+    jodi flagalias_mil(p, n, "no-encoding") == 1 { ferot flagalias_pack(42, 0, 5); }
+    jodi flagalias_mil(p, n, "pre") == 1 { ferot flagalias_pack(43, 1, 1); }
+    jodi flagalias_mil(p, n, "no-pre") == 1 { ferot flagalias_pack(43, 0, 5); }
+    jodi flagalias_mil(p, n, "context-separator") == 1 { ferot flagalias_pack(44, 1, 1); }
+    jodi flagalias_mil(p, n, "no-context-separator") == 1 { ferot flagalias_pack(44, 0, 5); }
+    // Bool jora: chalu rup kind 1, ulto rup kind 2.
+    jodi flagalias_mil(p, n, "passthru") == 1 { ferot flagalias_pack(2, 1, 1); }
+    jodi flagalias_mil(p, n, "null") == 1 { ferot flagalias_pack(3, 1, 1); }
+    jodi flagalias_mil(p, n, "hidden") == 1 { ferot flagalias_pack(5, 1, 1); }
+    jodi flagalias_mil(p, n, "no-hidden") == 1 { ferot flagalias_pack(5, 0, 2); }
+    jodi flagalias_mil(p, n, "follow") == 1 { ferot flagalias_pack(6, 1, 1); }
+    jodi flagalias_mil(p, n, "no-follow") == 1 { ferot flagalias_pack(6, 0, 2); }
+    jodi flagalias_mil(p, n, "heading") == 1 { ferot flagalias_pack(7, 1, 1); }
+    jodi flagalias_mil(p, n, "no-heading") == 1 { ferot flagalias_pack(7, 0, 2); }
+    jodi flagalias_mil(p, n, "with-filename") == 1 { ferot flagalias_pack(8, 1, 1); }
+    jodi flagalias_mil(p, n, "no-filename") == 1 { ferot flagalias_pack(8, 0, 2); }
+    jodi flagalias_mil(p, n, "line-number") == 1 { ferot flagalias_pack(9, 1, 1); }
+    jodi flagalias_mil(p, n, "no-line-number") == 1 { ferot flagalias_pack(9, 0, 2); }
+    jodi flagalias_mil(p, n, "ignore") == 1 { ferot flagalias_pack(10, 1, 1); }
+    jodi flagalias_mil(p, n, "no-ignore") == 1 { ferot flagalias_pack(10, 0, 2); }
+    jodi flagalias_mil(p, n, "ignore-dot") == 1 { ferot flagalias_pack(11, 1, 1); }
+    jodi flagalias_mil(p, n, "no-ignore-dot") == 1 { ferot flagalias_pack(11, 0, 2); }
+    jodi flagalias_mil(p, n, "ignore-global") == 1 { ferot flagalias_pack(12, 1, 1); }
+    jodi flagalias_mil(p, n, "no-ignore-global") == 1 { ferot flagalias_pack(12, 0, 2); }
+    jodi flagalias_mil(p, n, "ignore-parent") == 1 { ferot flagalias_pack(13, 1, 1); }
+    jodi flagalias_mil(p, n, "no-ignore-parent") == 1 { ferot flagalias_pack(13, 0, 2); }
+    jodi flagalias_mil(p, n, "ignore-vcs") == 1 { ferot flagalias_pack(14, 1, 1); }
+    jodi flagalias_mil(p, n, "no-ignore-vcs") == 1 { ferot flagalias_pack(14, 0, 2); }
+    jodi flagalias_mil(p, n, "ignore-exclude") == 1 { ferot flagalias_pack(15, 1, 1); }
+    jodi flagalias_mil(p, n, "no-ignore-exclude") == 1 { ferot flagalias_pack(15, 0, 2); }
+    jodi flagalias_mil(p, n, "ignore-files") == 1 { ferot flagalias_pack(16, 1, 1); }
+    jodi flagalias_mil(p, n, "no-ignore-files") == 1 { ferot flagalias_pack(16, 0, 5); }
+    jodi flagalias_mil(p, n, "ignore-messages") == 1 { ferot flagalias_pack(17, 1, 1); }
+    jodi flagalias_mil(p, n, "no-ignore-messages") == 1 { ferot flagalias_pack(17, 0, 2); }
+    jodi flagalias_mil(p, n, "require-git") == 1 { ferot flagalias_pack(18, 1, 1); }
+    jodi flagalias_mil(p, n, "no-require-git") == 1 { ferot flagalias_pack(18, 0, 2); }
+    jodi flagalias_mil(p, n, "messages") == 1 { ferot flagalias_pack(19, 1, 1); }
+    jodi flagalias_mil(p, n, "no-messages") == 1 { ferot flagalias_pack(19, 0, 2); }
+    jodi flagalias_mil(p, n, "no-config") == 1 { ferot flagalias_pack(20, 0, 2); }
+    jodi flagalias_mil(p, n, "binary") == 1 { ferot flagalias_pack(21, 1, 1); }
+    jodi flagalias_mil(p, n, "no-binary") == 1 { ferot flagalias_pack(21, 0, 2); }
+    jodi flagalias_mil(p, n, "crlf") == 1 { ferot flagalias_pack(22, 1, 1); }
+    jodi flagalias_mil(p, n, "no-crlf") == 1 { ferot flagalias_pack(22, 0, 2); }
+    jodi flagalias_mil(p, n, "fixed-strings") == 1 { ferot flagalias_pack(23, 1, 1); }
+    jodi flagalias_mil(p, n, "no-fixed-strings") == 1 { ferot flagalias_pack(23, 0, 2); }
+    jodi flagalias_mil(p, n, "invert-match") == 1 { ferot flagalias_pack(24, 1, 1); }
+    jodi flagalias_mil(p, n, "no-invert-match") == 1 { ferot flagalias_pack(24, 0, 2); }
+    jodi flagalias_mil(p, n, "text") == 1 { ferot flagalias_pack(25, 1, 1); }
+    jodi flagalias_mil(p, n, "no-text") == 1 { ferot flagalias_pack(25, 0, 2); }
+    jodi flagalias_mil(p, n, "multiline") == 1 { ferot flagalias_pack(26, 1, 1); }
+    jodi flagalias_mil(p, n, "no-multiline") == 1 { ferot flagalias_pack(26, 0, 2); }
+    jodi flagalias_mil(p, n, "multiline-dotall") == 1 { ferot flagalias_pack(27, 1, 1); }
+    jodi flagalias_mil(p, n, "no-multiline-dotall") == 1 { ferot flagalias_pack(27, 0, 2); }
+    jodi flagalias_mil(p, n, "pcre2") == 1 { ferot flagalias_pack(28, 1, 1); }
+    jodi flagalias_mil(p, n, "no-pcre2") == 1 { ferot flagalias_pack(28, 0, 2); }
+    jodi flagalias_mil(p, n, "search-zip") == 1 { ferot flagalias_pack(29, 1, 1); }
+    jodi flagalias_mil(p, n, "no-search-zip") == 1 { ferot flagalias_pack(29, 0, 2); }
+    jodi flagalias_mil(p, n, "json") == 1 { ferot flagalias_pack(30, 1, 1); }
+    jodi flagalias_mil(p, n, "no-json") == 1 { ferot flagalias_pack(30, 0, 2); }
+    jodi flagalias_mil(p, n, "stats") == 1 { ferot flagalias_pack(31, 1, 1); }
+    jodi flagalias_mil(p, n, "no-stats") == 1 { ferot flagalias_pack(31, 0, 2); }
+    jodi flagalias_mil(p, n, "byte-offset") == 1 { ferot flagalias_pack(32, 1, 1); }
+    jodi flagalias_mil(p, n, "no-byte-offset") == 1 { ferot flagalias_pack(32, 0, 2); }
+    jodi flagalias_mil(p, n, "column") == 1 { ferot flagalias_pack(33, 1, 1); }
+    jodi flagalias_mil(p, n, "no-column") == 1 { ferot flagalias_pack(33, 0, 2); }
+    jodi flagalias_mil(p, n, "include-zero") == 1 { ferot flagalias_pack(34, 1, 1); }
+    jodi flagalias_mil(p, n, "no-include-zero") == 1 { ferot flagalias_pack(34, 0, 2); }
+    jodi flagalias_mil(p, n, "max-columns-preview") == 1 { ferot flagalias_pack(35, 1, 1); }
+    jodi flagalias_mil(p, n, "no-max-columns-preview") == 1 { ferot flagalias_pack(35, 0, 2); }
+    jodi flagalias_mil(p, n, "trim") == 1 { ferot flagalias_pack(36, 1, 1); }
+    jodi flagalias_mil(p, n, "no-trim") == 1 { ferot flagalias_pack(36, 0, 2); }
+    jodi flagalias_mil(p, n, "unicode") == 1 { ferot flagalias_pack(37, 1, 1); }
+    jodi flagalias_mil(p, n, "no-unicode") == 1 { ferot flagalias_pack(37, 0, 2); }
+    jodi flagalias_mil(p, n, "mmap") == 1 { ferot flagalias_pack(38, 1, 1); }
+    jodi flagalias_mil(p, n, "no-mmap") == 1 { ferot flagalias_pack(38, 0, 2); }
+    jodi flagalias_mil(p, n, "one-file-system") == 1 { ferot flagalias_pack(39, 1, 1); }
+    jodi flagalias_mil(p, n, "no-one-file-system") == 1 { ferot flagalias_pack(39, 0, 2); }
+    jodi flagalias_mil(p, n, "glob-case-insensitive") == 1 { ferot flagalias_pack(40, 1, 1); }
+    jodi flagalias_mil(p, n, "no-glob-case-insensitive") == 1 { ferot flagalias_pack(40, 0, 2); }
+    jodi flagalias_mil(p, n, "ignore-file-case-insensitive") == 1 { ferot flagalias_pack(41, 1, 1); }
+    jodi flagalias_mil(p, n, "no-ignore-file-case-insensitive") == 1 { ferot flagalias_pack(41, 0, 2); }
+    jodi flagalias_mil(p, n, "line-buffered") == 1 { ferot flagalias_pack(45, 1, 1); }
+    jodi flagalias_mil(p, n, "no-line-buffered") == 1 { ferot flagalias_pack(45, 0, 2); }
+    jodi flagalias_mil(p, n, "block-buffered") == 1 { ferot flagalias_pack(46, 1, 1); }
+    jodi flagalias_mil(p, n, "no-block-buffered") == 1 { ferot flagalias_pack(46, 0, 2); }
+    // Ulto rup nai emon bool: shudhu chalu rup.
+    jodi flagalias_mil(p, n, "null-data") == 1 { ferot flagalias_pack(47, 1, 1); }
+    jodi flagalias_mil(p, n, "stop-on-nonmatch") == 1 { ferot flagalias_pack(48, 1, 1); }
+    ferot 0;
+}
+
+// Puro token theke packed: "--" uposorgo ar =man niyom shoho.
+onirapod kaj flagalias_lookup(naam: songkhya, lomba: songkhya) -> songkhya {
+    jodi naam == 0 { ferot 0; }
+    jodi lomba <= 0 { ferot 0; }
+    dhoro bodlano p: songkhya = naam;
+    dhoro bodlano n: songkhya = lomba;
+    jodi n > 2 {
+        dhoro bodlano d0: songkhya = 0;
+        dhoro bodlano d1: songkhya = 0;
+        onirapod { d0 = poro8(p, 0); d1 = poro8(p, 1); }
+        jodi d0 == 45 {
+            jodi d1 == 45 { p = p + 2; n = n - 2; }
+        }
+    }
+    // Prothom "=" theke naam shesh; =man ache kina mone rakho.
+    dhoro bodlano eq: songkhya = 0;
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < n {
+        dhoro bodlano c: songkhya = 0;
+        onirapod { c = poro8(p, k); }
+        jodi c == 61 { eq = 1; n = k; k = lomba; }
+        k = k + 1;
+    }
+    jodi n <= 0 { ferot 0; }
+    dhoro packed: songkhya = flagalias_naam(p, n);
+    jodi packed == 0 { ferot 0; }
+    jodi eq == 1 {
+        dhoro kind: songkhya = packed - (packed / 10) * 10;
+        dhoro id: songkhya = packed / 100;
+        jodi kind == 4 { ferot packed; }
+        jodi kind == 1 {
+            jodi flagalias_maan_lage(id) == 1 { ferot packed; }
+        }
+        ferot 0;
+    }
+    ferot packed;
+}
+
+// Pack theke ongsho: canonical id / polarity / kind.
+// Oboidho packed-e id 0, polarity -1, kind 0.
+onirapod kaj flagalias_canonical(naam: songkhya, lomba: songkhya) -> songkhya {
+    ferot flagalias_lookup(naam, lomba) / 100;
+}
+onirapod kaj flagalias_polarity(naam: songkhya, lomba: songkhya) -> songkhya {
+    dhoro packed: songkhya = flagalias_lookup(naam, lomba);
+    jodi packed == 0 { ferot 0 - 1; }
+    ferot (packed / 10) - (packed / 100) * 10;
+}
+onirapod kaj flagalias_kind(naam: songkhya, lomba: songkhya) -> songkhya {
+    dhoro packed: songkhya = flagalias_lookup(naam, lomba);
+    ferot packed - (packed / 10) * 10;
+}
+
+// Deprecated alias kina: shudhu sort-files jora; ojna -1.
+onirapod kaj flagalias_deprecated(naam: songkhya, lomba: songkhya) -> songkhya {
+    dhoro packed: songkhya = flagalias_lookup(naam, lomba);
+    jodi packed == 0 { ferot 0 - 1; }
+    jodi packed / 100 == 4 {
+        dhoro kind: songkhya = packed - (packed / 10) * 10;
+        jodi kind == 3 { ferot 1; }
+        jodi kind == 5 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Selftest-er chhoto mukh: lekha token theke packed.
+onirapod kaj flagalias_token(s: &lekha) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    onirapod { p = lekha_thikana(s); }
+    ferot flagalias_lookup(p, s.doirgho());
+}
+
+// Selftest: shob thik hole 1, nahole 0.
+onirapod kaj flagalias_selftest() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+
+    // Alias canonical-ei jay, kind alada thake.
+    jodi flagalias_token("--maxdepth=3") != 114 { ok = 0; }
+    jodi flagalias_token("--max-depth=3") != 111 { ok = 0; }
+    jodi flagalias_token("maxdepth") != 114 { ok = 0; }
+    jodi flagalias_token("--passthrough") != 213 { ok = 0; }
+    jodi flagalias_token("--passthru") != 211 { ok = 0; }
+    jodi flagalias_token("--print0") != 313 { ok = 0; }
+    jodi flagalias_token("--null") != 311 { ok = 0; }
+    jodi flagalias_token("--sort-files") != 413 { ok = 0; }
+    jodi flagalias_token("--no-sort-files") != 405 { ok = 0; }
+    jodi flagalias_token("--sort=path") != 411 { ok = 0; }
+
+    // Bool jora: eki id, polarity ulto.
+    jodi flagalias_token("--hidden") != 511 { ok = 0; }
+    jodi flagalias_token("--no-hidden") != 502 { ok = 0; }
+    jodi flagalias_token("--with-filename") != 811 { ok = 0; }
+    jodi flagalias_token("--no-filename") != 802 { ok = 0; }
+    jodi flagalias_token("--line-number") != 911 { ok = 0; }
+    jodi flagalias_token("--no-line-number") != 902 { ok = 0; }
+    jodi flagalias_token("--no-ignore-vcs") != 1402 { ok = 0; }
+    jodi flagalias_token("--ignore-messages") != 1711 { ok = 0; }
+    jodi flagalias_token("--no-ignore-messages") != 1702 { ok = 0; }
+    jodi flagalias_token("--messages") != 1911 { ok = 0; }
+    jodi flagalias_token("--no-messages") != 1902 { ok = 0; }
+    jodi flagalias_token("--no-config") != 2002 { ok = 0; }
+    jodi flagalias_token("--no-fixed-strings") != 2302 { ok = 0; }
+    jodi flagalias_token("--no-multiline-dotall") != 2702 { ok = 0; }
+    jodi flagalias_token("--no-pcre2") != 2802 { ok = 0; }
+    jodi flagalias_token("--no-unicode") != 3702 { ok = 0; }
+    jodi flagalias_token("--no-mmap") != 3802 { ok = 0; }
+    jodi flagalias_token("--no-block-buffered") != 4602 { ok = 0; }
+    jodi flagalias_token("--null-data") != 4711 { ok = 0; }
+    jodi flagalias_token("--stop-on-nonmatch") != 4811 { ok = 0; }
+
+    // Man porishkar kora ulto rup kind 5, toggle noy.
+    jodi flagalias_token("--encoding=utf-8") != 4211 { ok = 0; }
+    jodi flagalias_token("--no-encoding") != 4205 { ok = 0; }
+    jodi flagalias_token("--no-pre") != 4305 { ok = 0; }
+    jodi flagalias_token("--no-context-separator") != 4405 { ok = 0; }
+    jodi flagalias_token("--no-ignore-files") != 1605 { ok = 0; }
+
+    // =man niyom: bool/alias-bool/ulto rup-e oboidho.
+    jodi flagalias_token("--hidden=1") != 0 { ok = 0; }
+    jodi flagalias_token("--print0=1") != 0 { ok = 0; }
+    jodi flagalias_token("--sort-files=path") != 0 { ok = 0; }
+    jodi flagalias_token("--no-encoding=utf-8") != 0 { ok = 0; }
+    jodi flagalias_token("--no-hidden=0") != 0 { ok = 0; }
+
+    // Onuman kora / composition / deprecated-refuse ojna.
+    jodi flagalias_token("--config") != 0 { ok = 0; }
+    jodi flagalias_token("--filename") != 0 { ok = 0; }
+    jodi flagalias_token("--no-null") != 0 { ok = 0; }
+    jodi flagalias_token("--no-max-depth") != 0 { ok = 0; }
+    jodi flagalias_token("--no-null-data") != 0 { ok = 0; }
+    jodi flagalias_token("--no-passthru") != 0 { ok = 0; }
+    jodi flagalias_token("--pretty") != 0 { ok = 0; }
+    jodi flagalias_token("--auto-hybrid-regex") != 0 { ok = 0; }
+    jodi flagalias_token("--pcre2-unicode") != 0 { ok = 0; }
+    jodi flagalias_token("--buffered") != 0 { ok = 0; }
+    jodi flagalias_token("--") != 0 { ok = 0; }
+    jodi flagalias_token("") != 0 { ok = 0; }
+    jodi flagalias_lookup(0, 8) != 0 { ok = 0; }
+    jodi flagalias_lookup(1, 0) != 0 { ok = 0; }
+
+    // Ongsho mukh ar maan_lage/deprecated.
+    dhoro bodlano p: songkhya = 0;
+    onirapod { p = lekha_thikana("--no-hidden"); }
+    jodi flagalias_canonical(p, 11) != 5 { ok = 0; }
+    jodi flagalias_polarity(p, 11) != 0 { ok = 0; }
+    jodi flagalias_kind(p, 11) != 2 { ok = 0; }
+    jodi flagalias_polarity(0, 3) != 0 - 1 { ok = 0; }
+    jodi flagalias_maan_lage(1) != 1 { ok = 0; }
+    jodi flagalias_maan_lage(5) != 0 { ok = 0; }
+    jodi flagalias_maan_lage(0) != 0 - 1 { ok = 0; }
+    jodi flagalias_maan_lage(49) != 0 - 1 { ok = 0; }
+    onirapod { p = lekha_thikana("--sort-files"); }
+    jodi flagalias_deprecated(p, 12) != 1 { ok = 0; }
+    onirapod { p = lekha_thikana("--sort"); }
+    jodi flagalias_deprecated(p, 6) != 0 { ok = 0; }
+    jodi flagalias_deprecated(0, 6) != 0 - 1 { ok = 0; }
+
+    ferot ok;
+}

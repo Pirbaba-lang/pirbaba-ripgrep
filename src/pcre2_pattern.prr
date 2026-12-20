@@ -1,0 +1,166 @@
+// Step 6 slice: PCRE2-only construct detection in a pattern.
+// Banglish. CI-only verification; no local-build claim.
+//
+// pcre2pat_classify(ptr, len) -> kind bitmask:
+//   0 = none of the constructs below (built-in engine can take it)
+//   1 = lookahead        (?=...)  (?!...)
+//   2 = lookbehind       (?<=...) (?<!...)
+//   4 = backreference    \1..\9, \k<name>, \k'name', \k{name},
+//                        \g<name>/\g'name'/\g{name}/\g1, (?P=name)
+// Bits combine: e.g. 7 = all three present.
+// Escaped literals (\(, \\1) and character-class contents ([(?=],
+// [\1], POSIX [:alpha:] inside a class) never set a bit. Named
+// groups (?<name>...) / (?P<name>...), (?:...), (?i) set no bit.
+// Null ptr or len <= 0 -> 0. Caller owns ptr[0..len] validity.
+
+kaj pcre2pat_byte(ptr: songkhya, i: songkhya) -> songkhya {
+  onirapod { ferot poro8(ptr, i); }
+}
+
+kaj pcre2pat_classify(ptr: songkhya, len: songkhya) -> songkhya {
+  jodi ptr == 0 { ferot 0; }
+  jodi len <= 0 { ferot 0; }
+  dhoro bodlano kind: songkhya = 0;
+  dhoro bodlano i: songkhya = 0;
+  dhoro bodlano in_class: songkhya = 0;
+  dhoro bodlano class_start: songkhya = 0;
+  jotokkhon i < len {
+    dhoro c: songkhya = pcre2pat_byte(ptr, i);
+    jodi in_class == 1 {
+      jodi c == 92 {
+        // Escaped byte inside class: skip both.
+        i = i + 2;
+      } nahole jodi c == 91 {
+        // Possible POSIX class [:alpha:] / [:^alpha:] nested inside:
+        // skip through its closing :] so it cannot end the class.
+        dhoro bodlano skipped: songkhya = 0;
+        jodi i + 1 < len {
+          jodi pcre2pat_byte(ptr, i + 1) == 58 {
+            dhoro bodlano j: songkhya = i + 2;
+            jotokkhon j + 1 < len {
+              jodi pcre2pat_byte(ptr, j) == 58 {
+                jodi pcre2pat_byte(ptr, j + 1) == 93 {
+                  i = j + 2;
+                  skipped = 1;
+                  j = len;
+                }
+              }
+              jodi skipped == 0 { j = j + 1; }
+            }
+          }
+        }
+        jodi skipped == 0 { i = i + 1; }
+      } nahole jodi c == 93 {
+        // ']' closes, except as first byte after '[' or '[^'.
+        dhoro bodlano literal: songkhya = 0;
+        jodi i == class_start + 1 { literal = 1; }
+        jodi i == class_start + 2 {
+          jodi pcre2pat_byte(ptr, class_start + 1) == 94 { literal = 1; }
+        }
+        jodi literal == 0 { in_class = 0; }
+        i = i + 1;
+      } nahole {
+        i = i + 1;
+      }
+    } nahole jodi c == 92 {
+      // Escape outside class.
+      jodi i + 1 < len {
+        dhoro n: songkhya = pcre2pat_byte(ptr, i + 1);
+        jodi n >= 49 {
+          jodi n <= 57 { kind = kind | 4; }
+        }
+        jodi n == 107 {
+          // \k<name> \k'name' \k{name}
+          jodi i + 2 < len {
+            dhoro d: songkhya = pcre2pat_byte(ptr, i + 2);
+            jodi d == 60 { kind = kind | 4; }
+            jodi d == 39 { kind = kind | 4; }
+            jodi d == 123 { kind = kind | 4; }
+          }
+        }
+        jodi n == 103 {
+          // \g<name> \g'name' \g{name} \g1
+          jodi i + 2 < len {
+            dhoro d: songkhya = pcre2pat_byte(ptr, i + 2);
+            jodi d == 60 { kind = kind | 4; }
+            jodi d == 39 { kind = kind | 4; }
+            jodi d == 123 { kind = kind | 4; }
+            jodi d >= 49 {
+              jodi d <= 57 { kind = kind | 4; }
+            }
+          }
+        }
+        i = i + 2;
+      } nahole {
+        i = i + 1;
+      }
+    } nahole jodi c == 91 {
+      in_class = 1;
+      class_start = i;
+      i = i + 1;
+    } nahole jodi c == 40 {
+      // '(' possibly starting (?...) construct.
+      dhoro bodlano handled: songkhya = 0;
+      jodi i + 2 < len {
+        jodi pcre2pat_byte(ptr, i + 1) == 63 {
+          dhoro d: songkhya = pcre2pat_byte(ptr, i + 2);
+          jodi d == 61 { kind = kind | 1; handled = 1; }
+          jodi d == 33 { kind = kind | 1; handled = 1; }
+          jodi d == 60 {
+            // (?<= (?<! lookbehind; (?<name> named group: no bit.
+            jodi i + 3 < len {
+              dhoro e: songkhya = pcre2pat_byte(ptr, i + 3);
+              jodi e == 61 { kind = kind | 2; }
+              jodi e == 33 { kind = kind | 2; }
+            }
+            handled = 1;
+          }
+          jodi d == 80 {
+            // (?P=name) backreference; (?P<name>...) group: no bit.
+            jodi i + 3 < len {
+              jodi pcre2pat_byte(ptr, i + 3) == 61 { kind = kind | 4; }
+            }
+            handled = 1;
+          }
+        }
+      }
+      jodi handled == 1 { i = i + 2; } nahole { i = i + 1; }
+    } nahole {
+      i = i + 1;
+    }
+  }
+  ferot kind;
+}
+
+kaj pcre2pat_check(s: &lekha, want: songkhya) -> songkhya {
+  dhoro bodlano got: songkhya = 0;
+  onirapod { got = pcre2pat_classify(lekha_thikana(s), s.doirgho()); }
+  jodi got == want { ferot 1; }
+  ferot 0;
+}
+
+// Returns 1 only if every case passes (18 cases).
+kaj pcre2pat_selftest() -> songkhya {
+  dhoro bodlano ok: songkhya = 1;
+  ok = ok * pcre2pat_check("abc.*", 0);
+  ok = ok * pcre2pat_check("", 0);
+  ok = ok * pcre2pat_check("a(?=b)", 1);
+  ok = ok * pcre2pat_check("a(?!b)", 1);
+  ok = ok * pcre2pat_check("(?<=a)b", 2);
+  ok = ok * pcre2pat_check("(?<!a)b", 2);
+  ok = ok * pcre2pat_check("(a)\\1", 4);
+  ok = ok * pcre2pat_check("(?P<n>a)(?P=n)", 4);
+  ok = ok * pcre2pat_check("(?<n>a)\\k<n>", 4);
+  ok = ok * pcre2pat_check("\\k'name'", 4);
+  ok = ok * pcre2pat_check("(?:a)(?i)b", 0);
+  ok = ok * pcre2pat_check("(?<name>a)", 0);
+  ok = ok * pcre2pat_check("(?P<name>a)", 0);
+  ok = ok * pcre2pat_check("\\(\\?\\=a\\)", 0);
+  ok = ok * pcre2pat_check("\\\\1", 0);
+  ok = ok * pcre2pat_check("[(?=\\1]", 0);
+  ok = ok * pcre2pat_check("[[:alpha:](?=]x", 0);
+  ok = ok * pcre2pat_check("(?=a)(?<=b)(c)\\2", 7);
+  jodi pcre2pat_classify(0, 0) != 0 { ok = 0; }
+  jodi pcre2pat_classify(0, 5) != 0 { ok = 0; }
+  ferot ok;
+}

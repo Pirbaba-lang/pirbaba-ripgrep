@@ -1,0 +1,662 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// glob_brace2.prr -- Step 6: brace glob bistar (expansion) model
+// (Banglish). glob_brace.prr milay (match kore); ei module
+// milay na, pattern ke bistar kore: globbrace2_count koyta
+// bistar ache bole, globbrace2_expand idx-tomo bistar ta
+// buffer e lekhe. Helper prefix gb2_; pattern kacha buffer
+// (thikana, doirgho) jora hishebe ashe, bait hishebe kaj hoy.
+//
+// Niyom:
+//   {a,b}    koma diye alada prottek bikolpo ekta bistar.
+//            Khali bikolpo chole ({a,}, {,b}, {,}), nested
+//            brace chole ({a,{b,c}}), porpor group cartesian
+//            hoy ({a,b}{c,d} -> ac, ad, bc, bd: prothom group
+//            sobcheye aste bodlay, bash er moto). Ek-i bikolpo
+//            dubar thakle dubar-i thake ({a,a} -> a, a), dedup
+//            hoy na.
+//   {a} / {} koma na thakle ba bondho '}' na thakle '{'
+//            literal: {a}, {}, {a,b ekta-i bistar, nijer roop.
+//            {{a,b}} te bairer jora literal, bhitore-r ta khule
+//            -> {a}, {b}.
+//   \x       escape shoho hoboho thake: \{a,b} bistar hoy na,
+//            {a\,b,c} -> a\,b ar c. Bistar er pore matcher
+//            escape er mane bujhbe; ei dhape shudhu kathamo-r
+//            brace/koma sore, baki bait ekdom bodlay na.
+//   [..]     class er bhitore koma ba brace bikolpo alada
+//            kore na ({[a,b],c} -> [a,b], c); class hoboho
+//            thake. Bondho na howa '[' literal.
+//   *, ?, /  bishesh na ei dhape; hoboho thake.
+//
+// Simito: mot bistar 1000000 er beshi hole count ar expand
+// du-tai 0-1 ferot dey (bistar bishforon atkate). idx sima-r
+// baire hole, ba out buffer chhoto hole, expand 0-1 dey ar
+// buffer e kichu lekhe na (doirgho age hisheb kore ney).
+// Shob function-e 6 ba tar kom param.
+
+// Buffer er i-tomo bait poro.
+onirapod kaj gb2_byte(addr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(addr, i);
+    }
+    ferot v;
+}
+
+// Buffer er i-tomo ghore ekta bait bosao.
+onirapod kaj gb2_bosao(addr: songkhya, i: songkhya, maan: songkhya) -> songkhya {
+    onirapod {
+        lekho8(addr, i, maan);
+    }
+    ferot 1;
+}
+
+// pat[p] == '[' dhore class er shesh (bondho ']' er porer
+// jayga) ferot dao, lim er bhitore. Class bondho na hole 0,
+// mane '[' literal. Prothom ']' literal, ^ ba ! ulta chinno.
+onirapod kaj gb2_class_shesh(pat: songkhya, lim: songkhya, p: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = p + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano prothom: songkhya = 1;
+    jodi i < lim {
+        c = gb2_byte(pat, i);
+        jodi c == 94 {
+            i = i + 1;
+        } nahole {
+            jodi c == 33 {
+                i = i + 1;
+            }
+        }
+    }
+    jotokkhon i < lim {
+        c = gb2_byte(pat, i);
+        jodi c == 93 {
+            jodi prothom == 0 {
+                ferot i + 1;
+            }
+        }
+        jodi c == 92 {
+            jodi lim > i + 1 {
+                i = i + 1;
+            }
+        }
+        i = i + 1;
+        prothom = 0;
+    }
+    ferot 0;
+}
+
+// pat[khola] == '{' dhore milano bondho '}' er index ferot
+// dao, kintu shudhu tokhoni jokhon uporer store ontoto ekta
+// koma ache (asol bikolpo). Na hole 0-1, mane '{' literal.
+// Nested brace, class ar escape er bhitore koma ba '}' gona
+// hoy na.
+onirapod kaj gb2_bondho(pat: songkhya, lim: songkhya, khola: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = khola + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano govir: songkhya = 1;
+    dhoro bodlano koma: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano hoyeche: songkhya = 0;
+    jotokkhon i < lim {
+        c = gb2_byte(pat, i);
+        hoyeche = 0;
+        jodi c == 92 {
+            i = i + 1;
+            jodi i < lim {
+                i = i + 1;
+            }
+            hoyeche = 1;
+        }
+        jodi hoyeche == 0 {
+            jodi c == 91 {
+                shesh = gb2_class_shesh(pat, lim, i);
+                jodi shesh > 0 {
+                    i = shesh;
+                } nahole {
+                    i = i + 1;
+                }
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 123 {
+                govir = govir + 1;
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 125 {
+                govir = govir - 1;
+                i = i + 1;
+                hoyeche = 1;
+                jodi govir == 0 {
+                    jodi koma > 0 {
+                        ferot i - 1;
+                    }
+                    ferot 0 - 1;
+                }
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 44 {
+                jodi govir == 1 {
+                    koma = koma + 1;
+                }
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            i = i + 1;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// pat[s..e) er prothom asol brace group er '{' index ferot
+// dao; na thakle 0-1. Escape ba class er bhitore '{' group
+// shuru kore na, koma chara group literal bole scan egiye
+// jay -- tai {{a,b}} te bhitore-r group-i prothom asol.
+onirapod kaj gb2_prothom(pat: songkhya, s: songkhya, e: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = s;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano hoyeche: songkhya = 0;
+    jotokkhon i < e {
+        c = gb2_byte(pat, i);
+        hoyeche = 0;
+        jodi c == 92 {
+            i = i + 1;
+            jodi i < e {
+                i = i + 1;
+            }
+            hoyeche = 1;
+        }
+        jodi hoyeche == 0 {
+            jodi c == 91 {
+                shesh = gb2_class_shesh(pat, e, i);
+                jodi shesh > 0 {
+                    i = shesh;
+                } nahole {
+                    i = i + 1;
+                }
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 123 {
+                jodi gb2_bondho(pat, e, i) >= 0 {
+                    ferot i;
+                }
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            i = i + 1;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// Bikolpo pat[shuru..bondho) er shesh kothay: uporer store
+// koma pele tar index, na pele bondho nijei. Nested brace,
+// class ar escape er bhitore koma bikolpo alada kore na.
+onirapod kaj gb2_alt_shesh(pat: songkhya, shuru: songkhya, bondho: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = shuru;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano govir: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano hoyeche: songkhya = 0;
+    jotokkhon i < bondho {
+        c = gb2_byte(pat, i);
+        hoyeche = 0;
+        jodi c == 92 {
+            i = i + 1;
+            jodi i < bondho {
+                i = i + 1;
+            }
+            hoyeche = 1;
+        }
+        jodi hoyeche == 0 {
+            jodi c == 91 {
+                shesh = gb2_class_shesh(pat, bondho, i);
+                jodi shesh > 0 {
+                    i = shesh;
+                } nahole {
+                    i = i + 1;
+                }
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 123 {
+                govir = govir + 1;
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 125 {
+                jodi govir > 0 {
+                    govir = govir - 1;
+                }
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 44 {
+                jodi govir == 0 {
+                    ferot i;
+                }
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            i = i + 1;
+        }
+    }
+    ferot bondho;
+}
+
+// pat[s..e) er bistar songkhya. Asol group na thakle 1.
+// Group thakle (bikolpo-gulor bistar er jog) gun (suffix er
+// bistar). Mot 1000000 par hole 0-1; gun er age bhag diye
+// jachai, tai overflow hoy na.
+onirapod kaj gb2_gun(pat: songkhya, s: songkhya, e: songkhya) -> songkhya {
+    dhoro bodlano khola: songkhya = gb2_prothom(pat, s, e);
+    dhoro bodlano bondho: songkhya = 0;
+    dhoro bodlano suffix_gun: songkhya = 0;
+    dhoro bodlano alt_shuru: songkhya = 0;
+    dhoro bodlano alt_shesh: songkhya = 0;
+    dhoro bodlano alt_gun: songkhya = 0;
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano chol: songkhya = 0;
+    jodi khola < 0 {
+        ferot 1;
+    }
+    bondho = gb2_bondho(pat, e, khola);
+    suffix_gun = gb2_gun(pat, bondho + 1, e);
+    jodi suffix_gun < 0 {
+        ferot 0 - 1;
+    }
+    alt_shuru = khola + 1;
+    chol = 1;
+    jotokkhon chol == 1 {
+        alt_shesh = gb2_alt_shesh(pat, alt_shuru, bondho);
+        alt_gun = gb2_gun(pat, alt_shuru, alt_shesh);
+        jodi alt_gun < 0 {
+            ferot 0 - 1;
+        }
+        jodi alt_gun > 1000000 / suffix_gun {
+            ferot 0 - 1;
+        }
+        mot = mot + alt_gun * suffix_gun;
+        jodi mot > 1000000 {
+            ferot 0 - 1;
+        }
+        jodi alt_shesh >= bondho {
+            chol = 0;
+        } nahole {
+            alt_shuru = alt_shesh + 1;
+        }
+    }
+    ferot mot;
+}
+
+// pat[s..e) er idx-tomo bistar er doirgho; idx sima-r baire
+// ba simito par hole 0-1. Prothom group sobcheye aste
+// bodlay: idx = bikolpo-block * suffix_gun + suffix_idx.
+onirapod kaj gb2_doirgho(pat: songkhya, s: songkhya, e: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano khola: songkhya = gb2_prothom(pat, s, e);
+    dhoro bodlano bondho: songkhya = 0;
+    dhoro bodlano suffix_gun: songkhya = 0;
+    dhoro bodlano alt_shuru: songkhya = 0;
+    dhoro bodlano alt_shesh: songkhya = 0;
+    dhoro bodlano alt_gun: songkhya = 0;
+    dhoro bodlano block: songkhya = 0;
+    dhoro bodlano baki: songkhya = idx;
+    dhoro bodlano alt_len: songkhya = 0;
+    dhoro bodlano suffix_len: songkhya = 0;
+    dhoro bodlano chol: songkhya = 0;
+    jodi idx < 0 {
+        ferot 0 - 1;
+    }
+    jodi khola < 0 {
+        jodi idx == 0 {
+            ferot e - s;
+        }
+        ferot 0 - 1;
+    }
+    bondho = gb2_bondho(pat, e, khola);
+    suffix_gun = gb2_gun(pat, bondho + 1, e);
+    jodi suffix_gun < 0 {
+        ferot 0 - 1;
+    }
+    alt_shuru = khola + 1;
+    chol = 1;
+    jotokkhon chol == 1 {
+        alt_shesh = gb2_alt_shesh(pat, alt_shuru, bondho);
+        alt_gun = gb2_gun(pat, alt_shuru, alt_shesh);
+        jodi alt_gun < 0 {
+            ferot 0 - 1;
+        }
+        jodi alt_gun > 1000000 / suffix_gun {
+            ferot 0 - 1;
+        }
+        block = alt_gun * suffix_gun;
+        jodi baki < block {
+            alt_len = gb2_doirgho(pat, alt_shuru, alt_shesh, baki / suffix_gun);
+            suffix_len = gb2_doirgho(pat, bondho + 1, e, baki % suffix_gun);
+            jodi alt_len < 0 {
+                ferot 0 - 1;
+            }
+            jodi suffix_len < 0 {
+                ferot 0 - 1;
+            }
+            ferot (khola - s) + alt_len + suffix_len;
+        }
+        baki = baki - block;
+        jodi alt_shesh >= bondho {
+            chol = 0;
+        } nahole {
+            alt_shuru = alt_shesh + 1;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// pat[s..e) er idx-tomo bistar out[pos..] ghore lekho; porer
+// khali ghorer index ferot dao, bhul hole 0-1. Dhorjo dhora
+// hoy jayga ache (globbrace2_expand age doirgho jachai kore).
+onirapod kaj gb2_lekho(pat: songkhya, s: songkhya, e: songkhya, idx: songkhya, out: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano khola: songkhya = gb2_prothom(pat, s, e);
+    dhoro bodlano bondho: songkhya = 0;
+    dhoro bodlano suffix_gun: songkhya = 0;
+    dhoro bodlano alt_shuru: songkhya = 0;
+    dhoro bodlano alt_shesh: songkhya = 0;
+    dhoro bodlano alt_gun: songkhya = 0;
+    dhoro bodlano block: songkhya = 0;
+    dhoro bodlano baki: songkhya = idx;
+    dhoro bodlano p: songkhya = pos;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    dhoro bodlano chol: songkhya = 0;
+    jodi idx < 0 {
+        ferot 0 - 1;
+    }
+    jodi khola < 0 {
+        jodi idx != 0 {
+            ferot 0 - 1;
+        }
+        i = s;
+        jotokkhon i < e {
+            r = gb2_bosao(out, p, gb2_byte(pat, i));
+            p = p + 1;
+            i = i + 1;
+        }
+        ferot p;
+    }
+    bondho = gb2_bondho(pat, e, khola);
+    suffix_gun = gb2_gun(pat, bondho + 1, e);
+    jodi suffix_gun < 0 {
+        ferot 0 - 1;
+    }
+    alt_shuru = khola + 1;
+    chol = 1;
+    jotokkhon chol == 1 {
+        alt_shesh = gb2_alt_shesh(pat, alt_shuru, bondho);
+        alt_gun = gb2_gun(pat, alt_shuru, alt_shesh);
+        jodi alt_gun < 0 {
+            ferot 0 - 1;
+        }
+        jodi alt_gun > 1000000 / suffix_gun {
+            ferot 0 - 1;
+        }
+        block = alt_gun * suffix_gun;
+        jodi baki < block {
+            i = s;
+            jotokkhon i < khola {
+                r = gb2_bosao(out, p, gb2_byte(pat, i));
+                p = p + 1;
+                i = i + 1;
+            }
+            p = gb2_lekho(pat, alt_shuru, alt_shesh, baki / suffix_gun, out, p);
+            jodi p < 0 {
+                ferot 0 - 1;
+            }
+            p = gb2_lekho(pat, bondho + 1, e, baki % suffix_gun, out, p);
+            ferot p;
+        }
+        baki = baki - block;
+        jodi alt_shesh >= bondho {
+            chol = 0;
+        } nahole {
+            alt_shuru = alt_shesh + 1;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// Mul API 1: pattern er mot bistar songkhya; simito par ba
+// oboidho input hole 0-1. Khali pattern er ekta-i bistar.
+onirapod kaj globbrace2_count(pat: songkhya, plen: songkhya) -> songkhya {
+    jodi plen < 0 {
+        ferot 0 - 1;
+    }
+    jodi plen == 0 {
+        ferot 1;
+    }
+    jodi pat <= 0 {
+        ferot 0 - 1;
+    }
+    ferot gb2_gun(pat, 0, plen);
+}
+
+// Mul API 2: idx-tomo bistar out[0..cap) buffer e lekho,
+// lekha doirgho ferot dao. idx sima-r baire, simito par, ba
+// cap chhoto hole 0-1 ar buffer e kichu lekha hoy na.
+onirapod kaj globbrace2_expand(pat: songkhya, plen: songkhya, idx: songkhya, out: songkhya, cap: songkhya) -> songkhya {
+    dhoro bodlano len: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    jodi plen < 0 {
+        ferot 0 - 1;
+    }
+    jodi idx < 0 {
+        ferot 0 - 1;
+    }
+    jodi cap < 0 {
+        ferot 0 - 1;
+    }
+    jodi plen > 0 {
+        jodi pat <= 0 {
+            ferot 0 - 1;
+        }
+    }
+    len = gb2_doirgho(pat, 0, plen, idx);
+    jodi len < 0 {
+        ferot 0 - 1;
+    }
+    jodi len > cap {
+        ferot 0 - 1;
+    }
+    jodi len == 0 {
+        ferot 0;
+    }
+    jodi out <= 0 {
+        ferot 0 - 1;
+    }
+    pos = gb2_lekho(pat, 0, plen, idx, out, 0);
+    jodi pos != len {
+        ferot 0 - 1;
+    }
+    ferot len;
+}
+
+// Jachai: count chai er shoman hole 1, nahole 0.
+onirapod kaj gb2_asha_gun(pat: &lekha, chai: songkhya) -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    dhoro bodlano pawa: songkhya = 0;
+    onirapod {
+        pat_ptr = lekha_thikana(pat);
+    }
+    pawa = globbrace2_count(pat_ptr, pat.doirgho());
+    jodi pawa == chai {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Jachai: idx-tomo bistar chai lekha-r shoman hole 1.
+onirapod kaj gb2_asha_bistar(pat: &lekha, idx: songkhya, chai: &lekha) -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    dhoro bodlano chai_ptr: songkhya = 0;
+    dhoro bodlano buf: songkhya = boraddo(256);
+    dhoro bodlano len: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano thik: songkhya = 1;
+    onirapod {
+        pat_ptr = lekha_thikana(pat);
+        chai_ptr = lekha_thikana(chai);
+    }
+    jodi buf == 0 {
+        ferot 0;
+    }
+    len = globbrace2_expand(pat_ptr, pat.doirgho(), idx, buf, 256);
+    jodi len != chai.doirgho() {
+        thik = 0;
+    }
+    jotokkhon i < len {
+        jodi gb2_byte(buf, i) != gb2_byte(chai_ptr, i) {
+            thik = 0;
+        }
+        i = i + 1;
+    }
+    mukto(buf);
+    ferot thik;
+}
+
+// Jachai: idx-tomo bistar na thakle (0-1) 1.
+onirapod kaj gb2_asha_fail(pat: &lekha, idx: songkhya) -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    dhoro bodlano buf: songkhya = boraddo(256);
+    dhoro bodlano len: songkhya = 0;
+    onirapod {
+        pat_ptr = lekha_thikana(pat);
+    }
+    jodi buf == 0 {
+        ferot 0;
+    }
+    len = globbrace2_expand(pat_ptr, pat.doirgho(), idx, buf, 256);
+    mukto(buf);
+    jodi len == 0 - 1 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Jachai: cap chhoto hole 0-1 ar buffer er prothom bait
+// ager moto-i thake (ardhek lekha hoy na).
+onirapod kaj gb2_asha_chhoto_cap() -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    dhoro bodlano buf: songkhya = boraddo(256);
+    dhoro bodlano len: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    onirapod {
+        pat_ptr = lekha_thikana("{ab,cd}");
+    }
+    jodi buf == 0 {
+        ferot 0;
+    }
+    r = gb2_bosao(buf, 0, 90);
+    len = globbrace2_expand(pat_ptr, 7, 0, buf, 1);
+    jodi len != 0 - 1 {
+        mukto(buf);
+        ferot 0;
+    }
+    jodi gb2_byte(buf, 0) != 90 {
+        mukto(buf);
+        ferot 0;
+    }
+    mukto(buf);
+    ferot 1;
+}
+
+// Selftest: sob jachai pass korle 1, ekta fail korlei 0.
+// Gun, krom (bash cartesian), nested, khali bikolpo, literal
+// brace, escape/class hoboho, dedup na, simito, chhoto cap.
+onirapod kaj globbrace2_selftest() -> songkhya {
+    dhoro bodlano pass: songkhya = 0;
+    // Gun: moulik, khali, porpor, nested.
+    pass = pass + gb2_asha_gun("", 1);
+    pass = pass + gb2_asha_gun("abc", 1);
+    pass = pass + gb2_asha_gun("*.prr", 1);
+    pass = pass + gb2_asha_gun("{a,b}", 2);
+    pass = pass + gb2_asha_gun("{a,b,c}", 3);
+    pass = pass + gb2_asha_gun("{a,}", 2);
+    pass = pass + gb2_asha_gun("{,}", 2);
+    pass = pass + gb2_asha_gun("{a,b}{c,d}", 4);
+    pass = pass + gb2_asha_gun("{a,{b,c}}", 3);
+    pass = pass + gb2_asha_gun("{{a,b},c}", 3);
+    pass = pass + gb2_asha_gun("{{a,b}}", 2);
+    pass = pass + gb2_asha_gun("{a,a}", 2);
+    pass = pass + gb2_asha_gun("{a,b}{c,d}{e,f}", 8);
+    pass = pass + gb2_asha_gun("{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}", 1024);
+    // Gun: literal brace, escape, class.
+    pass = pass + gb2_asha_gun("{a}", 1);
+    pass = pass + gb2_asha_gun("{}", 1);
+    pass = pass + gb2_asha_gun("{a,b", 1);
+    pass = pass + gb2_asha_gun("\\{a,b}", 1);
+    pass = pass + gb2_asha_gun("{[a,b],c}", 2);
+    // Gun: simito par (21 group, 2^21 > 1000000) hole 0-1.
+    pass = pass + gb2_asha_gun("{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}", 0 - 1);
+    // Bistar: moulik ar suffix/prefix.
+    pass = pass + gb2_asha_bistar("{a,b}", 0, "a");
+    pass = pass + gb2_asha_bistar("{a,b}", 1, "b");
+    pass = pass + gb2_asha_bistar("*.{prr,rs}", 0, "*.prr");
+    pass = pass + gb2_asha_bistar("*.{prr,rs}", 1, "*.rs");
+    pass = pass + gb2_asha_bistar("{src,tests}/**/*.prr", 1, "tests/**/*.prr");
+    pass = pass + gb2_asha_bistar("", 0, "");
+    pass = pass + gb2_asha_bistar("abc", 0, "abc");
+    // Bistar: cartesian krom, prothom group aste bodlay.
+    pass = pass + gb2_asha_bistar("{a,b}{c,d}", 0, "ac");
+    pass = pass + gb2_asha_bistar("{a,b}{c,d}", 1, "ad");
+    pass = pass + gb2_asha_bistar("{a,b}{c,d}", 2, "bc");
+    pass = pass + gb2_asha_bistar("{a,b}{c,d}", 3, "bd");
+    // Bistar: nested ar khali bikolpo.
+    pass = pass + gb2_asha_bistar("{a,{b,c}}d", 0, "ad");
+    pass = pass + gb2_asha_bistar("{a,{b,c}}d", 1, "bd");
+    pass = pass + gb2_asha_bistar("{a,{b,c}}d", 2, "cd");
+    pass = pass + gb2_asha_bistar("{{a,b},c}", 1, "b");
+    pass = pass + gb2_asha_bistar("{{a,b}}", 0, "{a}");
+    pass = pass + gb2_asha_bistar("{{a,b}}", 1, "{b}");
+    pass = pass + gb2_asha_bistar("{a,}", 1, "");
+    pass = pass + gb2_asha_bistar("{,b}x", 0, "x");
+    pass = pass + gb2_asha_bistar("{,b}x", 1, "bx");
+    pass = pass + gb2_asha_bistar("{a,a}", 1, "a");
+    // Bistar: literal brace, escape/class hoboho thake.
+    pass = pass + gb2_asha_bistar("{a}", 0, "{a}");
+    pass = pass + gb2_asha_bistar("{}", 0, "{}");
+    pass = pass + gb2_asha_bistar("{a,b", 0, "{a,b");
+    pass = pass + gb2_asha_bistar("{a,b}}", 1, "b}");
+    pass = pass + gb2_asha_bistar("\\{a,b}", 0, "\\{a,b}");
+    pass = pass + gb2_asha_bistar("{a\\,b,c}", 0, "a\\,b");
+    pass = pass + gb2_asha_bistar("{a\\,b,c}", 1, "c");
+    pass = pass + gb2_asha_bistar("{[a,b],c}", 0, "[a,b]");
+    pass = pass + gb2_asha_bistar("{[a,b],c}", 1, "c");
+    // Fail: idx sima-r baire, rinattok idx, chhoto cap.
+    pass = pass + gb2_asha_fail("{a,b}", 2);
+    pass = pass + gb2_asha_fail("abc", 1);
+    pass = pass + gb2_asha_fail("{a,b}", 0 - 1);
+    pass = pass + gb2_asha_chhoto_cap();
+    jodi pass == 54 {
+        ferot 1;
+    }
+    ferot 0;
+}

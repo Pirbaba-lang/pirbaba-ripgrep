@@ -1,0 +1,317 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// utf8_validate.prr -- Step 6: kathor (strict) UTF-8 validator
+// (Banglish). Unicode Table 3-7 "well-formed byte sequence"
+// niyom puropuri mana hoy, shudhu lead/continuation akriti noy:
+//   00..7F
+//   C2..DF  80..BF
+//   E0      A0..BF  80..BF        (overlong baad)
+//   E1..EC  80..BF  80..BF
+//   ED      80..9F  80..BF        (surrogate D800..DFFF baad)
+//   EE..EF  80..BF  80..BF
+//   F0      90..BF  80..BF  80..BF (overlong baad)
+//   F1..F3  80..BF  80..BF  80..BF
+//   F4      80..8F  80..BF  80..BF (U+10FFFF-er upore baad)
+// Tai C0/C1, F5..FF, eka continuation, kata (truncated) sequence
+// -- shob oboidho. Dwitiyo byte-er bishesh sima-i ashol parthokko;
+// ager lomba-gona module gulo sheta jachai korto na.
+// Shob helper-er prefix: utf8val_
+
+// Buffer-er i number byte poro.
+onirapod kaj utf8val_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Buffer-er i number jaygay byte lekho.
+onirapod kaj utf8val_lekho(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Porikkhar fixture: buffer-er shurute 4 byte boshao.
+onirapod kaj utf8val_boshao4(buf: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, b3: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    x = utf8val_lekho(buf, 0, b0);
+    x = utf8val_lekho(buf, 1, b1);
+    x = utf8val_lekho(buf, 2, b2);
+    x = utf8val_lekho(buf, 3, b3);
+    ferot x;
+}
+
+// Continuation byte kina: 128..191 hole 1, nahole 0.
+onirapod kaj utf8val_cont_kina(b: songkhya) -> songkhya {
+    jodi b < 128 { ferot 0; }
+    jodi b > 191 { ferot 0; }
+    ferot 1;
+}
+
+// Lead byte dekhe sequence-er lomba: 0..127 -> 1, 194..223 -> 2,
+// 224..239 -> 3, 240..244 -> 4. 128..193 (eka continuation ar
+// overlong C0/C1) ar 245..255 kokhonoi lead noy: 0.
+onirapod kaj utf8val_lead_lomba(b0: songkhya) -> songkhya {
+    jodi b0 < 128 { ferot 1; }
+    jodi b0 < 194 { ferot 0; }
+    jodi b0 < 224 { ferot 2; }
+    jodi b0 < 240 { ferot 3; }
+    jodi b0 < 245 { ferot 4; }
+    ferot 0;
+}
+
+// Dwitiyo byte lead onujayi boidho kina. Ekhanei overlong,
+// surrogate ar U+10FFFF-sima atkay:
+//   E0 -> 160..191, ED -> 128..159,
+//   F0 -> 144..191, F4 -> 128..143,
+//   baki bohu-byte lead -> sadharon continuation 128..191.
+onirapod kaj utf8val_dwitiyo_boidho(b0: songkhya, b1: songkhya) -> songkhya {
+    jodi b0 == 224 {
+        jodi b1 < 160 { ferot 0; }
+        jodi b1 > 191 { ferot 0; }
+        ferot 1;
+    }
+    jodi b0 == 237 {
+        jodi b1 < 128 { ferot 0; }
+        jodi b1 > 159 { ferot 0; }
+        ferot 1;
+    }
+    jodi b0 == 240 {
+        jodi b1 < 144 { ferot 0; }
+        jodi b1 > 191 { ferot 0; }
+        ferot 1;
+    }
+    jodi b0 == 244 {
+        jodi b1 < 128 { ferot 0; }
+        jodi b1 > 143 { ferot 0; }
+        ferot 1;
+    }
+    ferot utf8val_cont_kina(b1);
+}
+
+// buf[i] theke shuru sequence-ta puropuri boidho kina; mot holo
+// buffer-er mot lomba. Kata sequence (sheshe byte kom) oboidho.
+onirapod kaj utf8val_seq_boidho(buf: songkhya, mot: songkhya, i: songkhya) -> songkhya {
+    jodi i < 0 { ferot 0; }
+    jodi i >= mot { ferot 0; }
+    dhoro b0: songkhya = utf8val_poro(buf, i);
+    dhoro lomba: songkhya = utf8val_lead_lomba(b0);
+    jodi lomba == 0 { ferot 0; }
+    jodi lomba == 1 { ferot 1; }
+    jodi i + lomba > mot { ferot 0; }
+    jodi utf8val_dwitiyo_boidho(b0, utf8val_poro(buf, i + 1)) == 0 {
+        ferot 0;
+    }
+    dhoro bodlano k: songkhya = 2;
+    jotokkhon k < lomba {
+        jodi utf8val_cont_kina(utf8val_poro(buf, i + k)) == 0 {
+            ferot 0;
+        }
+        k = k + 1;
+    }
+    ferot 1;
+}
+
+// Prothom oboidho sequence-er shurur obosthan, ba shob boidho
+// hole -1. Negative lomba oboidho: kharap obosthan 0.
+onirapod kaj utf8val_prothom_kharap(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < mot {
+        jodi utf8val_seq_boidho(buf, mot, i) == 0 {
+            ferot i;
+        }
+        i = i + utf8val_lead_lomba(utf8val_poro(buf, i));
+    }
+    ferot 0 - 1;
+}
+
+// Puro buffer boidho UTF-8 hole 1, nahole 0. Khali buffer boidho.
+onirapod kaj utf8val_boidho(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi utf8val_prothom_kharap(buf, mot) < 0 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Codepoint gona; oboidho hole -1.
+onirapod kaj utf8val_gona(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi utf8val_boidho(buf, mot) == 0 {
+        ferot 0 - 1;
+    }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gonona: songkhya = 0;
+    jotokkhon i < mot {
+        i = i + utf8val_lead_lomba(utf8val_poro(buf, i));
+        gonona = gonona + 1;
+    }
+    ferot gonona;
+}
+
+// Shurur jototuku puropuri boidho sequence diye toiri, tar lomba.
+// Streaming-e chunk-er sheshe kata sequence thakle sheta baad
+// diye baki ongsho porer chunk-er jonno rakha jay; majhkhane
+// oboidho byte thakle shei obosthanei theme jay.
+onirapod kaj utf8val_purno_ongsho(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < mot {
+        jodi utf8val_seq_boidho(buf, mot, i) == 0 {
+            ferot i;
+        }
+        i = i + utf8val_lead_lomba(utf8val_poro(buf, i));
+    }
+    ferot mot;
+}
+
+// got == want hole kharap oporibortito, nahole kharap + 1.
+onirapod kaj utf8val_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want {
+        ferot kharap;
+    }
+    ferot kharap + 1;
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj utf8val_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano b: songkhya = 0;
+
+    // Khali ar ASCII: NUL (0) ar DEL (127) shoho boidho.
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 0), 1);
+    kharap = utf8val_jachai(kharap, utf8val_gona(buf, 0), 0);
+    kharap = utf8val_jachai(kharap, utf8val_prothom_kharap(buf, 0), 0 - 1);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 0 - 1), 0);
+    x = utf8val_boshao4(buf, 0, 97, 127, 10);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 4), 1);
+    kharap = utf8val_jachai(kharap, utf8val_gona(buf, 4), 4);
+
+    // Prottek eka byte: shudhu 0..127 boidho, baki 128..255 noy.
+    b = 0;
+    jotokkhon b < 256 {
+        x = utf8val_lekho(buf, 0, b);
+        jodi b < 128 {
+            kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 1), 1);
+        }
+        jodi b > 127 {
+            kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 1), 0);
+        }
+        b = b + 1;
+    }
+
+    // 2-byte sima: C2 80 (U+0080) ar DF BF (U+07FF) boidho;
+    // C0/C1 overlong, C2 7F continuation noy -- oboidho.
+    x = utf8val_boshao4(buf, 194, 128, 223, 191);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 4), 1);
+    kharap = utf8val_jachai(kharap, utf8val_gona(buf, 4), 2);
+    x = utf8val_boshao4(buf, 192, 128, 0, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 2), 0);
+    x = utf8val_boshao4(buf, 193, 191, 0, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 2), 0);
+    x = utf8val_boshao4(buf, 194, 127, 0, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 2), 0);
+
+    // Prottek C2..DF lead: continuation hole boidho, 'A' hole noy.
+    b = 194;
+    jotokkhon b < 224 {
+        x = utf8val_boshao4(buf, b, 128, 0, 0);
+        kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 2), 1);
+        x = utf8val_boshao4(buf, b, 65, 0, 0);
+        kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 2), 0);
+        b = b + 1;
+    }
+
+    // 3-byte sima: E0 A0 80 (U+0800), ED 9F BF (U+D7FF),
+    // EE 80 80 (U+E000), EF BF BF (U+FFFF) boidho.
+    x = utf8val_boshao4(buf, 224, 160, 128, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 3), 1);
+    x = utf8val_boshao4(buf, 237, 159, 191, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 3), 1);
+    x = utf8val_boshao4(buf, 238, 128, 128, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 3), 1);
+    x = utf8val_boshao4(buf, 239, 191, 191, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 3), 1);
+    // E0 9F BF overlong; ED A0 80 / ED BF BF surrogate: oboidho.
+    x = utf8val_boshao4(buf, 224, 159, 191, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 3), 0);
+    x = utf8val_boshao4(buf, 237, 160, 128, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 3), 0);
+    x = utf8val_boshao4(buf, 237, 191, 191, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 3), 0);
+    // Tritiyo byte continuation na holeo oboidho.
+    x = utf8val_boshao4(buf, 224, 166, 65, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 3), 0);
+
+    // 4-byte sima: F0 90 80 80 (U+10000) ar
+    // F4 8F BF BF (U+10FFFF) boidho.
+    x = utf8val_boshao4(buf, 240, 144, 128, 128);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 4), 1);
+    x = utf8val_boshao4(buf, 244, 143, 191, 191);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 4), 1);
+    // F0 8F.. overlong, F4 90.. U+10FFFF-er upore, F5 lead noy.
+    x = utf8val_boshao4(buf, 240, 143, 191, 191);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 4), 0);
+    x = utf8val_boshao4(buf, 244, 144, 128, 128);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 4), 0);
+    x = utf8val_boshao4(buf, 245, 136, 128, 128);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 4), 0);
+    x = utf8val_boshao4(buf, 254, 128, 128, 128);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 4), 0);
+
+    // Kata sequence: prottek lombay shesh byte kom hole oboidho.
+    x = utf8val_boshao4(buf, 195, 0, 0, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 1), 0);
+    x = utf8val_boshao4(buf, 224, 166, 0, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 2), 0);
+    x = utf8val_boshao4(buf, 240, 159, 152, 0);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 3), 0);
+
+    // Mishro boidho: 'a' + Bangla 3-byte + emoji 4-byte + 'b'
+    // = 4 codepoint, 9 byte.
+    x = utf8val_lekho(buf, 0, 97);
+    x = utf8val_lekho(buf, 1, 224);
+    x = utf8val_lekho(buf, 2, 166);
+    x = utf8val_lekho(buf, 3, 133);
+    x = utf8val_lekho(buf, 4, 240);
+    x = utf8val_lekho(buf, 5, 159);
+    x = utf8val_lekho(buf, 6, 152);
+    x = utf8val_lekho(buf, 7, 128);
+    x = utf8val_lekho(buf, 8, 98);
+    kharap = utf8val_jachai(kharap, utf8val_boidho(buf, 9), 1);
+    kharap = utf8val_jachai(kharap, utf8val_gona(buf, 9), 4);
+    kharap = utf8val_jachai(kharap, utf8val_purno_ongsho(buf, 9), 9);
+
+    // Prothom kharap-er obosthan: "ab" + C0 80 -> 2;
+    // boidho 2-byte-er pore eka continuation -> 2;
+    // sheshe kata sequence -> tar shurur obosthan.
+    x = utf8val_boshao4(buf, 97, 98, 192, 128);
+    kharap = utf8val_jachai(kharap, utf8val_prothom_kharap(buf, 4), 2);
+    kharap = utf8val_jachai(kharap, utf8val_gona(buf, 4), 0 - 1);
+    x = utf8val_boshao4(buf, 195, 169, 128, 0);
+    kharap = utf8val_jachai(kharap, utf8val_prothom_kharap(buf, 3), 2);
+    x = utf8val_boshao4(buf, 97, 224, 166, 0);
+    kharap = utf8val_jachai(kharap, utf8val_prothom_kharap(buf, 3), 1);
+
+    // Purno ongsho: kata lej baad, oboidho byte-e theme jay.
+    x = utf8val_boshao4(buf, 97, 224, 166, 0);
+    kharap = utf8val_jachai(kharap, utf8val_purno_ongsho(buf, 3), 1);
+    x = utf8val_boshao4(buf, 97, 255, 98, 0);
+    kharap = utf8val_jachai(kharap, utf8val_purno_ongsho(buf, 3), 1);
+    x = utf8val_boshao4(buf, 195, 169, 97, 0);
+    kharap = utf8val_jachai(kharap, utf8val_purno_ongsho(buf, 3), 3);
+    kharap = utf8val_jachai(kharap, utf8val_purno_ongsho(buf, 0), 0);
+
+    mukto(buf);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

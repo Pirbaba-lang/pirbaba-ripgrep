@@ -1,0 +1,380 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// stream_context.prr -- Step 6 selftest: streaming context ring
+// buffer-er gonit model (Banglish). File ekbare memory-te na ene
+// rekha ekta ekta kore ashe, mot rekha age theke jana nai.
+// Match na howa rekha ring-e thake shudhu -B (age context) poriman:
+// ring bhore gele sobcheye purano rekha muche jay, tai memory
+// sima B entry, file joto boroi hok. Match ele ring purano theke
+// notun krome chhapa (flush) hoye khali hoy, match rekha chhapa
+// hoy, tarpor -A rekha countdown-e chhapa hoy. Chhapa howa rekha
+// ring-e dhoke na, tai ek rekha dubar chhapa hoy na; countdown
+// shesh hole abar ring-e rakha shuru hoy. Dui window-r majhe
+// rekha baad porle separator, lege thakle ba overlap hole na.
+// EOF-e ring-e thaka rekha fele deya hoy (pore match nai bole
+// age context hobe na), ar baki after countdown kete jay.
+// Distinct: eta ek-mukhi streaming obostha-jontro; window merge
+// (st2_context) ba tukro bohon (st3_stream_chunk) noy.
+// Helper prefix streamctx_, entry streamctx_selftest.
+// Sudhu jog-biyog-gun-bhag gonit, kono bitwise kaj nai.
+
+// Ring dharonkhomota: B rekha. B 0 ba rinattok hole ring nai.
+onirapod kaj streamctx_cap(age_n: songkhya) -> songkhya {
+    jodi age_n <= 0 { ferot 0; }
+    ferot age_n;
+}
+
+// Ring slot: obosthan cap diye ghure ashe. Cap na thakle -1.
+onirapod kaj streamctx_slot(pos: songkhya, cap: songkhya) -> songkhya {
+    jodi cap <= 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    ferot pos - (pos / cap) * cap;
+}
+
+// Push-er por entry gona: cap peroy na, bhora thakle purano muche.
+onirapod kaj streamctx_count_push(count: songkhya, cap: songkhya) -> songkhya {
+    jodi cap <= 0 { ferot 0; }
+    jodi count < 0 { ferot 0 - 1; }
+    jodi cap < count { ferot 0 - 1; }
+    jodi count < cap { ferot count + 1; }
+    ferot cap;
+}
+
+// Push-e purano rekha muche jabe kina: ring bhora thaklei 1.
+onirapod kaj streamctx_evict_kina(count: songkhya, cap: songkhya) -> songkhya {
+    jodi cap <= 0 { ferot 0; }
+    jodi count == cap { ferot 1; }
+    ferot 0;
+}
+
+// Ring-e rakha byte hisab: notun rekha jog, muche jawa purano
+// rekha-r byte baad. Tai byte mot shudhu ring-er B rekha-r.
+onirapod kaj streamctx_bytes_push(mot_byte: songkhya, count: songkhya, cap: songkhya, muche_lomba: songkhya, notun_lomba: songkhya) -> songkhya {
+    jodi mot_byte < 0 { ferot 0 - 1; }
+    jodi notun_lomba < 0 { ferot 0 - 1; }
+    jodi streamctx_evict_kina(count, cap) == 1 {
+        jodi muche_lomba < 0 { ferot 0 - 1; }
+        jodi mot_byte < muche_lomba { ferot 0 - 1; }
+        ferot mot_byte - muche_lomba + notun_lomba;
+    }
+    ferot mot_byte + notun_lomba;
+}
+
+// Ring-er sobcheye purano rekha number: notun rekha theke count-1
+// pichone, karon ring-er rekha porpor (majhe chhapa rekha nai).
+// Ring khali hole 0.
+onirapod kaj streamctx_oldest(notun_rekha: songkhya, count: songkhya) -> songkhya {
+    jodi count <= 0 { ferot 0; }
+    jodi notun_rekha < count { ferot 0 - 1; }
+    ferot notun_rekha - count + 1;
+}
+
+// Match ele flush-e koy rekha chhapa hobe: ring-er rekha, kintu
+// agei chhapa ongsho baad (shesh chhapa rekha porjonto). Ring-er
+// rekha match-er thik ager porpor rekha dhora hoy.
+onirapod kaj streamctx_flush_count(count: songkhya, mil: songkhya, shesh_chhapa: songkhya) -> songkhya {
+    jodi count < 0 { ferot 0 - 1; }
+    jodi mil < 1 { ferot 0 - 1; }
+    jodi count == 0 { ferot 0; }
+    dhoro prothom: songkhya = mil - count;
+    jodi prothom < 1 { ferot 0 - 1; }
+    jodi shesh_chhapa < prothom { ferot count; }
+    jodi mil - 1 <= shesh_chhapa { ferot 0; }
+    ferot mil - 1 - shesh_chhapa;
+}
+
+// Flush-er prothom chhapa rekha: match theke flush gona pichone.
+// Flush na hole prothom chhapa rekha match nijei.
+onirapod kaj streamctx_flush_first(count: songkhya, mil: songkhya, shesh_chhapa: songkhya) -> songkhya {
+    dhoro flush: songkhya = streamctx_flush_count(count, mil, shesh_chhapa);
+    jodi flush < 0 { ferot 0 - 1; }
+    ferot mil - flush;
+}
+
+// Separator lagbe kina: age kichu chhapa hoye thakle ar ebar
+// prothom chhapa rekha shesh chhapa-r thik porer rekha na hole.
+// Lege thaka (fank 0) ba overlap-e separator nai.
+onirapod kaj streamctx_separator(shesh_chhapa: songkhya, prothom: songkhya) -> songkhya {
+    jodi shesh_chhapa <= 0 { ferot 0; }
+    jodi prothom <= shesh_chhapa + 1 { ferot 0; }
+    ferot 1;
+}
+
+// Ek rekha niye siddhanto: 2 match chhapa, 1 after-context
+// chhapa, 0 ring-e rakho. Match countdown-ke haray: countdown-er
+// bhetore match eleo match-i, ar countdown abar shuru hoy.
+onirapod kaj streamctx_decide(mil_kina: songkhya, pore_baki: songkhya) -> songkhya {
+    jodi mil_kina == 1 { ferot 2; }
+    jodi pore_baki > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Rekha par howar por after countdown: match hole A theke shuru,
+// after-context hole ek kome, ring-e gele 0-tei thake.
+onirapod kaj streamctx_after_next(mil_kina: songkhya, pore_baki: songkhya, pore_n: songkhya) -> songkhya {
+    jodi mil_kina == 1 {
+        jodi pore_n <= 0 { ferot 0; }
+        ferot pore_n;
+    }
+    jodi pore_baki <= 0 { ferot 0; }
+    ferot pore_baki - 1;
+}
+
+// EOF-e ring theke koy rekha chhapa hobe: 0, fele deya hoy.
+// Baki after countdown-o EOF-e kete jay, barti rekha nai.
+onirapod kaj streamctx_eof_flush(count: songkhya, pore_baki: songkhya) -> songkhya {
+    jodi count < 0 { ferot 0 - 1; }
+    jodi pore_baki < 0 { ferot 0 - 1; }
+    ferot 0;
+}
+
+// Streaming obostha boidho kina: count cap-er moddhe, cap na
+// thakle count/head/tail 0, tail holo head+count ghure, shesh
+// chhapa rekha bortoman rekha-r age, countdown rinattok noy.
+onirapod kaj streamctx_valid(count: songkhya, cap: songkhya, head: songkhya, tail: songkhya, shesh_chhapa: songkhya, bortoman: songkhya, pore_baki: songkhya) -> songkhya {
+    jodi count < 0 { ferot 0; }
+    jodi cap < 0 { ferot 0; }
+    jodi cap < count { ferot 0; }
+    jodi pore_baki < 0 { ferot 0; }
+    jodi bortoman < 1 { ferot 0; }
+    jodi bortoman <= shesh_chhapa { ferot 0; }
+    jodi cap == 0 {
+        jodi count != 0 { ferot 0; }
+        jodi head != 0 { ferot 0; }
+        jodi tail != 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi head < 0 { ferot 0; }
+    jodi cap <= head { ferot 0; }
+    jodi tail != streamctx_slot(head + count, cap) { ferot 0; }
+    ferot 1;
+}
+
+// Chalano model: mot rekha ekta ekta kore, mil1/mil2 match
+// (0 mane nai). Ferot mot chhapa rekha; separator gona ar
+// sorbochcho ring count alada helper-e eki chalano diye.
+onirapod kaj streamctx_chalano(mot: songkhya, mil1: songkhya, mil2: songkhya, age_n: songkhya, pore_n: songkhya, ki_chaowa: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi ki_chaowa < 0 { ferot 0 - 1; }
+    jodi ki_chaowa > 2 { ferot 0 - 1; }
+    dhoro cap: songkhya = streamctx_cap(age_n);
+    dhoro bodlano rekha: songkhya = 1;
+    dhoro bodlano count: songkhya = 0;
+    dhoro bodlano pore_baki: songkhya = 0;
+    dhoro bodlano shesh_chhapa: songkhya = 0;
+    dhoro bodlano chhapa: songkhya = 0;
+    dhoro bodlano separator: songkhya = 0;
+    dhoro bodlano boro_count: songkhya = 0;
+    jotokkhon rekha <= mot {
+        dhoro bodlano mil_kina: songkhya = 0;
+        jodi rekha == mil1 { mil_kina = 1; }
+        jodi rekha == mil2 { mil_kina = 1; }
+        dhoro siddhanto: songkhya = streamctx_decide(mil_kina, pore_baki);
+        jodi siddhanto == 2 {
+            dhoro flush: songkhya = streamctx_flush_count(count, rekha, shesh_chhapa);
+            dhoro prothom: songkhya = streamctx_flush_first(count, rekha, shesh_chhapa);
+            separator = separator + streamctx_separator(shesh_chhapa, prothom);
+            chhapa = chhapa + flush + 1;
+            shesh_chhapa = rekha;
+            count = 0;
+        }
+        jodi siddhanto == 1 {
+            chhapa = chhapa + 1;
+            shesh_chhapa = rekha;
+        }
+        jodi siddhanto == 0 {
+            count = streamctx_count_push(count, cap);
+            jodi boro_count < count { boro_count = count; }
+        }
+        pore_baki = streamctx_after_next(mil_kina, pore_baki, pore_n);
+        rekha = rekha + 1;
+    }
+    // EOF: ring fele deya, countdown kete jay, kichu jog hoy na.
+    jodi streamctx_eof_flush(count, pore_baki) != 0 { ferot 0 - 1; }
+    jodi ki_chaowa == 0 { ferot chhapa; }
+    jodi ki_chaowa == 1 { ferot separator; }
+    ferot boro_count;
+}
+
+onirapod kaj streamctx_chalano_chhapa(mot: songkhya, mil1: songkhya, mil2: songkhya, age_n: songkhya, pore_n: songkhya) -> songkhya {
+    ferot streamctx_chalano(mot, mil1, mil2, age_n, pore_n, 0);
+}
+
+onirapod kaj streamctx_chalano_separator(mot: songkhya, mil1: songkhya, mil2: songkhya, age_n: songkhya, pore_n: songkhya) -> songkhya {
+    ferot streamctx_chalano(mot, mil1, mil2, age_n, pore_n, 1);
+}
+
+onirapod kaj streamctx_chalano_boro_ring(mot: songkhya, mil1: songkhya, mil2: songkhya, age_n: songkhya, pore_n: songkhya) -> songkhya {
+    ferot streamctx_chalano(mot, mil1, mil2, age_n, pore_n, 2);
+}
+
+// Check 1: asol ring array -- cap 3, rekha 10..15 push, purano
+// muche jay, krom purano theke notun, byte hisab ring-er-i.
+onirapod kaj streamctx_check_ring() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro bodlano buf: [songkhya; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+    dhoro bodlano lomba_buf: [songkhya; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+    dhoro cap: songkhya = streamctx_cap(3);
+    dhoro bodlano head: songkhya = 0;
+    dhoro bodlano tail: songkhya = 0;
+    dhoro bodlano count: songkhya = 0;
+    dhoro bodlano mot_byte: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    // Rekha 10+i, lomba 100+i push.
+    jotokkhon i < 6 {
+        dhoro muche: songkhya = lomba_buf[head];
+        mot_byte = streamctx_bytes_push(mot_byte, count, cap, muche, 100 + i);
+        buf[tail] = 10 + i;
+        lomba_buf[tail] = 100 + i;
+        jodi streamctx_evict_kina(count, cap) == 1 {
+            head = streamctx_slot(head + 1, cap);
+        }
+        tail = streamctx_slot(tail + 1, cap);
+        count = streamctx_count_push(count, cap);
+        i = i + 1;
+    }
+    // Baki rekha 13, 14, 15; byte 103+104+105 = 312.
+    jodi count != 3 { thik_man = 0; }
+    jodi mot_byte != 312 { thik_man = 0; }
+    jodi buf[streamctx_slot(head, cap)] != 13 { thik_man = 0; }
+    jodi buf[streamctx_slot(head + 1, cap)] != 14 { thik_man = 0; }
+    jodi buf[streamctx_slot(head + 2, cap)] != 15 { thik_man = 0; }
+    jodi streamctx_oldest(15, count) != 13 { thik_man = 0; }
+    jodi streamctx_valid(count, cap, head, tail, 0, 16, 0) != 1 { thik_man = 0; }
+    // Slot ghora ar cap 0/1 pranto.
+    jodi streamctx_slot(7, 3) != 1 { thik_man = 0; }
+    jodi streamctx_slot(0, 1) != 0 { thik_man = 0; }
+    jodi streamctx_slot(5, 0) != 0 - 1 { thik_man = 0; }
+    jodi streamctx_cap(0) != 0 { thik_man = 0; }
+    jodi streamctx_cap(0 - 2) != 0 { thik_man = 0; }
+    jodi streamctx_count_push(0, 0) != 0 { thik_man = 0; }
+    jodi streamctx_count_push(1, 1) != 1 { thik_man = 0; }
+    jodi streamctx_bytes_push(50, 1, 3, 0, 20) != 70 { thik_man = 0; }
+    jodi streamctx_bytes_push(50, 3, 3, 60, 20) != 0 - 1 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 2: siddhanto, countdown, EOF, obostha boidhota.
+onirapod kaj streamctx_check_siddhanto() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi streamctx_decide(1, 0) != 2 { thik_man = 0; }
+    jodi streamctx_decide(1, 2) != 2 { thik_man = 0; }
+    jodi streamctx_decide(0, 2) != 1 { thik_man = 0; }
+    jodi streamctx_decide(0, 0) != 0 { thik_man = 0; }
+    jodi streamctx_after_next(1, 0, 2) != 2 { thik_man = 0; }
+    jodi streamctx_after_next(1, 1, 2) != 2 { thik_man = 0; }
+    jodi streamctx_after_next(0, 2, 2) != 1 { thik_man = 0; }
+    jodi streamctx_after_next(0, 0, 2) != 0 { thik_man = 0; }
+    jodi streamctx_after_next(1, 0, 0) != 0 { thik_man = 0; }
+    jodi streamctx_eof_flush(3, 2) != 0 { thik_man = 0; }
+    jodi streamctx_eof_flush(0 - 1, 0) != 0 - 1 { thik_man = 0; }
+    jodi streamctx_valid(2, 3, 1, 0, 5, 9, 0) != 1 { thik_man = 0; }
+    jodi streamctx_valid(0, 0, 0, 0, 5, 9, 1) != 1 { thik_man = 0; }
+    jodi streamctx_valid(4, 3, 0, 1, 0, 9, 0) != 0 { thik_man = 0; }
+    jodi streamctx_valid(2, 3, 1, 1, 0, 9, 0) != 0 { thik_man = 0; }
+    jodi streamctx_valid(1, 0, 0, 0, 0, 9, 0) != 0 { thik_man = 0; }
+    jodi streamctx_valid(0, 3, 0, 0, 9, 9, 0) != 0 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 3: flush gona, dubar chhapa bondho, separator niyom.
+onirapod kaj streamctx_check_flush() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    // Match 10, ring-e 8, 9: flush 2, prothom 8.
+    jodi streamctx_flush_count(2, 10, 0) != 2 { thik_man = 0; }
+    jodi streamctx_flush_first(2, 10, 0) != 8 { thik_man = 0; }
+    // Ring khali: flush 0, prothom match nijei.
+    jodi streamctx_flush_count(0, 10, 0) != 0 { thik_man = 0; }
+    jodi streamctx_flush_first(0, 10, 0) != 10 { thik_man = 0; }
+    // 8 agei chhapa: shudhu 9 flush, dubar na.
+    jodi streamctx_flush_count(2, 10, 8) != 1 { thik_man = 0; }
+    jodi streamctx_flush_first(2, 10, 8) != 9 { thik_man = 0; }
+    // 9 porjonto chhapa: flush 0.
+    jodi streamctx_flush_count(2, 10, 9) != 0 { thik_man = 0; }
+    // File shuru: match 2, ring-e 1.
+    jodi streamctx_flush_count(1, 2, 0) != 1 { thik_man = 0; }
+    jodi streamctx_flush_first(1, 2, 0) != 1 { thik_man = 0; }
+    // Separator: prothom window age na, lege thakle na,
+    // overlap-e na, ek rekha fank-e ha.
+    jodi streamctx_separator(0, 8) != 0 { thik_man = 0; }
+    jodi streamctx_separator(12, 13) != 0 { thik_man = 0; }
+    jodi streamctx_separator(12, 11) != 0 { thik_man = 0; }
+    jodi streamctx_separator(12, 14) != 1 { thik_man = 0; }
+    jodi streamctx_separator(12, 20) != 1 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 4: chalano drishyo -- ek match, alada, overlap, lege
+// thaka, fank, shuru/shesh pranto, context chara, match nai.
+onirapod kaj streamctx_check_chalano() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    // Ek match 10, B2 A2, mot 20: 8,9,10,11,12.
+    jodi streamctx_chalano_chhapa(20, 10, 0, 2, 2) != 5 { thik_man = 0; }
+    jodi streamctx_chalano_separator(20, 10, 0, 2, 2) != 0 { thik_man = 0; }
+    jodi streamctx_chalano_boro_ring(20, 10, 0, 2, 2) != 2 { thik_man = 0; }
+    // Alada match 5 ar 15, B1 A1: 4,5,6 ar 14,15,16, separator 1.
+    jodi streamctx_chalano_chhapa(20, 5, 15, 1, 1) != 6 { thik_man = 0; }
+    jodi streamctx_chalano_separator(20, 5, 15, 1, 1) != 1 { thik_man = 0; }
+    // Overlap match 10 ar 12, B2 A2: 8 theke 14 porpor 7 rekha.
+    jodi streamctx_chalano_chhapa(20, 10, 12, 2, 2) != 7 { thik_man = 0; }
+    jodi streamctx_chalano_separator(20, 10, 12, 2, 2) != 0 { thik_man = 0; }
+    // Lege thaka match 10 ar 14, B2 A1: 8 theke 15 porpor 8.
+    jodi streamctx_chalano_chhapa(20, 10, 14, 2, 1) != 8 { thik_man = 0; }
+    jodi streamctx_chalano_separator(20, 10, 14, 2, 1) != 0 { thik_man = 0; }
+    // Fank match 10 ar 15, B1 A1: 9,10,11 ar 14,15,16.
+    jodi streamctx_chalano_chhapa(20, 10, 15, 1, 1) != 6 { thik_man = 0; }
+    jodi streamctx_chalano_separator(20, 10, 15, 1, 1) != 1 { thik_man = 0; }
+    // Shurute match 1, B5 A2: 1,2,3. Sheshe match 10, B2 A5: 8,9,10.
+    jodi streamctx_chalano_chhapa(10, 1, 0, 5, 2) != 3 { thik_man = 0; }
+    jodi streamctx_chalano_chhapa(10, 10, 0, 2, 5) != 3 { thik_man = 0; }
+    // Context chara: shudhu match. Match nai: kichui na, ring B-te.
+    jodi streamctx_chalano_chhapa(20, 5, 0, 0, 0) != 1 { thik_man = 0; }
+    jodi streamctx_chalano_chhapa(20, 0, 0, 3, 2) != 0 { thik_man = 0; }
+    jodi streamctx_chalano_boro_ring(20, 0, 0, 3, 2) != 3 { thik_man = 0; }
+    // B3 A0 match 10 ar 20, mot 25: 7,8,9,10 ar 17,18,19,20.
+    jodi streamctx_chalano_chhapa(25, 10, 20, 3, 0) != 8 { thik_man = 0; }
+    jodi streamctx_chalano_separator(25, 10, 20, 3, 0) != 1 { thik_man = 0; }
+    // Khali file.
+    jodi streamctx_chalano_chhapa(0, 0, 0, 2, 2) != 0 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 5: ghure dekha -- B/A 0..5, mot 30, match 7 ar 19:
+// chhapa mot-er beshi na, ring cap peroy na, separator sorbochcho
+// 1 (dui match), match ontoto 2 rekha chhapa hobei.
+onirapod kaj streamctx_check_ghure() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro bodlano age_n: songkhya = 0;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon age_n <= 5 {
+        dhoro bodlano pore_n: songkhya = 0;
+        jotokkhon pore_n <= 5 {
+            jora = jora + 1;
+            dhoro chhapa: songkhya = streamctx_chalano_chhapa(30, 7, 19, age_n, pore_n);
+            jodi chhapa < 2 { thik_man = 0; }
+            jodi 30 < chhapa { thik_man = 0; }
+            jodi age_n < streamctx_chalano_boro_ring(30, 7, 19, age_n, pore_n) { thik_man = 0; }
+            jodi 1 < streamctx_chalano_separator(30, 7, 19, age_n, pore_n) { thik_man = 0; }
+            pore_n = pore_n + 1;
+        }
+        age_n = age_n + 1;
+    }
+    jodi jora != 36 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj streamctx_selftest() -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    gona = gona + streamctx_check_ring();
+    gona = gona + streamctx_check_siddhanto();
+    gona = gona + streamctx_check_flush();
+    gona = gona + streamctx_check_chalano();
+    gona = gona + streamctx_check_ghure();
+    jodi gona == 5 {
+        ferot 1;
+    }
+    ferot 0;
+}
