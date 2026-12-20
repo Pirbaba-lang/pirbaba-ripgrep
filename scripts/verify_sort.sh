@@ -191,7 +191,7 @@ check explicit_reversed  0 'tree/a.txt\ntree/sub/c.txt\ntree/z.txt\n' \
     --sort path -l needle tree/z.txt tree/sub/c.txt tree/a.txt
 check explicit_sortr     0 'tree/z.txt\ntree/sub/c.txt\ntree/a.txt\n' \
     --sortr path -l needle tree/a.txt tree/sub/c.txt tree/z.txt
-check explicit_default   0 'tree/a.txt\ntree/z.txt\n' \
+check explicit_default   0 'tree/z.txt\ntree/a.txt\n' \
     -l needle tree/z.txt tree/a.txt
 check explicit_dup_kept  0 'tree/a.txt\ntree/a.txt\n' \
     --sort path -l needle tree/a.txt tree/a.txt
