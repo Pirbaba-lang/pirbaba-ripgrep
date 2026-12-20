@@ -121,22 +121,37 @@ fn glob_mile(pat: &str, name: &str) -> i64 {
     return rg_glob_match(pat, name);
 }
 
-// Glob match pat[p0..p1) against name[n0..n1) by index bounds.
-fn rglib_glob_span(pat: &str, p0: i64, p1: i64, name: &str, n0: i64, n1: i64) -> i64 {
-    return rglib_glob_span_from(pat, p0, p1, name, n0, n1);
+// Glob match pat[p0..p1) against name[n0..n1); bounds packed in
+// one word (6-argument-word cap: two &str already take 4).
+fn rglib_pack(p0: i64, p1: i64, n0: i64, n1: i64) -> i64 {
+    return ((p0 * 65536 + p1) * 65536 + n0) * 65536 + n1;
 }
-fn rglib_glob_span_from(pat: &str, mut pi: i64, p1: i64, name: &str, mut ni: i64, n1: i64) -> i64 {
+fn rglib_glob_span(pat: &str, name: &str, pack: i64) -> i64 {
+    let n1: i64 = pack % 65536;
+    let n0: i64 = (pack / 65536) % 65536;
+    let p1: i64 = (pack / 4294967296) % 65536;
+    let p0: i64 = pack / 281474976710656;
+    return rglib_glob_span_from(pat, name, rglib_pack(p0, p1, n0, n1));
+}
+fn rglib_glob_span_from(pat: &str, name: &str, pack: i64) -> i64 {
+    let n1: i64 = pack % 65536;
+    let mut ni: i64 = (pack / 65536) % 65536;
+    let p1: i64 = (pack / 4294967296) % 65536;
+    let mut pi: i64 = pack / 281474976710656;
     while pi < p1 {
         let c: i64 = rglib_byte(pat, pi);
         if c == 42 {
             let mut stars: i64 = 0;
-            while pi < p1 {
-                if rglib_byte(pat, pi) == 42 { stars = stars + 1; pi = pi + 1; }
-                if pi < p1 {
-                    if rglib_byte(pat, pi) != 42 { pi = pi + 1000000; }
+            let mut go2: i64 = 1;
+            while go2 == 1 {
+                if pi >= p1 { go2 = 0; }
+                if go2 == 1 {
+                    if rglib_byte(pat, pi) == 42 { stars = stars + 1; pi = pi + 1; }
+                    if pi < p1 {
+                        if rglib_byte(pat, pi) != 42 { go2 = 0; }
+                    }
                 }
             }
-            if pi >= 1000000 { pi = pi - 1000000; }
             if pi >= p1 {
                 if stars >= 2 { return 1; }
                 let mut k: i64 = ni;
@@ -149,7 +164,7 @@ fn rglib_glob_span_from(pat: &str, mut pi: i64, p1: i64, name: &str, mut ni: i64
             let mut k: i64 = ni;
             let mut go: i64 = 1;
             while go == 1 {
-                if rglib_glob_span_from(pat, pi, p1, name, k, n1) == 1 { return 1; }
+                if rglib_glob_span_from(pat, name, rglib_pack(pi, p1, k, n1)) == 1 { return 1; }
                 if k >= n1 { go = 0; }
                 if go == 1 {
                     if stars < 2 {
@@ -199,12 +214,12 @@ fn rg_ignore_match(pat: &str, path: &str, isdir: i64) -> i64 {
     // matching suffixes. Anchored: whole path. Else: any suffix
     // starting after a '/' (basename semantics for slash-free pat).
     if anchored == 1 {
-        return rglib_glob_span(pat, start, plen, path, 0, path.len());
+        return rglib_glob_span(pat, path, rglib_pack(start, plen, 0, path.len()));
     }
     let mut off: i64 = 0;
     let mut go: i64 = 1;
     while go == 1 {
-        if rglib_glob_span(pat, start, plen, path, off, path.len()) == 1 { return 1; }
+        if rglib_glob_span(pat, path, rglib_pack(start, plen, off, path.len())) == 1 { return 1; }
         let mut nxt: i64 = off;
         while nxt < path.len() {
             if rglib_byte(path, nxt) == 47 { nxt = path.len() + 1; }
