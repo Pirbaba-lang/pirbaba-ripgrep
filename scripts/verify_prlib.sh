@@ -77,7 +77,6 @@ STAGE=$TMP/stage
 mkdir -p "$STAGE/src"
 cp "$ROOT/pirbaba.toml" "$STAGE/pirbaba.toml"
 cp "$ROOT/src/lib.prr" "$STAGE/src/lib.prr"
-cp "$ROOT/LICENSE" "$STAGE/LICENSE" 2>/dev/null || true
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && "$BIN" publish --prebuilt --registry "$REG") \
         >"$TMP/publish.out" 2>&1; then
