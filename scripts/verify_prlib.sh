@@ -135,6 +135,14 @@ for spec in "halfa 17 122" "halfb 17 21" "halfc 232 264"; do
     echo "DIAG $vname publish FAIL"; cat "$TMP/$vname.out"
   fi
 done
+mkdir -p "$TMP/noself/src"
+printf '[package]\nname = "noself_lib"\nversion = "0.1.0"\nentry = "src/lib.prr"\n' > "$TMP/noself/pirbaba.toml"
+sed -n '17,264p' "$STAGE/src/lib.prr" > "$TMP/noself/src/lib.prr"
+if (cd "$TMP/noself" && "$BIN" publish --prebuilt --registry "$TMP/noselfreg") >"$TMP/noself.out" 2>&1; then
+  echo "DIAG noself publish OK"
+else
+  echo "DIAG noself publish FAIL"; cat "$TMP/noself.out"
+fi
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && "$BIN" publish --prebuilt --registry "$REG") \
         >"$TMP/publish.out" 2>&1; then
