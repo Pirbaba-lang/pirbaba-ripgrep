@@ -101,6 +101,15 @@ for variant in unsafe recursion mutparam; do
     echo "DIAG $variant publish FAIL"; cat "$TMP/$variant.out"
   fi
 done
+mkdir -p "$TMP/manyfn/src"
+printf '[package]\nname = "manyfn_lib"\nversion = "0.1.0"\nentry = "src/lib.prr"\n' > "$TMP/manyfn/pirbaba.toml"
+i=0; : > "$TMP/manyfn/src/lib.prr"
+while [ $i -lt 16 ]; do printf 'fn mf%s(n: i64) -> i64 { return n + %s; }\n' "$i" "$i" >> "$TMP/manyfn/src/lib.prr"; i=$((i+1)); done
+if (cd "$TMP/manyfn" && "$BIN" publish --prebuilt --registry "$TMP/manyfnreg") >"$TMP/manyfn.out" 2>&1; then
+  echo "DIAG manyfn publish OK"
+else
+  echo "DIAG manyfn publish FAIL"; cat "$TMP/manyfn.out"
+fi
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && "$BIN" publish --prebuilt --registry "$REG") \
         >"$TMP/publish.out" 2>&1; then
