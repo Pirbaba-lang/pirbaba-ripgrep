@@ -198,7 +198,7 @@ check iz_dir              0 'sub/c.txt:1\nsub/d.txt:0\n' \
     -c --include-zero needle sub
 check iz_nomatch_exit1    1 'a.txt:0\nb.txt:0\n' \
     -c --include-zero zzz a.txt b.txt
-check iz_before_c_sorted  0 'a.txt:2\nb.txt:0\n' \
+check iz_before_c_explicit 0 'b.txt:0\na.txt:2\n' \
     --include-zero -c needle b.txt a.txt
 check iz_plain_noop       0 'all.txt:needle\nall.txt:needle needle\n' \
     --include-zero needle all.txt

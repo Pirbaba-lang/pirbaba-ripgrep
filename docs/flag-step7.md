@@ -74,7 +74,6 @@ Semantics checked against each flag's `update()` in `defs.rs`.
 | `--no-multiline-dotall` | `g_set(g, 640, 0)` | rg leaves multiline untouched |
 | `--no-binary` | `g_set(g, 520, 0)` **and** `g_set(g, 512, 0)` | rg `BinaryMode` is one enum: `--text --no-binary` → Auto, text cleared too |
 | `--no-text` | `g_set(g, 512, 0)` **and** `g_set(g, 520, 0)` | mirror: `--binary --no-text` → Auto |
-| `--no-include-zero` | `g_set(g, 912, 0)` | |
 | `--no-max-columns-preview` | `g_set(g, 688, 0)` | |
 | `--no-search-zip` | `g_set(g, 568, 0)` | |
 | `--no-crlf` | `g_set(g, 648, 0)` | |
