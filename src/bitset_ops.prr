@@ -1,0 +1,485 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// bitset_ops.prr -- Step 6: jekono akarer packed bitset (Banglish).
+// Shob naam-er prefix bitsetops_; selftest bitsetops_selftest.
+// Alada: st_bitops ekta songkhya-r bit, st_class_bitmap sthir
+// 256-bait class; eta nbits jekono (1..8388608) hote pare,
+// proti bait-e 8 bit packed -- NFA obostha, line-chinho ba
+// file-id-r set rakhar jonno. Obostha caller-er kache: buf
+// (thikana, bitsetops_bait_len(nbits) bait) ar nbits.
+// Shesh bait-er nbits-er bairer bit (tail) shobshomoy 0:
+// complement-o tail mask diye sheta rakhe. Oboidho buf/nbits/
+// index hole fol 0 - 1; khuje na pele-o tai.
+
+onirapod kaj bitsetops_bait_len(nbits: songkhya) -> songkhya {
+    jodi nbits < 1 { ferot 0 - 1; }
+    jodi 8388608 < nbits { ferot 0 - 1; }
+    ferot (nbits + 7) / 8;
+}
+
+onirapod kaj bitsetops_boidho(buf: songkhya, nbits: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi bitsetops_bait_len(nbits) < 0 { ferot 0; }
+    ferot 1;
+}
+
+
+// k-tomo bit-er mask (2^k); << operator-er upor nirbhor noy.
+onirapod kaj bitsetops_bit_mask(k: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    jodi k < 0 { ferot 0; }
+    jodi 7 < k { ferot 0; }
+    jotokkhon i < k {
+        v = v * 2;
+        i = i + 1;
+    }
+    ferot v;
+}
+
+// Shesh bait-e boidho bit-er mask; nbits 8 diye bhag gele 255.
+onirapod kaj bitsetops_tail_mask(nbits: songkhya) -> songkhya {
+    dhoro bodlano rem: songkhya = 0;
+    jodi bitsetops_bait_len(nbits) < 0 { ferot 0 - 1; }
+    rem = nbits % 8;
+    jodi rem == 0 { ferot 255; }
+    ferot bitsetops_bit_mask(rem) - 1;
+}
+
+// Shob bit 0: khali set.
+onirapod kaj bitsetops_shuru(buf: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < bitsetops_bait_len(nbits) {
+        onirapod { r = lekho8(buf, i, 0); }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// idx bit 1 kore; age thekei 1 thakle-o 1 ferot (idempotent).
+onirapod kaj bitsetops_bosao(buf: songkhya, nbits: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi nbits <= idx { ferot 0 - 1; }
+    onirapod { v = poro8(buf, idx / 8); }
+    onirapod { r = lekho8(buf, idx / 8, v | bitsetops_bit_mask(idx % 8)); }
+    ferot 1;
+}
+
+// idx bit 0 kore; age thekei 0 thakle-o 1 ferot.
+onirapod kaj bitsetops_muche(buf: songkhya, nbits: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi nbits <= idx { ferot 0 - 1; }
+    onirapod { v = poro8(buf, idx / 8); }
+    onirapod { r = lekho8(buf, idx / 8, v & (255 ^ bitsetops_bit_mask(idx % 8))); }
+    ferot 1;
+}
+
+// idx bit ultay: 1 thakle 0, 0 thakle 1.
+onirapod kaj bitsetops_ultao(buf: songkhya, nbits: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi nbits <= idx { ferot 0 - 1; }
+    onirapod { v = poro8(buf, idx / 8); }
+    onirapod { r = lekho8(buf, idx / 8, v ^ bitsetops_bit_mask(idx % 8)); }
+    ferot 1;
+}
+
+// idx bit 1 hole 1, 0 hole 0, oboidho hole 0 - 1.
+onirapod kaj bitsetops_ache(buf: songkhya, nbits: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi nbits <= idx { ferot 0 - 1; }
+    onirapod { v = poro8(buf, idx / 8); }
+    jodi (v & bitsetops_bit_mask(idx % 8)) != 0 { ferot 1; }
+    ferot 0;
+}
+
+// lo..hi (du-tai shoho) 1 kore; pranto 0..nbits-1-e clamp
+// hoy, koyta bit chhoya holo ferot. Ulto range oboidho.
+onirapod kaj bitsetops_range_bosao(buf: songkhya, nbits: songkhya, lo: songkhya, hi: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = lo;
+    dhoro bodlano shesh: songkhya = hi;
+    dhoro bodlano shuru_i: songkhya = 0;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi hi < lo { ferot 0 - 1; }
+    jodi i < 0 { i = 0; }
+    jodi nbits - 1 < shesh { shesh = nbits - 1; }
+    jodi shesh < i { ferot 0; }
+    shuru_i = i;
+    jotokkhon i <= shesh {
+        bitsetops_bosao(buf, nbits, i);
+        i = i + 1;
+    }
+    ferot shesh - shuru_i + 1;
+}
+
+// lo..hi (du-tai shoho) 0 kore; clamp ar ferot range_bosao-r moto.
+onirapod kaj bitsetops_range_muche(buf: songkhya, nbits: songkhya, lo: songkhya, hi: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = lo;
+    dhoro bodlano shesh: songkhya = hi;
+    dhoro bodlano shuru_i: songkhya = 0;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi hi < lo { ferot 0 - 1; }
+    jodi i < 0 { i = 0; }
+    jodi nbits - 1 < shesh { shesh = nbits - 1; }
+    jodi shesh < i { ferot 0; }
+    shuru_i = i;
+    jotokkhon i <= shesh {
+        bitsetops_muche(buf, nbits, i);
+        i = i + 1;
+    }
+    ferot shesh - shuru_i + 1;
+}
+
+// Kotogulo bit 1 ache (popcount); tail bit kokhono gonay na.
+onirapod kaj bitsetops_gona(buf: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < nbits {
+        gona = gona + bitsetops_ache(buf, nbits, i);
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+onirapod kaj bitsetops_khali(buf: songkhya, nbits: songkhya) -> songkhya {
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_gona(buf, nbits) == 0 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj bitsetops_purno(buf: songkhya, nbits: songkhya) -> songkhya {
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_gona(buf, nbits) == nbits { ferot 1; }
+    ferot 0;
+}
+
+// Prothom 1-bit-er index; khali/oboidho hole 0 - 1.
+onirapod kaj bitsetops_prothom(buf: songkhya, nbits: songkhya) -> songkhya {
+    ferot bitsetops_porer(buf, nbits, 0);
+}
+
+// from theke (shoho) porer 1-bit; from < 0 hole 0 theke.
+onirapod kaj bitsetops_porer(buf: songkhya, nbits: songkhya, from: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = from;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi i < 0 { i = 0; }
+    jotokkhon i < nbits {
+        jodi bitsetops_ache(buf, nbits, i) == 1 { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// from theke (shoho) ager 1-bit; from >= nbits hole shesh theke.
+onirapod kaj bitsetops_ager(buf: songkhya, nbits: songkhya, from: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = from;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jodi nbits - 1 < i { i = nbits - 1; }
+    jotokkhon 0 <= i {
+        jodi bitsetops_ache(buf, nbits, i) == 1 { ferot i; }
+        i = i - 1;
+    }
+    ferot 0 - 1;
+}
+
+// Shesh 1-bit-er index; khali/oboidho hole 0 - 1.
+onirapod kaj bitsetops_shesh(buf: songkhya, nbits: songkhya) -> songkhya {
+    ferot bitsetops_ager(buf, nbits, nbits - 1);
+}
+
+// dst = src onulipi (ek-i nbits).
+onirapod kaj bitsetops_onulipi(dst: songkhya, src: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(dst, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(src, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < bitsetops_bait_len(nbits) {
+        onirapod { r = lekho8(dst, i, poro8(src, i)); }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// dst = a union b. dst a ba b-r ekta hote pare (alias nirapod:
+// proti bait age pora, tarpor lekha). Sheshe tail 0 rakha hoy.
+onirapod kaj bitsetops_union(dst: songkhya, a: songkhya, b: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(dst, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(a, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(b, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < bitsetops_bait_len(nbits) {
+        onirapod { r = lekho8(dst, i, poro8(a, i) | poro8(b, i)); }
+        i = i + 1;
+    }
+    onirapod { r = lekho8(dst, bitsetops_bait_len(nbits) - 1, poro8(dst, bitsetops_bait_len(nbits) - 1) & bitsetops_tail_mask(nbits)); }
+    ferot 1;
+}
+
+// dst = a intersect b (alias nirapod, tail 0).
+onirapod kaj bitsetops_intersect(dst: songkhya, a: songkhya, b: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(dst, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(a, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(b, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < bitsetops_bait_len(nbits) {
+        onirapod { r = lekho8(dst, i, poro8(a, i) & poro8(b, i)); }
+        i = i + 1;
+    }
+    onirapod { r = lekho8(dst, bitsetops_bait_len(nbits) - 1, poro8(dst, bitsetops_bait_len(nbits) - 1) & bitsetops_tail_mask(nbits)); }
+    ferot 1;
+}
+
+// dst = a xor b: jekhane bit alada, sekhanei 1 (alias nirapod).
+onirapod kaj bitsetops_xor(dst: songkhya, a: songkhya, b: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(dst, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(a, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(b, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < bitsetops_bait_len(nbits) {
+        onirapod { r = lekho8(dst, i, poro8(a, i) ^ poro8(b, i)); }
+        i = i + 1;
+    }
+    onirapod { r = lekho8(dst, bitsetops_bait_len(nbits) - 1, poro8(dst, bitsetops_bait_len(nbits) - 1) & bitsetops_tail_mask(nbits)); }
+    ferot 1;
+}
+
+// dst = a - b: a-te ache, b-te nai (alias nirapod, tail 0).
+onirapod kaj bitsetops_biyog(dst: songkhya, a: songkhya, b: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(dst, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(a, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(b, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < bitsetops_bait_len(nbits) {
+        onirapod { r = lekho8(dst, i, poro8(a, i) & (255 ^ poro8(b, i))); }
+        i = i + 1;
+    }
+    onirapod { r = lekho8(dst, bitsetops_bait_len(nbits) - 1, poro8(dst, bitsetops_bait_len(nbits) - 1) & bitsetops_tail_mask(nbits)); }
+    ferot 1;
+}
+
+// Shob boidho bit ulta (complement); tail bit 0-i thake,
+// tai purno set ultale khali, khali ultale purno (nbits gona).
+onirapod kaj bitsetops_ulta_shob(buf: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi bitsetops_boidho(buf, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < bitsetops_bait_len(nbits) {
+        onirapod { r = lekho8(buf, i, 255 ^ poro8(buf, i)); }
+        i = i + 1;
+    }
+    onirapod { r = lekho8(buf, bitsetops_bait_len(nbits) - 1, poro8(buf, bitsetops_bait_len(nbits) - 1) & bitsetops_tail_mask(nbits)); }
+    ferot 1;
+}
+
+// Duita set hubohu ek hole 1, alada hole 0, oboidho hole 0 - 1.
+onirapod kaj bitsetops_soman(a: songkhya, b: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi bitsetops_boidho(a, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(b, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < nbits {
+        jodi bitsetops_ache(a, nbits, i) != bitsetops_ache(b, nbits, i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// a-r shob bit b-te-o thakle 1 (a subset b).
+onirapod kaj bitsetops_uposet(a: songkhya, b: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi bitsetops_boidho(a, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(b, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < nbits {
+        jodi bitsetops_ache(a, nbits, i) == 1 {
+            jodi bitsetops_ache(b, nbits, i) == 0 { ferot 0; }
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Ontoto ekta bit du-tatei thakle 1, na hole 0.
+onirapod kaj bitsetops_chhede(a: songkhya, b: songkhya, nbits: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi bitsetops_boidho(a, nbits) == 0 { ferot 0 - 1; }
+    jodi bitsetops_boidho(b, nbits) == 0 { ferot 0 - 1; }
+    jotokkhon i < nbits {
+        jodi bitsetops_ache(a, nbits, i) == 1 {
+            jodi bitsetops_ache(b, nbits, i) == 1 { ferot 1; }
+        }
+        i = i + 1;
+    }
+    ferot 0;
+}
+
+onirapod kaj bitsetops_asha(pelo: songkhya, chai: songkhya) -> songkhya {
+    jodi pelo == chai { ferot 1; }
+    ferot 0;
+}
+
+// Check 1: akar/tail, khali set, pranto bit (0,7,8,129),
+// idempotent bosao/muche, ultao, prothom/shesh/porer/ager.
+onirapod kaj bitsetops_check_moulik(a: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + bitsetops_asha(bitsetops_bait_len(130), 17);
+    p = p + bitsetops_asha(bitsetops_bait_len(8), 1);
+    p = p + bitsetops_asha(bitsetops_bait_len(9), 2);
+    p = p + bitsetops_asha(bitsetops_bait_len(0), 0 - 1);
+    p = p + bitsetops_asha(bitsetops_tail_mask(130), 3);
+    p = p + bitsetops_asha(bitsetops_tail_mask(128), 255);
+    bitsetops_shuru(a, 130);
+    p = p + bitsetops_asha(bitsetops_khali(a, 130), 1);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 0);
+    p = p + bitsetops_asha(bitsetops_prothom(a, 130), 0 - 1);
+    p = p + bitsetops_asha(bitsetops_shesh(a, 130), 0 - 1);
+    bitsetops_bosao(a, 130, 0);
+    bitsetops_bosao(a, 130, 7);
+    bitsetops_bosao(a, 130, 8);
+    bitsetops_bosao(a, 130, 129);
+    bitsetops_bosao(a, 130, 0);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 4);
+    p = p + bitsetops_asha(bitsetops_ache(a, 130, 129), 1);
+    p = p + bitsetops_asha(bitsetops_ache(a, 130, 1), 0);
+    p = p + bitsetops_asha(bitsetops_bosao(a, 130, 130), 0 - 1);
+    p = p + bitsetops_asha(bitsetops_bosao(a, 130, 0 - 1), 0 - 1);
+    p = p + bitsetops_asha(bitsetops_ache(a, 130, 130), 0 - 1);
+    bitsetops_ultao(a, 130, 7);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 3);
+    bitsetops_ultao(a, 130, 7);
+    bitsetops_muche(a, 130, 129);
+    bitsetops_muche(a, 130, 129);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 3);
+    p = p + bitsetops_asha(bitsetops_prothom(a, 130), 0);
+    p = p + bitsetops_asha(bitsetops_shesh(a, 130), 8);
+    p = p + bitsetops_asha(bitsetops_porer(a, 130, 1), 7);
+    p = p + bitsetops_asha(bitsetops_porer(a, 130, 7), 7);
+    p = p + bitsetops_asha(bitsetops_porer(a, 130, 9), 0 - 1);
+    p = p + bitsetops_asha(bitsetops_ager(a, 130, 6), 0);
+    p = p + bitsetops_asha(bitsetops_ager(a, 130, 0 - 1), 0 - 1);
+    jodi p == 25 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: range clamp/ulto, complement-e tail 0, dubar
+// ultale ager set, purno <-> khali.
+onirapod kaj bitsetops_check_range(a: songkhya, b: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    bitsetops_shuru(a, 130);
+    p = p + bitsetops_asha(bitsetops_range_bosao(a, 130, 60, 70), 11);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 11);
+    p = p + bitsetops_asha(bitsetops_ache(a, 130, 59), 0);
+    p = p + bitsetops_asha(bitsetops_ache(a, 130, 71), 0);
+    p = p + bitsetops_asha(bitsetops_range_muche(a, 130, 64, 66), 3);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 8);
+    p = p + bitsetops_asha(bitsetops_range_bosao(a, 130, 0 - 10, 2), 3);
+    p = p + bitsetops_asha(bitsetops_range_bosao(a, 130, 128, 999), 2);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 13);
+    p = p + bitsetops_asha(bitsetops_range_bosao(a, 130, 10, 5), 0 - 1);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 13);
+    bitsetops_onulipi(b, a, 130);
+    bitsetops_ulta_shob(a, 130);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 117);
+    p = p + bitsetops_asha(bitsetops_ache(a, 130, 0), 0);
+    p = p + bitsetops_asha(bitsetops_ache(a, 130, 3), 1);
+    p = p + bitsetops_asha(bitsetops_ache(a, 130, 64), 1);
+    p = p + bitsetops_asha(bitsetops_ache(a, 130, 129), 0);
+    p = p + bitsetops_asha(bitsetops_prothom(a, 130), 3);
+    p = p + bitsetops_asha(bitsetops_shesh(a, 130), 127);
+    bitsetops_ulta_shob(a, 130);
+    p = p + bitsetops_asha(bitsetops_soman(a, b, 130), 1);
+    p = p + bitsetops_asha(bitsetops_uposet(a, b, 130), 1);
+    bitsetops_shuru(a, 130);
+    bitsetops_range_bosao(a, 130, 0, 129);
+    p = p + bitsetops_asha(bitsetops_purno(a, 130), 1);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 130);
+    bitsetops_ulta_shob(a, 130);
+    p = p + bitsetops_asha(bitsetops_khali(a, 130), 1);
+    bitsetops_ulta_shob(a, 130);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 130);
+    jodi p == 24 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: union/intersect/xor/biyog, uposet/chhede/soman,
+// alias (dst == a), oboidho buf/nbits.
+onirapod kaj bitsetops_check_set(a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    bitsetops_shuru(a, 130);
+    bitsetops_shuru(b, 130);
+    bitsetops_bosao(a, 130, 0);
+    bitsetops_bosao(a, 130, 1);
+    bitsetops_bosao(a, 130, 2);
+    bitsetops_bosao(a, 130, 63);
+    bitsetops_bosao(a, 130, 64);
+    bitsetops_bosao(a, 130, 129);
+    bitsetops_bosao(b, 130, 2);
+    bitsetops_bosao(b, 130, 3);
+    bitsetops_bosao(b, 130, 64);
+    bitsetops_bosao(b, 130, 65);
+    bitsetops_bosao(b, 130, 129);
+    bitsetops_union(c, a, b, 130);
+    p = p + bitsetops_asha(bitsetops_gona(c, 130), 8);
+    p = p + bitsetops_asha(bitsetops_ache(c, 130, 65), 1);
+    bitsetops_intersect(c, a, b, 130);
+    p = p + bitsetops_asha(bitsetops_gona(c, 130), 3);
+    p = p + bitsetops_asha(bitsetops_uposet(c, a, 130), 1);
+    bitsetops_xor(c, a, b, 130);
+    p = p + bitsetops_asha(bitsetops_gona(c, 130), 5);
+    p = p + bitsetops_asha(bitsetops_ache(c, 130, 2), 0);
+    p = p + bitsetops_asha(bitsetops_ache(c, 130, 63), 1);
+    bitsetops_biyog(c, a, b, 130);
+    p = p + bitsetops_asha(bitsetops_gona(c, 130), 3);
+    bitsetops_biyog(c, b, a, 130);
+    p = p + bitsetops_asha(bitsetops_gona(c, 130), 2);
+    p = p + bitsetops_asha(bitsetops_chhede(c, a, 130), 0);
+    p = p + bitsetops_asha(bitsetops_uposet(c, b, 130), 1);
+    p = p + bitsetops_asha(bitsetops_soman(c, b, 130), 0);
+    p = p + bitsetops_asha(bitsetops_uposet(a, b, 130), 0);
+    p = p + bitsetops_asha(bitsetops_chhede(a, b, 130), 1);
+    bitsetops_union(a, a, b, 130);
+    p = p + bitsetops_asha(bitsetops_gona(a, 130), 8);
+    bitsetops_intersect(a, a, b, 130);
+    p = p + bitsetops_asha(bitsetops_soman(a, b, 130), 1);
+    p = p + bitsetops_asha(bitsetops_union(c, 0, b, 130), 0 - 1);
+    p = p + bitsetops_asha(bitsetops_gona(0, 130), 0 - 1);
+    p = p + bitsetops_asha(bitsetops_prothom(a, 0), 0 - 1);
+    jodi p == 19 { ferot 1; }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj bitsetops_selftest() -> songkhya {
+    dhoro bodlano a: songkhya = boraddo(17);
+    dhoro bodlano b: songkhya = boraddo(17);
+    dhoro bodlano c: songkhya = boraddo(17);
+    dhoro bodlano passed: songkhya = 0;
+    jodi a == 0 { ferot 0; }
+    jodi b == 0 { mukto(a); ferot 0; }
+    jodi c == 0 { mukto(a); mukto(b); ferot 0; }
+    passed = passed + bitsetops_check_moulik(a);
+    passed = passed + bitsetops_check_range(a, b);
+    passed = passed + bitsetops_check_set(a, b, c);
+    mukto(a);
+    mukto(b);
+    mukto(c);
+    jodi passed == 3 { ferot 1; }
+    ferot 0;
+}

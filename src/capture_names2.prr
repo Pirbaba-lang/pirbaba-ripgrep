@@ -1,0 +1,594 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// capture_names2.prr -- Step 6: named capture parse, puro
+// pattern buffer scan kore (Banglish). CI-only jachai; local
+// build-er daabi nai. Shob helper-er prefix: capname2_;
+// entry capname2_selftest() -> 1 mane shob pass.
+//
+// Eta st3_capture_name (shudhu naam boidho kina) ar
+// st3_named_group (ekta sthir fixture pattern) theke alada:
+// ekhane jekono buffer/lomba deya jay, scan escape, character
+// class ar (?#...) montobbo periye jay, tai tader bhitore
+// thaka nakol header gona hoy na. Lookbehind (?<= (?<! ar
+// non-capture (?: kokhonoi sangya (definition) noy.
+//
+// Dhoron kod (pos-e header shuru hole):
+//   0 = named kichu noy (lookbehind/noncapture/sadharon)
+//   1 = (?<naam>...)   sangya
+//   2 = (?P<naam>...)  sangya
+//   3 = (?'naam'...)   sangya
+//   4 = (?P=naam)      reference, sangya noy
+//   5 = \k<naam> \k'naam' \k{naam}  reference, sangya noy
+// Bhul kod: 0 = bhul nai, 1 = khali naam, 2 = prothom akkhor
+// oboidho, 3 = naam-e oboidho akkhor / bondho chinho bhul,
+// 4 = pattern shesh, bondho chinho ashe nai.
+// Naam-er niyom: prothom [_A-Za-z], baki [_0-9A-Za-z.\[\]].
+// Oboidho buffer/pos hole fol 0 - 1 (bhul-o 0 - 1).
+
+// Buffer-er pos-tomo bait; baire/oboidho hole 0 - 1.
+onirapod kaj capname2_bait(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0 - 1;
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi len <= pos { ferot 0 - 1; }
+    onirapod {
+        v = poro8(buf, pos);
+    }
+    ferot v;
+}
+
+// Sthir lekhar raw thikana (selftest fixture-er jonno).
+onirapod kaj capname2_ptr(s: &lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    ferot ptr;
+}
+
+// Shunno-diye-shesh lekhar lomba.
+onirapod kaj capname2_lomba(buf: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi buf == 0 { ferot 0 - 1; }
+    jotokkhon capname2_bait(buf, 100000, i) > 0 {
+        i = i + 1;
+    }
+    ferot i;
+}
+
+// Horof kina: A-Z ba a-z.
+onirapod kaj capname2_horof(c: songkhya) -> songkhya {
+    jodi c >= 65 {
+        jodi c <= 90 { ferot 1; }
+    }
+    jodi c >= 97 {
+        jodi c <= 122 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Ongko kina: 0-9.
+onirapod kaj capname2_ongko(c: songkhya) -> songkhya {
+    jodi c >= 48 {
+        jodi c <= 57 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Naam-er prothom akkhor hote pare kina: horof ba _ (95).
+onirapod kaj capname2_prothom_ok(c: songkhya) -> songkhya {
+    jodi capname2_horof(c) == 1 { ferot 1; }
+    jodi c == 95 { ferot 1; }
+    ferot 0;
+}
+
+// Naam-er porer akkhor: horof, ongko, _ 95, . 46, [ 91, ] 93.
+onirapod kaj capname2_bhitore_ok(c: songkhya) -> songkhya {
+    jodi capname2_horof(c) == 1 { ferot 1; }
+    jodi capname2_ongko(c) == 1 { ferot 1; }
+    jodi c == 95 { ferot 1; }
+    jodi c == 46 { ferot 1; }
+    jodi c == 91 { ferot 1; }
+    jodi c == 93 { ferot 1; }
+    ferot 0;
+}
+
+// Kacha dhoron: naam boidho kina na dekhe shudhu header-er
+// akriti. Lookbehind (?<= (?<! ekhanei 0 hoye jay, karon
+// (?< -er pore = ba ! thakle sheta capture noy.
+onirapod kaj capname2_kacha(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro c0: songkhya = capname2_bait(buf, len, pos);
+    dhoro c1: songkhya = capname2_bait(buf, len, pos + 1);
+    dhoro c2: songkhya = capname2_bait(buf, len, pos + 2);
+    dhoro c3: songkhya = capname2_bait(buf, len, pos + 3);
+    jodi c0 < 0 { ferot 0 - 1; }
+    jodi c0 == 40 {
+        jodi c1 != 63 { ferot 0; }
+        jodi c2 == 60 {
+            jodi c3 == 61 { ferot 0; }
+            jodi c3 == 33 { ferot 0; }
+            ferot 1;
+        }
+        jodi c2 == 80 {
+            jodi c3 == 60 { ferot 2; }
+            jodi c3 == 61 { ferot 4; }
+            ferot 0;
+        }
+        jodi c2 == 39 { ferot 3; }
+        ferot 0;
+    }
+    jodi c0 == 92 {
+        jodi c1 != 107 { ferot 0; }
+        jodi c2 == 60 { ferot 5; }
+        jodi c2 == 39 { ferot 5; }
+        jodi c2 == 123 { ferot 5; }
+        ferot 0;
+    }
+    ferot 0;
+}
+
+// Naam kotha theke shuru: (?< (?' \k< hole pos+3,
+// (?P< (?P= hole pos+4. Named na hole 0 - 1.
+onirapod kaj capname2_naam_shuru(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro kod: songkhya = capname2_kacha(buf, len, pos);
+    jodi kod == 1 { ferot pos + 3; }
+    jodi kod == 3 { ferot pos + 3; }
+    jodi kod == 5 { ferot pos + 3; }
+    jodi kod == 2 { ferot pos + 4; }
+    jodi kod == 4 { ferot pos + 4; }
+    ferot 0 - 1;
+}
+
+// Naam bondho korar chinho: > 62, ' 39, } 125, ba (?P= -er
+// jonno ) 41. Named na hole 0 - 1.
+onirapod kaj capname2_bondho(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro kod: songkhya = capname2_kacha(buf, len, pos);
+    jodi kod == 1 { ferot 62; }
+    jodi kod == 2 { ferot 62; }
+    jodi kod == 3 { ferot 39; }
+    jodi kod == 4 { ferot 41; }
+    jodi kod == 5 {
+        dhoro c2: songkhya = capname2_bait(buf, len, pos + 2);
+        jodi c2 == 60 { ferot 62; }
+        jodi c2 == 39 { ferot 39; }
+        ferot 125;
+    }
+    ferot 0 - 1;
+}
+
+// Naam-er shesh (bondho chinho-r obosthan, naam-er baire).
+// Khali naam hole shuru-i ferot ashe. Bhul hole rinattok:
+// 0-1 = bondho chinho ashe nai, 0-2 = prothom akkhor oboidho,
+// 0-3 = majhe oboidho akkhor. Named na holeo 0 - 1.
+onirapod kaj capname2_naam_shesh(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro shuru: songkhya = capname2_naam_shuru(buf, len, pos);
+    dhoro bondho: songkhya = capname2_bondho(buf, len, pos);
+    dhoro bodlano i: songkhya = shuru;
+    jodi shuru < 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        dhoro c: songkhya = capname2_bait(buf, len, i);
+        jodi c == bondho { ferot i; }
+        jodi i == shuru {
+            jodi capname2_prothom_ok(c) == 0 { ferot 0 - 2; }
+        }
+        jodi i > shuru {
+            jodi capname2_bhitore_ok(c) == 0 { ferot 0 - 3; }
+        }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Header-er bhul kod (upore talika). Named na hole 0,
+// oboidho pos hole 0 - 1.
+onirapod kaj capname2_bhul(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro kod: songkhya = capname2_kacha(buf, len, pos);
+    dhoro shesh: songkhya = 0;
+    jodi kod < 0 { ferot 0 - 1; }
+    jodi kod == 0 { ferot 0; }
+    shesh = capname2_naam_shesh(buf, len, pos);
+    jodi shesh == 0 - 1 { ferot 4; }
+    jodi shesh == 0 - 2 { ferot 2; }
+    jodi shesh == 0 - 3 { ferot 3; }
+    jodi shesh == capname2_naam_shuru(buf, len, pos) { ferot 1; }
+    ferot 0;
+}
+
+// Boidho dhoron: bhul thakle 0, nahole kacha kod-i.
+onirapod kaj capname2_dhoron(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi capname2_bhul(buf, len, pos) != 0 { ferot 0; }
+    ferot capname2_kacha(buf, len, pos);
+}
+
+// Sangya kina: dhoron 1, 2 ba 3 hole 1.
+onirapod kaj capname2_sangya_kina(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro kod: songkhya = capname2_dhoron(buf, len, pos);
+    jodi kod == 1 { ferot 1; }
+    jodi kod == 2 { ferot 1; }
+    jodi kod == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Reference kina: dhoron 4 ba 5 hole 1.
+onirapod kaj capname2_ref_kina(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro kod: songkhya = capname2_dhoron(buf, len, pos);
+    jodi kod == 4 { ferot 1; }
+    jodi kod == 5 { ferot 1; }
+    ferot 0;
+}
+
+// Naam-er lomba bait-e; boidho named na hole 0 - 1.
+onirapod kaj capname2_naam_lomba(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi capname2_dhoron(buf, len, pos) == 0 { ferot 0 - 1; }
+    ferot capname2_naam_shesh(buf, len, pos) - capname2_naam_shuru(buf, len, pos);
+}
+
+// Sangya-r bishoy (body) kotha theke shuru: bondho chinho-r
+// porer bait. Reference ba oboidho hole 0 - 1.
+onirapod kaj capname2_bishoy_shuru(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi capname2_sangya_kina(buf, len, pos) == 0 { ferot 0 - 1; }
+    ferot capname2_naam_shesh(buf, len, pos) + 1;
+}
+
+// Character class [ ... ] periye porer obosthan. [^ -er pore
+// ba shurute ] akkhorik (literal), \] bondho kore na.
+// Bondho na hole len (baki shob class-er bhitore).
+onirapod kaj capname2_shreni_shesh(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pos + 1;
+    jodi capname2_bait(buf, len, i) == 94 { i = i + 1; }
+    jodi capname2_bait(buf, len, i) == 93 { i = i + 1; }
+    jotokkhon i < len {
+        dhoro c: songkhya = capname2_bait(buf, len, i);
+        jodi c == 92 { i = i + 2; }
+        jodi c == 93 { ferot i + 1; }
+        jodi c != 92 {
+            jodi c != 93 { i = i + 1; }
+        }
+    }
+    ferot len;
+}
+
+// (?# ... ) montobbo kina pos-e.
+onirapod kaj capname2_montobbo_kina(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi capname2_bait(buf, len, pos) != 40 { ferot 0; }
+    jodi capname2_bait(buf, len, pos + 1) != 63 { ferot 0; }
+    jodi capname2_bait(buf, len, pos + 2) != 35 { ferot 0; }
+    ferot 1;
+}
+
+// Montobbo periye porer obosthan: prothom ) -tei shesh.
+// Bondho na hole len.
+onirapod kaj capname2_montobbo_shesh(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pos + 3;
+    jotokkhon i < len {
+        jodi capname2_bait(buf, len, i) == 41 { ferot i + 1; }
+        i = i + 1;
+    }
+    ferot len;
+}
+
+// Scan-er ek dhap: pos theke porer jachai-obosthan.
+// Sangya hole bishoy-te jao (bhitore nested sangya dhora
+// porbe), reference hole bondho chinho periye, escape hole
+// dui bait, class/montobbo hole tader shesh periye.
+onirapod kaj capname2_porer_i(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro c: songkhya = capname2_bait(buf, len, pos);
+    jodi c < 0 { ferot len; }
+    jodi capname2_sangya_kina(buf, len, pos) == 1 {
+        ferot capname2_bishoy_shuru(buf, len, pos);
+    }
+    jodi capname2_ref_kina(buf, len, pos) == 1 {
+        ferot capname2_naam_shesh(buf, len, pos) + 1;
+    }
+    jodi capname2_montobbo_kina(buf, len, pos) == 1 {
+        ferot capname2_montobbo_shesh(buf, len, pos);
+    }
+    jodi c == 92 { ferot pos + 2; }
+    jodi c == 91 { ferot capname2_shreni_shesh(buf, len, pos); }
+    ferot pos + 1;
+}
+
+// Puro pattern scan kore gona. chai: 1 = sangya, 2 =
+// reference, 3 = duitai. Kothao malformed named header
+// thakle 0 - 1 (gona biswasjogyo noy).
+onirapod kaj capname2_gona(buf: songkhya, len: songkhya, chai: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi chai < 1 { ferot 0 - 1; }
+    jodi chai > 3 { ferot 0 - 1; }
+    jotokkhon i < len {
+        jodi capname2_kacha(buf, len, i) > 0 {
+            jodi capname2_bhul(buf, len, i) != 0 { ferot 0 - 1; }
+        }
+        jodi chai == 1 {
+            gona = gona + capname2_sangya_kina(buf, len, i);
+        }
+        jodi chai == 2 {
+            gona = gona + capname2_ref_kina(buf, len, i);
+        }
+        jodi chai == 3 {
+            gona = gona + capname2_sangya_kina(buf, len, i);
+            gona = gona + capname2_ref_kina(buf, len, i);
+        }
+        i = capname2_porer_i(buf, len, i);
+    }
+    ferot gona;
+}
+
+// Prothom malformed named header-er obosthan, ba 0 - 1.
+onirapod kaj capname2_prothom_bhul_pos(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        jodi capname2_kacha(buf, len, i) > 0 {
+            jodi capname2_bhul(buf, len, i) != 0 { ferot i; }
+        }
+        i = capname2_porer_i(buf, len, i);
+    }
+    ferot 0 - 1;
+}
+
+// N-tomo (1 theke) sangya-r obosthan, ba 0 - 1.
+onirapod kaj capname2_n_tomo(buf: songkhya, len: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi n < 1 { ferot 0 - 1; }
+    jotokkhon i < len {
+        jodi capname2_kacha(buf, len, i) > 0 {
+            jodi capname2_bhul(buf, len, i) != 0 { ferot 0 - 1; }
+        }
+        jodi capname2_sangya_kina(buf, len, i) == 1 {
+            gona = gona + 1;
+            jodi gona == n { ferot i; }
+        }
+        i = capname2_porer_i(buf, len, i);
+    }
+    ferot 0 - 1;
+}
+
+// Pos-e thaka sangya-r krom (1 theke); sangya na hole 0 - 1.
+// Scan-e na pouchano pos (class/montobbo-r bhitore) holeo
+// 0 - 1, karon n_tomo diye miliye dekha hoy.
+onirapod kaj capname2_krom(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano n: songkhya = 1;
+    dhoro bodlano p: songkhya = capname2_n_tomo(buf, len, 1);
+    jotokkhon p >= 0 {
+        jodi p == pos { ferot n; }
+        n = n + 1;
+        p = capname2_n_tomo(buf, len, n);
+    }
+    ferot 0 - 1;
+}
+
+// Dui sangya-r naam eki kina (boro-chhoto hater tofat ache).
+onirapod kaj capname2_naam_soman(buf: songkhya, len: songkhya, p: songkhya, q: songkhya) -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    jodi capname2_sangya_kina(buf, len, p) == 0 { ferot 0; }
+    jodi capname2_sangya_kina(buf, len, q) == 0 { ferot 0; }
+    jodi capname2_naam_lomba(buf, len, p) != capname2_naam_lomba(buf, len, q) {
+        ferot 0;
+    }
+    jotokkhon k < capname2_naam_lomba(buf, len, p) {
+        dhoro a: songkhya = capname2_bait(buf, len, capname2_naam_shuru(buf, len, p) + k);
+        dhoro b: songkhya = capname2_bait(buf, len, capname2_naam_shuru(buf, len, q) + k);
+        jodi a != b { ferot 0; }
+        k = k + 1;
+    }
+    ferot 1;
+}
+
+// Prothom duplicate sangya-r obosthan (ager eki naam abar
+// ele), ba 0 - 1. Malformed pattern holeo 0 - 1; bhul
+// alada kore prothom_bhul_pos diye jachai korte hobe.
+onirapod kaj capname2_duplicate_pos(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro mot: songkhya = capname2_gona(buf, len, 1);
+    dhoro bodlano n: songkhya = 2;
+    jodi mot < 0 { ferot 0 - 1; }
+    jotokkhon n <= mot {
+        dhoro bodlano m: songkhya = 1;
+        dhoro p: songkhya = capname2_n_tomo(buf, len, n);
+        jotokkhon m < n {
+            dhoro q: songkhya = capname2_n_tomo(buf, len, m);
+            jodi capname2_naam_soman(buf, len, p, q) == 1 { ferot p; }
+            m = m + 1;
+        }
+        n = n + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Alada (distinct) naam koyta; malformed hole 0 - 1.
+onirapod kaj capname2_alada_gona(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro mot: songkhya = capname2_gona(buf, len, 1);
+    dhoro bodlano n: songkhya = 1;
+    dhoro bodlano alada: songkhya = 0;
+    jodi mot < 0 { ferot 0 - 1; }
+    jotokkhon n <= mot {
+        dhoro bodlano m: songkhya = 1;
+        dhoro bodlano age_ache: songkhya = 0;
+        dhoro p: songkhya = capname2_n_tomo(buf, len, n);
+        jotokkhon m < n {
+            dhoro q: songkhya = capname2_n_tomo(buf, len, m);
+            jodi capname2_naam_soman(buf, len, p, q) == 1 { age_ache = 1; }
+            m = m + 1;
+        }
+        jodi age_ache == 0 { alada = alada + 1; }
+        n = n + 1;
+    }
+    ferot alada;
+}
+
+// Naam diye sangya khoja: nbuf/nlen-er naam-er prothom
+// sangya-r obosthan, ba 0 - 1.
+onirapod kaj capname2_naam_khoj(buf: songkhya, len: songkhya, nbuf: songkhya, nlen: songkhya) -> songkhya {
+    dhoro mot: songkhya = capname2_gona(buf, len, 1);
+    dhoro bodlano n: songkhya = 1;
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi nbuf == 0 { ferot 0 - 1; }
+    jodi nlen < 1 { ferot 0 - 1; }
+    jotokkhon n <= mot {
+        dhoro p: songkhya = capname2_n_tomo(buf, len, n);
+        jodi capname2_naam_lomba(buf, len, p) == nlen {
+            dhoro bodlano k: songkhya = 0;
+            dhoro bodlano mile: songkhya = 1;
+            jotokkhon k < nlen {
+                dhoro a: songkhya = capname2_bait(buf, len, capname2_naam_shuru(buf, len, p) + k);
+                dhoro b: songkhya = capname2_bait(nbuf, nlen, k);
+                jodi a != b { mile = 0; }
+                k = k + 1;
+            }
+            jodi mile == 1 { ferot p; }
+        }
+        n = n + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Jachai sahayok: pawa != asha hole kharap ek bare.
+onirapod kaj capname2_asha(kharap: songkhya, pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa != asha { ferot kharap + 1; }
+    ferot kharap;
+}
+
+// Check 1: tin dhoron-er sangya ek pattern-e, naam-er
+// obosthan, bishoy, krom, khoj, duplicate nai.
+onirapod kaj capname2_check_tin() -> songkhya {
+    dhoro buf: songkhya = capname2_ptr("(?<yr>[0-9]{4})-(?P<mo>\\d\\d)-(?'dy'\\d\\d)");
+    dhoro len: songkhya = capname2_lomba(buf);
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = capname2_asha(kharap, len, 40);
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 1), 3);
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 2), 0);
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 3), 3);
+    kharap = capname2_asha(kharap, capname2_dhoron(buf, len, 0), 1);
+    kharap = capname2_asha(kharap, capname2_dhoron(buf, len, 16), 2);
+    kharap = capname2_asha(kharap, capname2_dhoron(buf, len, 29), 3);
+    kharap = capname2_asha(kharap, capname2_naam_shuru(buf, len, 0), 3);
+    kharap = capname2_asha(kharap, capname2_naam_shesh(buf, len, 0), 5);
+    kharap = capname2_asha(kharap, capname2_naam_shuru(buf, len, 16), 20);
+    kharap = capname2_asha(kharap, capname2_naam_shesh(buf, len, 16), 22);
+    kharap = capname2_asha(kharap, capname2_naam_shuru(buf, len, 29), 32);
+    kharap = capname2_asha(kharap, capname2_naam_shesh(buf, len, 29), 34);
+    kharap = capname2_asha(kharap, capname2_bishoy_shuru(buf, len, 0), 6);
+    kharap = capname2_asha(kharap, capname2_bishoy_shuru(buf, len, 16), 23);
+    kharap = capname2_asha(kharap, capname2_bishoy_shuru(buf, len, 29), 35);
+    kharap = capname2_asha(kharap, capname2_n_tomo(buf, len, 2), 16);
+    kharap = capname2_asha(kharap, capname2_n_tomo(buf, len, 4), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_krom(buf, len, 29), 3);
+    kharap = capname2_asha(kharap, capname2_krom(buf, len, 15), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_naam_khoj(buf, len, capname2_ptr("mo"), 2), 16);
+    kharap = capname2_asha(kharap, capname2_naam_khoj(buf, len, capname2_ptr("zz"), 2), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_duplicate_pos(buf, len), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_alada_gona(buf, len), 3);
+    kharap = capname2_asha(kharap, capname2_prothom_bhul_pos(buf, len), 0 - 1);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: nakol header -- lookbehind, noncapture, escape,
+// class-er bhitore -- sangya noy; reference alada gona.
+onirapod kaj capname2_check_nakol() -> songkhya {
+    dhoro buf: songkhya = capname2_ptr("(?<=x)(?<!y)(?:z)\\((?<a>1)\\)[(?<b>2)](?P=a)\\k<a>\\k'a'\\k{a}");
+    dhoro len: songkhya = capname2_lomba(buf);
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 1), 1);
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 2), 4);
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 3), 5);
+    kharap = capname2_asha(kharap, capname2_n_tomo(buf, len, 1), 19);
+    kharap = capname2_asha(kharap, capname2_naam_khoj(buf, len, capname2_ptr("a"), 1), 19);
+    kharap = capname2_asha(kharap, capname2_naam_khoj(buf, len, capname2_ptr("b"), 1), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_kacha(buf, len, 0), 0);
+    kharap = capname2_asha(kharap, capname2_bhul(buf, len, 0), 0);
+    kharap = capname2_asha(kharap, capname2_prothom_bhul_pos(buf, len), 0 - 1);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: duplicate, nested sangya, class/montobbo/escape
+// periye ekta sangya jar naam-e dot ar bracket ache.
+onirapod kaj capname2_check_duplicate() -> songkhya {
+    dhoro bodlano buf: songkhya = capname2_ptr("(?<x>1)(?P<x>2)(?<y>3)(?'x'4)");
+    dhoro bodlano len: songkhya = capname2_lomba(buf);
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 1), 4);
+    kharap = capname2_asha(kharap, capname2_alada_gona(buf, len), 2);
+    kharap = capname2_asha(kharap, capname2_duplicate_pos(buf, len), 7);
+    kharap = capname2_asha(kharap, capname2_naam_soman(buf, len, 0, 7), 1);
+    kharap = capname2_asha(kharap, capname2_naam_soman(buf, len, 0, 15), 0);
+    buf = capname2_ptr("(?<outer>(?<inner>x)y)");
+    len = capname2_lomba(buf);
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 1), 2);
+    kharap = capname2_asha(kharap, capname2_n_tomo(buf, len, 2), 9);
+    kharap = capname2_asha(kharap, capname2_krom(buf, len, 9), 2);
+    kharap = capname2_asha(kharap, capname2_naam_shuru(buf, len, 9), 12);
+    kharap = capname2_asha(kharap, capname2_naam_shesh(buf, len, 9), 17);
+    kharap = capname2_asha(kharap, capname2_bishoy_shuru(buf, len, 9), 18);
+    kharap = capname2_asha(kharap, capname2_naam_khoj(buf, len, capname2_ptr("inner"), 5), 9);
+    buf = capname2_ptr("[(?<a>](?#(?<b>)\\(?<c>(?<d.e[0]>x)");
+    len = capname2_lomba(buf);
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 1), 1);
+    kharap = capname2_asha(kharap, capname2_n_tomo(buf, len, 1), 22);
+    kharap = capname2_asha(kharap, capname2_naam_shuru(buf, len, 22), 25);
+    kharap = capname2_asha(kharap, capname2_naam_shesh(buf, len, 22), 31);
+    kharap = capname2_asha(kharap, capname2_naam_lomba(buf, len, 22), 6);
+    kharap = capname2_asha(kharap, capname2_naam_khoj(buf, len, capname2_ptr("d.e[0]"), 6), 22);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Ekta malformed pattern-er bhul kod jachai.
+onirapod kaj capname2_check_ek_bhul(s: &lekha, kod: songkhya) -> songkhya {
+    dhoro buf: songkhya = capname2_ptr(s);
+    dhoro len: songkhya = capname2_lomba(buf);
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = capname2_asha(kharap, capname2_bhul(buf, len, 0), kod);
+    kharap = capname2_asha(kharap, capname2_dhoron(buf, len, 0), 0);
+    kharap = capname2_asha(kharap, capname2_gona(buf, len, 3), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_prothom_bhul_pos(buf, len), 0);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4: prottek bhul kod, ar oboidho buffer/pos fol.
+onirapod kaj capname2_check_bhul() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    dhoro bodlano kharap: songkhya = 0;
+    passed = passed + capname2_check_ek_bhul("(?<>x)", 1);
+    passed = passed + capname2_check_ek_bhul("(?P<>x)", 1);
+    passed = passed + capname2_check_ek_bhul("(?' 'x)", 2);
+    passed = passed + capname2_check_ek_bhul("(?<1a>x)", 2);
+    passed = passed + capname2_check_ek_bhul("(?<a b>x)", 3);
+    passed = passed + capname2_check_ek_bhul("(?'a>x)", 3);
+    passed = passed + capname2_check_ek_bhul("(?<ab", 4);
+    passed = passed + capname2_check_ek_bhul("\\k<>", 1);
+    passed = passed + capname2_check_ek_bhul("\\k<1>", 2);
+    kharap = capname2_asha(kharap, capname2_gona(0, 5, 1), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_gona(capname2_ptr("(?<a>x)"), 0 - 1, 1), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_kacha(capname2_ptr("(?<a>x)"), 7, 7), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_bhul(capname2_ptr("(?<a>x)"), 7, 0 - 1), 0 - 1);
+    kharap = capname2_asha(kharap, capname2_gona(capname2_ptr("(?<_a.1>x)"), 10, 1), 1);
+    kharap = capname2_asha(kharap, capname2_gona(capname2_ptr(""), 0, 1), 0);
+    jodi passed == 9 {
+        jodi kharap == 0 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj capname2_selftest() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + capname2_check_tin();
+    passed = passed + capname2_check_nakol();
+    passed = passed + capname2_check_duplicate();
+    passed = passed + capname2_check_bhul();
+    jodi passed == 4 { ferot 1; }
+    ferot 0;
+}

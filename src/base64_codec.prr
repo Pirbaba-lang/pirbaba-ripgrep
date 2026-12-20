@@ -1,0 +1,288 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// base64_codec.prr -- Step 6: ashol base64 encode (Banglish).
+// Shob naam-er prefix b64codec_; selftest b64codec_selftest.
+// st3_json_escape shudhu base64 lomba/padding gune, byte
+// encode kore na -- eta shei faka jayga puron kore: ripgrep
+// --json-e oboidho UTF-8 path/match "bytes" rupe base64 hoye
+// jay, shekhane ei encoder lagbe.
+//
+// Niyom (RFC 4648, standard bornomala, padding shoho):
+//   3 byte -> 4 char; prottek char 6 bit (sextet).
+//   0..25 'A'..'Z', 26..51 'a'..'z', 52..61 '0'..'9',
+//   62 '+', 63 '/'. Sheshe 1 byte baki thakle "xx==",
+//   2 byte baki thakle "xxx=", puropuri hole padding nai.
+// Bitwise operator byabohar hoy na: sextet bhag/bhagshesh
+// diye kata hoy, tai R7-jatiyo bit-op bug ekhane dhukte
+// pare na. Fol-e NUL boshe na; ferot man-i lekha lomba.
+// Oboidho buffer/lomba ba dst-e jayga kom hole fol 0 - 1,
+// ar shei khetre dst-e kichhu lekha hoy na.
+
+// Buffer boidho kina: thikana shunno noy, lomba rinattok noy.
+onirapod kaj b64codec_boidho(buf: songkhya, len: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Buffer-er i number byte poro.
+onirapod kaj b64codec_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Buffer-er i number jaygay byte lekho.
+onirapod kaj b64codec_lekho(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Sextet man (0..63) theke bornomala char; baire hole 0 - 1.
+onirapod kaj b64codec_bornomala(man: songkhya) -> songkhya {
+    jodi man < 0 { ferot 0 - 1; }
+    jodi man < 26 { ferot 65 + man; }
+    jodi man < 52 { ferot 71 + man; }
+    jodi man < 62 { ferot man - 4; }
+    jodi man == 62 { ferot 43; }
+    jodi man == 63 { ferot 47; }
+    ferot 0 - 1;
+}
+
+// Padding char '=' er man.
+onirapod kaj b64codec_padding_char() -> songkhya { ferot 61; }
+
+// Encode kora lomba: ((len + 2) / 3) * 4. Rinattok hole 0 - 1.
+onirapod kaj b64codec_lomba(len: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 1; }
+    dhoro dol: songkhya = (len + 2) / 3;
+    ferot dol * 4;
+}
+
+// Sheshe koyta '=' padding: len % 3 == 1 hole 2, == 2 hole 1,
+// nahole 0. Rinattok hole 0 - 1.
+onirapod kaj b64codec_padding(len: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 1; }
+    dhoro baki: songkhya = len % 3;
+    jodi baki == 0 { ferot 0; }
+    ferot 3 - baki;
+}
+
+// Ek dol (guchho) encode: b0 b1 b2 theke dst[pos..pos+3].
+// koto holo ashol byte koyta (1, 2 ba 3); kom hole baki
+// byte shunno dhora hoy ar shesh char-gulo '=' hoy.
+// Sextet: b0-er uporer 6, b0-er nicher 2 + b1-er uporer 4,
+// b1-er nicher 4 + b2-er uporer 2, b2-er nicher 6.
+// Oboidho koto hole 0 - 1, nahole 4 (lekha char).
+onirapod kaj b64codec_dol(b0: songkhya, b1: songkhya, b2: songkhya, koto: songkhya, dst: songkhya, pos: songkhya) -> songkhya {
+    jodi koto < 1 { ferot 0 - 1; }
+    jodi koto > 3 { ferot 0 - 1; }
+    dhoro s0: songkhya = b0 / 4;
+    dhoro s1: songkhya = ((b0 % 4) * 16) + (b1 / 16);
+    dhoro s2: songkhya = ((b1 % 16) * 4) + (b2 / 64);
+    dhoro s3: songkhya = b2 % 64;
+    dhoro bodlano x: songkhya = 0;
+    x = b64codec_lekho(dst, pos, b64codec_bornomala(s0));
+    x = b64codec_lekho(dst, pos + 1, b64codec_bornomala(s1));
+    jodi koto == 1 {
+        x = b64codec_lekho(dst, pos + 2, b64codec_padding_char());
+        x = b64codec_lekho(dst, pos + 3, b64codec_padding_char());
+        ferot 4;
+    }
+    x = b64codec_lekho(dst, pos + 2, b64codec_bornomala(s2));
+    jodi koto == 2 {
+        x = b64codec_lekho(dst, pos + 3, b64codec_padding_char());
+        ferot 4;
+    }
+    x = b64codec_lekho(dst, pos + 3, b64codec_bornomala(s3));
+    ferot 4;
+}
+
+// Pos theke koto-tomo byte, na thakle 0 (padding dol-er jonno).
+onirapod kaj b64codec_byte_ba_shunno(src: songkhya, len: songkhya, i: songkhya) -> songkhya {
+    jodi i < len { ferot b64codec_poro(src, i); }
+    ferot 0;
+}
+
+// Puro src[0..len] encode kore dst-te lekho; lekha lomba
+// ferot. Khali src (len 0) boidho: fol 0, kichhu lekha hoy
+// na. Oboidho src/dst, rinattok len, ba dstcap proyojon-er
+// cheye kom hole 0 - 1 ar dst oporibortito thake.
+onirapod kaj b64codec_encode(src: songkhya, len: songkhya, dst: songkhya, dstcap: songkhya) -> songkhya {
+    jodi b64codec_boidho(src, len) == 0 { ferot 0 - 1; }
+    jodi dst == 0 { ferot 0 - 1; }
+    dhoro dorkar: songkhya = b64codec_lomba(len);
+    jodi dstcap < dorkar { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jotokkhon i < len {
+        dhoro bodlano koto: songkhya = len - i;
+        jodi koto > 3 { koto = 3; }
+        x = b64codec_dol(
+            b64codec_byte_ba_shunno(src, len, i),
+            b64codec_byte_ba_shunno(src, len, i + 1),
+            b64codec_byte_ba_shunno(src, len, i + 2),
+            koto, dst, pos);
+        i = i + 3;
+        pos = pos + 4;
+    }
+    ferot pos;
+}
+
+// got == want hole kharap oporibortito, nahole kharap + 1.
+onirapod kaj b64codec_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Src-e "foobar"-er prothom n byte boshao (n 0..6); RFC 4648
+// porikkha vector-gulo ek-i shobdo theke ashe.
+onirapod kaj b64codec_boshao_foobar(src: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    x = b64codec_lekho(src, 0, 102);
+    x = b64codec_lekho(src, 1, 111);
+    x = b64codec_lekho(src, 2, 111);
+    x = b64codec_lekho(src, 3, 98);
+    x = b64codec_lekho(src, 4, 97);
+    x = b64codec_lekho(src, 5, 114);
+    ferot n;
+}
+
+// Dst-er prothom 8 char asha man-er shathe milao; kharap
+// gonona ferot. Asha char-gulo alada alada deya hoy jate
+// prottek obosthan alada kore jachai hoy.
+onirapod kaj b64codec_milao8(kharap: songkhya, dst: songkhya, c0: songkhya, c1: songkhya, c2: songkhya, c3: songkhya, c4: songkhya, c5: songkhya, c6: songkhya, c7: songkhya) -> songkhya {
+    dhoro bodlano k: songkhya = kharap;
+    k = b64codec_jachai(k, b64codec_poro(dst, 0), c0);
+    k = b64codec_jachai(k, b64codec_poro(dst, 1), c1);
+    k = b64codec_jachai(k, b64codec_poro(dst, 2), c2);
+    k = b64codec_jachai(k, b64codec_poro(dst, 3), c3);
+    k = b64codec_jachai(k, b64codec_poro(dst, 4), c4);
+    k = b64codec_jachai(k, b64codec_poro(dst, 5), c5);
+    k = b64codec_jachai(k, b64codec_poro(dst, 6), c6);
+    k = b64codec_jachai(k, b64codec_poro(dst, 7), c7);
+    ferot k;
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj b64codec_selftest() -> songkhya {
+    dhoro src: songkhya = boraddo(16);
+    dhoro dst: songkhya = boraddo(32);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jodi src == 0 { ferot 0; }
+    jodi dst == 0 { ferot 0; }
+
+    // Bornomala sima: A Z a z 0 9 + /, baire oboidho.
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(0), 65);
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(25), 90);
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(26), 97);
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(51), 122);
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(52), 48);
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(61), 57);
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(62), 43);
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(63), 47);
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(64), 0 - 1);
+    kharap = b64codec_jachai(kharap, b64codec_bornomala(0 - 1), 0 - 1);
+
+    // Lomba ar padding: 0..7 byte-e 0,4,4,4,8,8,8,12.
+    kharap = b64codec_jachai(kharap, b64codec_lomba(0), 0);
+    kharap = b64codec_jachai(kharap, b64codec_lomba(1), 4);
+    kharap = b64codec_jachai(kharap, b64codec_lomba(2), 4);
+    kharap = b64codec_jachai(kharap, b64codec_lomba(3), 4);
+    kharap = b64codec_jachai(kharap, b64codec_lomba(4), 8);
+    kharap = b64codec_jachai(kharap, b64codec_lomba(7), 12);
+    kharap = b64codec_jachai(kharap, b64codec_lomba(0 - 1), 0 - 1);
+    kharap = b64codec_jachai(kharap, b64codec_padding(0), 0);
+    kharap = b64codec_jachai(kharap, b64codec_padding(1), 2);
+    kharap = b64codec_jachai(kharap, b64codec_padding(2), 1);
+    kharap = b64codec_jachai(kharap, b64codec_padding(3), 0);
+    kharap = b64codec_jachai(kharap, b64codec_padding(4), 2);
+    kharap = b64codec_jachai(kharap, b64codec_padding(0 - 1), 0 - 1);
+
+    // RFC 4648 vector: "" "f" "fo" "foo" "foob" "fooba"
+    // "foobar" -> "" "Zg==" "Zm8=" "Zm9v" "Zm9vYg=="
+    // "Zm9vYmE=" "Zm9vYmFy".
+    x = b64codec_boshao_foobar(src, 6);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 0, dst, 32), 0);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 1, dst, 32), 4);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 0), 90);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 1), 103);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 2), 61);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 3), 61);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 2, dst, 32), 4);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 0), 90);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 1), 109);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 2), 56);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 3), 61);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 3, dst, 32), 4);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 0), 90);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 1), 109);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 2), 57);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 3), 118);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 4, dst, 32), 8);
+    kharap = b64codec_milao8(kharap, dst, 90, 109, 57, 118, 89, 103, 61, 61);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 5, dst, 32), 8);
+    kharap = b64codec_milao8(kharap, dst, 90, 109, 57, 118, 89, 109, 69, 61);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 6, dst, 32), 8);
+    kharap = b64codec_milao8(kharap, dst, 90, 109, 57, 118, 89, 109, 70, 121);
+
+    // Binary sima: NUL ar 255 -- "AA==", "/w==", "//8=",
+    // "////", ar 251,255 -> "+/8=" ('+' '/' duitai ashe).
+    x = b64codec_lekho(src, 0, 0);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 1, dst, 32), 4);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 0), 65);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 1), 65);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 2), 61);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 3), 61);
+    x = b64codec_lekho(src, 0, 255);
+    x = b64codec_lekho(src, 1, 255);
+    x = b64codec_lekho(src, 2, 255);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 1, dst, 32), 4);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 0), 47);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 1), 119);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 2, dst, 32), 4);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 0), 47);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 1), 47);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 2), 56);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 3), 61);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 3, dst, 32), 4);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 0), 47);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 1), 47);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 2), 47);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 3), 47);
+    x = b64codec_lekho(src, 0, 251);
+    x = b64codec_lekho(src, 1, 255);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 2, dst, 32), 4);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 0), 43);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 1), 47);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 2), 56);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 3), 61);
+
+    // Oboidho: shunno src/dst, rinattok len, dst-e jayga kom.
+    // Jayga kom hole dst-er ager man (sentinel 33) thake.
+    x = b64codec_boshao_foobar(src, 6);
+    x = b64codec_lekho(dst, 0, 33);
+    kharap = b64codec_jachai(kharap, b64codec_encode(0, 3, dst, 32), 0 - 1);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 0 - 1, dst, 32), 0 - 1);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 3, 0, 32), 0 - 1);
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 6, dst, 7), 0 - 1);
+    kharap = b64codec_jachai(kharap, b64codec_poro(dst, 0), 33);
+    // Thik jayga (dstcap == dorkar) hole cholbe.
+    kharap = b64codec_jachai(kharap, b64codec_encode(src, 6, dst, 8), 8);
+    kharap = b64codec_milao8(kharap, dst, 90, 109, 57, 118, 89, 109, 70, 121);
+
+    mukto(src);
+    mukto(dst);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

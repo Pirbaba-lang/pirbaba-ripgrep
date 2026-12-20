@@ -1,0 +1,314 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// json_escape2.prr -- Step 6: JSON string escape, buffer
+// theke buffer-e (Banglish). Ager st3_json_escape shudhu
+// shreni/lomba model chilo, main.prr-er json_escape_write
+// soja output-e lekhe; ekhane notun ongsho holo simaboddho
+// dst buffer-e lekha: age dorkari lomba gona hoy, jayga
+// na kulale kichui na likhe -1, tai ordhek-lekha JSON
+// kokhono ber hoy na. Uddhriti shoho rup-o ache.
+//
+// Niyom (serde_json / rg --json er moto): uddhriti (34) ar
+// ulta-slash (92) jora hoy; 8/9/10/12/13 nam-kora
+// \b \t \n \f \r; baki kontrol 0..31 \u00XX (chhoto hater
+// hex); baki shob shoja -- shoja-slash (47), DEL (127) ar
+// uchcho bait (128..255, boidho UTF-8 dhore) shoho. Oboidho
+// UTF-8-r bytes/base64 rup ekhane noy, sheta dakar
+// dayitto. src ar dst ek-i thikana hole -1 (in-place
+// escape-e porer bait noshto hoto); angshik overlap dakar
+// dayitto.
+// Shob helper-er prefix: jsonesc2_ (selftest-i entry).
+
+// Buffer-er i number bait poro.
+onirapod kaj jsonesc2_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Buffer-er i number jaygay bait lekho; ferot 1.
+onirapod kaj jsonesc2_rakho(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Jachai: got == want hole kharap oporibortito, nahole +1.
+onirapod kaj jsonesc2_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want {
+        ferot kharap;
+    }
+    ferot kharap + 1;
+}
+
+// Bait-ta escape lagbe kina: uddhriti, ulta-slash, ba
+// kontrol (0..31). Bait 0..255-er baire hole -1.
+onirapod kaj jsonesc2_esc_kina(b: songkhya) -> songkhya {
+    jodi b < 0 { ferot 0 - 1; }
+    jodi b > 255 { ferot 0 - 1; }
+    jodi b == 34 { ferot 1; }
+    jodi b == 92 { ferot 1; }
+    jodi b < 32 { ferot 1; }
+    ferot 0;
+}
+
+// Escape-er por bait-ta koy akkhor: shoja 1, jora/nam 2,
+// unicode kontrol 6. Oboidho bait-e -1.
+onirapod kaj jsonesc2_bait_lomba(b: songkhya) -> songkhya {
+    jodi jsonesc2_esc_kina(b) < 0 { ferot 0 - 1; }
+    jodi b == 34 { ferot 2; }
+    jodi b == 92 { ferot 2; }
+    jodi b == 8 { ferot 2; }
+    jodi b == 9 { ferot 2; }
+    jodi b == 10 { ferot 2; }
+    jodi b == 12 { ferot 2; }
+    jodi b == 13 { ferot 2; }
+    jodi b < 32 { ferot 6; }
+    ferot 1;
+}
+
+// Hex onko 0..15-er akkhor, chhoto hater; baire hole -1.
+onirapod kaj jsonesc2_hex(onko: songkhya) -> songkhya {
+    jodi onko < 0 { ferot 0 - 1; }
+    jodi onko > 15 { ferot 0 - 1; }
+    jodi onko < 10 { ferot 48 + onko; }
+    ferot 87 + onko;
+}
+
+// Nam-kora escape-er ditiyo akkhor; nam-kora na hole -1.
+onirapod kaj jsonesc2_nam_akkhor(b: songkhya) -> songkhya {
+    jodi b == 8 { ferot 98; }
+    jodi b == 9 { ferot 116; }
+    jodi b == 10 { ferot 110; }
+    jodi b == 12 { ferot 102; }
+    jodi b == 13 { ferot 114; }
+    ferot 0 - 1;
+}
+
+// src[0..len) escape kore koy akkhor lagbe. quoted 1 hole
+// duipash-er uddhriti shoho. Oboidho src/len/quoted-e -1.
+// Khali src (len 0) boidho: 0, quoted hole 2.
+onirapod kaj jsonesc2_dorkar(src: songkhya, len: songkhya, quoted: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano mot: songkhya = 0;
+    jodi src == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi quoted < 0 { ferot 0 - 1; }
+    jodi quoted > 1 { ferot 0 - 1; }
+    jotokkhon i < len {
+        mot = mot + jsonesc2_bait_lomba(jsonesc2_poro(src, i));
+        i = i + 1;
+    }
+    ferot mot + quoted * 2;
+}
+
+// Ekta bait dst[pos..)-te escape kore lekho; porer pos
+// ferot. Jayga ache kina dakar jachai koreche dhore newa.
+onirapod kaj jsonesc2_bait_lekho(dst: songkhya, pos: songkhya, b: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    jodi jsonesc2_esc_kina(b) == 0 {
+        x = jsonesc2_rakho(dst, pos, b);
+        ferot pos + 1;
+    }
+    x = jsonesc2_rakho(dst, pos, 92);
+    jodi b == 34 {
+        x = jsonesc2_rakho(dst, pos + 1, 34);
+        ferot pos + 2;
+    }
+    jodi b == 92 {
+        x = jsonesc2_rakho(dst, pos + 1, 92);
+        ferot pos + 2;
+    }
+    jodi jsonesc2_nam_akkhor(b) > 0 {
+        x = jsonesc2_rakho(dst, pos + 1, jsonesc2_nam_akkhor(b));
+        ferot pos + 2;
+    }
+    x = jsonesc2_rakho(dst, pos + 1, 117);
+    x = jsonesc2_rakho(dst, pos + 2, 48);
+    x = jsonesc2_rakho(dst, pos + 3, 48);
+    x = jsonesc2_rakho(dst, pos + 4, jsonesc2_hex(b / 16));
+    x = jsonesc2_rakho(dst, pos + 5, jsonesc2_hex(b % 16));
+    ferot pos + 6;
+}
+
+// Asol kaj: quoted potaka shoho. Lekha akkhor ferot;
+// oboidho jukti, ek-i src/dst, ba cap kom hole kichui
+// na likhe -1.
+onirapod kaj jsonesc2_escape_flag(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya, quoted: songkhya) -> songkhya {
+    dhoro bodlano dorkar: songkhya = jsonesc2_dorkar(src, len, quoted);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi dst == 0 { ferot 0 - 1; }
+    jodi cap < 0 { ferot 0 - 1; }
+    jodi src == dst { ferot 0 - 1; }
+    jodi cap < dorkar { ferot 0 - 1; }
+    jodi quoted == 1 {
+        x = jsonesc2_rakho(dst, pos, 34);
+        pos = pos + 1;
+    }
+    jotokkhon i < len {
+        pos = jsonesc2_bait_lekho(dst, pos, jsonesc2_poro(src, i));
+        i = i + 1;
+    }
+    jodi quoted == 1 {
+        x = jsonesc2_rakho(dst, pos, 34);
+        pos = pos + 1;
+    }
+    ferot pos;
+}
+
+// Uddhriti chara escape.
+onirapod kaj jsonesc2_escape(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot jsonesc2_escape_flag(src, len, dst, cap, 0);
+}
+
+// Uddhriti shoho escape: "..." akare puro JSON string.
+onirapod kaj jsonesc2_escape_quoted(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot jsonesc2_escape_flag(src, len, dst, cap, 1);
+}
+
+// Dui buffer-er prothom len bait hubehu ek kina.
+onirapod kaj jsonesc2_soman(a: songkhya, b: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi a == 0 { ferot 0; }
+    jodi b == 0 { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    jotokkhon i < len {
+        jodi jsonesc2_poro(a, i) != jsonesc2_poro(b, i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj jsonesc2_selftest() -> songkhya {
+    dhoro src: songkhya = boraddo(32);
+    dhoro dst: songkhya = boraddo(64);
+    dhoro want: songkhya = boraddo(64);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    jodi src == 0 { ferot 0; }
+    jodi dst == 0 { ferot 0; }
+    jodi want == 0 { ferot 0; }
+
+    // src: a " \ LF TAB CR BS FF 0x01 0x1f / DEL C3 A9
+    x = jsonesc2_rakho(src, 0, 97);
+    x = jsonesc2_rakho(src, 1, 34);
+    x = jsonesc2_rakho(src, 2, 92);
+    x = jsonesc2_rakho(src, 3, 10);
+    x = jsonesc2_rakho(src, 4, 9);
+    x = jsonesc2_rakho(src, 5, 13);
+    x = jsonesc2_rakho(src, 6, 8);
+    x = jsonesc2_rakho(src, 7, 12);
+    x = jsonesc2_rakho(src, 8, 1);
+    x = jsonesc2_rakho(src, 9, 31);
+    x = jsonesc2_rakho(src, 10, 47);
+    x = jsonesc2_rakho(src, 11, 127);
+    x = jsonesc2_rakho(src, 12, 195);
+    x = jsonesc2_rakho(src, 13, 169);
+
+    // want: a \" \\ \n \t \r \b \f \u0001 \u001f / DEL C3 A9
+    // (31 akkhor: 1+2+2+2+2+2+2+2+6+6+1+1+2)
+    x = jsonesc2_rakho(want, 0, 97);
+    x = jsonesc2_rakho(want, 1, 92);
+    x = jsonesc2_rakho(want, 2, 34);
+    x = jsonesc2_rakho(want, 3, 92);
+    x = jsonesc2_rakho(want, 4, 92);
+    x = jsonesc2_rakho(want, 5, 92);
+    x = jsonesc2_rakho(want, 6, 110);
+    x = jsonesc2_rakho(want, 7, 92);
+    x = jsonesc2_rakho(want, 8, 116);
+    x = jsonesc2_rakho(want, 9, 92);
+    x = jsonesc2_rakho(want, 10, 114);
+    x = jsonesc2_rakho(want, 11, 92);
+    x = jsonesc2_rakho(want, 12, 98);
+    x = jsonesc2_rakho(want, 13, 92);
+    x = jsonesc2_rakho(want, 14, 102);
+    x = jsonesc2_rakho(want, 15, 92);
+    x = jsonesc2_rakho(want, 16, 117);
+    x = jsonesc2_rakho(want, 17, 48);
+    x = jsonesc2_rakho(want, 18, 48);
+    x = jsonesc2_rakho(want, 19, 48);
+    x = jsonesc2_rakho(want, 20, 49);
+    x = jsonesc2_rakho(want, 21, 92);
+    x = jsonesc2_rakho(want, 22, 117);
+    x = jsonesc2_rakho(want, 23, 48);
+    x = jsonesc2_rakho(want, 24, 48);
+    x = jsonesc2_rakho(want, 25, 49);
+    x = jsonesc2_rakho(want, 26, 102);
+    x = jsonesc2_rakho(want, 27, 47);
+    x = jsonesc2_rakho(want, 28, 127);
+    x = jsonesc2_rakho(want, 29, 195);
+    x = jsonesc2_rakho(want, 30, 169);
+
+    // Dorkar gona: uddhriti chara 31, shoho 33.
+    kharap = jsonesc2_jachai(kharap, jsonesc2_dorkar(src, 14, 0), 31);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_dorkar(src, 14, 1), 33);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_dorkar(src, 0, 0), 0);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_dorkar(src, 0, 1), 2);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_dorkar(0, 1, 0), 0 - 1);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_dorkar(src, 0 - 1, 0), 0 - 1);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_dorkar(src, 1, 2), 0 - 1);
+
+    // Puro escape, hubehu bait miliye.
+    n = jsonesc2_escape(src, 14, dst, 64);
+    kharap = jsonesc2_jachai(kharap, n, 31);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_soman(dst, want, 31), 1);
+
+    // Thik cap-eo chole; ek kom hole -1 ar dst okkhoto.
+    n = jsonesc2_escape(src, 14, dst, 31);
+    kharap = jsonesc2_jachai(kharap, n, 31);
+    x = jsonesc2_rakho(dst, 0, 88);
+    n = jsonesc2_escape(src, 14, dst, 30);
+    kharap = jsonesc2_jachai(kharap, n, 0 - 1);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_poro(dst, 0), 88);
+
+    // Quoted: duipash-e uddhriti, majhe eki want.
+    n = jsonesc2_escape_quoted(src, 14, dst, 64);
+    kharap = jsonesc2_jachai(kharap, n, 33);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_poro(dst, 0), 34);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_poro(dst, 32), 34);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_poro(dst, 1), 97);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_poro(dst, 31), 169);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_escape_quoted(src, 14, dst, 32), 0 - 1);
+
+    // Khali: chara 0, quoted-e "" (2), cap 1-e quoted -1.
+    kharap = jsonesc2_jachai(kharap, jsonesc2_escape(src, 0, dst, 64), 0);
+    n = jsonesc2_escape_quoted(src, 0, dst, 64);
+    kharap = jsonesc2_jachai(kharap, n, 2);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_poro(dst, 0), 34);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_poro(dst, 1), 34);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_escape_quoted(src, 0, dst, 1), 0 - 1);
+
+    // Shoja bait-e kono escape nai: slash, DEL, uchcho.
+    kharap = jsonesc2_jachai(kharap, jsonesc2_esc_kina(47), 0);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_esc_kina(127), 0);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_esc_kina(255), 0);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_esc_kina(0), 1);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_esc_kina(34), 1);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_esc_kina(256), 0 - 1);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_bait_lomba(11), 6);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_bait_lomba(12), 2);
+
+    // Oboidho jukti: dst 0, cap rinattok, src == dst.
+    kharap = jsonesc2_jachai(kharap, jsonesc2_escape(src, 14, 0, 64), 0 - 1);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_escape(src, 14, dst, 0 - 1), 0 - 1);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_escape(src, 14, src, 64), 0 - 1);
+    kharap = jsonesc2_jachai(kharap, jsonesc2_escape(0, 0, dst, 64), 0 - 1);
+
+    mukto(src);
+    mukto(dst);
+    mukto(want);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

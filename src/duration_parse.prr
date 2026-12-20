@@ -1,0 +1,255 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// duration_parse.prr -- Step 6: somoy-babodhan (duration)
+// lekha theke parse, Banglish. Shob naam-er prefix durparse_.
+//
+// Chukti:
+//   durparse_parse(s) -> mot microsecond, oboidho hole -1
+//   durparse_parse_ms(s) -> mot millisecond (kete fela hoy,
+//     gol kora noy), oboidho hole -1
+//   durparse_boidho_kina(s) -> 1 boidho, 0 oboidho
+//
+// Akriti: ek ba beshi ongsho, prottek ongsho onko-r por
+// oichhik ekok: us, ms, s, m, h, d, w (boro hater-o chole).
+// Jemon "250ms", "2s", "1h30m", "1h 30m 15s", "2w3d".
+// Ekok na thakle second dhora hoy: "90" mane 90s, "1h30"
+// mane 1h30s. Ongsho-gulor majhe space/tab thakte pare,
+// age-poreo. Ekok-er thik pore onko ba faka jayga chara
+// onno kichu cholbe na. Chinho (+/-), doshomik (1.5s),
+// khali lekha, ekok-ekla ("s"), ajana ekok ("1x") --
+// shob oboidho, fol -1. Shunno boidho: "0" ar "0s" duitai 0.
+// Sorboccho seema 36525d (pray 100 bochor); onko, gunfol
+// ba jogfol seema perole -1, ghure (wrap) kokhono noy.
+
+// Sorboccho seema microsecond-e: 36525 din.
+onirapod kaj durparse_sorboccho_us() -> songkhya {
+    ferot 3155760000000000;
+}
+
+// Okkhor-ta onko kina: 48 theke 57 porjonto.
+onirapod kaj durparse_onko_ki(c: songkhya) -> songkhya {
+    jodi c < 48 { ferot 0; }
+    jodi c > 57 { ferot 0; }
+    ferot 1;
+}
+
+// Okkhor-ta faka jayga kina: space (32) ba tab (9).
+onirapod kaj durparse_faka_ki(c: songkhya) -> songkhya {
+    jodi c == 32 { ferot 1; }
+    jodi c == 9 { ferot 1; }
+    ferot 0;
+}
+
+// Boro hater okkhor choto hate: A-Z (65-90) hole +32.
+onirapod kaj durparse_choto(c: songkhya) -> songkhya {
+    jodi c < 65 { ferot c; }
+    jodi c > 90 { ferot c; }
+    ferot c + 32;
+}
+
+// Ekok-er gunok microsecond-e. Ekok code: 0 mane ekok nai
+// (second), 1 us, 2 ms, 3 s, 4 m, 5 h, 6 d, 7 w.
+// Ajana code oboidho, fol -1.
+onirapod kaj durparse_gunok(ekok: songkhya) -> songkhya {
+    jodi ekok == 0 { ferot 1000000; }
+    jodi ekok == 1 { ferot 1; }
+    jodi ekok == 2 { ferot 1000; }
+    jodi ekok == 3 { ferot 1000000; }
+    jodi ekok == 4 { ferot 60000000; }
+    jodi ekok == 5 { ferot 3600000000; }
+    jodi ekok == 6 { ferot 86400000000; }
+    jodi ekok == 7 { ferot 604800000000; }
+    ferot 0 - 1;
+}
+
+// Duration lekha parse kore mot microsecond; oboidho hole -1.
+onirapod kaj durparse_parse(s: &lekha) -> songkhya {
+    dhoro bodlano t: nijlekha = nijlekha_notun();
+    lekha_jog(&bodlano t, s);
+    dhoro bodlano n: songkhya = nijlekha_doirgho(&t);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano ongsho_gona: songkhya = 0;
+    dhoro bodlano cholbe: songkhya = 1;
+
+    jotokkhon cholbe == 1 {
+        // Ongsho-r age faka jayga periye jao.
+        dhoro bodlano faka_cholbe: songkhya = 1;
+        jotokkhon faka_cholbe == 1 {
+            jodi i >= n {
+                faka_cholbe = 0;
+            } nahole {
+                jodi durparse_faka_ki(nijlekha_bait_e(&t, i)) == 1 {
+                    i = i + 1;
+                } nahole {
+                    faka_cholbe = 0;
+                }
+            }
+        }
+        jodi i >= n {
+            cholbe = 0;
+        } nahole {
+            // Onko gulo: ontoto ekta lagbei, seema perole -1.
+            dhoro bodlano man: songkhya = 0;
+            dhoro bodlano onko_gona: songkhya = 0;
+            dhoro bodlano onko_cholbe: songkhya = 1;
+            jotokkhon onko_cholbe == 1 {
+                jodi i >= n {
+                    onko_cholbe = 0;
+                } nahole {
+                    dhoro c: songkhya = nijlekha_bait_e(&t, i);
+                    jodi durparse_onko_ki(c) == 1 {
+                        jodi man > (durparse_sorboccho_us() - (c - 48)) / 10 {
+                            ferot 0 - 1;
+                        }
+                        man = man * 10 + (c - 48);
+                        onko_gona = onko_gona + 1;
+                        i = i + 1;
+                    } nahole {
+                        onko_cholbe = 0;
+                    }
+                }
+            }
+            jodi onko_gona == 0 { ferot 0 - 1; }
+
+            // Oichhik ekok: us/ms dui okkhor, baki ek okkhor.
+            // u=117, s=115, m=109, h=104, d=100, w=119.
+            dhoro bodlano ekok: songkhya = 0;
+            jodi i < n {
+                dhoro c1: songkhya = durparse_choto(nijlekha_bait_e(&t, i));
+                jodi c1 == 117 {
+                    // 'u'-er pore 's' lagbei, nahole oboidho.
+                    jodi i + 1 >= n { ferot 0 - 1; }
+                    jodi durparse_choto(nijlekha_bait_e(&t, i + 1)) != 115 {
+                        ferot 0 - 1;
+                    }
+                    ekok = 1;
+                    i = i + 2;
+                } nahole {
+                    jodi c1 == 109 {
+                        // 'm'-er pore 's' thakle ms, nahole minute.
+                        ekok = 4;
+                        i = i + 1;
+                        jodi i < n {
+                            jodi durparse_choto(nijlekha_bait_e(&t, i)) == 115 {
+                                ekok = 2;
+                                i = i + 1;
+                            }
+                        }
+                    } nahole {
+                        jodi c1 == 115 { ekok = 3; i = i + 1; }
+                        jodi c1 == 104 { ekok = 5; i = i + 1; }
+                        jodi c1 == 100 { ekok = 6; i = i + 1; }
+                        jodi c1 == 119 { ekok = 7; i = i + 1; }
+                        // Ekok na mile onko/faka chara onno okkhor
+                        // thakle oboidho (chinho, doshomik, ajana).
+                        jodi ekok == 0 {
+                            jodi durparse_onko_ki(c1) == 0 {
+                                jodi durparse_faka_ki(c1) == 0 {
+                                    ferot 0 - 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Gunfol ar jogfol, duitai seema-r paharay.
+            dhoro gunok: songkhya = durparse_gunok(ekok);
+            jodi gunok == 0 - 1 { ferot 0 - 1; }
+            jodi man > durparse_sorboccho_us() / gunok { ferot 0 - 1; }
+            dhoro ongsho: songkhya = man * gunok;
+            jodi mot > durparse_sorboccho_us() - ongsho { ferot 0 - 1; }
+            mot = mot + ongsho;
+            ongsho_gona = ongsho_gona + 1;
+        }
+    }
+
+    // Ekta ongsho-o na thakle khali/faka lekha, oboidho.
+    jodi ongsho_gona == 0 { ferot 0 - 1; }
+    ferot mot;
+}
+
+// Lekha-ta boidho duration kina: 1 haa, 0 naa.
+onirapod kaj durparse_boidho_kina(s: &lekha) -> songkhya {
+    jodi durparse_parse(s) == 0 - 1 { ferot 0; }
+    ferot 1;
+}
+
+// Mot millisecond, niche kete; oboidho hole -1.
+onirapod kaj durparse_parse_ms(s: &lekha) -> songkhya {
+    dhoro us: songkhya = durparse_parse(s);
+    jodi us == 0 - 1 { ferot 0 - 1; }
+    ferot us / 1000;
+}
+
+// Ekta jachai: parse-er fol asha-r shathe mille 1, nahole 0.
+onirapod kaj durparse_jachai(s: &lekha, asha: songkhya) -> songkhya {
+    jodi durparse_parse(s) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Selftest: shob thik hole 1, ekta fail korlei 0.
+onirapod kaj durparse_selftest() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+
+    // Ekok ekla ekla.
+    jodi durparse_jachai("1us", 1) == 0 { ok = 0; }
+    jodi durparse_jachai("500us", 500) == 0 { ok = 0; }
+    jodi durparse_jachai("250ms", 250000) == 0 { ok = 0; }
+    jodi durparse_jachai("2s", 2000000) == 0 { ok = 0; }
+    jodi durparse_jachai("1m", 60000000) == 0 { ok = 0; }
+    jodi durparse_jachai("1h", 3600000000) == 0 { ok = 0; }
+    jodi durparse_jachai("1d", 86400000000) == 0 { ok = 0; }
+    jodi durparse_jachai("1w", 604800000000) == 0 { ok = 0; }
+
+    // Ekok nai mane second; shunno boidho.
+    jodi durparse_jachai("90", 90000000) == 0 { ok = 0; }
+    jodi durparse_jachai("0", 0) == 0 { ok = 0; }
+    jodi durparse_jachai("0s", 0) == 0 { ok = 0; }
+
+    // Jora ongsho, faka jayga shoho ar chara.
+    jodi durparse_jachai("1h30m", 5400000000) == 0 { ok = 0; }
+    jodi durparse_jachai("1h 30m 15s", 5415000000) == 0 { ok = 0; }
+    jodi durparse_jachai("2m30s", 150000000) == 0 { ok = 0; }
+    jodi durparse_jachai("1h30", 3630000000) == 0 { ok = 0; }
+    jodi durparse_jachai(" 5s ", 5000000) == 0 { ok = 0; }
+    jodi durparse_jachai("2w3d", 1468800000000) == 0 { ok = 0; }
+
+    // Boro hater ekok-o chole; ms ar m alada.
+    jodi durparse_jachai("1H", 3600000000) == 0 { ok = 0; }
+    jodi durparse_jachai("10MS", 10000) == 0 { ok = 0; }
+    jodi durparse_jachai("10M", 600000000) == 0 { ok = 0; }
+
+    // Seema: thik seema boidho, ek us beshi holei oboidho.
+    jodi durparse_jachai("36525d", 3155760000000000) == 0 { ok = 0; }
+    jodi durparse_jachai("36525d1us", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("100000000d", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("999999999999999999999s", 0 - 1) == 0 { ok = 0; }
+
+    // Oboidho akriti: khali, ekla ekok, chinho, doshomik,
+    // ajana ekok, ordhek ekok, ekok-er por ajana okkhor.
+    jodi durparse_jachai("", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai(" ", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("s", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("-5s", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("+5s", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("1.5s", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("1x", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("1u", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("1h30x", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("1mm", 0 - 1) == 0 { ok = 0; }
+    jodi durparse_jachai("1mss", 0 - 1) == 0 { ok = 0; }
+
+    // Boidho kina ar millisecond mukh.
+    jodi durparse_boidho_kina("1h30m") != 1 { ok = 0; }
+    jodi durparse_boidho_kina("0") != 1 { ok = 0; }
+    jodi durparse_boidho_kina("1x") != 0 { ok = 0; }
+    jodi durparse_parse_ms("1500us") != 1 { ok = 0; }
+    jodi durparse_parse_ms("2s") != 2000 { ok = 0; }
+    jodi durparse_parse_ms("1x") != 0 - 1 { ok = 0; }
+
+    ferot ok;
+}

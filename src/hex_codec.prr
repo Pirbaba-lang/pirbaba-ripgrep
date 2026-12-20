@@ -1,0 +1,353 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// hex_codec.prr -- Step 6: hex encode/decode, buffer theke
+// buffer-e (Banglish). json_escape2 shudhu \u00XX-er jonno
+// ekta hex onko banay, base64_codec base64 kore; puro bait
+// shreni hex-e neya/ferot ana ekhane notun: rg --json-er
+// bytes rup, --replace-e \xNN jachai, ar debug dump-e
+// bait hubehu dekhate ei jora kaj lagbe.
+//
+// Niyom: prottek bait -> 2 hex akkhor, uporer nibble age.
+// Encode chhoto hater (boro potaka 1 hole boro hater);
+// decode chhoto/boro/mishro shob-i ney. Decode kora:
+// bijor lomba ba hex noy emon akkhor thakle -1, ar age
+// puro src jachai hoy bole ordhek-lekha fol kokhono ber
+// hoy na (dst okkhoto thake). Jayga kom holeo eki: -1,
+// kichhu lekha noy. Khali src (len 0) boidho: fol 0.
+// Encode-e src == dst hole -1 (lekha porer bait noshto
+// korto); decode-e ek-i buffer cholbe, karon fol src-er
+// cheye chhoto ar pora lekhar age thake. Angshik overlap
+// dakar dayitto. Bitwise operator nai: nibble bhag/
+// bhagshesh diye kata, tai bit-op bug dhukte pare na.
+// Shob naam-er prefix hexcodec_; selftest hexcodec_selftest.
+
+// Buffer-er i number bait poro.
+onirapod kaj hexcodec_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Buffer-er i number jaygay bait lekho; ferot 1.
+onirapod kaj hexcodec_lekho(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Jachai: got == want hole kharap oporibortito, nahole +1.
+onirapod kaj hexcodec_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Hex onko 0..15-er akkhor; boro 1 hole 'A'..'F', nahole
+// 'a'..'f'. Onko baire ba potaka oboidho hole -1.
+onirapod kaj hexcodec_onko(onko: songkhya, boro: songkhya) -> songkhya {
+    jodi onko < 0 { ferot 0 - 1; }
+    jodi onko > 15 { ferot 0 - 1; }
+    jodi boro < 0 { ferot 0 - 1; }
+    jodi boro > 1 { ferot 0 - 1; }
+    jodi onko < 10 { ferot 48 + onko; }
+    jodi boro == 1 { ferot 55 + onko; }
+    ferot 87 + onko;
+}
+
+// Hex akkhor-er man 0..15: '0'..'9', 'a'..'f', 'A'..'F'.
+// Onno jekono akkhor (faka, '/', ':', '@', '`', 'g'..) -1.
+onirapod kaj hexcodec_man(c: songkhya) -> songkhya {
+    jodi c >= 48 {
+        jodi c <= 57 { ferot c - 48; }
+    }
+    jodi c >= 97 {
+        jodi c <= 102 { ferot c - 87; }
+    }
+    jodi c >= 65 {
+        jodi c <= 70 { ferot c - 55; }
+    }
+    ferot 0 - 1;
+}
+
+// Encode kora lomba: len * 2. Rinattok hole -1.
+onirapod kaj hexcodec_encode_lomba(len: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 1; }
+    ferot len * 2;
+}
+
+// Decode kora lomba: len / 2. Rinattok ba bijor hole -1.
+onirapod kaj hexcodec_decode_lomba(len: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 1; }
+    jodi len % 2 == 1 { ferot 0 - 1; }
+    ferot len / 2;
+}
+
+// src[0..len) boidho hex kina: 1 ha, 0 na (bijor lomba ba
+// oboidho akkhor), oboidho jukti-te -1. Khali boidho: 1.
+onirapod kaj hexcodec_boidho_hex(src: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi src == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi len % 2 == 1 { ferot 0; }
+    jotokkhon i < len {
+        jodi hexcodec_man(hexcodec_poro(src, i)) < 0 { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Asol encode, boro potaka shoho. Lekha akkhor ferot;
+// oboidho jukti, src == dst, ba cap kom hole kichui na
+// likhe -1.
+onirapod kaj hexcodec_encode_flag(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya, boro: songkhya) -> songkhya {
+    dhoro bodlano dorkar: songkhya = hexcodec_encode_lomba(len);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jodi src == 0 { ferot 0 - 1; }
+    jodi dst == 0 { ferot 0 - 1; }
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi cap < dorkar { ferot 0 - 1; }
+    jodi src == dst { ferot 0 - 1; }
+    jodi boro < 0 { ferot 0 - 1; }
+    jodi boro > 1 { ferot 0 - 1; }
+    jotokkhon i < len {
+        dhoro b: songkhya = hexcodec_poro(src, i);
+        x = hexcodec_lekho(dst, i * 2, hexcodec_onko(b / 16, boro));
+        x = hexcodec_lekho(dst, i * 2 + 1, hexcodec_onko(b % 16, boro));
+        i = i + 1;
+    }
+    ferot dorkar;
+}
+
+// Chhoto hater hex-e encode.
+onirapod kaj hexcodec_encode(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot hexcodec_encode_flag(src, len, dst, cap, 0);
+}
+
+// Boro hater hex-e encode.
+onirapod kaj hexcodec_encode_boro(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot hexcodec_encode_flag(src, len, dst, cap, 1);
+}
+
+// Decode: jora akkhor -> ek bait (uporer man * 16 + nicher).
+// Lekha bait ferot; oboidho jukti, bijor lomba, oboidho
+// akkhor, ba cap kom hole kichui na likhe -1. Ek-i buffer
+// (src == dst) cholbe.
+onirapod kaj hexcodec_decode(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    dhoro bodlano dorkar: songkhya = hexcodec_decode_lomba(len);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jodi src == 0 { ferot 0 - 1; }
+    jodi dst == 0 { ferot 0 - 1; }
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi cap < dorkar { ferot 0 - 1; }
+    jodi hexcodec_boidho_hex(src, len) != 1 { ferot 0 - 1; }
+    jotokkhon i < dorkar {
+        dhoro upore: songkhya = hexcodec_man(hexcodec_poro(src, i * 2));
+        dhoro niche: songkhya = hexcodec_man(hexcodec_poro(src, i * 2 + 1));
+        x = hexcodec_lekho(dst, i, upore * 16 + niche);
+        i = i + 1;
+    }
+    ferot dorkar;
+}
+
+// Dui buffer-er prothom len bait hubehu ek kina.
+onirapod kaj hexcodec_soman(a: songkhya, b: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi a == 0 { ferot 0; }
+    jodi b == 0 { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    jotokkhon i < len {
+        jodi hexcodec_poro(a, i) != hexcodec_poro(b, i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj hexcodec_selftest() -> songkhya {
+    dhoro src: songkhya = boraddo(32);
+    dhoro dst: songkhya = boraddo(64);
+    dhoro want: songkhya = boraddo(64);
+    dhoro ferot_buf: songkhya = boraddo(32);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    dhoro bodlano b: songkhya = 0;
+    jodi src == 0 { ferot 0; }
+    jodi dst == 0 { ferot 0; }
+    jodi want == 0 { ferot 0; }
+    jodi ferot_buf == 0 { ferot 0; }
+
+    // Onko sima: 0 9 a f / A F, baire oboidho.
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(0, 0), 48);
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(9, 0), 57);
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(10, 0), 97);
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(15, 0), 102);
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(10, 1), 65);
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(15, 1), 70);
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(9, 1), 57);
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(16, 0), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(0 - 1, 0), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_onko(10, 2), 0 - 1);
+
+    // Man sima: tin shreni-i, pasher akkhor-gulo oboidho.
+    kharap = hexcodec_jachai(kharap, hexcodec_man(48), 0);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(57), 9);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(97), 10);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(102), 15);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(65), 10);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(70), 15);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(47), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(58), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(64), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(71), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(96), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(103), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(32), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_man(0), 0 - 1);
+
+    // Lomba: encode len*2, decode len/2, bijor/rinattok -1.
+    kharap = hexcodec_jachai(kharap, hexcodec_encode_lomba(0), 0);
+    kharap = hexcodec_jachai(kharap, hexcodec_encode_lomba(6), 12);
+    kharap = hexcodec_jachai(kharap, hexcodec_encode_lomba(0 - 1), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode_lomba(0), 0);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode_lomba(12), 6);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode_lomba(3), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode_lomba(0 - 2), 0 - 1);
+
+    // src bait: 00 0f 10 ff ab cd -> "000f10ffabcd".
+    x = hexcodec_lekho(src, 0, 0);
+    x = hexcodec_lekho(src, 1, 15);
+    x = hexcodec_lekho(src, 2, 16);
+    x = hexcodec_lekho(src, 3, 255);
+    x = hexcodec_lekho(src, 4, 171);
+    x = hexcodec_lekho(src, 5, 205);
+    // want: 0 0 0 f 1 0 f f a b c d
+    x = hexcodec_lekho(want, 0, 48);
+    x = hexcodec_lekho(want, 1, 48);
+    x = hexcodec_lekho(want, 2, 48);
+    x = hexcodec_lekho(want, 3, 102);
+    x = hexcodec_lekho(want, 4, 49);
+    x = hexcodec_lekho(want, 5, 48);
+    x = hexcodec_lekho(want, 6, 102);
+    x = hexcodec_lekho(want, 7, 102);
+    x = hexcodec_lekho(want, 8, 97);
+    x = hexcodec_lekho(want, 9, 98);
+    x = hexcodec_lekho(want, 10, 99);
+    x = hexcodec_lekho(want, 11, 100);
+
+    n = hexcodec_encode(src, 6, dst, 64);
+    kharap = hexcodec_jachai(kharap, n, 12);
+    kharap = hexcodec_jachai(kharap, hexcodec_soman(dst, want, 12), 1);
+    // Thik cap-eo chole; ek kom hole -1 ar dst okkhoto.
+    kharap = hexcodec_jachai(kharap, hexcodec_encode(src, 6, dst, 12), 12);
+    x = hexcodec_lekho(dst, 0, 88);
+    kharap = hexcodec_jachai(kharap, hexcodec_encode(src, 6, dst, 11), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(dst, 0), 88);
+
+    // Boro hater: "000F10FFABCD" -- shudhu akkhor bodlay.
+    n = hexcodec_encode_boro(src, 6, dst, 64);
+    kharap = hexcodec_jachai(kharap, n, 12);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(dst, 3), 70);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(dst, 8), 65);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(dst, 11), 68);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(dst, 4), 49);
+
+    // Decode ferot: chhoto, boro, mishro -- eki bait.
+    n = hexcodec_encode(src, 6, dst, 64);
+    kharap = hexcodec_jachai(kharap, hexcodec_boidho_hex(dst, 12), 1);
+    n = hexcodec_decode(dst, 12, ferot_buf, 32);
+    kharap = hexcodec_jachai(kharap, n, 6);
+    kharap = hexcodec_jachai(kharap, hexcodec_soman(ferot_buf, src, 6), 1);
+    n = hexcodec_encode_boro(src, 6, dst, 64);
+    n = hexcodec_decode(dst, 12, ferot_buf, 32);
+    kharap = hexcodec_jachai(kharap, hexcodec_soman(ferot_buf, src, 6), 1);
+    // Mishro: "00FfAb" -> 00 ff ab.
+    x = hexcodec_lekho(dst, 0, 48);
+    x = hexcodec_lekho(dst, 1, 48);
+    x = hexcodec_lekho(dst, 2, 70);
+    x = hexcodec_lekho(dst, 3, 102);
+    x = hexcodec_lekho(dst, 4, 65);
+    x = hexcodec_lekho(dst, 5, 98);
+    n = hexcodec_decode(dst, 6, ferot_buf, 32);
+    kharap = hexcodec_jachai(kharap, n, 3);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(ferot_buf, 0), 0);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(ferot_buf, 1), 255);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(ferot_buf, 2), 171);
+
+    // Shob 256 bait ghure ashe: encode -> decode hubehu.
+    b = 0;
+    jotokkhon b < 256 {
+        x = hexcodec_lekho(src, 0, b);
+        n = hexcodec_encode(src, 1, dst, 64);
+        kharap = hexcodec_jachai(kharap, n, 2);
+        n = hexcodec_decode(dst, 2, ferot_buf, 32);
+        kharap = hexcodec_jachai(kharap, n, 1);
+        kharap = hexcodec_jachai(kharap, hexcodec_poro(ferot_buf, 0), b);
+        b = b + 1;
+    }
+
+    // Khali: encode 0, decode 0, boidho 1.
+    kharap = hexcodec_jachai(kharap, hexcodec_encode(src, 0, dst, 64), 0);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode(dst, 0, ferot_buf, 32), 0);
+    kharap = hexcodec_jachai(kharap, hexcodec_boidho_hex(dst, 0), 1);
+
+    // Oboidho decode: bijor, 'g', faka, sheshe oboidho --
+    // prottek khetre -1 ar dst-er sentinel (33) okkhoto.
+    x = hexcodec_lekho(dst, 0, 97);
+    x = hexcodec_lekho(dst, 1, 98);
+    x = hexcodec_lekho(dst, 2, 99);
+    x = hexcodec_lekho(ferot_buf, 0, 33);
+    kharap = hexcodec_jachai(kharap, hexcodec_boidho_hex(dst, 3), 0);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode(dst, 3, ferot_buf, 32), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(ferot_buf, 0), 33);
+    x = hexcodec_lekho(dst, 2, 103);
+    x = hexcodec_lekho(dst, 3, 48);
+    kharap = hexcodec_jachai(kharap, hexcodec_boidho_hex(dst, 4), 0);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode(dst, 4, ferot_buf, 32), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(ferot_buf, 0), 33);
+    x = hexcodec_lekho(dst, 0, 32);
+    x = hexcodec_lekho(dst, 1, 48);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode(dst, 2, ferot_buf, 32), 0 - 1);
+    // Cap kom: boidho hex holeo -1, dst okkhoto.
+    x = hexcodec_lekho(dst, 0, 97);
+    x = hexcodec_lekho(dst, 1, 98);
+    x = hexcodec_lekho(dst, 2, 99);
+    x = hexcodec_lekho(dst, 3, 100);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode(dst, 4, ferot_buf, 2), 2);
+    x = hexcodec_lekho(ferot_buf, 0, 33);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode(dst, 4, ferot_buf, 1), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(ferot_buf, 0), 33);
+
+    // Ek-i buffer: encode -1, decode chole ("abcd" -> ab cd).
+    kharap = hexcodec_jachai(kharap, hexcodec_encode(src, 6, src, 32), 0 - 1);
+    n = hexcodec_decode(dst, 4, dst, 64);
+    kharap = hexcodec_jachai(kharap, n, 2);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(dst, 0), 171);
+    kharap = hexcodec_jachai(kharap, hexcodec_poro(dst, 1), 205);
+
+    // Oboidho jukti: shunno src/dst, rinattok len/cap.
+    kharap = hexcodec_jachai(kharap, hexcodec_encode(0, 1, dst, 64), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_encode(src, 0 - 1, dst, 64), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_encode(src, 1, 0, 64), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_encode(src, 1, dst, 0 - 1), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode(0, 2, ferot_buf, 32), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode(dst, 0 - 2, ferot_buf, 32), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_decode(dst, 2, 0, 32), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_boidho_hex(0, 2), 0 - 1);
+    kharap = hexcodec_jachai(kharap, hexcodec_boidho_hex(dst, 0 - 1), 0 - 1);
+
+    mukto(src);
+    mukto(dst);
+    mukto(want);
+    mukto(ferot_buf);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,582 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// path_norm2.prr -- Step 6: path shabhabik-koron (lexical
+// normalization) model (Banglish). path.prr join/basename/
+// extension dey, st_path_split bhag kore; ekhane notun ongsho
+// holo puro path ke ekta shabhabik roope ana, shei roop kina
+// jachai, ar duita path shabhabik roope soman kina. Helper
+// prefix pn2_; path kacha buffer (thikana, doirgho) jora
+// hishebe ashe, bait hishebe kaj hoy.
+//
+// Niyom (shudhu lekha-r hisheb, filesystem/symlink chhoya
+// hoy na; ulta-slash '\' sadharon bait, alada-kari noy):
+//   a//b, a/./b, ./a, a/b/   -> a/b, a/b, a, a/b
+//                                (porpor '/', '.' ongsho ar
+//                                shesher '/' sore jay)
+//   a/b/../c, a/..            -> a/c, .  ('..' ager sadharon
+//                                ongsho ke kete dey)
+//   ../a, a/../../b           -> ../a, ../b  (apekkhik path-e
+//                                kata na gele '..' theke jay)
+//   /a/../.., /.., //a//      -> /, /, /a  (mul '/' er upore
+//                                otha jay na; shurur '//' o
+//                                ekta '/' hoy, POSIX bishesh
+//                                mane dhora hoy na)
+//   khali path, ".", "./"     -> .  (khali fol '.' hoy)
+//   .hidden, ..., ..hidden    -> hoboho (shudhu thik "." ba
+//                                ".." ongsho-i bishesh)
+// Boro/chhoto hater okkhor alada: "A" ar "a" soman noy.
+//
+// Simito: doirgho 1048576 er beshi, rinattok doirgho, khali
+// (0) thikana shoho doirgho, ba path-e NUL bait thakle fol
+// 0-1. Normalize age alada buffer-e hisheb kore, tai cap
+// chhoto hole out-e kichu lekha hoy na, ar in ar out ek-i
+// buffer holeo chole. Jayga thakle (cap > doirgho) foler
+// pore NUL boshe, open(2)-te shora-shori deya jay.
+// Shob function-e 6 ba tar kom param.
+
+// Buffer er i-tomo bait poro.
+onirapod kaj pn2_byte(addr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(addr, i);
+    }
+    ferot v;
+}
+
+// Buffer er i-tomo ghore ekta bait bosao.
+onirapod kaj pn2_bosao(addr: songkhya, i: songkhya, maan: songkhya) -> songkhya {
+    onirapod {
+        lekho8(addr, i, maan);
+    }
+    ferot 1;
+}
+
+// Path boidho kina: 1 hole thik, nahole 0. Doirgho sima-r
+// bhitore, doirgho thakle thikana thakte hobe, NUL bait
+// thaka jabe na.
+onirapod kaj pn2_boidho(addr: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi len < 0 {
+        ferot 0;
+    }
+    jodi len > 1048576 {
+        ferot 0;
+    }
+    jodi len > 0 {
+        jodi addr <= 0 {
+            ferot 0;
+        }
+    }
+    jotokkhon i < len {
+        jodi pn2_byte(addr, i) == 0 {
+            ferot 0;
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// buf[0..len) er shesh '/' er index, na thakle 0-1.
+onirapod kaj pn2_shesh_slash(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0 - 1;
+    jotokkhon i < len {
+        jodi pn2_byte(buf, i) == 47 {
+            shesh = i;
+        }
+        i = i + 1;
+    }
+    ferot shesh;
+}
+
+// Shesh ongsho thik ".." hole 1, nahole 0. Emon ongsho ke
+// porer '..' kat-te pare na, tar upore aro '..' jog hoy.
+onirapod kaj pn2_shesh_dotdot(buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano shuru: songkhya = pn2_shesh_slash(buf, len) + 1;
+    jodi len - shuru != 2 {
+        ferot 0;
+    }
+    jodi pn2_byte(buf, shuru) != 46 {
+        ferot 0;
+    }
+    jodi pn2_byte(buf, shuru + 1) != 46 {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Shesh ongsho kete notun doirgho dao. Mul '/' thakle sheta
+// thake ("/a" -> "/"), apekkhik ek-ongsho khali hoye jay
+// ("a" -> "", pore '.' boshe jodi ekhanei shesh hoy).
+onirapod kaj pn2_pichhao(buf: songkhya, len: songkhya, porom: songkhya) -> songkhya {
+    dhoro bodlano slash: songkhya = pn2_shesh_slash(buf, len);
+    jodi slash < 0 {
+        ferot 0;
+    }
+    jodi slash == 0 {
+        jodi porom == 1 {
+            ferot 1;
+        }
+    }
+    ferot slash;
+}
+
+// src[s..e) ongsho buf er sheshe jog kore notun doirgho dao;
+// dorkar hole age '/' boshe, kintu mul '/' er pore boshe na.
+onirapod kaj pn2_jog(buf: songkhya, len: songkhya, src: songkhya, s: songkhya, e: songkhya) -> songkhya {
+    dhoro bodlano n: songkhya = len;
+    dhoro bodlano i: songkhya = s;
+    dhoro bodlano r: songkhya = 0;
+    jodi n > 0 {
+        jodi pn2_byte(buf, n - 1) != 47 {
+            r = pn2_bosao(buf, n, 47);
+            n = n + 1;
+        }
+    }
+    jotokkhon i < e {
+        r = pn2_bosao(buf, n, pn2_byte(src, i));
+        n = n + 1;
+        i = i + 1;
+    }
+    ferot n;
+}
+
+// Boidho path inp[0..inlen) shabhabik kore tmp-te lekho,
+// doirgho ferot dao. tmp-te inlen + 2 bait jayga dhora hoy
+// (fol kokhono inlen er beshi noy, khali hole '.' ek bait).
+onirapod kaj pn2_bhitore(inp: songkhya, inlen: songkhya, tmp: songkhya) -> songkhya {
+    dhoro bodlano porom: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    dhoro bodlano s: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano clen: songkhya = 0;
+    dhoro bodlano hoyeche: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi inlen > 0 {
+        jodi pn2_byte(inp, 0) == 47 {
+            porom = 1;
+            r = pn2_bosao(tmp, 0, 47);
+            n = 1;
+        }
+    }
+    jotokkhon i <= inlen {
+        jodi i == inlen {
+            c = 47;
+        } nahole {
+            c = pn2_byte(inp, i);
+        }
+        jodi c == 47 {
+            clen = i - s;
+            hoyeche = 0;
+            jodi clen == 0 {
+                hoyeche = 1;
+            }
+            jodi clen == 1 {
+                jodi pn2_byte(inp, s) == 46 {
+                    hoyeche = 1;
+                }
+            }
+            jodi hoyeche == 0 {
+                jodi clen == 2 {
+                    jodi pn2_byte(inp, s) == 46 {
+                        jodi pn2_byte(inp, s + 1) == 46 {
+                            hoyeche = 1;
+                            jodi n > porom {
+                                jodi pn2_shesh_dotdot(tmp, n) == 0 {
+                                    n = pn2_pichhao(tmp, n, porom);
+                                } nahole {
+                                    n = pn2_jog(tmp, n, inp, s, i);
+                                }
+                            } nahole {
+                                jodi porom == 0 {
+                                    n = pn2_jog(tmp, n, inp, s, i);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            jodi hoyeche == 0 {
+                n = pn2_jog(tmp, n, inp, s, i);
+            }
+            s = i + 1;
+        }
+        i = i + 1;
+    }
+    jodi n == 0 {
+        r = pn2_bosao(tmp, 0, 46);
+        n = 1;
+    }
+    ferot n;
+}
+
+// Dui buffer er bait hoboho soman hole 1, nahole 0.
+onirapod kaj pn2_soman_buf(a: songkhya, alen: songkhya, b: songkhya, blen: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi alen != blen {
+        ferot 0;
+    }
+    jotokkhon i < alen {
+        jodi pn2_byte(a, i) != pn2_byte(b, i) {
+            ferot 0;
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Mul API 1: shabhabik roop out[0..cap) buffer-e lekho,
+// lekha doirgho ferot dao. Oboidho input ba cap chhoto hole
+// 0-1 ar out-e kichu lekha hoy na.
+onirapod kaj pathnorm2_normalize(inp: songkhya, inlen: songkhya, out: songkhya, cap: songkhya) -> songkhya {
+    dhoro bodlano tmp: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi pn2_boidho(inp, inlen) == 0 {
+        ferot 0 - 1;
+    }
+    jodi cap < 0 {
+        ferot 0 - 1;
+    }
+    jodi out <= 0 {
+        ferot 0 - 1;
+    }
+    tmp = boraddo(inlen + 2);
+    jodi tmp == 0 {
+        ferot 0 - 1;
+    }
+    n = pn2_bhitore(inp, inlen, tmp);
+    jodi n > cap {
+        mukto(tmp);
+        ferot 0 - 1;
+    }
+    jotokkhon i < n {
+        r = pn2_bosao(out, i, pn2_byte(tmp, i));
+        i = i + 1;
+    }
+    jodi cap > n {
+        r = pn2_bosao(out, n, 0);
+    }
+    mukto(tmp);
+    ferot n;
+}
+
+// Mul API 2: path nijei shabhabik roope thakle 1, na thakle
+// 0, oboidho hole 0-1. Khali path shabhabik noy (fol '.').
+onirapod kaj pathnorm2_is_normalized(inp: songkhya, inlen: songkhya) -> songkhya {
+    dhoro bodlano tmp: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    dhoro bodlano soman: songkhya = 0;
+    jodi pn2_boidho(inp, inlen) == 0 {
+        ferot 0 - 1;
+    }
+    tmp = boraddo(inlen + 2);
+    jodi tmp == 0 {
+        ferot 0 - 1;
+    }
+    n = pn2_bhitore(inp, inlen, tmp);
+    soman = pn2_soman_buf(inp, inlen, tmp, n);
+    mukto(tmp);
+    ferot soman;
+}
+
+// Mul API 3: duita path shabhabik roope soman hole 1, na
+// hole 0, jekono ekta oboidho hole 0-1.
+onirapod kaj pathnorm2_equal(a: songkhya, alen: songkhya, b: songkhya, blen: songkhya) -> songkhya {
+    dhoro bodlano tmpa: songkhya = 0;
+    dhoro bodlano tmpb: songkhya = 0;
+    dhoro bodlano na: songkhya = 0;
+    dhoro bodlano nb: songkhya = 0;
+    dhoro bodlano soman: songkhya = 0;
+    jodi pn2_boidho(a, alen) == 0 {
+        ferot 0 - 1;
+    }
+    jodi pn2_boidho(b, blen) == 0 {
+        ferot 0 - 1;
+    }
+    tmpa = boraddo(alen + 2);
+    jodi tmpa == 0 {
+        ferot 0 - 1;
+    }
+    tmpb = boraddo(blen + 2);
+    jodi tmpb == 0 {
+        mukto(tmpa);
+        ferot 0 - 1;
+    }
+    na = pn2_bhitore(a, alen, tmpa);
+    nb = pn2_bhitore(b, blen, tmpb);
+    soman = pn2_soman_buf(tmpa, na, tmpb, nb);
+    mukto(tmpa);
+    mukto(tmpb);
+    ferot soman;
+}
+
+// Jachai: shabhabik roop chai lekha-r soman hole 1, ebong
+// foler pore NUL bosheche kina tao dekha hoy.
+onirapod kaj pn2_asha_norm(inp: &lekha, chai: &lekha) -> songkhya {
+    dhoro bodlano inp_ptr: songkhya = 0;
+    dhoro bodlano chai_ptr: songkhya = 0;
+    dhoro bodlano buf: songkhya = boraddo(256);
+    dhoro bodlano len: songkhya = 0;
+    dhoro bodlano thik: songkhya = 1;
+    onirapod {
+        inp_ptr = lekha_thikana(inp);
+        chai_ptr = lekha_thikana(chai);
+    }
+    jodi buf == 0 {
+        ferot 0;
+    }
+    len = pathnorm2_normalize(inp_ptr, inp.doirgho(), buf, 256);
+    jodi len != chai.doirgho() {
+        thik = 0;
+    }
+    jodi pn2_soman_buf(buf, len, chai_ptr, chai.doirgho()) == 0 {
+        thik = 0;
+    }
+    jodi len >= 0 {
+        jodi pn2_byte(buf, len) != 0 {
+            thik = 0;
+        }
+    }
+    mukto(buf);
+    ferot thik;
+}
+
+// Jachai: is_normalized chai man dile 1.
+onirapod kaj pn2_asha_shavabik(inp: &lekha, chai: songkhya) -> songkhya {
+    dhoro bodlano inp_ptr: songkhya = 0;
+    onirapod {
+        inp_ptr = lekha_thikana(inp);
+    }
+    jodi pathnorm2_is_normalized(inp_ptr, inp.doirgho()) == chai {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Jachai: equal chai man dile 1.
+onirapod kaj pn2_asha_mil(a: &lekha, b: &lekha, chai: songkhya) -> songkhya {
+    dhoro bodlano a_ptr: songkhya = 0;
+    dhoro bodlano b_ptr: songkhya = 0;
+    onirapod {
+        a_ptr = lekha_thikana(a);
+        b_ptr = lekha_thikana(b);
+    }
+    jodi pathnorm2_equal(a_ptr, a.doirgho(), b_ptr, b.doirgho()) == chai {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Jachai: cap chhoto hole 0-1 ar out er prothom bait ager
+// moto-i thake (ardhek lekha hoy na).
+onirapod kaj pn2_asha_chhoto_cap() -> songkhya {
+    dhoro bodlano inp_ptr: songkhya = 0;
+    dhoro bodlano buf: songkhya = boraddo(256);
+    dhoro bodlano len: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    onirapod {
+        inp_ptr = lekha_thikana("a/b");
+    }
+    jodi buf == 0 {
+        ferot 0;
+    }
+    r = pn2_bosao(buf, 0, 90);
+    len = pathnorm2_normalize(inp_ptr, 3, buf, 2);
+    jodi len != 0 - 1 {
+        mukto(buf);
+        ferot 0;
+    }
+    jodi pn2_byte(buf, 0) != 90 {
+        mukto(buf);
+        ferot 0;
+    }
+    mukto(buf);
+    ferot 1;
+}
+
+// Jachai: path-e NUL bait thakle tin API-i 0-1 dey.
+onirapod kaj pn2_asha_nul() -> songkhya {
+    dhoro bodlano buf: songkhya = boraddo(256);
+    dhoro bodlano out: songkhya = boraddo(256);
+    dhoro bodlano r: songkhya = 0;
+    jodi buf == 0 {
+        ferot 0;
+    }
+    jodi out == 0 {
+        mukto(buf);
+        ferot 0;
+    }
+    r = pn2_bosao(buf, 0, 97);
+    r = pn2_bosao(buf, 1, 0);
+    r = pn2_bosao(buf, 2, 98);
+    jodi pathnorm2_normalize(buf, 3, out, 256) != 0 - 1 {
+        mukto(buf);
+        mukto(out);
+        ferot 0;
+    }
+    jodi pathnorm2_is_normalized(buf, 3) != 0 - 1 {
+        mukto(buf);
+        mukto(out);
+        ferot 0;
+    }
+    jodi pathnorm2_equal(buf, 3, buf, 3) != 0 - 1 {
+        mukto(buf);
+        mukto(out);
+        ferot 0;
+    }
+    mukto(buf);
+    mukto(out);
+    ferot 1;
+}
+
+// Jachai: in ar out ek-i buffer holeo shabhabik hoy.
+onirapod kaj pn2_asha_alias() -> songkhya {
+    dhoro bodlano src_ptr: songkhya = 0;
+    dhoro bodlano chai_ptr: songkhya = 0;
+    dhoro bodlano buf: songkhya = boraddo(256);
+    dhoro bodlano len: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    onirapod {
+        src_ptr = lekha_thikana("a/./b/../c");
+        chai_ptr = lekha_thikana("a/c");
+    }
+    jodi buf == 0 {
+        ferot 0;
+    }
+    jotokkhon i < 10 {
+        r = pn2_bosao(buf, i, pn2_byte(src_ptr, i));
+        i = i + 1;
+    }
+    len = pathnorm2_normalize(buf, 10, buf, 256);
+    jodi len != 3 {
+        mukto(buf);
+        ferot 0;
+    }
+    jodi pn2_soman_buf(buf, len, chai_ptr, 3) == 0 {
+        mukto(buf);
+        ferot 0;
+    }
+    jodi pn2_byte(buf, 3) != 0 {
+        mukto(buf);
+        ferot 0;
+    }
+    mukto(buf);
+    ferot 1;
+}
+
+// Jachai: khali thikana, rinattok doirgho, sima-r beshi
+// doirgho -- sob 0-1.
+onirapod kaj pn2_asha_bhul() -> songkhya {
+    dhoro bodlano inp_ptr: songkhya = 0;
+    dhoro bodlano buf: songkhya = boraddo(256);
+    onirapod {
+        inp_ptr = lekha_thikana("a");
+    }
+    jodi buf == 0 {
+        ferot 0;
+    }
+    jodi pathnorm2_normalize(0, 3, buf, 256) != 0 - 1 {
+        mukto(buf);
+        ferot 0;
+    }
+    jodi pathnorm2_normalize(inp_ptr, 0 - 1, buf, 256) != 0 - 1 {
+        mukto(buf);
+        ferot 0;
+    }
+    jodi pathnorm2_normalize(inp_ptr, 1048577, buf, 256) != 0 - 1 {
+        mukto(buf);
+        ferot 0;
+    }
+    jodi pathnorm2_normalize(inp_ptr, 1, 0, 256) != 0 - 1 {
+        mukto(buf);
+        ferot 0;
+    }
+    jodi pathnorm2_is_normalized(0, 1) != 0 - 1 {
+        mukto(buf);
+        ferot 0;
+    }
+    jodi pathnorm2_equal(inp_ptr, 1, 0, 1) != 0 - 1 {
+        mukto(buf);
+        ferot 0;
+    }
+    mukto(buf);
+    ferot 1;
+}
+
+// Selftest: sob jachai pass korle 1, ekta fail korlei 0.
+// '.'/'..' kata, mul-er sima, apekkhik '..' rakha, lukano
+// naam, is_normalized, equal, chhoto cap, NUL, alias, bhul.
+onirapod kaj pathnorm2_selftest() -> songkhya {
+    dhoro bodlano pass: songkhya = 0;
+    // Moulik: khali, '.', slash sajano.
+    pass = pass + pn2_asha_norm("", ".");
+    pass = pass + pn2_asha_norm(".", ".");
+    pass = pass + pn2_asha_norm("./", ".");
+    pass = pass + pn2_asha_norm("./a", "a");
+    pass = pass + pn2_asha_norm("a/./b", "a/b");
+    pass = pass + pn2_asha_norm("a//b///c", "a/b/c");
+    pass = pass + pn2_asha_norm("a/b/", "a/b");
+    pass = pass + pn2_asha_norm("a/b/c", "a/b/c");
+    pass = pass + pn2_asha_norm("a/././b/./", "a/b");
+    // Porom path: mul '/' er upore otha jay na.
+    pass = pass + pn2_asha_norm("/", "/");
+    pass = pass + pn2_asha_norm("//", "/");
+    pass = pass + pn2_asha_norm("//a//b//", "/a/b");
+    pass = pass + pn2_asha_norm("/..", "/");
+    pass = pass + pn2_asha_norm("/../a", "/a");
+    pass = pass + pn2_asha_norm("/a/b/../c", "/a/c");
+    pass = pass + pn2_asha_norm("/a/../..", "/");
+    // Apekkhik '..': kata gele kate, na gele theke jay.
+    pass = pass + pn2_asha_norm("..", "..");
+    pass = pass + pn2_asha_norm("../a", "../a");
+    pass = pass + pn2_asha_norm("../../a", "../../a");
+    pass = pass + pn2_asha_norm("a/b/../../c", "c");
+    pass = pass + pn2_asha_norm("a/../../b", "../b");
+    pass = pass + pn2_asha_norm("a/b/../../../c", "../c");
+    pass = pass + pn2_asha_norm("a/..", ".");
+    pass = pass + pn2_asha_norm("a/../", ".");
+    pass = pass + pn2_asha_norm("../a/../b", "../b");
+    pass = pass + pn2_asha_norm("./../a", "../a");
+    pass = pass + pn2_asha_norm("a/b/./../c", "a/c");
+    pass = pass + pn2_asha_norm("src/../tests/../src/main.prr", "src/main.prr");
+    // Lukano/bishesh-moto naam hoboho, ulta-slash sadharon.
+    pass = pass + pn2_asha_norm(".hidden/.config", ".hidden/.config");
+    pass = pass + pn2_asha_norm(".../..hidden/a..", ".../..hidden/a..");
+    pass = pass + pn2_asha_norm("a\\b/c", "a\\b/c");
+    pass = pass + pn2_asha_norm("a b/c d", "a b/c d");
+    // is_normalized: shabhabik ar oshabhabik roop.
+    pass = pass + pn2_asha_shavabik("a/b", 1);
+    pass = pass + pn2_asha_shavabik(".", 1);
+    pass = pass + pn2_asha_shavabik("/", 1);
+    pass = pass + pn2_asha_shavabik("../a", 1);
+    pass = pass + pn2_asha_shavabik("", 0);
+    pass = pass + pn2_asha_shavabik("./a", 0);
+    pass = pass + pn2_asha_shavabik("a/", 0);
+    pass = pass + pn2_asha_shavabik("a//b", 0);
+    pass = pass + pn2_asha_shavabik("a/./b", 0);
+    pass = pass + pn2_asha_shavabik("a/../b", 0);
+    pass = pass + pn2_asha_shavabik("//", 0);
+    pass = pass + pn2_asha_shavabik("/a/..", 0);
+    // equal: shabhabik roope mil, hater okkhor alada.
+    pass = pass + pn2_asha_mil("a/./b", "a/b", 1);
+    pass = pass + pn2_asha_mil("", ".", 1);
+    pass = pass + pn2_asha_mil("/a/..", "/", 1);
+    pass = pass + pn2_asha_mil("a/../../b", "../b", 1);
+    pass = pass + pn2_asha_mil("a", "A", 0);
+    pass = pass + pn2_asha_mil("../a", "a", 0);
+    // Fail: chhoto cap, NUL bait, alias, bhul input.
+    pass = pass + pn2_asha_chhoto_cap();
+    pass = pass + pn2_asha_nul();
+    pass = pass + pn2_asha_alias();
+    pass = pass + pn2_asha_bhul();
+    jodi pass == 54 {
+        ferot 1;
+    }
+    ferot 0;
+}

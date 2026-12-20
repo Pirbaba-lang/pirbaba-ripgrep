@@ -1,0 +1,718 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// ignore_rules2.prr -- Step 6: ekta .gitignore file-er bhitore
+// negation (ulto niyom) model, Banglish. ignore.prr negation
+// ar character class baad diyechilo ("caller handles '!'
+// ordering"); st4_flag_ignore2 layer-er agradhikar (global/
+// parent/local/exclude) sajiyechilo. Eta shei dutor majher
+// faka jayga: ek file-er line-gulo por por bichar kore shesh
+// raay. File pora/walk ekhane nai, shudhu niyom-er model.
+//
+// Mul API:
+//   ignrules2_shreni(line, len)   -> 0 faka/comment/oboidho,
+//                                    1 soja (ignore), 2 ulto (!)
+//   ignrules2_dironly(line, len)  -> 1 sheshe '/' thakle
+//   ignrules2_anchored(line, len) -> 1 root-e bandha hole
+//   ignrules2_mile(line, llen, path, plen, isdir) -> 1/0
+//        Ekta line path-take hubuhu (exact target) dhore kina;
+//        '!' chinno match-e dhora hoy na, shreni alada bole.
+//        Baba directory match kore nicher jinish dhora ekhane
+//        hoy na -- sheta raay-er kaj, nahole ulto niyom diye
+//        baba khola jeto na.
+//   ignrules2_raay(blob, blen, path, plen, isdir)
+//        -> 0 kono niyom mile nai, 1 baad, 2 ulto niyome phire
+//        esheche. Blob holo puro file-er lekha, line '\n' diye
+//        bhag; shesh line-e newline na thakleo chole.
+//
+// Niyom (gitignore, hubuhu):
+//   - '#' diye shuru line comment, faka line kichu kore na;
+//     '\#' ar '\!' akkhorik (literal) '#'/'!' naam dhore,
+//     ulto niyom noy. Eka '!' ba eka '/' oboidho, mile na.
+//   - Shesher space bad, kintu '\ ' diye rakha space naam-er
+//     ongsho. CR/LF-o bad (CRLF file cholbe).
+//   - Shesh mila line jite: soja-r pore ulto pheray, ulto-r
+//     pore soja abar baad dey. Age ulto pore soja hole soja-i
+//     jite; ulto eka thakle raay 2, onno file-e 0.
+//   - Majhe ba shurute '/' thakle root-e bandha (anchored);
+//     '/' na thakle naam jekono govirotay mile, ulto holeo.
+//     Shesher '/' shudhu directory: eki naam-er file-e lage
+//     na, ulto pattern holeo tai.
+//   - '*'/'?' ek segment-er bhitore, '/' par hoy na. Puro
+//     segment '**' segment par hoy: '**/foo' foo-keo dhore,
+//     'a/**/b' a/b-keo dhore, 'abc/**' abc-r bhitore sob
+//     dhore kintu abc-ke nije dhore na. Segment-er bhitore
+//     '**' shudhu duto '*'.
+//   - Character class '[a-z]', '[!a-z]'/'[^a-z]' (class-er
+//     ulto, line-er ulto noy), '[]a]' (prothom ']' akkhorik),
+//     '[[:digit:]]' jatiyo POSIX class. Bhanga '[' akkhorik.
+//   - Baba directory baad gele bhitore file ulto niyome phire
+//     ashe na: prottek baba prefix alada bichar hoy, ekta
+//     baad thaklei raay 1. Tai 'build/' + '!build/keep.txt'
+//     kaj kore na, kintu 'build/*' + '!build/keep.txt' kore
+//     (build nije baad noy). '*' diye sob baad dile nested
+//     file pherate prottek baba-ke ulto niyome khulte hoy:
+//     '*', '!dir/', '!dir/file.txt'.
+//   - Path root-sapekkho (relative), shurur './'/'/' ar
+//     shesher '/' (directory bojhay) mene neya hoy.
+
+// Ekta bait poro.
+onirapod kaj ignrules2_bait(p: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod { v = poro8(p, i); }
+    ferot v;
+}
+
+// CR/LF ar shesher unescaped space kete karjokor doirgho.
+// Space-er age bijor (odd) songkhok backslash thakle space-ta
+// escaped, kata jabe na.
+onirapod kaj ignrules2_kata(p: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano n: songkhya = len;
+    dhoro bodlano go: songkhya = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi n > 0 {
+            dhoro bodlano b: songkhya = ignrules2_bait(p, n - 1);
+            jodi b == 10 { n = n - 1; go = 1; }
+            jodi b == 13 { n = n - 1; go = 1; }
+            jodi b == 32 {
+                dhoro bodlano bs: songkhya = 0;
+                dhoro bodlano k: songkhya = n - 2;
+                jotokkhon k >= 0 {
+                    jodi ignrules2_bait(p, k) == 92 {
+                        bs = bs + 1;
+                        k = k - 1;
+                    } nahole {
+                        k = 0 - 1;
+                    }
+                }
+                jodi bs == bs / 2 * 2 { n = n - 1; go = 1; }
+            }
+        }
+    }
+    ferot n;
+}
+
+// Line-er shreni: 0 faka/comment/oboidho, 1 soja, 2 ulto.
+onirapod kaj ignrules2_shreni(p: songkhya, len: songkhya) -> songkhya {
+    jodi p == 0 { ferot 0; }
+    dhoro bodlano n: songkhya = ignrules2_kata(p, len);
+    jodi n <= 0 { ferot 0; }
+    dhoro bodlano b0: songkhya = ignrules2_bait(p, 0);
+    jodi b0 == 35 { ferot 0; }
+    dhoro bodlano s: songkhya = 0;
+    dhoro bodlano shreni: songkhya = 1;
+    jodi b0 == 33 { s = 1; shreni = 2; }
+    // Shudhu '/' diye banano pattern oboidho ('/', '!/', '///').
+    dhoro bodlano k: songkhya = s;
+    jotokkhon k < n {
+        jodi ignrules2_bait(p, k) != 47 { ferot shreni; }
+        k = k + 1;
+    }
+    ferot 0;
+}
+
+// Pattern ongsho kotha theke shuru ('!' thakle 1, nahole 0).
+onirapod kaj ignrules2_shuru(p: songkhya, len: songkhya) -> songkhya {
+    jodi ignrules2_shreni(p, len) == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Sheshe '/' thakle 1 (shudhu directory).
+onirapod kaj ignrules2_dironly(p: songkhya, len: songkhya) -> songkhya {
+    jodi ignrules2_shreni(p, len) == 0 { ferot 0; }
+    dhoro bodlano n: songkhya = ignrules2_kata(p, len);
+    jodi ignrules2_bait(p, n - 1) == 47 { ferot 1; }
+    ferot 0;
+}
+
+// Root-e bandha kina: shurute ba majhe '/' thakle 1.
+// Shesher '/' (dironly) bandha kore na.
+onirapod kaj ignrules2_anchored(p: songkhya, len: songkhya) -> songkhya {
+    jodi ignrules2_shreni(p, len) == 0 { ferot 0; }
+    dhoro bodlano n: songkhya = ignrules2_kata(p, len);
+    dhoro bodlano s: songkhya = ignrules2_shuru(p, len);
+    dhoro bodlano go: songkhya = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi n > s {
+            jodi ignrules2_bait(p, n - 1) == 47 { n = n - 1; go = 1; }
+        }
+    }
+    ferot ignrules2_slash_ache(p, s, n);
+}
+
+// p[s..n)-er bhitore '/' ache kina.
+onirapod kaj ignrules2_slash_ache(p: songkhya, s: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano k: songkhya = s;
+    jotokkhon k < n {
+        jodi ignrules2_bait(p, k) == 47 { ferot 1; }
+        k = k + 1;
+    }
+    ferot 0;
+}
+
+// Prothom segment-er doirgho ('/' porjonto).
+onirapod kaj ignrules2_seg_len(p: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < len {
+        jodi ignrules2_bait(p, k) == 47 { ferot k; }
+        k = k + 1;
+    }
+    ferot len;
+}
+
+// Naam hubuhu s kina (POSIX class-er naam milate).
+onirapod kaj ignrules2_naam_mil(p: songkhya, len: songkhya, s: &lekha) -> songkhya {
+    jodi len != s.doirgho() { ferot 0; }
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < len {
+        onirapod {
+            jodi poro8(p, k) != poro8(lekha_thikana(s), k) { ferot 0; }
+        }
+        k = k + 1;
+    }
+    ferot 1;
+}
+
+// POSIX class [:naam:]-e c pore kina; ojna naam-e 0.
+onirapod kaj ignrules2_posix(p: songkhya, len: songkhya, c: songkhya) -> songkhya {
+    jodi ignrules2_naam_mil(p, len, "alpha") == 1 {
+        jodi c >= 97 { jodi c <= 122 { ferot 1; } }
+        jodi c >= 65 { jodi c <= 90 { ferot 1; } }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "digit") == 1 {
+        jodi c >= 48 { jodi c <= 57 { ferot 1; } }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "alnum") == 1 {
+        jodi c >= 48 { jodi c <= 57 { ferot 1; } }
+        jodi c >= 65 { jodi c <= 90 { ferot 1; } }
+        jodi c >= 97 { jodi c <= 122 { ferot 1; } }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "upper") == 1 {
+        jodi c >= 65 { jodi c <= 90 { ferot 1; } }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "lower") == 1 {
+        jodi c >= 97 { jodi c <= 122 { ferot 1; } }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "space") == 1 {
+        jodi c == 32 { ferot 1; }
+        jodi c >= 9 { jodi c <= 13 { ferot 1; } }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "blank") == 1 {
+        jodi c == 32 { ferot 1; }
+        jodi c == 9 { ferot 1; }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "xdigit") == 1 {
+        jodi c >= 48 { jodi c <= 57 { ferot 1; } }
+        jodi c >= 97 { jodi c <= 102 { ferot 1; } }
+        jodi c >= 65 { jodi c <= 70 { ferot 1; } }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "cntrl") == 1 {
+        jodi c < 32 { ferot 1; }
+        jodi c == 127 { ferot 1; }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "print") == 1 {
+        jodi c >= 32 { jodi c <= 126 { ferot 1; } }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "graph") == 1 {
+        jodi c >= 33 { jodi c <= 126 { ferot 1; } }
+        ferot 0;
+    }
+    jodi ignrules2_naam_mil(p, len, "punct") == 1 {
+        jodi c >= 33 { jodi c <= 126 {
+            jodi c >= 48 { jodi c <= 57 { ferot 0; } }
+            jodi c >= 65 { jodi c <= 90 { ferot 0; } }
+            jodi c >= 97 { jodi c <= 122 { ferot 0; } }
+            ferot 1;
+        } }
+        ferot 0;
+    }
+    ferot 0;
+}
+
+// '[' diye shuru class kothay shesh: ']' porjonto doirgho,
+// bhanga class hole 0 (tokhon '[' akkhorik).
+onirapod kaj ignrules2_class_len(p: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 1;
+    jodi i < len {
+        dhoro bodlano b: songkhya = ignrules2_bait(p, i);
+        jodi b == 33 { i = i + 1; }
+        jodi b == 94 { i = i + 1; }
+    }
+    jodi i < len {
+        jodi ignrules2_bait(p, i) == 93 { i = i + 1; }
+    }
+    jotokkhon i < len {
+        dhoro bodlano b: songkhya = ignrules2_bait(p, i);
+        jodi b == 92 { i = i + 2; } nahole {
+            jodi b == 91 {
+                jodi i + 1 < len {
+                    jodi ignrules2_bait(p, i + 1) == 58 {
+                        dhoro bodlano j: songkhya = i + 2;
+                        dhoro bodlano pawa: songkhya = 0;
+                        jotokkhon j + 1 < len {
+                            jodi ignrules2_bait(p, j) == 58 {
+                                jodi ignrules2_bait(p, j + 1) == 93 { pawa = j + 2; j = len; }
+                            }
+                            j = j + 1;
+                        }
+                        jodi pawa > 0 { i = pawa; } nahole { i = i + 1; }
+                    } nahole { i = i + 1; }
+                } nahole { i = i + 1; }
+            } nahole {
+                jodi b == 93 { ferot i + 1; }
+                i = i + 1;
+            }
+        }
+    }
+    ferot 0;
+}
+
+// Class p[0..clen)-e c pore kina (ulto class shoho).
+onirapod kaj ignrules2_class_mile(p: songkhya, clen: songkhya, c: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 1;
+    dhoro bodlano ulto: songkhya = 0;
+    dhoro bodlano hit: songkhya = 0;
+    jodi i < clen {
+        dhoro bodlano b: songkhya = ignrules2_bait(p, i);
+        jodi b == 33 { ulto = 1; i = i + 1; }
+        jodi b == 94 { ulto = 1; i = i + 1; }
+    }
+    jotokkhon i < clen - 1 {
+        dhoro bodlano handled: songkhya = 0;
+        // [:naam:] POSIX class.
+        jodi ignrules2_bait(p, i) == 91 {
+            jodi i + 1 < clen {
+                jodi ignrules2_bait(p, i + 1) == 58 {
+                    dhoro bodlano j: songkhya = i + 2;
+                    jotokkhon j + 1 < clen {
+                        jodi ignrules2_bait(p, j) == 58 {
+                            jodi ignrules2_bait(p, j + 1) == 93 {
+                                jodi ignrules2_posix(p + i + 2, j - i - 2, c) == 1 { hit = 1; }
+                                i = j + 2;
+                                handled = 1;
+                                j = clen;
+                            }
+                        }
+                        j = j + 1;
+                    }
+                }
+            }
+        }
+        jodi handled == 0 {
+            dhoro bodlano lo: songkhya = ignrules2_bait(p, i);
+            i = i + 1;
+            jodi lo == 92 {
+                jodi i < clen - 1 { lo = ignrules2_bait(p, i); i = i + 1; }
+            }
+            dhoro bodlano porisor: songkhya = 0;
+            jodi i < clen - 1 {
+                jodi ignrules2_bait(p, i) == 45 {
+                    jodi i + 1 < clen - 1 { porisor = 1; }
+                }
+            }
+            jodi porisor == 1 {
+                i = i + 1;
+                dhoro bodlano hi: songkhya = ignrules2_bait(p, i);
+                i = i + 1;
+                jodi hi == 92 {
+                    jodi i < clen - 1 { hi = ignrules2_bait(p, i); i = i + 1; }
+                }
+                jodi c >= lo { jodi c <= hi { hit = 1; } }
+            } nahole {
+                jodi c == lo { hit = 1; }
+            }
+        }
+    }
+    jodi ulto == 1 {
+        jodi hit == 1 { ferot 0; }
+        ferot 1;
+    }
+    ferot hit;
+}
+
+// Ek segment match: '*', '?', class, '\x' escape; '/' nai ekhane.
+onirapod kaj ignrules2_seg_mile(pat: songkhya, plen: songkhya, txt: songkhya, tlen: songkhya) -> songkhya {
+    jodi plen == 0 {
+        jodi tlen == 0 { ferot 1; }
+        ferot 0;
+    }
+    dhoro bodlano pc: songkhya = ignrules2_bait(pat, 0);
+    jodi pc == 42 {
+        dhoro bodlano stars: songkhya = 0;
+        dhoro bodlano go: songkhya = 1;
+        jotokkhon go == 1 {
+            go = 0;
+            jodi stars < plen {
+                jodi ignrules2_bait(pat, stars) == 42 { stars = stars + 1; go = 1; }
+            }
+        }
+        dhoro bodlano k: songkhya = 0;
+        jotokkhon k <= tlen {
+            jodi ignrules2_seg_mile(pat + stars, plen - stars, txt + k, tlen - k) == 1 { ferot 1; }
+            k = k + 1;
+        }
+        ferot 0;
+    }
+    jodi tlen == 0 { ferot 0; }
+    dhoro bodlano tc: songkhya = ignrules2_bait(txt, 0);
+    jodi pc == 92 {
+        jodi plen > 1 {
+            jodi ignrules2_bait(pat, 1) == tc {
+                ferot ignrules2_seg_mile(pat + 2, plen - 2, txt + 1, tlen - 1);
+            }
+            ferot 0;
+        }
+        jodi tc == 92 { ferot ignrules2_seg_mile(pat + 1, plen - 1, txt + 1, tlen - 1); }
+        ferot 0;
+    }
+    jodi pc == 63 {
+        ferot ignrules2_seg_mile(pat + 1, plen - 1, txt + 1, tlen - 1);
+    }
+    jodi pc == 91 {
+        dhoro bodlano clen: songkhya = ignrules2_class_len(pat, plen);
+        jodi clen > 0 {
+            jodi ignrules2_class_mile(pat, clen, tc) == 1 {
+                ferot ignrules2_seg_mile(pat + clen, plen - clen, txt + 1, tlen - 1);
+            }
+            ferot 0;
+        }
+    }
+    jodi pc == tc {
+        ferot ignrules2_seg_mile(pat + 1, plen - 1, txt + 1, tlen - 1);
+    }
+    ferot 0;
+}
+
+// Bandha pattern hubuhu path: segment-e segment-e, '**' par hoy.
+onirapod kaj ignrules2_bandha_mile(pat: songkhya, plen: songkhya, path: songkhya, tlen: songkhya) -> songkhya {
+    jodi plen > 0 {
+        jodi ignrules2_bait(pat, 0) == 47 {
+            ferot ignrules2_bandha_mile(pat + 1, plen - 1, path, tlen);
+        }
+    }
+    jodi tlen > 0 {
+        jodi ignrules2_bait(path, 0) == 47 {
+            ferot ignrules2_bandha_mile(pat, plen, path + 1, tlen - 1);
+        }
+    }
+    jodi plen == 0 {
+        jodi tlen == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi tlen == 0 { ferot 0; }
+    dhoro bodlano pseg: songkhya = ignrules2_seg_len(pat, plen);
+    dhoro bodlano tseg: songkhya = ignrules2_seg_len(path, tlen);
+    dhoro bodlano isds: songkhya = 0;
+    jodi pseg == 2 {
+        jodi ignrules2_bait(pat, 0) == 42 {
+            jodi ignrules2_bait(pat, 1) == 42 { isds = 1; }
+        }
+    }
+    jodi isds == 1 {
+        // Shesh '**': baki ontoto ek segment ache (tlen > 0),
+        // tai 'abc/**' abc-ke dhore na, bhitorer sob dhore.
+        jodi pseg == plen { ferot 1; }
+        dhoro bodlano off: songkhya = 0;
+        dhoro bodlano go: songkhya = 1;
+        jotokkhon go == 1 {
+            jodi ignrules2_bandha_mile(pat + pseg + 1, plen - pseg - 1, path + off, tlen - off) == 1 { ferot 1; }
+            jodi off >= tlen { go = 0; } nahole {
+                dhoro bodlano seg: songkhya = ignrules2_seg_len(path + off, tlen - off);
+                jodi off + seg == tlen { off = tlen; } nahole { off = off + seg + 1; }
+            }
+        }
+        ferot 0;
+    }
+    jodi ignrules2_seg_mile(pat, pseg, path, tseg) == 0 { ferot 0; }
+    jodi pseg == plen {
+        jodi tseg == tlen { ferot 1; }
+        ferot 0;
+    }
+    jodi tseg == tlen { ferot 0; }
+    ferot ignrules2_bandha_mile(pat + pseg + 1, plen - pseg - 1, path + tseg + 1, tlen - tseg - 1);
+}
+
+// Ekta line path-take hubuhu dhore kina ('!' upekkha kore).
+onirapod kaj ignrules2_mile(line: songkhya, llen: songkhya, path: songkhya, plen: songkhya, isdir: songkhya) -> songkhya {
+    jodi ignrules2_shreni(line, llen) == 0 { ferot 0; }
+    jodi path == 0 { ferot 0; }
+    dhoro bodlano pp: songkhya = line + ignrules2_shuru(line, llen);
+    dhoro bodlano pl: songkhya = ignrules2_kata(line, llen) - ignrules2_shuru(line, llen);
+    dhoro bodlano dironly: songkhya = 0;
+    dhoro bodlano go: songkhya = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi pl > 0 {
+            jodi ignrules2_bait(pp, pl - 1) == 47 { dironly = 1; pl = pl - 1; go = 1; }
+        }
+    }
+    ferot ignrules2_mile_baki(pp, pl, dironly, path, plen, isdir);
+}
+
+// Dironly kata-r porer ongsho: anchored kina, path sajano, match.
+onirapod kaj ignrules2_mile_baki(pp0: songkhya, pl0: songkhya, dironly: songkhya, path: songkhya, plen: songkhya, isdir: songkhya) -> songkhya {
+    dhoro bodlano pp: songkhya = pp0;
+    dhoro bodlano pl: songkhya = pl0;
+    dhoro bodlano tp: songkhya = path;
+    dhoro bodlano tl: songkhya = plen;
+    dhoro bodlano effdir: songkhya = 0;
+    jodi isdir != 0 { effdir = 1; }
+    jodi pl <= 0 { ferot 0; }
+    jodi dironly == 1 {
+        // Path-er shesher '/' directory bojhay, age dekhe nao.
+        jodi tl > 0 {
+            jodi ignrules2_bait(tp, tl - 1) == 47 { effdir = 1; }
+        }
+        jodi effdir == 0 { ferot 0; }
+    }
+    dhoro bodlano anchored: songkhya = 0;
+    jodi ignrules2_bait(pp, 0) == 47 { anchored = 1; }
+    jodi ignrules2_slash_ache(pp, 0, pl) == 1 { anchored = 1; }
+    dhoro bodlano go: songkhya = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi pl > 0 {
+            jodi ignrules2_bait(pp, 0) == 47 { pp = pp + 1; pl = pl - 1; go = 1; }
+        }
+    }
+    ferot ignrules2_mile_path(pp, pl, anchored, tp, tl);
+}
+
+// Path sajiye (shesher '/', shurur './'/'/' kata) shesh match.
+onirapod kaj ignrules2_mile_path(pp: songkhya, pl: songkhya, anchored: songkhya, tp0: songkhya, tl0: songkhya) -> songkhya {
+    dhoro bodlano tp: songkhya = tp0;
+    dhoro bodlano tl: songkhya = tl0;
+    dhoro bodlano go: songkhya = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi tl > 0 {
+            jodi ignrules2_bait(tp, tl - 1) == 47 { tl = tl - 1; go = 1; }
+        }
+    }
+    ferot ignrules2_mile_shesh(pp, pl, anchored, tp, tl);
+}
+
+onirapod kaj ignrules2_mile_shesh(pp: songkhya, pl: songkhya, anchored: songkhya, tp0: songkhya, tl0: songkhya) -> songkhya {
+    dhoro bodlano tp: songkhya = tp0;
+    dhoro bodlano tl: songkhya = tl0;
+    dhoro bodlano go: songkhya = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi tl > 0 {
+            jodi ignrules2_bait(tp, 0) == 47 { tp = tp + 1; tl = tl - 1; go = 1; }
+        }
+        jodi tl > 1 {
+            jodi ignrules2_bait(tp, 0) == 46 {
+                jodi ignrules2_bait(tp, 1) == 47 { tp = tp + 2; tl = tl - 2; go = 1; }
+            }
+        }
+    }
+    jodi tl <= 0 { ferot 0; }
+    jodi anchored == 1 {
+        ferot ignrules2_bandha_mile(pp, pl, tp, tl);
+    }
+    // Bandha noy: shudhu shesh segment (basename) mile.
+    dhoro bodlano off: songkhya = 0;
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < tl {
+        jodi ignrules2_bait(tp, k) == 47 { off = k + 1; }
+        k = k + 1;
+    }
+    ferot ignrules2_seg_mile(pp, pl, tp + off, tl - off);
+}
+
+// Ekta target-er jonno blob-er shesh mila line-er raay.
+onirapod kaj ignrules2_ek_raay(blob: songkhya, blen: songkhya, path: songkhya, plen: songkhya, isdir: songkhya) -> songkhya {
+    dhoro bodlano raay: songkhya = 0;
+    dhoro bodlano start: songkhya = 0;
+    dhoro bodlano go: songkhya = 1;
+    jotokkhon go == 1 {
+        dhoro bodlano nl: songkhya = start;
+        dhoro bodlano llen: songkhya = blen - start;
+        jotokkhon nl < blen {
+            jodi ignrules2_bait(blob, nl) == 10 { llen = nl - start; nl = blen; } nahole { nl = nl + 1; }
+        }
+        dhoro bodlano shreni: songkhya = ignrules2_shreni(blob + start, llen);
+        jodi shreni != 0 {
+            jodi ignrules2_mile(blob + start, llen, path, plen, isdir) == 1 { raay = shreni; }
+        }
+        jodi start + llen >= blen { go = 0; } nahole { start = start + llen + 1; }
+    }
+    ferot raay;
+}
+
+// Puro raay: baba directory baad thakle 1, nahole nijer raay.
+onirapod kaj ignrules2_raay(blob: songkhya, blen: songkhya, path: songkhya, plen: songkhya, isdir: songkhya) -> songkhya {
+    jodi blob == 0 { ferot 0; }
+    jodi path == 0 { ferot 0; }
+    dhoro bodlano tp: songkhya = path;
+    dhoro bodlano tl: songkhya = plen;
+    dhoro bodlano effdir: songkhya = 0;
+    jodi isdir != 0 { effdir = 1; }
+    dhoro bodlano go: songkhya = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi tl > 0 {
+            jodi ignrules2_bait(tp, tl - 1) == 47 { effdir = 1; tl = tl - 1; go = 1; }
+        }
+    }
+    ferot ignrules2_raay_baki(blob, blen, tp, tl, effdir);
+}
+
+onirapod kaj ignrules2_raay_baki(blob: songkhya, blen: songkhya, tp0: songkhya, tl0: songkhya, effdir: songkhya) -> songkhya {
+    dhoro bodlano tp: songkhya = tp0;
+    dhoro bodlano tl: songkhya = tl0;
+    dhoro bodlano go: songkhya = 1;
+    jotokkhon go == 1 {
+        go = 0;
+        jodi tl > 0 {
+            jodi ignrules2_bait(tp, 0) == 47 { tp = tp + 1; tl = tl - 1; go = 1; }
+        }
+        jodi tl > 1 {
+            jodi ignrules2_bait(tp, 0) == 46 {
+                jodi ignrules2_bait(tp, 1) == 47 { tp = tp + 2; tl = tl - 2; go = 1; }
+            }
+        }
+    }
+    jodi tl <= 0 { ferot 0; }
+    // Prottek baba prefix: ekta baad thaklei bhitore dhoka bondho.
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < tl {
+        jodi ignrules2_bait(tp, k) == 47 {
+            jodi ignrules2_ek_raay(blob, blen, tp, k, 1) == 1 { ferot 1; }
+        }
+        k = k + 1;
+    }
+    ferot ignrules2_ek_raay(blob, blen, tp, tl, effdir);
+}
+
+// Ekta check: blob + path-er raay asha moto kina.
+onirapod kaj ignrules2_check(blob: &lekha, path: &lekha, isdir: songkhya, asha: songkhya) -> songkhya {
+    dhoro bodlano bp: songkhya = 0;
+    dhoro bodlano pp: songkhya = 0;
+    onirapod { bp = lekha_thikana(blob); pp = lekha_thikana(path); }
+    jodi ignrules2_raay(bp, blob.doirgho(), pp, path.doirgho(), isdir) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Ekta check: line-er shreni/dironly/anchored asha moto kina.
+onirapod kaj ignrules2_check_line(line: &lekha, shreni: songkhya, dironly: songkhya, anchored: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    onirapod { p = lekha_thikana(line); }
+    jodi ignrules2_shreni(p, line.doirgho()) != shreni { ferot 0; }
+    jodi ignrules2_dironly(p, line.doirgho()) != dironly { ferot 0; }
+    jodi ignrules2_anchored(p, line.doirgho()) != anchored { ferot 0; }
+    ferot 1;
+}
+
+// Shob check pass korle 1, nahole 0.
+onirapod kaj ignrules2_selftest() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Shreni: faka/comment/oboidho, soja, ulto, escaped.
+    jodi ignrules2_check_line("", 0, 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("# comment", 0, 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("!", 0, 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("/", 0, 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("!/", 0, 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("*.log", 1, 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("!keep.log", 2, 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("\\!keep.log", 1, 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("\\#hash", 1, 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("build/", 1, 1, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("!build/", 2, 1, 0) == 0 { ok = 0; }
+    jodi ignrules2_check_line("/root.txt", 1, 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check_line("doc/frotz", 1, 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check_line("doc/frotz/", 1, 1, 1) == 0 { ok = 0; }
+    // Soja + ulto: shesh mila line jite, jekono govirotay.
+    jodi ignrules2_check("*.log\n", "a/b.log", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log\n", "a/b.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log\n!important.log\n", "important.log", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log\n!important.log\n", "x/important.log", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log\n!important.log\n", "other.log", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log\n!keep.log\nkeep.log\n", "keep.log", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("!keep.log\n*.log\n", "keep.log", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("!keep.log\n", "keep.log", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("!keep.log\n", "other.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("", "a.txt", 0, 0) == 0 { ok = 0; }
+    // Baba baad gele ulto diye file phire na; baba khulle phire.
+    jodi ignrules2_check("build/\n!build/keep.txt\n", "build/keep.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("build/*\n!build/keep.txt\n", "build/keep.txt", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("build/*\n!build/keep.txt\n", "build/other.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("build/*\n!build/keep.txt\n", "build/sub/x.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("*\n!dir/\n!dir/file.txt\n", "dir/file.txt", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("*\n!dir/\n!dir/file.txt\n", "dir/other.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("*\n!dir/\n!dir/file.txt\n", "top.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("*\n!dir/\n!dir/file.txt\n", "dir", 1, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("*\n!dir/file.txt\n", "dir/file.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("a/\na/b/\n!a/\n", "a/b/c.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("data/*\n!data/sub/\n!data/sub/file\n", "data/sub/file", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("**\n!keep.txt\n", "keep.txt", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("**\n!keep.txt\n", "sub/keep.txt", 0, 1) == 0 { ok = 0; }
+    // Escaped naam, comment, faka line, trailing space, CRLF.
+    jodi ignrules2_check("\\!important.txt\n", "!important.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("\\!important.txt\n", "important.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("\\#hash.txt\n# comment\n*.tmp\n", "#hash.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("\\#hash.txt\n# comment\n*.tmp\n", "x.tmp", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("#*.log\n\n   \n", "a.log", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log   \n", "a.log", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("name\\ \n", "name ", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("name\\ \n", "name", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log\r\n!keep.log\r\n", "keep.log", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log", "a.log", 0, 1) == 0 { ok = 0; }
+    // Anchored, dironly, '**' rup.
+    jodi ignrules2_check("/root.txt\n", "root.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("/root.txt\n", "sub/root.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log\n!/keep.log\n", "keep.log", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("*.log\n!/keep.log\n", "sub/keep.log", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("doc/frotz\n", "doc/frotz", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("doc/frotz\n", "a/doc/frotz", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("doc/frotz\n", "doc/frotz/x.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("logs/\n", "logs", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("logs/\n", "logs", 1, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("logs/\n", "logs/x.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("logs/\n!logs/\n", "logs", 1, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("logs/\n!logs/\n", "logs/x.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("**/foo\n", "foo", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("**/foo\n", "a/b/foo", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("**/foo\n", "foobar", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("abc/**\n", "abc", 1, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("abc/**\n", "abc/x.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("abc/**\n", "abc/x/y.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("abc/**\n", "abcd/x.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("foo/**\n!foo/keep.txt\n", "foo/keep.txt", 0, 2) == 0 { ok = 0; }
+    jodi ignrules2_check("a/**/b\n", "a/b", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("a/**/b\n", "a/x/y/b", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("a/**/b\n", "a/x/c", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("a/*.txt\n", "a/b.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("a/*.txt\n", "a/b/c.txt", 0, 0) == 0 { ok = 0; }
+    // '?', character class (ulto class shoho), POSIX class.
+    jodi ignrules2_check("?.txt\n", "a.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("?.txt\n", "ab.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("[a-z].txt\n", "b.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("[a-z].txt\n", "B.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("[!a-z].txt\n", "B.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("[!a-z].txt\n", "b.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("file[0-9][0-9]\n", "file42", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("file[0-9][0-9]\n", "file4x", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("[]a].txt\n", "].txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("[]a].txt\n", "a.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("[]a].txt\n", "b.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("[[:digit:]].txt\n", "7.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_check("[[:digit:]].txt\n", "x.txt", 0, 0) == 0 { ok = 0; }
+    jodi ignrules2_check("[a-].txt\n", "-.txt", 0, 1) == 0 { ok = 0; }
+    jodi ignrules2_raay(0, 0, 1, 1, 0) != 0 { ok = 0; }
+    ferot ok;
+}

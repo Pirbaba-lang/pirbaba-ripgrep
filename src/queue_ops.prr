@@ -1,0 +1,328 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// queue_ops.prr -- Step 6: songkhya FIFO queue (Banglish).
+// Shob naam-er prefix queueops_; selftest queueops_selftest.
+// Alada dik: st_queue pack-kora chhoto man (0..99, cap 6),
+// ring_buffer2 bait-ring (cap 2-er ghat). Eta caller-er
+// buffer-e puro songkhya rakhe, cap jekono 1..1048576,
+// ghora % diye hoy. Obostha caller-er: buf, cap, matha
+// (shamner index), len. Dhakka notun len ferot dey, bad
+// notun matha; caller onno-ta nije bodlay. Man -1 hote
+// pare bole pora out-thikanay lekhe. Fol: sofol >= 0,
+// oboidho -1, purno/khali -2 (obostha bodlay na).
+
+onirapod kaj queueops_boidho(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi cap < 1 { ferot 0; }
+    jodi 1048576 < cap { ferot 0; }
+    jodi matha < 0 { ferot 0; }
+    jodi cap <= matha { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    jodi cap < len { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj queueops_khali_jayga(cap: songkhya, len: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi 1048576 < cap { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi cap < len { ferot 0 - 1; }
+    ferot cap - len;
+}
+
+onirapod kaj queueops_khali(cap: songkhya, len: songkhya) -> songkhya {
+    jodi queueops_khali_jayga(cap, len) < 0 { ferot 0 - 1; }
+    jodi len == 0 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj queueops_purno(cap: songkhya, len: songkhya) -> songkhya {
+    jodi queueops_khali_jayga(cap, len) < 0 { ferot 0 - 1; }
+    jodi len == cap { ferot 1; }
+    ferot 0;
+}
+
+// Juktigoto offset-er asol index; oboidho hole -1.
+onirapod kaj queueops_index(cap: songkhya, matha: songkhya, len: songkhya, offset: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi 1048576 < cap { ferot 0 - 1; }
+    jodi matha < 0 { ferot 0 - 1; }
+    jodi cap <= matha { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi cap < len { ferot 0 - 1; }
+    jodi offset < 0 { ferot 0 - 1; }
+    jodi len <= offset { ferot 0 - 1; }
+    ferot (matha + offset) % cap;
+}
+
+// Pochone dhakka: notun len, purno hole -2, oboidho -1.
+onirapod kaj queueops_dhakka(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, man: songkhya) -> songkhya {
+    dhoro bodlano r: songkhya = 0;
+    jodi queueops_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jodi len == cap { ferot 0 - 2; }
+    onirapod {
+        r = lekho64(buf, (matha + len) % cap, man);
+    }
+    ferot len + 1;
+}
+
+// Offset-e uki: man out-e lekhe 1, baire -2, oboidho -1.
+onirapod kaj queueops_uki(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, offset: songkhya, out: songkhya) -> songkhya {
+    dhoro bodlano r: songkhya = 0;
+    dhoro bodlano v: songkhya = 0;
+    jodi queueops_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jodi out == 0 { ferot 0 - 1; }
+    jodi offset < 0 { ferot 0 - 2; }
+    jodi len <= offset { ferot 0 - 2; }
+    onirapod {
+        v = poro64(buf, (matha + offset) % cap);
+        r = lekho64(out, 0, v);
+    }
+    ferot 1;
+}
+
+onirapod kaj queueops_shamne(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, out: songkhya) -> songkhya {
+    ferot queueops_uki(buf, cap, matha, len, 0, out);
+}
+
+onirapod kaj queueops_pichone(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, out: songkhya) -> songkhya {
+    jodi len < 1 { ferot queueops_uki(buf, cap, matha, len, 0, out); }
+    ferot queueops_uki(buf, cap, matha, len, len - 1, out);
+}
+
+// Shamne bad: man out-e, notun matha ferot (caller len
+// ek komay); khali hole -2, oboidho -1, kichu bodlay na.
+onirapod kaj queueops_bad(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, out: songkhya) -> songkhya {
+    dhoro r: songkhya = queueops_shamne(buf, cap, matha, len, out);
+    jodi r != 1 { ferot r; }
+    ferot (matha + 1) % cap;
+}
+
+// Man khonja: prothom juktigoto offset, na pele -2,
+// oboidho -1. Gona: koybar ache, oboidho -1.
+onirapod kaj queueops_khujo(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, man: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano v: songkhya = 0;
+    jodi queueops_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        onirapod {
+            v = poro64(buf, (matha + i) % cap);
+        }
+        jodi v == man { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 2;
+}
+
+onirapod kaj queueops_gona(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, man: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    dhoro bodlano v: songkhya = 0;
+    jodi queueops_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        onirapod {
+            v = poro64(buf, (matha + i) % cap);
+        }
+        jodi v == man { n = n + 1; }
+        i = i + 1;
+    }
+    ferot n;
+}
+
+// Ghorano: shamner k-ta pichone jay, shudhu matha sore
+// (O(1), man chhoya hoy na). k rinattok hole ulto dik.
+// Notun matha ferot; khali hole matha-i, oboidho -1.
+onirapod kaj queueops_ghurano(cap: songkhya, matha: songkhya, len: songkhya, k: songkhya) -> songkhya {
+    dhoro bodlano sorano: songkhya = 0;
+    jodi queueops_index(cap, matha, len, 0) < 0 {
+        jodi len == 0 {
+            jodi queueops_khali(cap, len) == 1 {
+                jodi matha < 0 { ferot 0 - 1; }
+                jodi cap <= matha { ferot 0 - 1; }
+                ferot matha;
+            }
+        }
+        ferot 0 - 1;
+    }
+    sorano = k % len;
+    jodi sorano < 0 { sorano = sorano + len; }
+    ferot (matha + sorano) % cap;
+}
+
+// Ulta: juktigoto krom ultay, matha/len eki thake.
+// Sofol 1, oboidho -1.
+onirapod kaj queueops_ulta(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano a: songkhya = 0;
+    dhoro bodlano b: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi queueops_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jotokkhon i < len / 2 {
+        dhoro ba: songkhya = (matha + i) % cap;
+        dhoro bb: songkhya = (matha + len - 1 - i) % cap;
+        onirapod {
+            a = poro64(buf, ba);
+            b = poro64(buf, bb);
+            r = lekho64(buf, ba, b);
+            r = lekho64(buf, bb, a);
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+onirapod kaj queueops_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj queueops_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(40);
+    dhoro out: songkhya = boraddo(8);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano matha: songkhya = 0;
+    dhoro bodlano len: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+
+    // Cap 5 (2-er ghat noy): khali obostha.
+    kharap = queueops_jachai(kharap, queueops_boidho(buf, 5, 0, 0), 1);
+    kharap = queueops_jachai(kharap, queueops_khali(5, 0), 1);
+    kharap = queueops_jachai(kharap, queueops_purno(5, 0), 0);
+    kharap = queueops_jachai(kharap, queueops_khali_jayga(5, 0), 5);
+    kharap = queueops_jachai(kharap, queueops_shamne(buf, 5, 0, 0, out), 0 - 2);
+    kharap = queueops_jachai(kharap, queueops_bad(buf, 5, 0, 0, out), 0 - 2);
+    kharap = queueops_jachai(kharap, queueops_khujo(buf, 5, 0, 0, 7), 0 - 2);
+    kharap = queueops_jachai(kharap, queueops_gona(buf, 5, 0, 0, 7), 0);
+    kharap = queueops_jachai(kharap, queueops_ghurano(5, 3, 0, 2), 3);
+    kharap = queueops_jachai(kharap, queueops_ulta(buf, 5, 0, 0), 1);
+
+    // Dhakka 10, -1, 30, -1: shamne/pichone/uki/khujo/gona.
+    len = queueops_dhakka(buf, 5, matha, len, 10);
+    len = queueops_dhakka(buf, 5, matha, len, 0 - 1);
+    len = queueops_dhakka(buf, 5, matha, len, 30);
+    len = queueops_dhakka(buf, 5, matha, len, 0 - 1);
+    kharap = queueops_jachai(kharap, len, 4);
+    r = queueops_shamne(buf, 5, matha, len, out);
+    kharap = queueops_jachai(kharap, r, 1);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 10);
+    r = queueops_pichone(buf, 5, matha, len, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 0 - 1);
+    r = queueops_uki(buf, 5, matha, len, 2, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 30);
+    kharap = queueops_jachai(kharap, queueops_uki(buf, 5, matha, len, 4, out), 0 - 2);
+    kharap = queueops_jachai(kharap, queueops_uki(buf, 5, matha, len, 0 - 1, out), 0 - 2);
+    kharap = queueops_jachai(kharap, queueops_index(5, matha, len, 3), 3);
+    kharap = queueops_jachai(kharap, queueops_khujo(buf, 5, matha, len, 0 - 1), 1);
+    kharap = queueops_jachai(kharap, queueops_khujo(buf, 5, matha, len, 99), 0 - 2);
+    kharap = queueops_jachai(kharap, queueops_gona(buf, 5, matha, len, 0 - 1), 2);
+
+    // Bad duibar, tarpor ghora periye dhakka: 30,-1,40,50,60 purno.
+    matha = queueops_bad(buf, 5, matha, len, out);
+    len = len - 1;
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 10);
+    matha = queueops_bad(buf, 5, matha, len, out);
+    len = len - 1;
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 0 - 1);
+    kharap = queueops_jachai(kharap, matha, 2);
+    len = queueops_dhakka(buf, 5, matha, len, 40);
+    len = queueops_dhakka(buf, 5, matha, len, 50);
+    len = queueops_dhakka(buf, 5, matha, len, 60);
+    kharap = queueops_jachai(kharap, len, 5);
+    kharap = queueops_jachai(kharap, queueops_purno(5, len), 1);
+    kharap = queueops_jachai(kharap, queueops_dhakka(buf, 5, matha, len, 70), 0 - 2);
+    r = queueops_shamne(buf, 5, matha, len, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 30);
+    kharap = queueops_jachai(kharap, queueops_index(5, matha, len, 4), 1);
+
+    // Ghorano 2: -1,40,50,60,30; ulto -1 diye ferot.
+    matha = queueops_ghurano(5, matha, len, 2);
+    r = queueops_shamne(buf, 5, matha, len, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 0 - 1);
+    r = queueops_pichone(buf, 5, matha, len, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 30);
+    matha = queueops_ghurano(5, matha, len, 0 - 2);
+    r = queueops_shamne(buf, 5, matha, len, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 30);
+    kharap = queueops_jachai(kharap, queueops_ghurano(5, matha, len, 5), matha);
+    kharap = queueops_jachai(kharap, queueops_ghurano(5, matha, len, 7), (matha + 2) % 5);
+
+    // Ulta: 60,50,40,-1,30; abar ulta-le ager krom.
+    kharap = queueops_jachai(kharap, queueops_ulta(buf, 5, matha, len), 1);
+    r = queueops_shamne(buf, 5, matha, len, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 60);
+    r = queueops_uki(buf, 5, matha, len, 2, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 40);
+    r = queueops_pichone(buf, 5, matha, len, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 30);
+    kharap = queueops_jachai(kharap, queueops_ulta(buf, 5, matha, len), 1);
+    r = queueops_shamne(buf, 5, matha, len, out);
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 30);
+
+    // FIFO shesh porjonto khali: 30,-1,40,50,60.
+    matha = queueops_bad(buf, 5, matha, len, out); len = len - 1;
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 30);
+    matha = queueops_bad(buf, 5, matha, len, out); len = len - 1;
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 0 - 1);
+    matha = queueops_bad(buf, 5, matha, len, out); len = len - 1;
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 40);
+    matha = queueops_bad(buf, 5, matha, len, out); len = len - 1;
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 50);
+    matha = queueops_bad(buf, 5, matha, len, out); len = len - 1;
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 60);
+    kharap = queueops_jachai(kharap, len, 0);
+    kharap = queueops_jachai(kharap, queueops_khali(5, len), 1);
+
+    // Cap 1: dhakka, purno, bad, khali.
+    matha = 0;
+    len = queueops_dhakka(buf, 1, matha, 0, 42);
+    kharap = queueops_jachai(kharap, len, 1);
+    kharap = queueops_jachai(kharap, queueops_dhakka(buf, 1, matha, len, 43), 0 - 2);
+    matha = queueops_bad(buf, 1, matha, len, out);
+    len = len - 1;
+    onirapod { r = poro64(out, 0); }
+    kharap = queueops_jachai(kharap, r, 42);
+    kharap = queueops_jachai(kharap, matha, 0);
+
+    // Oboidho: buf/out 0, cap 0/boro, matha/len seemar baire.
+    kharap = queueops_jachai(kharap, queueops_boidho(0, 5, 0, 0), 0);
+    kharap = queueops_jachai(kharap, queueops_boidho(buf, 0, 0, 0), 0);
+    kharap = queueops_jachai(kharap, queueops_boidho(buf, 1048577, 0, 0), 0);
+    kharap = queueops_jachai(kharap, queueops_boidho(buf, 5, 5, 0), 0);
+    kharap = queueops_jachai(kharap, queueops_boidho(buf, 5, 0 - 1, 0), 0);
+    kharap = queueops_jachai(kharap, queueops_boidho(buf, 5, 0, 6), 0);
+    kharap = queueops_jachai(kharap, queueops_dhakka(0, 5, 0, 0, 1), 0 - 1);
+    kharap = queueops_jachai(kharap, queueops_uki(buf, 5, 0, 1, 0, 0), 0 - 1);
+    kharap = queueops_jachai(kharap, queueops_khujo(buf, 5, 0, 6, 1), 0 - 1);
+    kharap = queueops_jachai(kharap, queueops_gona(buf, 0, 0, 0, 1), 0 - 1);
+    kharap = queueops_jachai(kharap, queueops_ghurano(5, 5, 1, 1), 0 - 1);
+    kharap = queueops_jachai(kharap, queueops_ghurano(0, 0, 0, 1), 0 - 1);
+    kharap = queueops_jachai(kharap, queueops_ulta(0, 5, 0, 1), 0 - 1);
+    kharap = queueops_jachai(kharap, queueops_khali(0, 0), 0 - 1);
+    kharap = queueops_jachai(kharap, queueops_purno(5, 6), 0 - 1);
+
+    mukto(buf);
+    mukto(out);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}

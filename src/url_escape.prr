@@ -1,0 +1,480 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// url_escape.prr -- Step 6: URL percent-escape (Banglish).
+// Niyom RFC 3986: shudhu unreserved bait shoja jay --
+// A-Z, a-z, 0-9 ar - _ . ~ ; baki prottek bait %XX hoy,
+// XX boro hater hex (faka jayga %20, + %2B, / %2F).
+// Form rup-e (application/x-www-form-urlencoded) shudhu
+// faka jayga + hoy, unreserved talika ek-i thake, tai
+// asol + tokhono %2B -- ghure asha (roundtrip) nikhut.
+// Decode ulta kaj: %XX chhoto/boro/mishro hex ney, form
+// rup-e + mane faka jayga, component rup-e + shoja +.
+// Oboidho % (sheshe kata, ba hex noy) hole -1, ar age
+// puro src jachai hoy bole ordhek-lekha fol ber hoy na
+// (dst okkhoto). Jayga kom holeo eki. Khali src boidho:
+// fol 0. Escape-e src == dst -1 (fol boro, porer bait
+// noshto hoto); decode-e ek-i buffer chole (fol chhoto,
+// pora lekhar age thake). Angshik overlap dakar dayitto.
+// Shob helper-er prefix urlesc_, entry urlesc_selftest.
+
+onirapod kaj urlesc_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+onirapod kaj urlesc_rakho(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+onirapod kaj urlesc_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Lekha s buf-er pos theke bosao, notun pos ferot.
+onirapod kaj urlesc_bosao(buf: songkhya, pos: songkhya, s: &lekha) -> songkhya {
+    dhoro bodlano q: songkhya = 0;
+    onirapod {
+        q = lekha_thikana(s);
+    }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < s.doirgho() {
+        dhoro x: songkhya = urlesc_rakho(buf, pos + i, urlesc_poro(q, i));
+        jodi x < 0 { ferot 0 - 1; }
+        i = i + 1;
+    }
+    ferot pos + s.doirgho();
+}
+
+// Hex onko 0..15-er boro hater akkhor; baire hole -1.
+onirapod kaj urlesc_onko(onko: songkhya) -> songkhya {
+    jodi onko < 0 { ferot 0 - 1; }
+    jodi onko > 15 { ferot 0 - 1; }
+    jodi onko < 10 { ferot 48 + onko; }
+    ferot 55 + onko;
+}
+
+// Hex akkhor-er man 0..15, chhoto/boro dutui; onno hole -1.
+onirapod kaj urlesc_man(c: songkhya) -> songkhya {
+    jodi c >= 48 {
+        jodi c <= 57 { ferot c - 48; }
+    }
+    jodi c >= 97 {
+        jodi c <= 102 { ferot c - 87; }
+    }
+    jodi c >= 65 {
+        jodi c <= 70 { ferot c - 55; }
+    }
+    ferot 0 - 1;
+}
+
+// Bait unreserved kina: 1 ha, 0 na (%XX lagbe), -1 oboidho.
+onirapod kaj urlesc_unreserved(b: songkhya) -> songkhya {
+    jodi b < 0 { ferot 0 - 1; }
+    jodi b > 255 { ferot 0 - 1; }
+    jodi b >= 65 {
+        jodi b <= 90 { ferot 1; }
+    }
+    jodi b >= 97 {
+        jodi b <= 122 { ferot 1; }
+    }
+    jodi b >= 48 {
+        jodi b <= 57 { ferot 1; }
+    }
+    jodi b == 45 { ferot 1; }
+    jodi b == 95 { ferot 1; }
+    jodi b == 46 { ferot 1; }
+    jodi b == 126 { ferot 1; }
+    ferot 0;
+}
+
+// form potaka boidho kina: 0 component, 1 form.
+onirapod kaj urlesc_form_boidho(form: songkhya) -> songkhya {
+    jodi form < 0 { ferot 0; }
+    jodi form > 1 { ferot 0; }
+    ferot 1;
+}
+
+// Escape-er por koy akkhor lagbe: shoja bait 1, form-e
+// faka jayga 1 (+), baki %XX 3. Oboidho jukti-te -1.
+onirapod kaj urlesc_dorkar(src: songkhya, len: songkhya, form: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano mot: songkhya = 0;
+    jodi src == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi urlesc_form_boidho(form) == 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        dhoro b: songkhya = urlesc_poro(src, i);
+        jodi urlesc_unreserved(b) == 1 {
+            mot = mot + 1;
+        }
+        jodi urlesc_unreserved(b) == 0 {
+            jodi form == 1 {
+                jodi b == 32 { mot = mot + 1; }
+                jodi b != 32 { mot = mot + 3; }
+            }
+            jodi form == 0 { mot = mot + 3; }
+        }
+        i = i + 1;
+    }
+    ferot mot;
+}
+
+// Asol escape. Lekha akkhor ferot; oboidho jukti, ek-i
+// src/dst, ba cap kom hole kichui na likhe -1.
+onirapod kaj urlesc_escape_flag(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya, form: songkhya) -> songkhya {
+    dhoro dorkar: songkhya = urlesc_dorkar(src, len, form);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi dst == 0 { ferot 0 - 1; }
+    jodi cap < dorkar { ferot 0 - 1; }
+    jodi src == dst { ferot 0 - 1; }
+    jotokkhon i < len {
+        dhoro b: songkhya = urlesc_poro(src, i);
+        jodi urlesc_unreserved(b) == 1 {
+            x = urlesc_rakho(dst, pos, b);
+            pos = pos + 1;
+        }
+        jodi urlesc_unreserved(b) == 0 {
+            jodi form == 1 {
+                jodi b == 32 {
+                    x = urlesc_rakho(dst, pos, 43);
+                    pos = pos + 1;
+                }
+            }
+            jodi form == 0 {
+                x = urlesc_rakho(dst, pos, 37);
+                x = urlesc_rakho(dst, pos + 1, urlesc_onko(b / 16));
+                x = urlesc_rakho(dst, pos + 2, urlesc_onko(b % 16));
+                pos = pos + 3;
+            }
+            jodi form == 1 {
+                jodi b != 32 {
+                    x = urlesc_rakho(dst, pos, 37);
+                    x = urlesc_rakho(dst, pos + 1, urlesc_onko(b / 16));
+                    x = urlesc_rakho(dst, pos + 2, urlesc_onko(b % 16));
+                    pos = pos + 3;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    jodi x < 0 { ferot 0 - 1; }
+    ferot pos;
+}
+
+// Component rup: faka jayga %20.
+onirapod kaj urlesc_escape(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot urlesc_escape_flag(src, len, dst, cap, 0);
+}
+
+// Form rup: faka jayga +.
+onirapod kaj urlesc_escape_form(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot urlesc_escape_flag(src, len, dst, cap, 1);
+}
+
+// Decode-er por koy bait lagbe; oboidho % ba jukti-te -1.
+// %XX 3 akkhor-e 1 bait, baki prottek akkhor 1 bait.
+onirapod kaj urlesc_decode_dorkar(src: songkhya, len: songkhya, form: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano mot: songkhya = 0;
+    jodi src == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi urlesc_form_boidho(form) == 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        dhoro b: songkhya = urlesc_poro(src, i);
+        jodi b == 37 {
+            jodi i + 2 >= len { ferot 0 - 1; }
+            jodi urlesc_man(urlesc_poro(src, i + 1)) < 0 { ferot 0 - 1; }
+            jodi urlesc_man(urlesc_poro(src, i + 2)) < 0 { ferot 0 - 1; }
+            mot = mot + 1;
+            i = i + 3;
+        }
+        jodi b != 37 {
+            mot = mot + 1;
+            i = i + 1;
+        }
+    }
+    ferot mot;
+}
+
+// src boidho percent-lekha kina: 1 ha, 0 na, -1 oboidho jukti.
+onirapod kaj urlesc_boidho(src: songkhya, len: songkhya) -> songkhya {
+    dhoro dorkar: songkhya = urlesc_decode_dorkar(src, len, 0);
+    jodi src == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi dorkar < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Asol decode. Lekha bait ferot; oboidho jukti, oboidho
+// %, ba cap kom hole kichui na likhe -1. Ek-i buffer chole.
+onirapod kaj urlesc_decode_flag(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya, form: songkhya) -> songkhya {
+    dhoro dorkar: songkhya = urlesc_decode_dorkar(src, len, form);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano upore: songkhya = 0;
+    dhoro bodlano niche: songkhya = 0;
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi dst == 0 { ferot 0 - 1; }
+    jodi cap < dorkar { ferot 0 - 1; }
+    jotokkhon i < len {
+        dhoro b: songkhya = urlesc_poro(src, i);
+        jodi b == 37 {
+            upore = urlesc_man(urlesc_poro(src, i + 1));
+            niche = urlesc_man(urlesc_poro(src, i + 2));
+            x = urlesc_rakho(dst, pos, upore * 16 + niche);
+            pos = pos + 1;
+            i = i + 3;
+        }
+        jodi b != 37 {
+            jodi form == 1 {
+                jodi b == 43 {
+                    x = urlesc_rakho(dst, pos, 32);
+                }
+                jodi b != 43 {
+                    x = urlesc_rakho(dst, pos, b);
+                }
+            }
+            jodi form == 0 {
+                x = urlesc_rakho(dst, pos, b);
+            }
+            pos = pos + 1;
+            i = i + 1;
+        }
+    }
+    jodi x < 0 { ferot 0 - 1; }
+    ferot pos;
+}
+
+// Component decode: + shoja +.
+onirapod kaj urlesc_decode(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot urlesc_decode_flag(src, len, dst, cap, 0);
+}
+
+// Form decode: + mane faka jayga, %2B mane asol +.
+onirapod kaj urlesc_decode_form(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot urlesc_decode_flag(src, len, dst, cap, 1);
+}
+
+// Dui buffer-er prothom len bait hubehu ek kina.
+onirapod kaj urlesc_soman(a: songkhya, b: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi a == 0 { ferot 0; }
+    jodi b == 0 { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    jotokkhon i < len {
+        jodi urlesc_poro(a, i) != urlesc_poro(b, i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj urlesc_selftest() -> songkhya {
+    dhoro src: songkhya = boraddo(32);
+    dhoro dst: songkhya = boraddo(96);
+    dhoro want: songkhya = boraddo(96);
+    dhoro phire_buf: songkhya = boraddo(32);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    dhoro bodlano b: songkhya = 0;
+    jodi src == 0 { ferot 0; }
+    jodi dst == 0 { ferot 0; }
+    jodi want == 0 { ferot 0; }
+    jodi phire_buf == 0 { ferot 0; }
+
+    // Unreserved sima: talikar pranto 1, pasher-gulo 0.
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(65), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(90), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(97), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(122), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(48), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(57), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(45), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(95), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(46), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(126), 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(64), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(91), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(96), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(123), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(47), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(58), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(63), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(35), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(38), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(61), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(43), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(37), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(32), 0);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(0 - 1), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_unreserved(256), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_onko(10), 65);
+    kharap = urlesc_jachai(kharap, urlesc_onko(15), 70);
+    kharap = urlesc_jachai(kharap, urlesc_onko(16), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_man(102), 15);
+    kharap = urlesc_jachai(kharap, urlesc_man(70), 15);
+    kharap = urlesc_jachai(kharap, urlesc_man(103), 0 - 1);
+
+    // Shoja lekha oporibortito, dutu rup-ei; khali 0.
+    n = urlesc_bosao(src, 0, "abc-_.~09AZaz");
+    kharap = urlesc_jachai(kharap, urlesc_dorkar(src, 13, 0), 13);
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 13, dst, 96), 13);
+    kharap = urlesc_jachai(kharap, urlesc_soman(dst, src, 13), 1);
+    kharap = urlesc_jachai(kharap, urlesc_escape_form(src, 13, dst, 96), 13);
+    kharap = urlesc_jachai(kharap, urlesc_soman(dst, src, 13), 1);
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 0, dst, 96), 0);
+    kharap = urlesc_jachai(kharap, urlesc_decode(dst, 0, phire_buf, 32), 0);
+    kharap = urlesc_jachai(kharap, urlesc_boidho(dst, 0), 1);
+
+    // Bishesh akkhor: a b+c/d?e=f&g component-e 25 akkhor,
+    // form-e faka jayga + bole 23; hubehu bait jachai.
+    n = urlesc_bosao(src, 0, "a b+c/d?e=f&g");
+    n = urlesc_bosao(want, 0, "a%20b%2Bc%2Fd%3Fe%3Df%26g");
+    kharap = urlesc_jachai(kharap, urlesc_dorkar(src, 13, 0), 25);
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 13, dst, 96), 25);
+    kharap = urlesc_jachai(kharap, urlesc_soman(dst, want, 25), 1);
+    n = urlesc_bosao(want, 0, "a+b%2Bc%2Fd%3Fe%3Df%26g");
+    kharap = urlesc_jachai(kharap, urlesc_dorkar(src, 13, 1), 23);
+    kharap = urlesc_jachai(kharap, urlesc_escape_form(src, 13, dst, 96), 23);
+    kharap = urlesc_jachai(kharap, urlesc_soman(dst, want, 23), 1);
+    // Ghure asha: form decode-e asol lekha-i phire.
+    n = urlesc_bosao(src, 0, "a b+c/d?e=f&g");
+    kharap = urlesc_jachai(kharap, urlesc_decode_dorkar(dst, 23, 1), 13);
+    kharap = urlesc_jachai(kharap, urlesc_decode_form(dst, 23, phire_buf, 32), 13);
+    kharap = urlesc_jachai(kharap, urlesc_soman(phire_buf, src, 13), 1);
+
+    // Kacha bait: 00 ff 0a 25 80 -> %00%FF%0A%25%80 (15).
+    x = urlesc_rakho(src, 0, 0);
+    x = urlesc_rakho(src, 1, 255);
+    x = urlesc_rakho(src, 2, 10);
+    x = urlesc_rakho(src, 3, 37);
+    x = urlesc_rakho(src, 4, 128);
+    n = urlesc_bosao(want, 0, "%00%FF%0A%25%80");
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 5, dst, 96), 15);
+    kharap = urlesc_jachai(kharap, urlesc_soman(dst, want, 15), 1);
+    kharap = urlesc_jachai(kharap, urlesc_decode(dst, 15, phire_buf, 32), 5);
+    kharap = urlesc_jachai(kharap, urlesc_soman(phire_buf, src, 5), 1);
+
+    // UTF-8 bait jora: C3 A9 -> %C3%A9.
+    x = urlesc_rakho(src, 0, 195);
+    x = urlesc_rakho(src, 1, 169);
+    n = urlesc_bosao(want, 0, "%C3%A9");
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 2, dst, 96), 6);
+    kharap = urlesc_jachai(kharap, urlesc_soman(dst, want, 6), 1);
+
+    // Shob 256 bait ghure ashe, dutu rup-ei; lomba 1 ba 3
+    // (form-e faka jayga-o 1).
+    b = 0;
+    jotokkhon b < 256 {
+        x = urlesc_rakho(src, 0, b);
+        n = urlesc_escape(src, 1, dst, 96);
+        jodi urlesc_unreserved(b) == 1 {
+            kharap = urlesc_jachai(kharap, n, 1);
+        }
+        jodi urlesc_unreserved(b) == 0 {
+            kharap = urlesc_jachai(kharap, n, 3);
+            kharap = urlesc_jachai(kharap, urlesc_poro(dst, 0), 37);
+        }
+        kharap = urlesc_jachai(kharap, urlesc_decode(dst, n, phire_buf, 32), 1);
+        kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 0), b);
+        n = urlesc_escape_form(src, 1, dst, 96);
+        kharap = urlesc_jachai(kharap, urlesc_decode_form(dst, n, phire_buf, 32), 1);
+        kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 0), b);
+        b = b + 1;
+    }
+
+    // Decode mishro hex: %41%7a%2F -> A z / ; %00%ff kacha.
+    n = urlesc_bosao(src, 0, "%41%7a%2F");
+    kharap = urlesc_jachai(kharap, urlesc_boidho(src, 9), 1);
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 9, phire_buf, 32), 3);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 0), 65);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 1), 122);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 2), 47);
+    n = urlesc_bosao(src, 0, "%00%ff");
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 6, phire_buf, 32), 2);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 0), 0);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 1), 255);
+
+    // + er mane: component-e shoja, form-e faka jayga;
+    // form-e %2B asol +.
+    n = urlesc_bosao(src, 0, "a+b");
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 3, phire_buf, 32), 3);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 1), 43);
+    kharap = urlesc_jachai(kharap, urlesc_decode_form(src, 3, phire_buf, 32), 3);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 1), 32);
+    n = urlesc_bosao(src, 0, "%2B");
+    kharap = urlesc_jachai(kharap, urlesc_decode_form(src, 3, phire_buf, 32), 1);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 0), 43);
+
+    // Oboidho %: eka, kata, hex noy, sheshe -- -1 ar
+    // dst-er sentinel (33) okkhoto.
+    x = urlesc_rakho(phire_buf, 0, 33);
+    n = urlesc_bosao(src, 0, "%");
+    kharap = urlesc_jachai(kharap, urlesc_boidho(src, 1), 0);
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 1, phire_buf, 32), 0 - 1);
+    n = urlesc_bosao(src, 0, "%1");
+    kharap = urlesc_jachai(kharap, urlesc_decode_dorkar(src, 2, 0), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 2, phire_buf, 32), 0 - 1);
+    n = urlesc_bosao(src, 0, "%GG");
+    kharap = urlesc_jachai(kharap, urlesc_boidho(src, 3), 0);
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 3, phire_buf, 32), 0 - 1);
+    n = urlesc_bosao(src, 0, "%1G");
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 3, phire_buf, 32), 0 - 1);
+    n = urlesc_bosao(src, 0, "abc%");
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 4, phire_buf, 32), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 0), 33);
+
+    // Thik cap-e chole; ek kom hole -1 ar dst okkhoto,
+    // escape ar decode dututei.
+    n = urlesc_bosao(src, 0, "a b");
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 3, dst, 5), 5);
+    x = urlesc_rakho(dst, 0, 88);
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 3, dst, 4), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_poro(dst, 0), 88);
+    n = urlesc_bosao(src, 0, "%41b");
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 4, phire_buf, 2), 2);
+    x = urlesc_rakho(phire_buf, 0, 33);
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 4, phire_buf, 1), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_poro(phire_buf, 0), 33);
+
+    // Ek-i buffer: escape -1, decode chole (%41b -> Ab).
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 4, src, 32), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 4, src, 32), 2);
+    kharap = urlesc_jachai(kharap, urlesc_poro(src, 0), 65);
+    kharap = urlesc_jachai(kharap, urlesc_poro(src, 1), 98);
+
+    // Oboidho jukti: shunno src/dst, rinattok len/cap, form 2.
+    n = urlesc_bosao(src, 0, "abc");
+    kharap = urlesc_jachai(kharap, urlesc_escape(0, 3, dst, 96), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 0 - 1, dst, 96), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 3, 0, 96), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_escape(src, 3, dst, 0 - 1), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_dorkar(src, 3, 2), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_decode(0, 3, phire_buf, 32), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 0 - 1, phire_buf, 32), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_decode(src, 3, 0, 32), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_decode_dorkar(src, 3, 2), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_boidho(0, 3), 0 - 1);
+    kharap = urlesc_jachai(kharap, urlesc_boidho(src, 0 - 1), 0 - 1);
+
+    mukto(src);
+    mukto(dst);
+    mukto(want);
+    mukto(phire_buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}

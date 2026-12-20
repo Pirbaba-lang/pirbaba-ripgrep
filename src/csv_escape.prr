@@ -1,0 +1,315 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// csv_escape.prr -- Step 6: CSV field escape (Banglish).
+// Niyom RFC 4180: field-e comma (44), uddhriti (34), CR
+// (13) ba LF (10) thaklei puro field uddhriti diye ghera
+// hoy, ar bhitore-r prottek uddhriti jora ("" ) hoy.
+// Baki shob shoja: age/pore faka jayga, semicolon, tab,
+// ulta-slash, ekok uddhriti ar uchcho bait-e uddhriti
+// lage na. Khali field khalii thake; jor kore ghera
+// (forced) rup-o ache. Onno bibhajok (delimiter, jemon
+// ; ba tab) diye-o chole. Jayga na kulale kichui na
+// likhe -1, tai ordhek-lekha field kokhono ber hoy na.
+// Shob helper-er prefix csvesc_, entry csvesc_selftest.
+
+onirapod kaj csvesc_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+onirapod kaj csvesc_rakho(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+onirapod kaj csvesc_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Lekha s buf-er pos theke bosao, notun pos ferot.
+onirapod kaj csvesc_bosao(buf: songkhya, pos: songkhya, s: &lekha) -> songkhya {
+    dhoro bodlano q: songkhya = 0;
+    onirapod {
+        q = lekha_thikana(s);
+    }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < s.doirgho() {
+        dhoro x: songkhya = csvesc_rakho(buf, pos + i, csvesc_poro(q, i));
+        jodi x < 0 { ferot 0 - 1; }
+        i = i + 1;
+    }
+    ferot pos + s.doirgho();
+}
+
+// Bibhajok boidho kina: 1..255, kintu uddhriti/CR/LF noy
+// (shegulo nijei bishesh, bibhajok hole niyom ulta jeto).
+onirapod kaj csvesc_delim_boidho(delim: songkhya) -> songkhya {
+    jodi delim < 1 { ferot 0; }
+    jodi delim > 255 { ferot 0; }
+    jodi delim == 34 { ferot 0; }
+    jodi delim == 13 { ferot 0; }
+    jodi delim == 10 { ferot 0; }
+    ferot 1;
+}
+
+// Bait-ta uddhriti dabi kore kina: bibhajok, uddhriti,
+// CR ba LF. Bait 0..255-er baire ba delim oboidho hole -1.
+onirapod kaj csvesc_bishesh(b: songkhya, delim: songkhya) -> songkhya {
+    jodi csvesc_delim_boidho(delim) == 0 { ferot 0 - 1; }
+    jodi b < 0 { ferot 0 - 1; }
+    jodi b > 255 { ferot 0 - 1; }
+    jodi b == delim { ferot 1; }
+    jodi b == 34 { ferot 1; }
+    jodi b == 13 { ferot 1; }
+    jodi b == 10 { ferot 1; }
+    ferot 0;
+}
+
+// Puro field-e uddhriti lagbe kina: 1 ha, 0 na, -1 oboidho.
+onirapod kaj csvesc_quote_lagbe_delim(src: songkhya, len: songkhya, delim: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi src == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi csvesc_delim_boidho(delim) == 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        jodi csvesc_bishesh(csvesc_poro(src, i), delim) == 1 { ferot 1; }
+        i = i + 1;
+    }
+    ferot 0;
+}
+
+onirapod kaj csvesc_quote_lagbe(src: songkhya, len: songkhya) -> songkhya {
+    ferot csvesc_quote_lagbe_delim(src, len, 44);
+}
+
+// Escape-er por koy akkhor lagbe. Ghera hole duipash-er
+// uddhriti ar bhitore-r uddhriti jora howa shoho. force
+// 1 hole bishesh na thakleo ghera. Oboidho jukti-te -1.
+onirapod kaj csvesc_dorkar_delim(src: songkhya, len: songkhya, delim: songkhya, force: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano uddhriti: songkhya = 0;
+    jodi force < 0 { ferot 0 - 1; }
+    jodi force > 1 { ferot 0 - 1; }
+    dhoro lagbe: songkhya = csvesc_quote_lagbe_delim(src, len, delim);
+    jodi lagbe < 0 { ferot 0 - 1; }
+    jodi lagbe == 0 {
+        jodi force == 0 { ferot len; }
+    }
+    jotokkhon i < len {
+        jodi csvesc_poro(src, i) == 34 { uddhriti = uddhriti + 1; }
+        i = i + 1;
+    }
+    ferot len + 2 + uddhriti;
+}
+
+onirapod kaj csvesc_dorkar(src: songkhya, len: songkhya, force: songkhya) -> songkhya {
+    ferot csvesc_dorkar_delim(src, len, 44, force);
+}
+
+// Asol kaj. Lekha akkhor ferot; oboidho jukti, ek-i
+// src/dst, ba cap kom hole kichui na likhe -1.
+onirapod kaj csvesc_escape_delim_flag(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya, delim: songkhya, force: songkhya) -> songkhya {
+    dhoro dorkar: songkhya = csvesc_dorkar_delim(src, len, delim, force);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi dst == 0 { ferot 0 - 1; }
+    jodi cap < dorkar { ferot 0 - 1; }
+    jodi src == dst { ferot 0 - 1; }
+    dhoro ghera: songkhya = 0;
+    jodi dorkar > len { ghera = 1; }
+    jodi ghera == 1 {
+        x = csvesc_rakho(dst, pos, 34);
+        pos = pos + 1;
+    }
+    jotokkhon i < len {
+        dhoro b: songkhya = csvesc_poro(src, i);
+        x = csvesc_rakho(dst, pos, b);
+        pos = pos + 1;
+        jodi ghera == 1 {
+            jodi b == 34 {
+                x = csvesc_rakho(dst, pos, 34);
+                pos = pos + 1;
+            }
+        }
+        i = i + 1;
+    }
+    jodi ghera == 1 {
+        x = csvesc_rakho(dst, pos, 34);
+        pos = pos + 1;
+    }
+    jodi x < 0 { ferot 0 - 1; }
+    ferot pos;
+}
+
+onirapod kaj csvesc_escape_delim(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya, delim: songkhya) -> songkhya {
+    ferot csvesc_escape_delim_flag(src, len, dst, cap, delim, 0);
+}
+
+// Comma bibhajok, proyojon holei ghera.
+onirapod kaj csvesc_escape(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot csvesc_escape_delim_flag(src, len, dst, cap, 44, 0);
+}
+
+// Comma bibhajok, shobshomoy ghera.
+onirapod kaj csvesc_escape_forced(src: songkhya, len: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    ferot csvesc_escape_delim_flag(src, len, dst, cap, 44, 1);
+}
+
+// Dui buffer-er prothom len bait hubehu ek kina.
+onirapod kaj csvesc_soman(a: songkhya, b: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi a == 0 { ferot 0; }
+    jodi b == 0 { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    jotokkhon i < len {
+        jodi csvesc_poro(a, i) != csvesc_poro(b, i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj csvesc_selftest() -> songkhya {
+    dhoro src: songkhya = boraddo(32);
+    dhoro dst: songkhya = boraddo(64);
+    dhoro want: songkhya = boraddo(64);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    jodi src == 0 { ferot 0; }
+    jodi dst == 0 { ferot 0; }
+    jodi want == 0 { ferot 0; }
+
+    // Shoja field: "abc" ghera chara, jor kore ghera.
+    n = csvesc_bosao(src, 0, "abc");
+    kharap = csvesc_jachai(kharap, csvesc_quote_lagbe(src, 3), 0);
+    kharap = csvesc_jachai(kharap, csvesc_dorkar(src, 3, 0), 3);
+    kharap = csvesc_jachai(kharap, csvesc_dorkar(src, 3, 1), 5);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, dst, 64), 3);
+    kharap = csvesc_jachai(kharap, csvesc_soman(dst, src, 3), 1);
+    kharap = csvesc_jachai(kharap, csvesc_escape_forced(src, 3, dst, 64), 5);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 0), 34);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 1), 97);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 4), 34);
+
+    // Khali: chara 0, jor kore "" (2).
+    kharap = csvesc_jachai(kharap, csvesc_quote_lagbe(src, 0), 0);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 0, dst, 64), 0);
+    kharap = csvesc_jachai(kharap, csvesc_escape_forced(src, 0, dst, 64), 2);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 0), 34);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 1), 34);
+    kharap = csvesc_jachai(kharap, csvesc_escape_forced(src, 0, dst, 1), 0 - 1);
+
+    // Comma: a,b -> "a,b" (5), hubehu bait.
+    n = csvesc_bosao(src, 0, "a,b");
+    n = csvesc_bosao(want, 0, "a,b");
+    x = csvesc_rakho(want, 0, 34);
+    x = csvesc_rakho(want, 1, 97);
+    x = csvesc_rakho(want, 2, 44);
+    x = csvesc_rakho(want, 3, 98);
+    x = csvesc_rakho(want, 4, 34);
+    kharap = csvesc_jachai(kharap, csvesc_quote_lagbe(src, 3), 1);
+    kharap = csvesc_jachai(kharap, csvesc_dorkar(src, 3, 0), 5);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, dst, 64), 5);
+    kharap = csvesc_jachai(kharap, csvesc_soman(dst, want, 5), 1);
+
+    // Uddhriti jora: a"b -> "a""b" (6); eka " -> """" (4);
+    // jora "" -> """""" (6).
+    x = csvesc_rakho(src, 0, 97);
+    x = csvesc_rakho(src, 1, 34);
+    x = csvesc_rakho(src, 2, 98);
+    kharap = csvesc_jachai(kharap, csvesc_dorkar(src, 3, 0), 6);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, dst, 64), 6);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 0), 34);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 1), 97);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 2), 34);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 3), 34);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 4), 98);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 5), 34);
+    x = csvesc_rakho(src, 0, 34);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 1, dst, 64), 4);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 3), 34);
+    x = csvesc_rakho(src, 1, 34);
+    kharap = csvesc_jachai(kharap, csvesc_dorkar(src, 2, 0), 6);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 2, dst, 64), 6);
+
+    // CR, LF, CRLF: ghera, bait oporibortito.
+    x = csvesc_rakho(src, 0, 97);
+    x = csvesc_rakho(src, 1, 10);
+    x = csvesc_rakho(src, 2, 98);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, dst, 64), 5);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 2), 10);
+    x = csvesc_rakho(src, 1, 13);
+    kharap = csvesc_jachai(kharap, csvesc_quote_lagbe(src, 3), 1);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, dst, 64), 5);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 2), 13);
+    x = csvesc_rakho(src, 1, 13);
+    x = csvesc_rakho(src, 2, 10);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, dst, 64), 5);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 2), 13);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 3), 10);
+
+    // Ghera lage na: faka jayga, ; tab \ ' ar uchcho bait.
+    n = csvesc_bosao(src, 0, " a;b ");
+    kharap = csvesc_jachai(kharap, csvesc_quote_lagbe(src, 5), 0);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 5, dst, 64), 5);
+    kharap = csvesc_jachai(kharap, csvesc_soman(dst, src, 5), 1);
+    x = csvesc_rakho(src, 0, 9);
+    x = csvesc_rakho(src, 1, 92);
+    x = csvesc_rakho(src, 2, 39);
+    x = csvesc_rakho(src, 3, 195);
+    x = csvesc_rakho(src, 4, 169);
+    kharap = csvesc_jachai(kharap, csvesc_bishesh(9, 44), 0);
+    kharap = csvesc_jachai(kharap, csvesc_bishesh(92, 44), 0);
+    kharap = csvesc_jachai(kharap, csvesc_bishesh(44, 44), 1);
+    kharap = csvesc_jachai(kharap, csvesc_bishesh(256, 44), 0 - 1);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 5, dst, 64), 5);
+    kharap = csvesc_jachai(kharap, csvesc_soman(dst, src, 5), 1);
+
+    // Onno bibhajok: ; hole a;b ghera, a,b noy; tab-o chole.
+    n = csvesc_bosao(src, 0, "a;b");
+    kharap = csvesc_jachai(kharap, csvesc_escape_delim(src, 3, dst, 64, 59), 5);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 0), 34);
+    n = csvesc_bosao(src, 0, "a,b");
+    kharap = csvesc_jachai(kharap, csvesc_escape_delim(src, 3, dst, 64, 59), 3);
+    x = csvesc_rakho(src, 1, 9);
+    kharap = csvesc_jachai(kharap, csvesc_escape_delim(src, 3, dst, 64, 9), 5);
+    kharap = csvesc_jachai(kharap, csvesc_delim_boidho(44), 1);
+    kharap = csvesc_jachai(kharap, csvesc_delim_boidho(0), 0);
+    kharap = csvesc_jachai(kharap, csvesc_delim_boidho(34), 0);
+    kharap = csvesc_jachai(kharap, csvesc_delim_boidho(10), 0);
+    kharap = csvesc_jachai(kharap, csvesc_delim_boidho(13), 0);
+    kharap = csvesc_jachai(kharap, csvesc_delim_boidho(256), 0);
+    kharap = csvesc_jachai(kharap, csvesc_escape_delim(src, 3, dst, 64, 34), 0 - 1);
+
+    // Thik cap-e chole; ek kom hole -1 ar dst okkhoto.
+    n = csvesc_bosao(src, 0, "a,b");
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, dst, 5), 5);
+    x = csvesc_rakho(dst, 0, 88);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, dst, 4), 0 - 1);
+    kharap = csvesc_jachai(kharap, csvesc_poro(dst, 0), 88);
+
+    // Oboidho: src/dst 0, len/cap rinattok, force 2, src==dst.
+    kharap = csvesc_jachai(kharap, csvesc_escape(0, 3, dst, 64), 0 - 1);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 0 - 1, dst, 64), 0 - 1);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, 0, 64), 0 - 1);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, dst, 0 - 1), 0 - 1);
+    kharap = csvesc_jachai(kharap, csvesc_dorkar(src, 3, 2), 0 - 1);
+    kharap = csvesc_jachai(kharap, csvesc_escape(src, 3, src, 64), 0 - 1);
+
+    mukto(src);
+    mukto(dst);
+    mukto(want);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}

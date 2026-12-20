@@ -1,0 +1,466 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// regex_classes2.prr -- Step 6: POSIX class naam-parse ar set
+// model (Banglish). Ager st3_posix_class shudhu predicate
+// diyechilo, st3_posix_negate caret-er obosthan; ekhane notun
+// ongsho holo pattern buffer theke "[:naam:]" / "[:^naam:]"
+// chena, bhul-er dhoron alada kora, ar class-gulor moddhe
+// set-somporko (milon, chhed, ongsho kina).
+//
+// Shreni code rx_engine-er shathe miliye: 1 alpha, 2 alnum,
+// 3 digit, 4 space, 5 upper, 6 lower, 7 punct, 8 xdigit,
+// 9 cntrl, 10 print, 11 graph, 12 blank, 13 word, ar notun
+// 14 ascii (0..127) -- rx_engine-e ascii ekhono nai.
+//
+// Scope: kathor ASCII bait model. 128..255 kono class-ei pore
+// noy (rx_engine alpha/print/graph-e 128+ dhore, sheta Unicode
+// achoron; ei model-e na). Negate mane 0..255-er moddhe purak
+// (complement), tai [:^ascii:] holo thik 128..255.
+//
+// Parse fol ekta songkhya-te bandha:
+//   > 0   kind + neg*100 (neg 0 ba 1); lomba naam theke ber hoy
+//   0     ekhane POSIX shuru-i noy ("[:" nai) -- sadharon akkhor
+//   -1    akriti thik, kintu ochena naam (jemon [:foo:])
+//   -2    akriti bhul: [: diye shuru, kintu naam khali/boro
+//         hater okkhor ache, ba ":]" diye shesh hoy ni
+// Shob helper-er prefix: rxclass2_ (selftest chara entry noy,
+// rxclass2_selftest-i entry).
+
+// Buffer-er i number byte poro.
+onirapod kaj rxclass2_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Buffer-er i number jaygay byte lekho.
+onirapod kaj rxclass2_lekho(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Jachai: got == want hole kharap oporibortito, nahole +1.
+onirapod kaj rxclass2_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want {
+        ferot kharap;
+    }
+    ferot kharap + 1;
+}
+
+// Byte [kom, beshi] bondho range-e ache kina.
+onirapod kaj rxclass2_range_kina(c: songkhya, kom: songkhya, beshi: songkhya) -> songkhya {
+    jodi c < kom { ferot 0; }
+    jodi beshi < c { ferot 0; }
+    ferot 1;
+}
+
+// Shreni code boidho kina: 1..14.
+onirapod kaj rxclass2_kind_boidho(kind: songkhya) -> songkhya {
+    jodi kind < 1 { ferot 0; }
+    jodi kind > 14 { ferot 0; }
+    ferot 1;
+}
+
+// Naam-er lomba: word 4, xdigit 6, baki shob 5. Oboidho -1.
+onirapod kaj rxclass2_naam_lomba(kind: songkhya) -> songkhya {
+    jodi rxclass2_kind_boidho(kind) == 0 { ferot 0 - 1; }
+    jodi kind == 13 { ferot 4; }
+    jodi kind == 8 { ferot 6; }
+    ferot 5;
+}
+
+// Kathor ASCII sodosyo kina. Oboidho kind-e -1, bait 0..255-er
+// baire hole 0 (negate-eo 0, purak noy).
+onirapod kaj rxclass2_mile(kind: songkhya, c: songkhya) -> songkhya {
+    jodi rxclass2_kind_boidho(kind) == 0 { ferot 0 - 1; }
+    jodi c < 0 { ferot 0; }
+    jodi c > 255 { ferot 0; }
+    jodi kind == 14 { ferot rxclass2_range_kina(c, 0, 127); }
+    jodi kind == 5 { ferot rxclass2_range_kina(c, 65, 90); }
+    jodi kind == 6 { ferot rxclass2_range_kina(c, 97, 122); }
+    jodi kind == 3 { ferot rxclass2_range_kina(c, 48, 57); }
+    jodi kind == 1 {
+        jodi rxclass2_mile(5, c) == 1 { ferot 1; }
+        ferot rxclass2_mile(6, c);
+    }
+    jodi kind == 2 {
+        jodi rxclass2_mile(1, c) == 1 { ferot 1; }
+        ferot rxclass2_mile(3, c);
+    }
+    jodi kind == 13 {
+        jodi rxclass2_mile(2, c) == 1 { ferot 1; }
+        jodi c == 95 { ferot 1; }
+        ferot 0;
+    }
+    jodi kind == 8 {
+        jodi rxclass2_mile(3, c) == 1 { ferot 1; }
+        jodi rxclass2_range_kina(c, 65, 70) == 1 { ferot 1; }
+        ferot rxclass2_range_kina(c, 97, 102);
+    }
+    jodi kind == 4 {
+        jodi rxclass2_range_kina(c, 9, 13) == 1 { ferot 1; }
+        jodi c == 32 { ferot 1; }
+        ferot 0;
+    }
+    jodi kind == 12 {
+        jodi c == 9 { ferot 1; }
+        jodi c == 32 { ferot 1; }
+        ferot 0;
+    }
+    jodi kind == 9 {
+        jodi rxclass2_range_kina(c, 0, 31) == 1 { ferot 1; }
+        jodi c == 127 { ferot 1; }
+        ferot 0;
+    }
+    jodi kind == 10 { ferot rxclass2_range_kina(c, 32, 126); }
+    jodi kind == 11 { ferot rxclass2_range_kina(c, 33, 126); }
+    // kind == 7 punct: graph, kintu alnum noy (underscore shoho).
+    jodi rxclass2_range_kina(c, 33, 47) == 1 { ferot 1; }
+    jodi rxclass2_range_kina(c, 58, 64) == 1 { ferot 1; }
+    jodi rxclass2_range_kina(c, 91, 96) == 1 { ferot 1; }
+    ferot rxclass2_range_kina(c, 123, 126);
+}
+
+// Neg shoho sodosyo kina: neg 1 hole 0..255-er moddhe purak.
+onirapod kaj rxclass2_mile_neg(kind: songkhya, neg: songkhya, c: songkhya) -> songkhya {
+    dhoro bodlano m: songkhya = rxclass2_mile(kind, c);
+    jodi m < 0 { ferot 0 - 1; }
+    jodi c < 0 { ferot 0; }
+    jodi c > 255 { ferot 0; }
+    jodi neg == 1 { ferot 1 - m; }
+    ferot m;
+}
+
+// Class-e koyta bait pore (0..255 ghure gona). Oboidho -1.
+onirapod kaj rxclass2_gona(kind: songkhya) -> songkhya {
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    jodi rxclass2_kind_boidho(kind) == 0 { ferot 0 - 1; }
+    jotokkhon c < 256 {
+        jodi rxclass2_mile(kind, c) == 1 { n = n + 1; }
+        c = c + 1;
+    }
+    ferot n;
+}
+
+// Milon (union) gona: jekono ekta-te porlei gona.
+onirapod kaj rxclass2_milon_gona(k1: songkhya, k2: songkhya) -> songkhya {
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    jodi rxclass2_kind_boidho(k1) == 0 { ferot 0 - 1; }
+    jodi rxclass2_kind_boidho(k2) == 0 { ferot 0 - 1; }
+    jotokkhon c < 256 {
+        jodi rxclass2_mile(k1, c) == 1 { n = n + 1; }
+        jodi rxclass2_mile(k1, c) == 0 {
+            jodi rxclass2_mile(k2, c) == 1 { n = n + 1; }
+        }
+        c = c + 1;
+    }
+    ferot n;
+}
+
+// Chhed (intersection) gona: dui-ta-tei porle gona.
+onirapod kaj rxclass2_chhed_gona(k1: songkhya, k2: songkhya) -> songkhya {
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    jodi rxclass2_kind_boidho(k1) == 0 { ferot 0 - 1; }
+    jodi rxclass2_kind_boidho(k2) == 0 { ferot 0 - 1; }
+    jotokkhon c < 256 {
+        jodi rxclass2_mile(k1, c) == 1 {
+            jodi rxclass2_mile(k2, c) == 1 { n = n + 1; }
+        }
+        c = c + 1;
+    }
+    ferot n;
+}
+
+// k1 puropuri k2-er ongsho (subset) kina.
+onirapod kaj rxclass2_ongsho_kina(k1: songkhya, k2: songkhya) -> songkhya {
+    dhoro bodlano c: songkhya = 0;
+    jodi rxclass2_kind_boidho(k1) == 0 { ferot 0 - 1; }
+    jodi rxclass2_kind_boidho(k2) == 0 { ferot 0 - 1; }
+    jotokkhon c < 256 {
+        jodi rxclass2_mile(k1, c) == 1 {
+            jodi rxclass2_mile(k2, c) == 0 { ferot 0; }
+        }
+        c = c + 1;
+    }
+    ferot 1;
+}
+
+// Naam byte-gulo hash (h*31 + byte) diye kind-e bodlao.
+// Ochena naam-e 0. Hash man rx_engine-er rx_posix_at-er motoi.
+onirapod kaj rxclass2_naam_kind(buf: songkhya, shuru: songkhya, nlen: songkhya) -> songkhya {
+    dhoro bodlano h: songkhya = 0;
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < nlen {
+        h = h * 31 + rxclass2_poro(buf, shuru + k);
+        k = k + 1;
+    }
+    jodi nlen == 5 {
+        jodi h == 92909918 { ferot 1; }
+        jodi h == 92908411 { ferot 2; }
+        jodi h == 95582509 { ferot 3; }
+        jodi h == 109637894 { ferot 4; }
+        jodi h == 111499426 { ferot 5; }
+        jodi h == 103164673 { ferot 6; }
+        jodi h == 107028794 { ferot 7; }
+        jodi h == 94820707 { ferot 9; }
+        jodi h == 106934957 { ferot 10; }
+        jodi h == 98615630 { ferot 11; }
+        jodi h == 93819220 { ferot 12; }
+        jodi h == 93106001 { ferot 14; }
+    }
+    jodi nlen == 6 {
+        jodi h == 3531080629 { ferot 8; }
+    }
+    jodi nlen == 4 {
+        jodi h == 3655434 { ferot 13; }
+    }
+    ferot 0;
+}
+
+// buf[pos..pos+lomba)-te "[:naam:]" ba "[:^naam:]" parse koro.
+// Fol bandha: kind + neg*100, ba 0 / -1 / -2 (upore dekho).
+onirapod kaj rxclass2_parse(buf: songkhya, pos: songkhya, lomba: songkhya) -> songkhya {
+    dhoro bodlano off: songkhya = 2;
+    dhoro bodlano neg: songkhya = 0;
+    dhoro bodlano nlen: songkhya = 0;
+    dhoro bodlano scanning: songkhya = 1;
+    dhoro bodlano kind: songkhya = 0;
+    jodi buf == 0 { ferot 0 - 2; }
+    jodi pos < 0 { ferot 0 - 2; }
+    jodi lomba < 2 { ferot 0; }
+    jodi rxclass2_poro(buf, pos) != 91 { ferot 0; }
+    jodi rxclass2_poro(buf, pos + 1) != 58 { ferot 0; }
+    // Ekhon theke POSIX shuru nishchit; bhul hole -2, 0 noy.
+    jodi lomba > 2 {
+        jodi rxclass2_poro(buf, pos + 2) == 94 { neg = 1; off = 3; }
+    }
+    jotokkhon scanning == 1 {
+        jodi off + nlen >= lomba { scanning = 0; }
+        jodi scanning == 1 {
+            dhoro c: songkhya = rxclass2_poro(buf, pos + off + nlen);
+            jodi c < 97 { scanning = 0; }
+            jodi c > 122 { scanning = 0; }
+            jodi scanning == 1 { nlen = nlen + 1; }
+            jodi nlen > 6 { scanning = 0; }
+        }
+    }
+    jodi nlen == 0 { ferot 0 - 2; }
+    jodi off + nlen + 1 >= lomba { ferot 0 - 2; }
+    jodi rxclass2_poro(buf, pos + off + nlen) != 58 { ferot 0 - 2; }
+    jodi rxclass2_poro(buf, pos + off + nlen + 1) != 93 { ferot 0 - 2; }
+    kind = rxclass2_naam_kind(buf, pos + off, nlen);
+    jodi kind == 0 { ferot 0 - 1; }
+    ferot kind + neg * 100;
+}
+
+// Bandha parse fol theke kind. Bhul fol-e -1.
+onirapod kaj rxclass2_parse_kind(fol: songkhya) -> songkhya {
+    jodi fol < 1 { ferot 0 - 1; }
+    jodi fol > 100 { ferot fol - 100; }
+    ferot fol;
+}
+
+// Bandha parse fol theke neg flag. Bhul fol-e -1.
+onirapod kaj rxclass2_parse_neg(fol: songkhya) -> songkhya {
+    jodi fol < 1 { ferot 0 - 1; }
+    jodi fol > 100 { ferot 1; }
+    ferot 0;
+}
+
+// Bandha parse fol theke moat khawa byte: "[:" + naam + ":]"
+// ar neg thakle caret-er 1. Bhul fol-e -1.
+onirapod kaj rxclass2_parse_lomba(fol: songkhya) -> songkhya {
+    dhoro kind: songkhya = rxclass2_parse_kind(fol);
+    jodi kind < 0 { ferot 0 - 1; }
+    ferot 4 + rxclass2_naam_lomba(kind) + rxclass2_parse_neg(fol);
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj rxclass2_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(32);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0;
+    jodi buf == 0 { ferot 0; }
+
+    // Prottek class-er gona (kathor ASCII).
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(1), 52);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(2), 62);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(3), 10);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(4), 6);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(5), 26);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(6), 26);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(7), 32);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(8), 22);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(9), 33);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(10), 95);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(11), 94);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(12), 2);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(13), 63);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(14), 128);
+
+    // Shima: alpha-r dhare, ascii-r dhare, 128+ kothao noy.
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 64), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 65), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 90), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 91), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 96), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 97), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 122), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 123), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(14, 127), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(14, 128), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 200), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(10, 200), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(11, 255), 0);
+    // Underscore: punct-eo ache, word-eo ache, alnum-e nai.
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(7, 95), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(13, 95), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(2, 95), 0);
+    // Space banam blank: newline space, blank noy.
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(4, 10), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(4, 11), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(12, 10), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(12, 9), 1);
+    // Oboidho kind -1, oboidho bait 0.
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(0, 65), 0 - 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(15, 65), 0 - 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_gona(0), 0 - 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 0 - 1), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile(1, 256), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile_neg(1, 1, 256), 0);
+
+    // Negate purak: [:^alpha:] '0' mile, 'a' mile na;
+    // [:^ascii:] thik 128..255.
+    kharap = rxclass2_jachai(kharap, rxclass2_mile_neg(1, 1, 48), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile_neg(1, 1, 97), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile_neg(1, 1, 10), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile_neg(14, 1, 127), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile_neg(14, 1, 128), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_mile_neg(14, 1, 255), 1);
+
+    // Set-somporko: milon, chhed, ongsho.
+    kharap = rxclass2_jachai(kharap, rxclass2_milon_gona(1, 3), 62);
+    kharap = rxclass2_jachai(kharap, rxclass2_chhed_gona(1, 3), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_chhed_gona(5, 6), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_milon_gona(10, 9), 128);
+    kharap = rxclass2_jachai(kharap, rxclass2_chhed_gona(10, 9), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_chhed_gona(2, 13), 62);
+    kharap = rxclass2_jachai(kharap, rxclass2_ongsho_kina(3, 2), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_ongsho_kina(5, 1), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_ongsho_kina(12, 4), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_ongsho_kina(11, 10), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_ongsho_kina(10, 14), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_ongsho_kina(9, 14), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_ongsho_kina(2, 1), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_ongsho_kina(13, 2), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_ongsho_kina(14, 10), 0);
+
+    // Parse: "[:alpha:]" kind 1, neg 0, lomba 9.
+    x = rxclass2_lekho(buf, 0, 91);
+    x = rxclass2_lekho(buf, 1, 58);
+    x = rxclass2_lekho(buf, 2, 97);
+    x = rxclass2_lekho(buf, 3, 108);
+    x = rxclass2_lekho(buf, 4, 112);
+    x = rxclass2_lekho(buf, 5, 104);
+    x = rxclass2_lekho(buf, 6, 97);
+    x = rxclass2_lekho(buf, 7, 58);
+    x = rxclass2_lekho(buf, 8, 93);
+    fol = rxclass2_parse(buf, 0, 9);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_kind(fol), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_neg(fol), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_lomba(fol), 9);
+    // Kata buffer: ":]" ashar agei shesh hole -2.
+    kharap = rxclass2_jachai(kharap, rxclass2_parse(buf, 0, 8), 0 - 2);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse(buf, 0, 2), 0 - 2);
+    // "[:alpha]" -- shesh colon nai, -2.
+    x = rxclass2_lekho(buf, 7, 93);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse(buf, 0, 8), 0 - 2);
+    x = rxclass2_lekho(buf, 7, 58);
+
+    // Parse neg shoho, majhkhane theke: "x[:^digit:]".
+    x = rxclass2_lekho(buf, 0, 120);
+    x = rxclass2_lekho(buf, 1, 91);
+    x = rxclass2_lekho(buf, 2, 58);
+    x = rxclass2_lekho(buf, 3, 94);
+    x = rxclass2_lekho(buf, 4, 100);
+    x = rxclass2_lekho(buf, 5, 105);
+    x = rxclass2_lekho(buf, 6, 103);
+    x = rxclass2_lekho(buf, 7, 105);
+    x = rxclass2_lekho(buf, 8, 116);
+    x = rxclass2_lekho(buf, 9, 58);
+    x = rxclass2_lekho(buf, 10, 93);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse(buf, 0, 11), 0);
+    fol = rxclass2_parse(buf, 1, 10);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_kind(fol), 3);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_neg(fol), 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_lomba(fol), 10);
+
+    // Baki naam-gulo: ascii 14, word 13 (lomba 8), xdigit 8 (10).
+    x = rxclass2_lekho(buf, 0, 91);
+    x = rxclass2_lekho(buf, 1, 58);
+    x = rxclass2_lekho(buf, 2, 97);
+    x = rxclass2_lekho(buf, 3, 115);
+    x = rxclass2_lekho(buf, 4, 99);
+    x = rxclass2_lekho(buf, 5, 105);
+    x = rxclass2_lekho(buf, 6, 105);
+    x = rxclass2_lekho(buf, 7, 58);
+    x = rxclass2_lekho(buf, 8, 93);
+    fol = rxclass2_parse(buf, 0, 9);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_kind(fol), 14);
+    x = rxclass2_lekho(buf, 2, 119);
+    x = rxclass2_lekho(buf, 3, 111);
+    x = rxclass2_lekho(buf, 4, 114);
+    x = rxclass2_lekho(buf, 5, 100);
+    x = rxclass2_lekho(buf, 6, 58);
+    x = rxclass2_lekho(buf, 7, 93);
+    fol = rxclass2_parse(buf, 0, 8);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_kind(fol), 13);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_lomba(fol), 8);
+    x = rxclass2_lekho(buf, 2, 120);
+    x = rxclass2_lekho(buf, 3, 100);
+    x = rxclass2_lekho(buf, 4, 105);
+    x = rxclass2_lekho(buf, 5, 103);
+    x = rxclass2_lekho(buf, 6, 105);
+    x = rxclass2_lekho(buf, 7, 116);
+    x = rxclass2_lekho(buf, 8, 58);
+    x = rxclass2_lekho(buf, 9, 93);
+    fol = rxclass2_parse(buf, 0, 10);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_kind(fol), 8);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_lomba(fol), 10);
+
+    // Ochena naam -1, boro hater okkhor / khali naam -2,
+    // POSIX shuru na hole 0.
+    x = rxclass2_lekho(buf, 2, 102);
+    x = rxclass2_lekho(buf, 3, 111);
+    x = rxclass2_lekho(buf, 4, 111);
+    x = rxclass2_lekho(buf, 5, 58);
+    x = rxclass2_lekho(buf, 6, 93);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse(buf, 0, 7), 0 - 1);
+    x = rxclass2_lekho(buf, 2, 65);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse(buf, 0, 7), 0 - 2);
+    x = rxclass2_lekho(buf, 2, 58);
+    x = rxclass2_lekho(buf, 3, 93);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse(buf, 0, 4), 0 - 2);
+    x = rxclass2_lekho(buf, 1, 97);
+    x = rxclass2_lekho(buf, 2, 93);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse(buf, 0, 3), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse(buf, 0, 0), 0);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_kind(0 - 1), 0 - 1);
+    kharap = rxclass2_jachai(kharap, rxclass2_parse_lomba(0 - 2), 0 - 1);
+
+    mukto(buf);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,791 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// ansi_color2.prr -- Step 6: ANSI SGR sequence banano, parse
+// ar chhara (strip) model (Banglish). Ager st3_color_codes
+// shudhu rg-r default rong-er byte talika, st3_color_spec ar
+// st4_flag_color2 --colors spec parse; ekhane notun ongsho
+// holo asol byte buffer niye kaj:
+//   1. param theke ESC[...m sequence banano (ek param, 256
+//      rong 38;5;n / 48;5;n, truecolor 38;2;r;g;b / 48;2;...),
+//   2. buffer theke SGR sequence parse kore param talika ber
+//      kora (khali param mane 0, jemon ESC[m ba ESC[;31m),
+//   3. lekha theke ANSI escape chhariye drishyo (visible)
+//      lomba gona ar drishyo ongsho kopi kora -- CSI, OSC
+//      (hyperlink ESC]8;;... BEL ba ESC\ diye shesh), charset
+//      ESC(B ar ek-byte Fe escape (ESC c) shoho.
+// Shob helper-er prefix ansicolor2_, entry ansicolor2_selftest,
+// shob pass korle 1 ferot dey.
+
+// Buffer-er i number byte poro.
+onirapod kaj ansicolor2_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Buffer-er i number jaygay byte lekho.
+onirapod kaj ansicolor2_lekho(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Jachai: got == want hole kharap oporibortito, nahole +1.
+onirapod kaj ansicolor2_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want {
+        ferot kharap;
+    }
+    ferot kharap + 1;
+}
+
+// Lekha s buf-er pos theke bosao, notun pos ferot dao.
+onirapod kaj ansicolor2_bosao(buf: songkhya, pos: songkhya, s: &lekha) -> songkhya {
+    dhoro bodlano q: songkhya = 0;
+    onirapod {
+        q = lekha_thikana(s);
+    }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < s.doirgho() {
+        dhoro x: songkhya = ansicolor2_lekho(buf, pos + i, ansicolor2_poro(q, i));
+        i = i + 1;
+    }
+    ferot pos + s.doirgho();
+}
+
+// SGR param porichito kina. Saj 0..9, bondho-code 21..25 ar
+// 27..29 (26 songrokhito, noy), agrorong 30..39, pichhonrong
+// 40..49, frame 51..55, underline-rong 58/59, superscript
+// 73..75, ujjol agrorong 90..97, ujjol pichhonrong 100..107.
+onirapod kaj ansicolor2_param_boidho(p: songkhya) -> songkhya {
+    jodi p < 0 { ferot 0; }
+    jodi p <= 9 { ferot 1; }
+    jodi p >= 21 {
+        jodi p <= 25 { ferot 1; }
+    }
+    jodi p >= 27 {
+        jodi p <= 49 { ferot 1; }
+    }
+    jodi p >= 51 {
+        jodi p <= 55 { ferot 1; }
+    }
+    jodi p == 58 { ferot 1; }
+    jodi p == 59 { ferot 1; }
+    jodi p >= 73 {
+        jodi p <= 75 { ferot 1; }
+    }
+    jodi p >= 90 {
+        jodi p <= 97 { ferot 1; }
+    }
+    jodi p >= 100 {
+        jodi p <= 107 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Param-er bondho (off) jora: bold/dimmed 1/2 -> 22, italic
+// 3 -> 23, underline 4 -> 24, blink 5/6 -> 25, reverse 7 ->
+// 27, hidden 8 -> 28, strikethrough 9 -> 29, agrorong
+// 30..37/38/90..97 -> 39, pichhonrong 40..47/48/100..107 ->
+// 49, frame 51/52 -> 54, overline 53 -> 55, underline-rong
+// 58 -> 59, super/subscript 73/74 -> 75. Jeta nijei bondho ba
+// default (0, 22..25, 27..29, 39, 49, 54, 55, 59, 75) sheta
+// nijekei ferot dey. 21 dwidha (bold-off banam double-
+// underline) bole -1, oboidho param-eo -1.
+onirapod kaj ansicolor2_bondho_param(p: songkhya) -> songkhya {
+    jodi ansicolor2_param_boidho(p) == 0 { ferot 0 - 1; }
+    jodi p == 21 { ferot 0 - 1; }
+    jodi p == 1 { ferot 22; }
+    jodi p == 2 { ferot 22; }
+    jodi p == 3 { ferot 23; }
+    jodi p == 4 { ferot 24; }
+    jodi p == 5 { ferot 25; }
+    jodi p == 6 { ferot 25; }
+    jodi p == 7 { ferot 27; }
+    jodi p == 8 { ferot 28; }
+    jodi p == 9 { ferot 29; }
+    jodi p >= 30 {
+        jodi p <= 38 { ferot 39; }
+    }
+    jodi p >= 90 {
+        jodi p <= 97 { ferot 39; }
+    }
+    jodi p >= 40 {
+        jodi p <= 48 { ferot 49; }
+    }
+    jodi p >= 100 {
+        jodi p <= 107 { ferot 49; }
+    }
+    jodi p == 51 { ferot 54; }
+    jodi p == 52 { ferot 54; }
+    jodi p == 53 { ferot 55; }
+    jodi p == 58 { ferot 59; }
+    jodi p == 73 { ferot 75; }
+    jodi p == 74 { ferot 75; }
+    ferot p;
+}
+
+// Songkhya likhte koy onko lage. Rinnattok hole -1.
+onirapod kaj ansicolor2_anka_lomba(n: songkhya) -> songkhya {
+    jodi n < 0 { ferot 0 - 1; }
+    dhoro bodlano baki: songkhya = n;
+    dhoro bodlano gona: songkhya = 1;
+    jotokkhon baki >= 10 {
+        baki = baki / 10;
+        gona = gona + 1;
+    }
+    ferot gona;
+}
+
+// 0..999 songkhya-r onko byte out-e pos theke lekho, notun
+// pos ferot dao. Simar baire hole -1, kichu lekha hoy na.
+onirapod kaj ansicolor2_lekho_anka(out: songkhya, pos: songkhya, n: songkhya) -> songkhya {
+    jodi n < 0 { ferot 0 - 1; }
+    jodi n > 999 { ferot 0 - 1; }
+    dhoro bodlano p: songkhya = pos;
+    dhoro bodlano x: songkhya = 0;
+    jodi n >= 100 {
+        x = ansicolor2_lekho(out, p, 48 + n / 100);
+        p = p + 1;
+    }
+    jodi n >= 10 {
+        dhoro majhe: songkhya = n / 10;
+        x = ansicolor2_lekho(out, p, 48 + majhe - majhe / 10 * 10);
+        p = p + 1;
+    }
+    dhoro ekok: songkhya = n - n / 10 * 10;
+    x = ansicolor2_lekho(out, p, 48 + ekok);
+    ferot p + 1;
+}
+
+// Ek param-er SGR sequence ESC[<p>m out-e lekho, lomba ferot
+// dao. 38/48/58 ekla chole na (pore rong-er man lage), tai
+// shegulo ar oboidho param, out 0 ba cap chhoto hole -1 ar
+// kichu lekha hoy na.
+onirapod kaj ansicolor2_sgr1(out: songkhya, cap: songkhya, p: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    jodi ansicolor2_param_boidho(p) == 0 { ferot 0 - 1; }
+    jodi p == 38 { ferot 0 - 1; }
+    jodi p == 48 { ferot 0 - 1; }
+    jodi p == 58 { ferot 0 - 1; }
+    dhoro lomba: songkhya = 3 + ansicolor2_anka_lomba(p);
+    jodi cap < lomba { ferot 0 - 1; }
+    dhoro bodlano x: songkhya = ansicolor2_lekho(out, 0, 27);
+    x = ansicolor2_lekho(out, 1, 91);
+    dhoro pos: songkhya = ansicolor2_lekho_anka(out, 2, p);
+    x = ansicolor2_lekho(out, pos, 109);
+    ferot lomba;
+}
+
+// Reset sequence ESC[0m.
+onirapod kaj ansicolor2_reset(out: songkhya, cap: songkhya) -> songkhya {
+    ferot ansicolor2_sgr1(out, cap, 0);
+}
+
+// 256-rong sequence: bg 0 hole ESC[38;5;<n>m, bg 1 hole
+// ESC[48;5;<n>m. n 0..255. Bhul hole -1, kichu lekha hoy na.
+onirapod kaj ansicolor2_sgr256(out: songkhya, cap: songkhya, bg: songkhya, n: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    jodi bg != 0 {
+        jodi bg != 1 { ferot 0 - 1; }
+    }
+    jodi n < 0 { ferot 0 - 1; }
+    jodi n > 255 { ferot 0 - 1; }
+    dhoro lomba: songkhya = 8 + ansicolor2_anka_lomba(n);
+    jodi cap < lomba { ferot 0 - 1; }
+    dhoro bodlano x: songkhya = ansicolor2_lekho(out, 0, 27);
+    x = ansicolor2_lekho(out, 1, 91);
+    dhoro bodlano pos: songkhya = ansicolor2_lekho_anka(out, 2, 38 + bg * 10);
+    x = ansicolor2_lekho(out, pos, 59);
+    x = ansicolor2_lekho(out, pos + 1, 53);
+    x = ansicolor2_lekho(out, pos + 2, 59);
+    pos = ansicolor2_lekho_anka(out, pos + 3, n);
+    x = ansicolor2_lekho(out, pos, 109);
+    ferot lomba;
+}
+
+// Truecolor sequence: bg 0 hole ESC[38;2;<r>;<g>;<b>m, bg 1
+// hole 48 diye. Prottek ongsho 0..255. Bhul hole -1.
+onirapod kaj ansicolor2_sgr_rgb(out: songkhya, cap: songkhya, bg: songkhya, r: songkhya, g: songkhya, b: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    jodi bg != 0 {
+        jodi bg != 1 { ferot 0 - 1; }
+    }
+    jodi r < 0 { ferot 0 - 1; }
+    jodi r > 255 { ferot 0 - 1; }
+    jodi g < 0 { ferot 0 - 1; }
+    jodi g > 255 { ferot 0 - 1; }
+    jodi b < 0 { ferot 0 - 1; }
+    jodi b > 255 { ferot 0 - 1; }
+    dhoro lomba: songkhya = 10 + ansicolor2_anka_lomba(r) + ansicolor2_anka_lomba(g) + ansicolor2_anka_lomba(b);
+    jodi cap < lomba { ferot 0 - 1; }
+    dhoro bodlano x: songkhya = ansicolor2_lekho(out, 0, 27);
+    x = ansicolor2_lekho(out, 1, 91);
+    dhoro bodlano pos: songkhya = ansicolor2_lekho_anka(out, 2, 38 + bg * 10);
+    x = ansicolor2_lekho(out, pos, 59);
+    x = ansicolor2_lekho(out, pos + 1, 50);
+    x = ansicolor2_lekho(out, pos + 2, 59);
+    pos = ansicolor2_lekho_anka(out, pos + 3, r);
+    x = ansicolor2_lekho(out, pos, 59);
+    pos = ansicolor2_lekho_anka(out, pos + 1, g);
+    x = ansicolor2_lekho(out, pos, 59);
+    pos = ansicolor2_lekho_anka(out, pos + 1, b);
+    x = ansicolor2_lekho(out, pos, 109);
+    ferot lomba;
+}
+
+// Word buffer-e idx-tomo shobdo bosao. idx word-index, byte
+// durotto noy (poro64/lekho64-r niyom).
+onirapod kaj ansicolor2_word_bosao(out: songkhya, idx: songkhya, man: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0; }
+    jodi idx < 0 { ferot 0; }
+    jodi idx > 8 { ferot 0; }
+    onirapod {
+        lekho64(out, idx, man);
+    }
+    ferot 1;
+}
+
+// Word buffer theke idx-tomo shobdo poro.
+onirapod kaj ansicolor2_word_poro(out: songkhya, idx: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx > 8 { ferot 0 - 1; }
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro64(out, idx);
+    }
+    ferot man;
+}
+
+// buf[pos..pos+lomba)-te SGR sequence parse koro. Shafol hole
+// khawa byte gona ferot, ar out word buffer-e (9 shobdo) word
+// 0-te param gona, word 1..8-te param gulo boshe. Sorbochcho
+// 8 param, protteke 0..999; khali param mane 0.
+//   0   ekhane SGR noy (ESC[ diye shuru noy, ba CSI kintu
+//       shesh byte m noy, jemon ESC[2K ba ESC[?25l)
+//   -1  oboidho buffer/pos/out
+//   -2  kata sequence: lomba shesh, final byte ashe ni
+//   -3  param ongsho-te kharap byte (private/intermediate
+//       byte shoho, ba control/128+ byte)
+//   -4  param 999-er beshi ba 8-er beshi param
+// Bhul hole out-er bhitore ja ache ta diye siddhanto noy.
+onirapod kaj ansicolor2_parse_sgr(buf: songkhya, pos: songkhya, lomba: songkhya, out: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi lomba == 0 { ferot 0; }
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi pos >= lomba { ferot 0 - 1; }
+    dhoro bodlano w: songkhya = ansicolor2_word_bosao(out, 0, 0);
+    jodi ansicolor2_poro(buf, pos) != 27 { ferot 0; }
+    jodi pos + 1 >= lomba { ferot 0 - 2; }
+    jodi ansicolor2_poro(buf, pos + 1) != 91 { ferot 0; }
+    dhoro bodlano i: songkhya = pos + 2;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano man: songkhya = 0;
+    dhoro bodlano onko_ache: songkhya = 0;
+    dhoro bodlano kharap_byte: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0 - 2;
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        jodi i >= lomba {
+            cholbe = 0;
+        } nahole {
+            dhoro b: songkhya = ansicolor2_poro(buf, i);
+            jodi b >= 48 {
+                jodi b <= 57 {
+                    man = man * 10 + b - 48;
+                    onko_ache = 1;
+                    jodi man > 999 {
+                        fol = 0 - 4;
+                        cholbe = 0;
+                    }
+                    i = i + 1;
+                } nahole {
+                    jodi b == 59 {
+                        jodi gona >= 8 {
+                            fol = 0 - 4;
+                            cholbe = 0;
+                        } nahole {
+                            gona = gona + 1;
+                            w = ansicolor2_word_bosao(out, gona, man);
+                            man = 0;
+                            onko_ache = 0;
+                            i = i + 1;
+                        }
+                    } nahole {
+                        jodi b >= 60 {
+                            jodi b <= 63 {
+                                kharap_byte = 1;
+                                i = i + 1;
+                            } nahole {
+                                jodi b >= 64 {
+                                    jodi b <= 126 {
+                                        cholbe = 0;
+                                        jodi b == 109 {
+                                            jodi kharap_byte == 1 {
+                                                fol = 0 - 3;
+                                            } nahole {
+                                                jodi gona >= 8 {
+                                                    fol = 0 - 4;
+                                                } nahole {
+                                                    gona = gona + 1;
+                                                    w = ansicolor2_word_bosao(out, gona, man);
+                                                    w = ansicolor2_word_bosao(out, 0, gona);
+                                                    fol = i - pos + 1;
+                                                }
+                                            }
+                                        } nahole {
+                                            fol = 0;
+                                        }
+                                    } nahole {
+                                        fol = 0 - 3;
+                                        cholbe = 0;
+                                    }
+                                } nahole {
+                                    fol = 0 - 3;
+                                    cholbe = 0;
+                                }
+                            }
+                        } nahole {
+                            fol = 0 - 3;
+                            cholbe = 0;
+                        }
+                    }
+                }
+            } nahole {
+                jodi b >= 32 {
+                    jodi b <= 47 {
+                        kharap_byte = 1;
+                        i = i + 1;
+                    } nahole {
+                        fol = 0 - 3;
+                        cholbe = 0;
+                    }
+                } nahole {
+                    fol = 0 - 3;
+                    cholbe = 0;
+                }
+            }
+        }
+    }
+    jodi w != 1 { ferot 0 - 1; }
+    jodi onko_ache < 0 { ferot 0 - 1; }
+    ferot fol;
+}
+
+// buf[pos] ESC dhore ekta puro escape sequence-er lomba.
+// CSI: ESC[ param(0x30..0x3f) intermediate(0x20..0x2f) final
+// (0x40..0x7e). OSC: ESC] ... BEL(7) ba ESC\ diye shesh;
+// bhitore onno ESC ele oboidho. Charset: ESC( ) * + # tarpor
+// ek byte. Baki Fe escape: ESC tarpor 0x30..0x7e ek byte.
+// Kata ba oboidho hole -1, pos-e ESC na thakle 0. Loop-er
+// bhitore ferot nai; fol jomiye rakha hoy.
+onirapod kaj ansicolor2_scan_escape(buf: songkhya, pos: songkhya, lomba: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi pos >= lomba { ferot 0 - 1; }
+    jodi ansicolor2_poro(buf, pos) != 27 { ferot 0; }
+    jodi pos + 1 >= lomba { ferot 0 - 1; }
+    dhoro ditiyo: songkhya = ansicolor2_poro(buf, pos + 1);
+    jodi ditiyo == 91 {
+        dhoro bodlano i: songkhya = pos + 2;
+        dhoro bodlano fol: songkhya = 0 - 1;
+        dhoro bodlano cholbe: songkhya = 1;
+        jotokkhon cholbe == 1 {
+            jodi i >= lomba {
+                cholbe = 0;
+            } nahole {
+                dhoro b: songkhya = ansicolor2_poro(buf, i);
+                jodi b >= 48 {
+                    jodi b <= 63 {
+                        i = i + 1;
+                    } nahole {
+                        jodi b >= 64 {
+                            jodi b <= 126 { fol = i - pos + 1; }
+                        }
+                        cholbe = 0;
+                    }
+                } nahole {
+                    jodi b >= 32 {
+                        jodi b <= 47 {
+                            i = i + 1;
+                        } nahole {
+                            cholbe = 0;
+                        }
+                    } nahole {
+                        cholbe = 0;
+                    }
+                }
+            }
+        }
+        ferot fol;
+    }
+    jodi ditiyo == 93 {
+        dhoro bodlano i: songkhya = pos + 2;
+        dhoro bodlano fol: songkhya = 0 - 1;
+        dhoro bodlano cholbe: songkhya = 1;
+        jotokkhon cholbe == 1 {
+            jodi i >= lomba {
+                cholbe = 0;
+            } nahole {
+                dhoro b: songkhya = ansicolor2_poro(buf, i);
+                jodi b == 7 {
+                    fol = i - pos + 1;
+                    cholbe = 0;
+                } nahole {
+                    jodi b == 27 {
+                        cholbe = 0;
+                        jodi i + 1 < lomba {
+                            jodi ansicolor2_poro(buf, i + 1) == 92 {
+                                fol = i - pos + 2;
+                            }
+                        }
+                    } nahole {
+                        i = i + 1;
+                    }
+                }
+            }
+        }
+        ferot fol;
+    }
+    jodi ditiyo == 40 { jodi pos + 2 < lomba { ferot 3; } ferot 0 - 1; }
+    jodi ditiyo == 41 { jodi pos + 2 < lomba { ferot 3; } ferot 0 - 1; }
+    jodi ditiyo == 42 { jodi pos + 2 < lomba { ferot 3; } ferot 0 - 1; }
+    jodi ditiyo == 43 { jodi pos + 2 < lomba { ferot 3; } ferot 0 - 1; }
+    jodi ditiyo == 35 { jodi pos + 2 < lomba { ferot 3; } ferot 0 - 1; }
+    jodi ditiyo >= 48 {
+        jodi ditiyo <= 126 { ferot 2; }
+    }
+    ferot 0 - 1;
+}
+
+// Escape chhariye drishyo byte koyta. Kata/oboidho escape
+// thakle -1. Khali lekha 0, buf 0 hole lomba 0-tei cholbe.
+onirapod kaj ansicolor2_drishyo_lomba(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi lomba == 0 { ferot 0; }
+    jodi buf == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano drishyo: songkhya = 0;
+    dhoro bodlano kharap: songkhya = 0;
+    jotokkhon i < lomba {
+        jodi kharap == 1 {
+            i = lomba;
+        } nahole {
+            jodi ansicolor2_poro(buf, i) == 27 {
+                dhoro khawa: songkhya = ansicolor2_scan_escape(buf, i, lomba);
+                jodi khawa <= 0 {
+                    kharap = 1;
+                } nahole {
+                    i = i + khawa;
+                }
+            } nahole {
+                drishyo = drishyo + 1;
+                i = i + 1;
+            }
+        }
+    }
+    jodi kharap == 1 { ferot 0 - 1; }
+    ferot drishyo;
+}
+
+// Shudhu drishyo byte gulo out-e kopi, lomba ferot. Cap
+// chhoto, out 0 ba oboidho escape hole -1, kichu lekha hoy na.
+onirapod kaj ansicolor2_kopi_drishyo(buf: songkhya, lomba: songkhya, out: songkhya, cap: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    dhoro drishyo: songkhya = ansicolor2_drishyo_lomba(buf, lomba);
+    jodi drishyo < 0 { ferot 0 - 1; }
+    jodi cap < drishyo { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jotokkhon i < lomba {
+        jodi ansicolor2_poro(buf, i) == 27 {
+            i = i + ansicolor2_scan_escape(buf, i, lomba);
+        } nahole {
+            x = ansicolor2_lekho(out, p, ansicolor2_poro(buf, i));
+            p = p + 1;
+            i = i + 1;
+        }
+    }
+    jodi x < 0 { ferot 0 - 1; }
+    ferot drishyo;
+}
+
+// Lekha-te ANSI escape ache kina: 1 ache, 0 nai, -1 oboidho
+// escape ba buffer.
+onirapod kaj ansicolor2_ache_ansi(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi lomba == 0 { ferot 0; }
+    jodi buf == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano pawa: songkhya = 0;
+    dhoro bodlano kharap: songkhya = 0;
+    jotokkhon i < lomba {
+        jodi kharap == 1 {
+            i = lomba;
+        } nahole {
+            jodi ansicolor2_poro(buf, i) == 27 {
+                dhoro khawa: songkhya = ansicolor2_scan_escape(buf, i, lomba);
+                jodi khawa <= 0 {
+                    kharap = 1;
+                } nahole {
+                    pawa = 1;
+                    i = i + khawa;
+                }
+            } nahole {
+                i = i + 1;
+            }
+        }
+    }
+    jodi kharap == 1 { ferot 0 - 1; }
+    ferot pawa;
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj ansicolor2_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(128);
+    dhoro out: songkhya = boraddo(128);
+    dhoro params: songkhya = boraddo(72);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    jodi buf == 0 { ferot 0; }
+    jodi out == 0 { ferot 0; }
+    jodi params == 0 { ferot 0; }
+
+    // Param boidhota ar bondho-jora.
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(0), 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(9), 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(26), 0);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(38), 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(50), 0);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(58), 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(97), 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(98), 0);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(107), 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_param_boidho(108), 0);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(1), 22);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(2), 22);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(3), 23);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(4), 24);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(5), 25);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(7), 27);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(9), 29);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(31), 39);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(38), 39);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(91), 39);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(41), 49);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(48), 49);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(101), 49);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(51), 54);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(53), 55);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(58), 59);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(73), 75);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(0), 0);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(22), 22);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(39), 39);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(21), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_bondho_param(26), 0 - 1);
+
+    // Banano: reset ESC[0m, bold ESC[1m, lal ESC[31m.
+    kharap = ansicolor2_jachai(kharap, ansicolor2_reset(out, 128), 4);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 0), 27);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 1), 91);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 2), 48);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 3), 109);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr1(out, 128, 1), 4);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 2), 49);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr1(out, 128, 31), 5);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 2), 51);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 3), 49);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 4), 109);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr1(out, 128, 107), 6);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr1(out, 4, 31), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr1(out, 128, 38), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr1(out, 128, 26), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr1(0, 128, 31), 0 - 1);
+
+    // Banano 256: ESC[38;5;196m lomba 11, hubehu byte.
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr256(out, 128, 0, 196), 11);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 2), 51);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 3), 56);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 4), 59);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 5), 53);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 6), 59);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 7), 49);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 8), 57);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 9), 54);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 10), 109);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr256(out, 128, 1, 16), 10);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 2), 52);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 3), 56);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr256(out, 128, 0, 0), 9);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr256(out, 128, 0, 255), 11);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr256(out, 128, 0, 256), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr256(out, 128, 2, 16), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr256(out, 10, 0, 196), 0 - 1);
+
+    // Banano truecolor: ESC[38;2;255;128;0m lomba 17.
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr_rgb(out, 128, 0, 255, 128, 0), 17);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 5), 50);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 7), 50);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 8), 53);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 9), 53);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 10), 59);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 11), 49);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 12), 50);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 13), 56);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 14), 59);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 15), 48);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 16), 109);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr_rgb(out, 128, 1, 0, 0, 0), 13);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 2), 52);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr_rgb(out, 128, 0, 256, 0, 0), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr_rgb(out, 128, 0, 0, 0 - 1, 0), 0 - 1);
+
+    // Parse: ESC[1;31m -> khawa 7, param 1 ar 31.
+    x = ansicolor2_lekho(buf, 0, 27);
+    pos = ansicolor2_bosao(buf, 1, "[1;31m");
+    kharap = ansicolor2_jachai(kharap, pos, 7);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 7, params), 7);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 0), 2);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 1), 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 2), 31);
+    // Majhkhane theke parse: "xESC[32my".
+    x = ansicolor2_lekho(buf, 0, 120);
+    x = ansicolor2_lekho(buf, 1, 27);
+    pos = ansicolor2_bosao(buf, 2, "[32my");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 7, params), 0);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 1, 7, params), 5);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 1), 32);
+    // Khali param mane 0: ESC[m, ESC[;31m, ESC[31;m.
+    x = ansicolor2_lekho(buf, 0, 27);
+    pos = ansicolor2_bosao(buf, 1, "[m");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 3, params), 3);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 0), 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 1), 0);
+    pos = ansicolor2_bosao(buf, 1, "[;31m");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 6, params), 6);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 1), 0);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 2), 31);
+    pos = ansicolor2_bosao(buf, 1, "[31;m");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 6, params), 6);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 2), 0);
+    // 256-rong parse ar banano->parse ghure asha.
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr256(buf, 128, 0, 196), 11);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 11, params), 11);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 0), 3);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 1), 38);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 2), 5);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 3), 196);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_sgr_rgb(buf, 128, 1, 10, 20, 30), 16);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 16, params), 16);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 0), 5);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 1), 48);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 5), 30);
+    // SGR noy: ESC[2K, ESC[?25l, sadharon okkhor.
+    x = ansicolor2_lekho(buf, 0, 27);
+    pos = ansicolor2_bosao(buf, 1, "[2K");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 4, params), 0);
+    pos = ansicolor2_bosao(buf, 1, "[?25l");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 6, params), 0);
+    pos = ansicolor2_bosao(buf, 1, "[?25m");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 6, params), 0 - 3);
+    // Kata, boro param, beshi param, oboidho buffer.
+    pos = ansicolor2_bosao(buf, 1, "[31");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 4, params), 0 - 2);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 1, params), 0 - 2);
+    pos = ansicolor2_bosao(buf, 1, "[1000m");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 7, params), 0 - 4);
+    pos = ansicolor2_bosao(buf, 1, "[1;2;3;4;5;6;7;8;9m");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 20, params), 0 - 4);
+    pos = ansicolor2_bosao(buf, 1, "[1;2;3;4;5;6;7;8m");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 18, params), 18);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_word_poro(params, 0), 8);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(0, 0, 3, params), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 3, 0), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_parse_sgr(buf, 0, 0, params), 0);
+
+    // Strip CSI: "a ESC[31m b ESC[0m c" drishyo 3, kopi "abc".
+    pos = ansicolor2_bosao(buf, 0, "a");
+    x = ansicolor2_lekho(buf, pos, 27);
+    pos = ansicolor2_bosao(buf, pos + 1, "[31mb");
+    x = ansicolor2_lekho(buf, pos, 27);
+    pos = ansicolor2_bosao(buf, pos + 1, "[0mc");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, pos), 3);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_ache_ansi(buf, pos), 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_kopi_drishyo(buf, pos, out, 128), 3);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 0), 97);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 1), 98);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 2), 99);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_kopi_drishyo(buf, pos, out, 2), 0 - 1);
+    // Rong chara lekha: drishyo puro lomba, ANSI nai.
+    pos = ansicolor2_bosao(buf, 0, "hello");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, 5), 5);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_ache_ansi(buf, 5), 0);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(0, 0), 0);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_ache_ansi(0, 0), 0);
+
+    // Strip OSC hyperlink: ESC]8;;http://x BEL link ESC]8;; BEL.
+    x = ansicolor2_lekho(buf, 0, 27);
+    pos = ansicolor2_bosao(buf, 1, "]8;;http://x");
+    x = ansicolor2_lekho(buf, pos, 7);
+    pos = ansicolor2_bosao(buf, pos + 1, "link");
+    x = ansicolor2_lekho(buf, pos, 27);
+    pos = ansicolor2_bosao(buf, pos + 1, "]8;;");
+    x = ansicolor2_lekho(buf, pos, 7);
+    pos = pos + 1;
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, pos), 4);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_kopi_drishyo(buf, pos, out, 128), 4);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 0), 108);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_poro(out, 3), 107);
+    // OSC ST (ESC\) diye shesh: ESC]0;title ESC\ hi.
+    x = ansicolor2_lekho(buf, 0, 27);
+    pos = ansicolor2_bosao(buf, 1, "]0;title");
+    x = ansicolor2_lekho(buf, pos, 27);
+    x = ansicolor2_lekho(buf, pos + 1, 92);
+    pos = ansicolor2_bosao(buf, pos + 2, "hi");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, pos), 2);
+    // Charset ESC(B ar Fe ESC c chhara jay.
+    x = ansicolor2_lekho(buf, 0, 27);
+    pos = ansicolor2_bosao(buf, 1, "(Babc");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, pos), 3);
+    x = ansicolor2_lekho(buf, 0, 27);
+    pos = ansicolor2_bosao(buf, 1, "cab");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, pos), 2);
+    // Non-SGR CSI-o chhara jay: ESC[2K ESC[1;1H x.
+    x = ansicolor2_lekho(buf, 0, 27);
+    pos = ansicolor2_bosao(buf, 1, "[2K");
+    x = ansicolor2_lekho(buf, pos, 27);
+    pos = ansicolor2_bosao(buf, pos + 1, "[1;1Hx");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, pos), 1);
+
+    // Kata/oboidho escape: -1.
+    x = ansicolor2_lekho(buf, 0, 27);
+    pos = ansicolor2_bosao(buf, 1, "[31");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, 4), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_ache_ansi(buf, 4), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, 1), 0 - 1);
+    pos = ansicolor2_bosao(buf, 1, "]8;;http://x");
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, pos), 0 - 1);
+    pos = ansicolor2_bosao(buf, 0, "ab");
+    x = ansicolor2_lekho(buf, 2, 27);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, 3), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(0, 3), 0 - 1);
+    kharap = ansicolor2_jachai(kharap, ansicolor2_drishyo_lomba(buf, 0 - 1), 0 - 1);
+
+    mukto(buf);
+    mukto(out);
+    mukto(params);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

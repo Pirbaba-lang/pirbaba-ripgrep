@@ -1,0 +1,235 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// hash_fnv2.prr -- Step 6: FNV-1 32-bit hash (Banglish).
+// Shob naam-er prefix hashfnv2_; selftest hashfnv2_selftest.
+// st_fnv_hash.prr theke alada: sheta FNV-1a (age xor, pore
+// prime diye gun); eta FNV-1 (age gun, pore xor), tai eki
+// input-e man alada -- duto kokhono mishiye fela jabe na.
+// Uporontu ekhane bij (seed) diye shuru, duto hash jora
+// (combine), ar bucket-e bhag korar sahajjo ache, ja
+// file-set dedup / cache key / hash table-er jonno lagbe.
+// Bitwise xor-er upor nirbhor na kore xor bhag/bhagshesh
+// diye kora; gun-fol 2^56-er niche, tai songkhya (i64)
+// overflow hoy na. Man sobsomoy 0 .. 2^32-1; oboidho
+// jukti-te fol 0 - 1 (hash man kokhono rinattok noy).
+
+// FNV 32-bit offset basis.
+onirapod kaj hashfnv2_basis() -> songkhya {
+    ferot 2166136261;
+}
+
+// FNV 32-bit prime.
+onirapod kaj hashfnv2_prime() -> songkhya {
+    ferot 16777619;
+}
+
+// 2^32, mask-er bodle bhagshesh diye use hoy.
+onirapod kaj hashfnv2_modulus() -> songkhya {
+    ferot 4294967296;
+}
+
+// Hash man boidho kina: 0 <= h < 2^32 hole 1, nahole 0.
+onirapod kaj hashfnv2_boidho(h: songkhya) -> songkhya {
+    jodi h < 0 { ferot 0; }
+    jodi hashfnv2_modulus() <= h { ferot 0; }
+    ferot 1;
+}
+
+// Dui bait-er (0..255) xor, bit dhore dhore; baire hole -1.
+onirapod kaj hashfnv2_xor8(a: songkhya, b: songkhya) -> songkhya {
+    dhoro bodlano fol: songkhya = 0;
+    dhoro bodlano bit: songkhya = 1;
+    dhoro bodlano x: songkhya = a;
+    dhoro bodlano y: songkhya = b;
+    dhoro bodlano i: songkhya = 0;
+    jodi a < 0 { ferot 0 - 1; }
+    jodi 255 < a { ferot 0 - 1; }
+    jodi b < 0 { ferot 0 - 1; }
+    jodi 255 < b { ferot 0 - 1; }
+    jotokkhon i < 8 {
+        jodi x % 2 != y % 2 {
+            fol = fol + bit;
+        }
+        x = x / 2;
+        y = y / 2;
+        bit = bit * 2;
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// Ek bait diye ek dhap: FNV-1 niyome age prime diye gun
+// (32-bit-e namiye), pore nicher bait-er shathe xor.
+// Oboidho h ba bait hole -1.
+onirapod kaj hashfnv2_step(h: songkhya, bait: songkhya) -> songkhya {
+    dhoro bodlano gun: songkhya = 0;
+    dhoro bodlano low: songkhya = 0;
+    jodi hashfnv2_boidho(h) == 0 { ferot 0 - 1; }
+    jodi bait < 0 { ferot 0 - 1; }
+    jodi 255 < bait { ferot 0 - 1; }
+    gun = (h * hashfnv2_prime()) % hashfnv2_modulus();
+    low = gun % 256;
+    ferot gun - low + hashfnv2_xor8(low, bait);
+}
+
+// Buffer-er len bait-er hash, bij theke shuru. Khali
+// (len 0) hole bij-i ferot; oboidho jukti-te -1.
+onirapod kaj hashfnv2_hash_buf_bij(bij: songkhya, buf: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano h: songkhya = bij;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano bait: songkhya = 0;
+    jodi hashfnv2_boidho(bij) == 0 { ferot 0 - 1; }
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        onirapod {
+            bait = poro8(buf, i);
+        }
+        h = hashfnv2_step(h, bait);
+        i = i + 1;
+    }
+    ferot h;
+}
+
+// Buffer-er len bait-er hash, sadharon basis theke.
+onirapod kaj hashfnv2_hash_buf(buf: songkhya, len: songkhya) -> songkhya {
+    ferot hashfnv2_hash_buf_bij(hashfnv2_basis(), buf, len);
+}
+
+// lekha-r hash, caller-er bij theke shuru.
+onirapod kaj hashfnv2_hash_bij(bij: songkhya, s: &lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    jodi hashfnv2_boidho(bij) == 0 { ferot 0 - 1; }
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    // Khali lekha-r ptr 0 hote pare; tokhon bij-i fol.
+    jodi s.doirgho() == 0 { ferot bij; }
+    ferot hashfnv2_hash_buf_bij(bij, ptr, s.doirgho());
+}
+
+// lekha-r FNV-1 hash, sadharon basis theke.
+onirapod kaj hashfnv2_hash(s: &lekha) -> songkhya {
+    ferot hashfnv2_hash_bij(hashfnv2_basis(), s);
+}
+
+// Ager hash theke chaliye jawa: tukro tukro hash korle
+// ekbare hash korar soman fol ashte hobe.
+onirapod kaj hashfnv2_hash_more(h: songkhya, s: &lekha) -> songkhya {
+    ferot hashfnv2_hash_bij(h, s);
+}
+
+// Duto hash jora: b-er 4 bait (nicher theke upore) a-te
+// ek ek kore step diye dhokano hoy. Krom matter kore:
+// combine(a, b) ar combine(b, a) sadharonoto alada.
+onirapod kaj hashfnv2_combine(a: songkhya, b: songkhya) -> songkhya {
+    dhoro bodlano h: songkhya = a;
+    dhoro bodlano baki: songkhya = b;
+    dhoro bodlano i: songkhya = 0;
+    jodi hashfnv2_boidho(a) == 0 { ferot 0 - 1; }
+    jodi hashfnv2_boidho(b) == 0 { ferot 0 - 1; }
+    jotokkhon i < 4 {
+        h = hashfnv2_step(h, baki % 256);
+        baki = baki / 256;
+        i = i + 1;
+    }
+    ferot h;
+}
+
+// Hash table-er bucket: h % n, fol 0 .. n-1. Oboidho
+// h ba n <= 0 hole -1.
+onirapod kaj hashfnv2_bucket(h: songkhya, n: songkhya) -> songkhya {
+    jodi hashfnv2_boidho(h) == 0 { ferot 0 - 1; }
+    jodi n <= 0 { ferot 0 - 1; }
+    ferot h % n;
+}
+
+// Jachai: got == want hole kharap oporibortito, nahole +1.
+onirapod kaj hashfnv2_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Shob jachai pass korle 1, ekta fail korlei 0.
+onirapod kaj hashfnv2_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(8);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jodi buf == 0 { ferot 0; }
+
+    // Porichito FNV-1 man: khali, "a", "ab"/"ba", "foobar".
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash(""), 2166136261);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash("a"), 84696446);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash("ab"), 1886858552);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash("ba"), 1870080934);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash("foobar"), 837857890);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash("hello"), 3069866343);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash("ripgrep"), 524650042);
+    // FNV-1a-r man (3826002220) theke alada hotei hobe.
+    jodi hashfnv2_hash("a") == 3826002220 { kharap = kharap + 1; }
+    // Krom matter kore, eki input-e eki fol.
+    jodi hashfnv2_hash("ab") == hashfnv2_hash("ba") { kharap = kharap + 1; }
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash("foobar"), hashfnv2_hash("foobar"));
+
+    // Tukro kore hash = ekbare hash; step chain-o tai.
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_more(hashfnv2_hash("rip"), "grep"), 524650042);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_step(hashfnv2_step(hashfnv2_basis(), 97), 98), 1886858552);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_more(hashfnv2_hash("foobar"), ""), 837857890);
+
+    // Bij: 0 theke "a" mane shudhu 97; khali-te bij-i thake.
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_bij(0, "a"), 97);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_bij(1, ""), 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_bij(hashfnv2_basis(), "a"), 84696446);
+
+    // Buffer: 0, 255, 97 bait = step chain; khali = basis.
+    onirapod { x = lekho8(buf, 0, 0); }
+    onirapod { x = lekho8(buf, 1, 255); }
+    onirapod { x = lekho8(buf, 2, 97); }
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_buf(buf, 3),
+        hashfnv2_step(hashfnv2_step(hashfnv2_step(hashfnv2_basis(), 0), 255), 97));
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_buf(buf, 0), 2166136261);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_boidho(hashfnv2_hash_buf(buf, 3)), 1);
+
+    // Combine: porichito man, krom bodlale fol bodlay.
+    kharap = hashfnv2_jachai(kharap,
+        hashfnv2_combine(hashfnv2_hash("foobar"), hashfnv2_hash("ripgrep")), 211576854);
+    kharap = hashfnv2_jachai(kharap,
+        hashfnv2_combine(hashfnv2_hash("ripgrep"), hashfnv2_hash("foobar")), 3837013255);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_combine(hashfnv2_basis(), 0), 1268118805);
+
+    // Bucket: simar moddhe, porichito bhagshesh.
+    kharap = hashfnv2_jachai(kharap, hashfnv2_bucket(hashfnv2_hash("foobar"), 16), 2);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_bucket(hashfnv2_hash("foobar"), 10), 0);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_bucket(hashfnv2_hash("foobar"), 7), 2);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_bucket(5, 1), 0);
+
+    // xor8 sima o oboidho.
+    kharap = hashfnv2_jachai(kharap, hashfnv2_xor8(255, 15), 240);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_xor8(90, 165), 255);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_xor8(0, 0), 0);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_xor8(256, 0), 0 - 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_xor8(0, 0 - 1), 0 - 1);
+
+    // Oboidho jukti: shob jaygay -1, boidho sima thik.
+    kharap = hashfnv2_jachai(kharap, hashfnv2_boidho(0), 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_boidho(4294967295), 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_boidho(4294967296), 0);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_boidho(0 - 1), 0);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_step(0 - 1, 97), 0 - 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_step(hashfnv2_basis(), 256), 0 - 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_buf(0, 1), 0 - 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_buf(buf, 0 - 1), 0 - 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_hash_bij(0 - 1, "a"), 0 - 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_combine(0 - 1, 0), 0 - 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_combine(0, 4294967296), 0 - 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_bucket(5, 0), 0 - 1);
+    kharap = hashfnv2_jachai(kharap, hashfnv2_bucket(0 - 1, 16), 0 - 1);
+
+    mukto(buf);
+    jodi kharap == 0 {
+        ferot 1;
+    }
+    ferot 0;
+}

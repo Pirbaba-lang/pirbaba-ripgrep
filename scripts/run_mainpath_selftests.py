@@ -29,6 +29,23 @@ MODS=[
     ('utf8_validate','utf8val',1),
     ('line_ending','lineend',1),
     ('glob_brace2','globbrace2',1),
+    ('ansi_color2','ansicolor2',1),
+    ('base64_codec','b64codec',1),
+    ('bitset_ops','bitsetops',1),
+    ('capture_names2','capname2',1),
+    ('csv_escape','csvesc',1),
+    ('duration_parse','durparse',1),
+    ('hash_fnv2','hashfnv2',1),
+    ('hex_codec','hexcodec',1),
+    ('ignore_rules2','ignrules2',1),
+    ('json_escape2','jsonesc2',1),
+    ('path_norm2','pathnorm2',1),
+    ('queue_ops','queueops',1),
+    ('regex_classes2','rxclass2',1),
+    ('ring_buffer2','ringbuf2',1),
+    ('semver_parse','semver',1),
+    ('stack_ops','stackops',1),
+    ('url_escape','urlesc',1),
 ]
 LABEL='MAINPATH'
 BUILD_TIMEOUT=120

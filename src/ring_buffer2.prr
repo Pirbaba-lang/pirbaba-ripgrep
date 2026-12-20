@@ -1,0 +1,305 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// ring_buffer2.prr -- Step 6: bait ring buffer (Banglish).
+// Shob naam-er prefix ringbuf2_; selftest ringbuf2_selftest.
+// Eta st_ringbuf.prr theke alada: sheta songkhya-r chhoto
+// queue, full hole purano overwrite kore. Eta streaming
+// porar jonno bait ring: dharonkhomota (cap) obosshoi
+// 2-er ghat (power of two), tai ghora mask diye hoy;
+// full hole notun bait ney na, purano kokhono hariye
+// jay na. Obostha caller-er kache thake: buf (thikana),
+// cap, matha (head, porar shuru), len (koyta bait ache).
+// Dhakka (push) koyta bait nilo ta ferot dey, caller
+// len baray; bad dile matha egoy, caller len komay.
+// Oboidho obostha/mane fol 0 - 1, khuje na pele-o tai.
+
+onirapod kaj ringbuf2_cap_boidho(cap: songkhya) -> songkhya {
+    jodi cap < 2 { ferot 0; }
+    jodi 67108864 < cap { ferot 0; }
+    jodi (cap & (cap - 1)) != 0 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj ringbuf2_boidho(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi ringbuf2_cap_boidho(cap) == 0 { ferot 0; }
+    jodi matha < 0 { ferot 0; }
+    jodi cap <= matha { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    jodi cap < len { ferot 0; }
+    ferot 1;
+}
+
+// Khali jayga koyta bait; oboidho cap/len hole 0 - 1.
+onirapod kaj ringbuf2_khali_jayga(cap: songkhya, len: songkhya) -> songkhya {
+    jodi ringbuf2_cap_boidho(cap) == 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi cap < len { ferot 0 - 1; }
+    ferot cap - len;
+}
+
+onirapod kaj ringbuf2_khali(cap: songkhya, len: songkhya) -> songkhya {
+    jodi ringbuf2_khali_jayga(cap, len) < 0 { ferot 0 - 1; }
+    jodi len == 0 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj ringbuf2_purno(cap: songkhya, len: songkhya) -> songkhya {
+    jodi ringbuf2_khali_jayga(cap, len) < 0 { ferot 0 - 1; }
+    jodi len == cap { ferot 1; }
+    ferot 0;
+}
+
+// Lekhar jayga (tail): matha theke len egiye, mask-e ghora.
+onirapod kaj ringbuf2_lekhar_pos(cap: songkhya, matha: songkhya, len: songkhya) -> songkhya {
+    jodi ringbuf2_cap_boidho(cap) == 0 { ferot 0 - 1; }
+    jodi matha < 0 { ferot 0 - 1; }
+    jodi cap <= matha { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi cap < len { ferot 0 - 1; }
+    ferot (matha + len) & (cap - 1);
+}
+
+// Ekta bait dhakka: nile 1, full hole 0 (purano thake),
+// oboidho hole 0 - 1.
+onirapod kaj ringbuf2_dhakka(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, bait: songkhya) -> songkhya {
+    dhoro bodlano r: songkhya = 0;
+    jodi ringbuf2_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jodi bait < 0 { ferot 0 - 1; }
+    jodi 255 < bait { ferot 0 - 1; }
+    jodi len == cap { ferot 0; }
+    onirapod {
+        r = lekho8(buf, ringbuf2_lekhar_pos(cap, matha, len), bait);
+    }
+    ferot 1;
+}
+
+// Onek bait dhakka: khali jayga porjonto ney (angshik
+// hote pare), koyta nilo ferot dey; oboidho hole 0 - 1.
+onirapod kaj ringbuf2_dhakka_onk(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, src: songkhya, src_len: songkhya) -> songkhya {
+    dhoro bodlano nebe: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi ringbuf2_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jodi src == 0 { ferot 0 - 1; }
+    jodi src_len < 0 { ferot 0 - 1; }
+    nebe = ringbuf2_khali_jayga(cap, len);
+    jodi src_len < nebe { nebe = src_len; }
+    jotokkhon i < nebe {
+        onirapod {
+            r = lekho8(buf, (matha + len + i) & (cap - 1), poro8(src, i));
+        }
+        i = i + 1;
+    }
+    ferot nebe;
+}
+
+// Juktigoto (logical) offset-e uki: bait, baire/oboidho
+// hole 0 - 1. Matha na soriye dekha jay.
+onirapod kaj ringbuf2_uki(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, offset: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0 - 1;
+    jodi ringbuf2_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jodi offset < 0 { ferot 0 - 1; }
+    jodi len <= offset { ferot 0 - 1; }
+    onirapod {
+        v = poro8(buf, (matha + offset) & (cap - 1));
+    }
+    ferot v;
+}
+
+// Bait khuje juktigoto offset; na pele/oboidho hole 0 - 1.
+onirapod kaj ringbuf2_khuje(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, bait: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jodi ringbuf2_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jodi bait < 0 { ferot 0 - 1; }
+    jodi 255 < bait { ferot 0 - 1; }
+    jotokkhon i < len {
+        jodi ringbuf2_uki(buf, cap, matha, len, i) == bait { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Ek tana (contiguous) pora jay koyta: ghora-r age porjonto.
+onirapod kaj ringbuf2_porar_tana(cap: songkhya, matha: songkhya, len: songkhya) -> songkhya {
+    jodi ringbuf2_lekhar_pos(cap, matha, len) < 0 { ferot 0 - 1; }
+    jodi len < cap - matha { ferot len; }
+    ferot cap - matha;
+}
+
+// Ek tana lekha jay koyta: khali jayga o ghora, jeta chhoto.
+onirapod kaj ringbuf2_lekhar_tana(cap: songkhya, matha: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano pos: songkhya = ringbuf2_lekhar_pos(cap, matha, len);
+    dhoro bodlano khali: songkhya = ringbuf2_khali_jayga(cap, len);
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi khali < cap - pos { ferot khali; }
+    ferot cap - pos;
+}
+
+// n-ta bad dile shotti koyta bad jabe: len-er beshi noy.
+onirapod kaj ringbuf2_bad_jabe(len: songkhya, n: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 1; }
+    jodi n < 0 { ferot 0 - 1; }
+    jodi n < len { ferot n; }
+    ferot len;
+}
+
+// Bad deyar por notun matha (mask-e ghora); caller len
+// theke ringbuf2_bad_jabe(len, n) komabe.
+onirapod kaj ringbuf2_matha_bad(cap: songkhya, matha: songkhya, len: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano bad: songkhya = ringbuf2_bad_jabe(len, n);
+    jodi ringbuf2_lekhar_pos(cap, matha, len) < 0 { ferot 0 - 1; }
+    jodi bad < 0 { ferot 0 - 1; }
+    ferot (matha + bad) & (cap - 1);
+}
+
+// Juktigoto krome dst-te onulipi: dst_cap porjonto,
+// koyta gelo ferot; oboidho hole 0 - 1.
+onirapod kaj ringbuf2_onulipi(buf: songkhya, cap: songkhya, matha: songkhya, len: songkhya, dst: songkhya, dst_cap: songkhya) -> songkhya {
+    dhoro bodlano nebe: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jodi ringbuf2_boidho(buf, cap, matha, len) == 0 { ferot 0 - 1; }
+    jodi dst == 0 { ferot 0 - 1; }
+    jodi dst_cap < 0 { ferot 0 - 1; }
+    nebe = len;
+    jodi dst_cap < nebe { nebe = dst_cap; }
+    jotokkhon i < nebe {
+        onirapod {
+            r = lekho8(dst, i, poro8(buf, (matha + i) & (cap - 1)));
+        }
+        i = i + 1;
+    }
+    ferot nebe;
+}
+
+onirapod kaj ringbuf2_asha(pelo: songkhya, chai: songkhya) -> songkhya {
+    jodi pelo == chai { ferot 1; }
+    ferot 0;
+}
+
+// Check 1: cap shudhu 2-er ghat, obostha-r sima.
+onirapod kaj ringbuf2_check_cap(buf: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + ringbuf2_asha(ringbuf2_cap_boidho(2), 1);
+    p = p + ringbuf2_asha(ringbuf2_cap_boidho(8), 1);
+    p = p + ringbuf2_asha(ringbuf2_cap_boidho(1024), 1);
+    p = p + ringbuf2_asha(ringbuf2_cap_boidho(0), 0);
+    p = p + ringbuf2_asha(ringbuf2_cap_boidho(1), 0);
+    p = p + ringbuf2_asha(ringbuf2_cap_boidho(6), 0);
+    p = p + ringbuf2_asha(ringbuf2_cap_boidho(0 - 8), 0);
+    p = p + ringbuf2_asha(ringbuf2_boidho(buf, 8, 7, 8), 1);
+    p = p + ringbuf2_asha(ringbuf2_boidho(buf, 8, 8, 0), 0);
+    p = p + ringbuf2_asha(ringbuf2_boidho(buf, 8, 0, 9), 0);
+    p = p + ringbuf2_asha(ringbuf2_boidho(0, 8, 0, 0), 0);
+    p = p + ringbuf2_asha(ringbuf2_khali_jayga(8, 3), 5);
+    p = p + ringbuf2_asha(ringbuf2_khali(8, 0), 1);
+    p = p + ringbuf2_asha(ringbuf2_purno(8, 8), 1);
+    jodi p == 14 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: FIFO, full hole protyakhyan -- purano hariye na.
+onirapod kaj ringbuf2_check_purno(buf: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano len: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 8 {
+        len = len + ringbuf2_dhakka(buf, 8, 0, len, 97 + i);
+        i = i + 1;
+    }
+    p = p + ringbuf2_asha(len, 8);
+    p = p + ringbuf2_asha(ringbuf2_dhakka(buf, 8, 0, len, 105), 0);
+    p = p + ringbuf2_asha(ringbuf2_uki(buf, 8, 0, len, 0), 97);
+    p = p + ringbuf2_asha(ringbuf2_uki(buf, 8, 0, len, 7), 104);
+    p = p + ringbuf2_asha(ringbuf2_uki(buf, 8, 0, len, 8), 0 - 1);
+    p = p + ringbuf2_asha(ringbuf2_khali_jayga(8, len), 0);
+    p = p + ringbuf2_asha(ringbuf2_lekhar_tana(8, 0, len), 0);
+    p = p + ringbuf2_asha(ringbuf2_dhakka(buf, 8, 0, 0, 256), 0 - 1);
+    jodi p == 8 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: ghora (wrap) -- bad diye abar dhakka, tana
+// span, khuje, krome onulipi.
+onirapod kaj ringbuf2_check_ghora(buf: songkhya, dst: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano matha: songkhya = ringbuf2_matha_bad(8, 0, 8, 3);
+    dhoro bodlano len: songkhya = 8 - ringbuf2_bad_jabe(8, 3);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano v: songkhya = 0;
+    // Ekhon d..h (matha 3, len 5); i,j,k ghuriye slot 0..2.
+    jotokkhon i < 3 {
+        len = len + ringbuf2_dhakka(buf, 8, matha, len, 105 + i);
+        i = i + 1;
+    }
+    p = p + ringbuf2_asha(matha, 3);
+    p = p + ringbuf2_asha(len, 8);
+    p = p + ringbuf2_asha(ringbuf2_porar_tana(8, matha, len), 5);
+    p = p + ringbuf2_asha(ringbuf2_uki(buf, 8, matha, len, 0), 100);
+    p = p + ringbuf2_asha(ringbuf2_uki(buf, 8, matha, len, 7), 107);
+    p = p + ringbuf2_asha(ringbuf2_khuje(buf, 8, matha, len, 106), 6);
+    p = p + ringbuf2_asha(ringbuf2_khuje(buf, 8, matha, len, 97), 0 - 1);
+    p = p + ringbuf2_asha(ringbuf2_onulipi(buf, 8, matha, len, dst, 16), 8);
+    onirapod { v = poro8(dst, 0); }
+    p = p + ringbuf2_asha(v, 100);
+    onirapod { v = poro8(dst, 5); }
+    p = p + ringbuf2_asha(v, 105);
+    onirapod { v = poro8(dst, 7); }
+    p = p + ringbuf2_asha(v, 107);
+    p = p + ringbuf2_asha(ringbuf2_onulipi(buf, 8, matha, len, dst, 4), 4);
+    jodi p == 12 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4: angshik bulk dhakka, angshik o beshi bad,
+// khali obostha.
+onirapod kaj ringbuf2_check_angshik(buf: songkhya, src: songkhya, dst: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    dhoro bodlano v: songkhya = 0;
+    jotokkhon i < 10 {
+        onirapod { r = lekho8(src, i, 65 + i); }
+        i = i + 1;
+    }
+    // Matha 6, khali: lekhar tana 2, 10 chaile 8 nebe.
+    p = p + ringbuf2_asha(ringbuf2_lekhar_tana(8, 6, 0), 2);
+    p = p + ringbuf2_asha(ringbuf2_dhakka_onk(buf, 8, 6, 0, src, 10), 8);
+    p = p + ringbuf2_asha(ringbuf2_porar_tana(8, 6, 8), 2);
+    p = p + ringbuf2_asha(ringbuf2_onulipi(buf, 8, 6, 8, dst, 16), 8);
+    onirapod { v = poro8(dst, 0); }
+    p = p + ringbuf2_asha(v, 65);
+    onirapod { v = poro8(dst, 7); }
+    p = p + ringbuf2_asha(v, 72);
+    p = p + ringbuf2_asha(ringbuf2_matha_bad(8, 6, 8, 3), 1);
+    p = p + ringbuf2_asha(ringbuf2_bad_jabe(8, 99), 8);
+    p = p + ringbuf2_asha(ringbuf2_matha_bad(8, 6, 8, 99), 6);
+    p = p + ringbuf2_asha(ringbuf2_bad_jabe(8, 0 - 1), 0 - 1);
+    p = p + ringbuf2_asha(ringbuf2_uki(buf, 8, 6, 0, 0), 0 - 1);
+    p = p + ringbuf2_asha(ringbuf2_dhakka_onk(buf, 8, 6, 0, 0, 4), 0 - 1);
+    jodi p == 12 { ferot 1; }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj ringbuf2_selftest() -> songkhya {
+    dhoro bodlano buf: songkhya = boraddo(16);
+    dhoro bodlano src: songkhya = boraddo(16);
+    dhoro bodlano dst: songkhya = boraddo(16);
+    dhoro bodlano passed: songkhya = 0;
+    jodi buf == 0 { ferot 0; }
+    jodi src == 0 { mukto(buf); ferot 0; }
+    jodi dst == 0 { mukto(buf); mukto(src); ferot 0; }
+    passed = passed + ringbuf2_check_cap(buf);
+    passed = passed + ringbuf2_check_purno(buf);
+    passed = passed + ringbuf2_check_ghora(buf, dst);
+    passed = passed + ringbuf2_check_angshik(buf, src, dst);
+    mukto(buf);
+    mukto(src);
+    mukto(dst);
+    jodi passed == 4 { ferot 1; }
+    ferot 0;
+}
