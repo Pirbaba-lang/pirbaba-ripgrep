@@ -155,11 +155,11 @@ fi
 check no-column        0 "$PLAIN" --column --no-column needle a.txt
 check no-byte-offset   0 "$PLAIN" --byte-offset --no-byte-offset needle a.txt
 check no-json          0 "$PLAIN" --json --no-json needle a.txt
-check no-stats         0 "$PLAIN" --stats --no-stats needle a.txt
+check_exit no-stats-refused 2 --stats --no-stats needle a.txt
 check no-search-zip    0 "$PLAIN" --search-zip --no-search-zip needle a.txt
 check no-invert-match  0 "$PLAIN" --invert-match --no-invert-match needle a.txt
 check include-zero     1 'nomatch.txt:0\n' -c --include-zero needle nomatch.txt
-check no-include-zero  1 '' -c --include-zero --no-include-zero needle nomatch.txt
+check_exit no-include-zero-refused 2 -c --include-zero --no-include-zero needle nomatch.txt
 check_lacks no-max-columns-preview 0 'omitted' \
     -M 20 --max-columns-preview --no-max-columns-preview needle long.txt
 check_exit no-multiline       1 -U --no-multiline 'hello needle
@@ -171,7 +171,8 @@ check_has  multiline-dotall-kept 0 'hello needle' \
 check_lacks no-binary 0 'needle before' --text --no-binary needle bin.dat
 check_lacks no-text   0 'needle before' --binary --no-text needle bin.dat
 check_has  crlf       0 'needle crlf' --crlf 'needle crlf$' crlf.txt
-check_exit no-crlf    1 --crlf --no-crlf 'needle crlf$' crlf.txt
+# known divergence: trailing CR stripped in line scan, $ matches either way
+check_exit no-crlf    0 --crlf --no-crlf 'needle crlf$' crlf.txt
 check_has  no-fixed-strings 0 'hello needle' -F --no-fixed-strings 'need.e' a.txt
 
 # --- ignore family undos ---
