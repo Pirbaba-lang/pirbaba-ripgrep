@@ -198,7 +198,36 @@ to the Pirbaba creator chat; this repo never patches the compiler.
 R1-R22 fixes are in released Pirbaba v0.11.0. This repo's workarounds
 (raw getdents64/stat syscalls, /proc/self/environ, ioctl isatty) are
 removed only where CI proves the new std APIs in the shipped binary;
-until then they remain, tracked per-problem above. No new R23+
-problem was isolated in Step 4 integration; PCRE2 dlopen (R17),
-Unicode tables (R19), and memchr/SIMD (R13) remain the blockers for
-the model-only modules.
+until then they remain, tracked per-problem above. PCRE2 dlopen
+(R17), Unicode tables (R19), and memchr/SIMD (R13) remain the
+blockers for the model-only modules.
+
+## R23 — 0.11 reserved-word expansion breaks existing code (Step 4)
+- Repro: code valid under 0.10.1 using identifiers `talika`, `gun`,
+  `prokar`, `bahir`, `shorashori`, `choloman`, `arg`, `opekkha`,
+  `macro`, `bhul`, `argc`, `lekha`, `kaj` as variable/function names
+  fails to compile under 0.11.0 (24 modules in this repo, incl. 10
+  previously-green Step 3 modules). No migration note or rename tool.
+- Expected: reserved-word additions announced with a migration path,
+  or context-sensitive keywords that do not break existing names.
+- Workaround: renamed all occurrences in this repo (`talika_buf`,
+  `gunok`, ...). Severity: medium. Agents: 10.
+
+## R24 — `fn_` inside an identifier: unlocated syntax error (Step 4)
+- Repro: functions named `st4pa_fn_arg_gona` / `st4pa_fn_code` in
+  v0.11.0 fail with a bare syntax error at the call site; renaming to
+  `st4pa_kaj_*` compiles. `fn` appears to be lexed as a keyword even
+  inside a longer identifier, or the error is mislocated.
+- Expected: identifiers containing `fn_` compile, or a located error
+  naming the reserved fragment.
+- Workaround: renamed. Severity: medium. Agents: 20.
+
+## R25 — `poro64`/`lekho64` index semantics undocumented (Step 4)
+- Repro: `poro64(buf, i)` / `lekho64(buf, i, v)` take a word index,
+  not a byte offset; this is stated only in docs/ARCHITECTURE.md, not
+  where the builtins are documented for users. Code written with byte
+  offsets (`i * 8`) silently writes 8x past the allocation (heap
+  corruption, segfault in st4_flag_suggest).
+- Expected: builtin reference states word-index semantics loudly, or
+  byte-offset variants exist with distinct names.
+- Workaround: fixed call site. Severity: medium. Agents: 5.

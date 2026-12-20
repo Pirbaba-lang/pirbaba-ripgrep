@@ -6,7 +6,16 @@ speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
 
-## Status (Step 3, honest)
+## Status (Step 4, honest)
+
+Step 4 adds `--engine`, `--generate` (bash/zsh/fish completions + man),
+`--hyperlink-format` and a real `--trim` to the binary; PCRE2 FFI, full
+Unicode, true streaming and SIMD are model-only (84 `st4_*` modules).
+CI run 50592784314 (Pirbaba 0.11.0): rg_diff 122/122, Step 4 rg-diff
+16/16, cases 60+80+37, selftests 40+81+84. Speed vs rg 15.1.0 measured
+6.00x slower small corpus, 26.45x large (docs/BENCH.md).
+
+## Step 3 base
 
 Working subset, CI-verified only (no local-build claims). Step 3
 ("Sob" = all remaining) adds, on top of Step 2:

@@ -415,3 +415,10 @@ measures on the same fixtures (Step 3: 4.67x slower small, 21.33x
 large). Pirbaba v0.11.0 is released with the R1-R22 fixes; CI installs
 the latest release — workaround removal lands only where CI proves the
 new std APIs, otherwise workarounds stay and are noted as such.
+
+Measured Step 4 (CI run 50592784314, Pirbaba 0.11.0, same fixtures):
+small corpus 30 vs rg 5 ms/run = 6.00x slower; large 1000x1000 needle
+291 vs 11 = 26.45x; regex `needl.` 309 vs 12 = 25.75x; no-match 55 vs
+11 = 5.00x; `-j4` 0.134s vs `-j1` 0.287s, output identical. Runner
+noise is large between runs (Step 3 measured 4.67x/21.33x on the same
+fixtures); no speed improvement is claimed for Step 4.

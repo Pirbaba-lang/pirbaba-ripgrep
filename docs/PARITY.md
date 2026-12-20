@@ -1,9 +1,12 @@
 # Parity Matrix — pirbaba-ripgrep vs ripgrep
 
-> **Honest status, Step 3.** This is **not** a parity claim. pirbaba-ripgrep
-> is a Step 3 clone written in Pirbaba Banglish (`.prr`): rg_diff 122/122
-> against ripgrep 15.1.0 on the Step 3 matrix (CI run 50529832582), with
-> parallel `-j`, mmap, types, replace, `--json`, sort and multiline subsets.
+> **Honest status, Step 4.** This is **not** a parity claim. pirbaba-ripgrep
+> is a Step 4 clone written in Pirbaba Banglish (`.prr`): rg_diff 122/122
+> against ripgrep 15.1.0 plus Step 4 rg-diff 16/16 (CI run 50592784314,
+> Pirbaba 0.11.0), with parallel `-j`, mmap, types, replace, `--json`,
+> sort, multiline, `--engine`, `--generate` completions/man,
+> `--hyperlink-format` and real `--trim` subsets. PCRE2 FFI, full
+> Unicode, true streaming and SIMD remain model-only (84 st4 modules).
 > ripgrep is a mature,
 > heavily optimized tool; most of its surface is **missing** here, and several
 > features that exist exist only as a **subset**.
