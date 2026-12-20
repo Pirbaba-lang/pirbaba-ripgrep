@@ -288,7 +288,7 @@ run_diff "flags: --null files-with-matches" --threads 1 --null -l \
 run_diff "flags: --files-without-match" --files-without-match \
     needle "$HELLO" "$MANY"
 run_diff "flags: --include-zero count no match" --include-zero \
-    -c zzzqqqnomatch --with-filename "$HELLO"
+    -c --with-filename zzzqqqnomatch "$HELLO"
 run_diff "flags: --quiet match (exit only)" --quiet needle "$MANY"
 run_diff "flags: --quiet no match (exit only)" --quiet \
     zzzqqqnomatch "$MANY"
