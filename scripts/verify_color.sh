@@ -19,8 +19,8 @@
 # column/byte-offset uncoloured); one shared bold slot, so
 # --colors '<any>:style:nobold' un-bolds match AND heading;
 # --colors accepts only match/path/line fg names + bold/nobold
-# (no bg/none/column/RGB); -r output and -c/-l summaries are
-# uncoloured; a single explicit file still gets a heading and
+# (no bg/none/column/RGB); -r replacement text and -c/-l
+# summaries are uncoloured (path prefix coloured, Step 7); a single explicit file still gets a heading and
 # --heading -I still prints it; --vimgrep --heading keeps the
 # heading (upstream: vimgrep wins); vimgrep colour recolours
 # every match on the repeated line (upstream: only the row's
@@ -145,8 +145,8 @@ exp="${PA}:${L}1${R}:${A1}\n${PA}-${L}2${R}-plain\n${PA}:${L}3${R}:${A3}\n"
 check color_context_line_uncoloured_body 0 --color=always -n -C1 needle a.txt
 exp="${PA}:plain\n"
 check color_invert_path_only 0 --color=always -v needle a.txt
-exp='a.txt:alpha FOUND beta FOUND\na.txt:zz FOUND\n'
-check color_replace_uncoloured 0 --color=always -r FOUND needle a.txt
+exp="${PA}:alpha FOUND beta FOUND\n${PA}:zz FOUND\n"
+check color_replace_path_coloured 0 --color=always -r FOUND needle a.txt
 exp='a.txt:2\n'
 check color_count_plain 0 --color=always -c needle a.txt
 exp='a.txt\n'
