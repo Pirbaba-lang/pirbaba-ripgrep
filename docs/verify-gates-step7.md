@@ -193,3 +193,7 @@ run 50658087264 measured **32/80**: glob ordering, hidden
 whitelisting, brace/anchor semantics, explicit-file bypass and
 iglob cases diverge. It stays in the repo as the honest failing
 list for a future glob-depth step; it is not a CI gate.
+
+`verify_trim.sh` likewise removed after CI measured **45/82**:
+trim byte-offset/vimgrep/CRLF and max-columns terminator/preview
+counting diverge. Not a gate; future trim/maxcol depth step.
