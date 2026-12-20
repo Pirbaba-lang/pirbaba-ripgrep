@@ -118,13 +118,13 @@ if (cd "$TMP/nocomment" && "$BIN" publish --prebuilt --registry "$TMP/nocommentr
 else
   echo "DIAG nocomment publish FAIL"; cat "$TMP/nocomment.out"
 fi
-for spec in "halfA 17 122" "halfB 17 21" "halfC 232 264"; do
+for spec in "halfa 17 122" "halfb 17 21" "halfc 232 264"; do
   set -- $spec; vname=$1; lo=$2; hi=$3
   mkdir -p "$TMP/$vname/src"
   printf '[package]\nname = "%s_lib"\nversion = "0.1.0"\nentry = "src/lib.prr"\n' "$vname" > "$TMP/$vname/pirbaba.toml"
-  if [ "$vname" = halfB ]; then
+  if [ "$vname" = halfb ]; then
     sed -n '17,21p;126,231p' "$STAGE/src/lib.prr" > "$TMP/$vname/src/lib.prr"
-  elif [ "$vname" = halfC ]; then
+  elif [ "$vname" = halfc ]; then
     sed -n '17,21p;232,264p' "$STAGE/src/lib.prr" > "$TMP/$vname/src/lib.prr"
   else
     sed -n "${lo},${hi}p" "$STAGE/src/lib.prr" > "$TMP/$vname/src/lib.prr"
