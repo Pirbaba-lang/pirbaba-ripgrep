@@ -184,3 +184,12 @@ in the script — either way it should be triaged, not ungated
 silently. If a softer landing is wanted, gate them in two batches
 (current-binary pins first, rg-parity pins second) so a red batch
 points at one kind of cause.
+
+
+## CI correction
+
+`verify_glob.sh` was promoted, then removed from the gate after CI
+run 50658087264 measured **32/80**: glob ordering, hidden
+whitelisting, brace/anchor semantics, explicit-file bypass and
+iglob cases diverge. It stays in the repo as the honest failing
+list for a future glob-depth step; it is not a CI gate.
