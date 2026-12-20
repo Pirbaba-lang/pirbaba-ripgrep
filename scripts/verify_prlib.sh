@@ -69,13 +69,20 @@ fail() {
     exit 1
 }
 
+# Stage the package: publish copies the whole tree, and the repo
+# tree carries decl/extern probe modules that make the surface
+# prebuilt-ineligible on released Pirbaba. The published package is
+# pirbaba.toml + src/lib.prr (+ LICENSE), staged verbatim.
+STAGE=$TMP/stage
+mkdir -p "$STAGE/src"
+cp "$ROOT/pirbaba.toml" "$STAGE/pirbaba.toml"
+cp "$ROOT/src/lib.prr" "$STAGE/src/lib.prr"
+cp "$ROOT/LICENSE" "$STAGE/LICENSE" 2>/dev/null || true
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
-if ! (cd "$ROOT" && "$BIN" publish --prebuilt --registry "$REG") \
+if ! (cd "$STAGE" && "$BIN" publish --prebuilt --registry "$REG") \
         >"$TMP/publish.out" 2>&1; then
-    rm -f "$ROOT/.pirbaba-lib.s" "$ROOT/.pirbaba-lib2.s" "$ROOT/.pirbaba-lib.o"
     fail "publish --prebuilt failed" "$TMP/publish.out"
 fi
-rm -f "$ROOT/.pirbaba-lib.s" "$ROOT/.pirbaba-lib2.s" "$ROOT/.pirbaba-lib.o"
 cat "$TMP/publish.out"
 
 if [ ! -f "$PRLIB" ]; then
