@@ -302,3 +302,8 @@ them as risks with planned workarounds, not findings.
   still error exit 2 "PCRE2 unavailable", never faked.
 - Severity: medium (blocks R17 closure). Agents: 20-30 (with R17)
   if CI confirms the arity ceiling in the released std.
+
+## R26 (medium, 10 agents): no nijlekha -> &lekha coercion / slice-from-String API
+Building a nijlekha path then calling std fs APIs taking &lekha fails type mismatch; fat-slice construction via dhar_thikana also type-errors. Workaround used: internal fs_i_* ptr APIs. Repro: src/fs_stat.prr history Step 5 fix5/fix6.
+## R27 (medium, 10 agents): overflow panics in checked arithmetic helpers
+ager+delta and mot*100 overflow-panic (exit 101) before guard can run; guards must pre-check bounds. Found in stats_report selftest.
