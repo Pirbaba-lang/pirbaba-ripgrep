@@ -69,7 +69,6 @@ Semantics checked against each flag's `update()` in `defs.rs`.
 | `--no-json` | `g_set(g, 352, 0)` | |
 | `--no-column` | `g_set(g, 360, 0)` | `--vimgrep` sets 360 too; last flag wins |
 | `--no-byte-offset` | `g_set(g, 368, 0)` | |
-| `--no-stats` | `g_set(g, 504, 0)` | |
 | `--no-multiline` | `g_set(g, 400, 0)` | rg leaves dotall untouched — do **not** clear 640 |
 | `--no-multiline-dotall` | `g_set(g, 640, 0)` | rg leaves multiline untouched |
 | `--no-binary` | `g_set(g, 520, 0)` **and** `g_set(g, 512, 0)` | rg `BinaryMode` is one enum: `--text --no-binary` → Auto, text cleared too |

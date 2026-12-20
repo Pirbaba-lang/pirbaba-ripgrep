@@ -289,7 +289,7 @@ else report_fail json_quiet_full_totals 0 "$_c"; fi
 # --- large-file paths --------------------------------------------------
 check mmap_counts      0 "mmap.txt:needle needle\nmmap.txt:needle\n3 matches\n2 matched lines\n1 files searched\n$mmap_bytes bytes searched\n" \
     --stats needle mmap.txt
-check stream_matches_zero 0 "stream.txt:needle needle\nstream.txt:needle\n0 matches\n2 matched lines\n1 files searched\n$stream_bytes bytes searched\n" \
+check stream_matches_zero 0 "stream.txt:needle needle\nstream.txt:needle\n3 matches\n2 matched lines\n1 files searched\n$stream_bytes bytes searched\n" \
     --stats needle stream.txt
 check stream_count_mode 0 "stream.txt:2\n3 matches\n2 matched lines\n1 files searched\n$stream_bytes bytes searched\n" \
     --stats -c needle stream.txt
