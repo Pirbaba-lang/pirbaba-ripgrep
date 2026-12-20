@@ -123,7 +123,7 @@ check link_vscode_alias_column_one 0 --hyperlink-format vscode -n needle a.txt
 exp="${O}vscode://filea.txt:1:7${T}a.txt${C}:1:7:alpha needle beta needle\n${O}vscode://filea.txt:3:4${T}a.txt${C}:3:4:zz needle\n"
 check link_vscode_with_column 0 --hyperlink-format vscode -n --column needle a.txt
 # Repeated placeholders; literal text around them is verbatim.
-exp="${O}x/a.txt|a.txt|1|7${T}a.txt${C}:alpha needle beta needle\n${O}x/a.txt|a.txt|3|4${T}a.txt${C}:zz needle\n"
+exp="${O}x/a.txt|a.txt|1|7${T}a.txt${C}:1:7:alpha needle beta needle\n${O}x/a.txt|a.txt|3|4${T}a.txt${C}:3:4:zz needle\n"
 check link_custom_repeated 0 --hyperlink-format 'x/{path}|{path}|{line}|{column}' --column needle a.txt
 # {host}/{wslprefix} validate but expand to nothing.
 exp="${O}xyza.txt${T}a.txt${C}:alpha needle beta needle\n${O}xyza.txt${T}a.txt${C}:zz needle\n"
@@ -268,7 +268,7 @@ check_file generate_ignores_pattern_path exp_man.txt --generate man needle a.txt
 check_file generate_ignores_regexp exp_man.txt -e needle --generate man a.txt
 check_file generate_ignores_files exp_man.txt --files --generate man
 # --help/--version/--type-list win over --generate, either order.
-exp='pirbaba-ripgrep 0.4.0 (Step 4)\n'
+exp='pirbaba-ripgrep 0.7.0 (Step 7)\n'
 check generate_version_wins_after 0 --generate man --version
 check generate_version_wins_before 0 --version --generate man
 "$PRG" --generate man --help >out 2>err </dev/null; _code=$?
