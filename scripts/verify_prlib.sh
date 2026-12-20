@@ -75,7 +75,7 @@ fail() {
 # pirbaba.toml + src/lib.prr (+ LICENSE), staged verbatim.
 STAGE=$TMP/stage
 mkdir -p "$STAGE/src"
-cp "$ROOT/pirbaba.toml" "$STAGE/pirbaba.toml"
+printf '[package]\nname = "ripgrep_lib"\nversion = "0.7.0"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
 cp "$ROOT/src/lib.prr" "$STAGE/src/lib.prr"
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && "$BIN" publish --prebuilt --registry "$REG") \
