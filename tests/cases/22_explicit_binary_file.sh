@@ -7,9 +7,9 @@
 #   line 3: <NUL><NUL> tail needle again
 #   line 4: <NUL> end
 # Recursion skips binary files, but a binary file named explicitly on the
-# command line must be searched like any other file.
-# Output format: path:text without -n, path:line:text with -n,
-# path:count with -c, path only with -l.
+# command line must be searched. Line-printing modes print the rg binary
+# notice instead of raw lines (bare notice: single explicit file, no -H);
+# -c prints path:count, -l path only. First NUL is at offset 22.
 # Exit codes: 0 = match, 1 = no match, 2 = error.
 # Note: exact-stdout checks use the plain-text line, -c and -l so no raw
 # NUL/binary bytes have to round-trip through shell variables.
@@ -38,19 +38,13 @@ check() {
     fi
 }
 
-# 1. Explicit binary file is searched: its plain-text line matches.
-expected=$(cat <<'EOF'
-tests/corpus/binary.bin:binary corpus fixture
-EOF
-)
+# 1. Explicit binary file is searched: match prints the binary notice.
+expected='binary file matches (found "\0" byte around offset 22)' 
 actual=$("$PRG" "binary corpus" "$BIN" 2>/dev/null); code=$?
 check "explicit binary, plain line" 0 "$expected" "$code" "$actual"
 
-# 2. Same with -n: path:line:text, line 1.
-expected=$(cat <<'EOF'
-tests/corpus/binary.bin:1:binary corpus fixture
-EOF
-)
+# 2. Same with -n: still the notice, no line number.
+expected='binary file matches (found "\0" byte around offset 22)' 
 actual=$("$PRG" -n "binary corpus" "$BIN" 2>/dev/null); code=$?
 check "explicit binary, plain line -n" 0 "$expected" "$code" "$actual"
 
