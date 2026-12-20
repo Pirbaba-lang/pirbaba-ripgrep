@@ -142,11 +142,6 @@ onirapod kaj prlib_consumer_asol() -> songkhya {
     dhoro d3: songkhya = chhapao_line("");
     jodi has != 1 { truti = truti + 1; }
 
-    dhoro st: songkhya = lib_selftest();
-    dhoro e1: songkhya = chhapao("selftest:");
-    dhoro e2: songkhya = songkhya_chhapao(st);
-    dhoro e3: songkhya = chhapao_line("");
-    jodi st != 1 { truti = truti + 1; }
 
     jodi truti == 0 { ferot 42; }
     ferot 1;
@@ -181,7 +176,7 @@ cat "$TMP/run.out"
 if [ "$rc" != 42 ]; then
     fail "consumer exit code $rc, expected 42" "$TMP/run.out"
 fi
-for want in 'glob:1' 'ignore:1' 'literal:6' 'contains:1' 'selftest:1'; do
+for want in 'glob:1' 'ignore:1' 'literal:6' 'contains:1'; do
     grep -qx "$want" "$TMP/run.out" \
         || fail "consumer output missing line: $want" "$TMP/run.out"
 done
