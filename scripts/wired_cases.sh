@@ -401,21 +401,21 @@ check_exact sensitive_then_icase_wins 0 -s -i 'needle' case.txt
 : >"$tmp/exp"
 check_exact icase_no_match 1 -i 'zzz_no_such_needle' case.txt
 
-# --- PCRE2: honest exit 2, never approximation --------------------------
-# Lookaround and backreferences under -P/--pcre2 are refused:
-# exit 2, empty stdout, a message on stderr, no search. The same
-# syntax without -P is a subset-engine parse error, also exit 2.
-check_error pcre2_lookahead_exit2 '' -P 'needle(?= hay)' a.txt
-check_error pcre2_negative_lookahead_exit2 '' --pcre2 'needle(?! hay)' a.txt
-check_error pcre2_lookbehind_exit2 '' -P '(?<=alpha )needle' a.txt
-check_error pcre2_backreference_exit2 '' -P '(needle) \1' a.txt
-check_error pcre2_bundled_short_exit2 '' -Pn 'needle(?= hay)' a.txt
+# --- PCRE2: real execution via dlopen libpcre2-8 ------------------------
+# Lookaround/backreferences run in the shipped binary when libpcre2-8
+# is loadable (CI image has it); without the library they exit 2.
+# The same syntax without -P is a subset-engine parse error, exit 2.
+printf 'a.txt:needle hay\n' >"$tmp/exp"
+check_exact pcre2_lookahead 0 -P 'needle(?= hay)' a.txt
+printf 'a.txt:alpha needle beta\n' >"$tmp/exp"
+check_exact pcre2_negative_lookahead 0 --pcre2 'needle(?! hay)' a.txt
+printf 'a.txt:alpha needle beta\n' >"$tmp/exp"
+check_exact pcre2_lookbehind 0 -P '(?<=alpha )needle' a.txt
+: >"$tmp/exp"
+check_exact pcre2_backreference_nomatch 1 -P '(needle) \1' a.txt
+printf 'a.txt:2:needle hay\n' >"$tmp/exp"
+check_exact pcre2_bundled_short 0 -Pn 'needle(?= hay)' a.txt
 check_error default_engine_lookahead_exit2 '' 'needle(?= hay)' a.txt
-
-# But -P itself is accepted: a pattern the subset engine can run
-# still searches (README: "-P/--pcre2: accepted; lookaround/
-# backreferences error exit 2 -- not faked. Other patterns run").
-# Refusing every -P invocation would pass the cases above.
 printf 'a.txt:alpha needle beta\na.txt:needle hay\n' >"$tmp/exp"
 check_exact pcre2_plain_pattern_runs 0 -P 'needle' a.txt
 
