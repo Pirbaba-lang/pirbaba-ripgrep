@@ -338,14 +338,14 @@ else
 fi
 
 # 19. Defect 2, early exit: match is on line 1 of defect.txt and
-#     the next path does not exist. Stopping at the match means
-#     the missing path is never touched: exit 0, no error. A
-#     scan-on implementation reports the missing path (exit 2).
+#     the next path does not exist. Missing path is reported
+#     during path collection (rg parity, verify_exitcodes):
+#     exit 2 with error, even though the match stops the scan.
 "$PRG" -q 'streamneedle' defect.txt nope_xyz.txt >dprg.out 2>dprg.err </dev/null; prc=$?
-if [ "$prc" -eq 0 ] && [ ! -s dprg.out ] && [ ! -s dprg.err ]; then
-    ok "PRG -q stops before missing next path"
+if [ "$prc" -eq 2 ] && [ ! -s dprg.out ] && [ -s dprg.err ]; then
+    ok "PRG -q missing next path exit 2"
 else
-    bad "PRG -q stops before missing next path" "exit $prc"
+    bad "PRG -q missing next path exit 2" "exit $prc"
     [ -s dprg.err ] && head -c 512 dprg.err >&2
 fi
 
