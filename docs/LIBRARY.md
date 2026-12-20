@@ -71,7 +71,7 @@ freed inside the facade — the caller owns nothing.
 | `rg_ignore_match(pat, path, isdir)` | `upekkha_mile` | `ignore.prr` `ignore_match` | `1` ignored, `0` not |
 | `rg_first_line_len(text)` | `prothom_line_doirgho` | `line.prr` `line_len_at` | bytes excluding `\n` and one trailing `\r` |
 | `rg_next_line_offset(text, pos)` | `porer_line_shuru` | `line.prr` `line_next_pos` | offset of next line, or text length |
-| `rg_format_match(out, outcap, path, lineno, line)` | `match_sajao` | facade formatting | bytes written for `path:lineno:line\n` (`lineno <= 0` omits the number), `-1` if it does not fit |
+| `rg_format_match(out, outcap, path, lineno, line_ptr, line_len)` | `match_sajao` | facade formatting | bytes written for `path:lineno:line\n` (`lineno <= 0` omits the number), `-1` if it does not fit |
 | `rg_print_match(path, lineno, line)` | `match_chhapao` | `rg_format_match` + `iobuf.prr` `bahir_lekho` | bytes written to stdout, `-1` on failure |
 | `ripgrep_lib_selftest()` | `ripgrep_lib_nijporikkha` | all of the above | `1` every assertion held, `0` otherwise |
 
