@@ -300,6 +300,7 @@ check_stdin() {
 printf 'alpha needle\nplain\nneedle hay\n' >"$tmp/in"
 printf 'alpha needle\nneedle hay\n' >"$tmp/exp"
 check_stdin stream_stdin_match 0 'needle'
+printf -- '-:alpha needle\n-:needle hay\n' >"$tmp/exp"
 check_stdin stream_stdin_dash_path 0 'needle' -
 
 printf 'plain\nlast needle' >"$tmp/in"
