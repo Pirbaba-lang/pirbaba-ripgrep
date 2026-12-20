@@ -40,8 +40,11 @@ run_diff() { # run_diff <name> <args...>
     prc=$?
     "$RG" "$@" >"$tmp/rg.out" 2>"$tmp/rg.err"
     rrc=$?
-    LC_ALL=C sort "$tmp/prg.out" >"$tmp/prg.sorted"
-    LC_ALL=C sort "$tmp/rg.out" >"$tmp/rg.sorted"
+    # Trailing CR stripped both sides: known accepted presentation
+    # difference (rg echoes \r, pirbaba-ripgrep prints LF only),
+    # same normalisation as scripts/rg_diff.sh.
+    sed 's/\r$//' "$tmp/prg.out" | LC_ALL=C sort >"$tmp/prg.sorted"
+    sed 's/\r$//' "$tmp/rg.out" | LC_ALL=C sort >"$tmp/rg.sorted"
     if [ "$prc" -eq "$rrc" ] && cmp -s "$tmp/prg.sorted" "$tmp/rg.sorted"; then
         record 0 "$name"
     else
