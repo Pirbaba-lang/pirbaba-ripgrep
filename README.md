@@ -6,7 +6,7 @@ speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
 
-## Status (Step 6, honest; Step 7 unverified)
+## Status (Step 7, CI green 50676825733)
 
 Step 5 (CI green run 50604973154, Pirbaba 0.11.0) wired the memchr
 prefilter, Latin-1 folding and module-level std APIs into the binary:
@@ -90,4 +90,4 @@ Not chosen yet — owner's choice pending. Reference ripgrep is
 MIT/Unlicense; this is a clean-room-style clone written from its
 documented behavior, no ripgrep source copied.
 
-Step 6: real PCRE2 via dlopen, Greek/Cyrillic folding, plain-mode streaming >=16MiB, env/TTY std API, SWAR line scan, binary-notice parity in binary (CI green 50622381295). Flag surface ~117/190, SIMD not beyond memchr + line scan. Step 7 unverified until CI green. See docs/PARITY.md Step 6/7 status.
+Step 6: real PCRE2 via dlopen, Greek/Cyrillic folding, plain-mode streaming >=16MiB, env/TTY std API, SWAR line scan, binary-notice parity in binary (CI green 50622381295). Flag surface ~117/190, SIMD not beyond memchr + line scan. Step 7 CI green (50676825733, 5f3faa2): streaming fixes, reusable library + .prlib proof, flags ~172/194, bench mixed 6.00/25.65/28.12/7.60x slower. See docs/PARITY.md Step 6/7 status.

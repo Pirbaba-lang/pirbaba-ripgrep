@@ -46,3 +46,21 @@ Written is not working: nothing below is proven until CI is green on the exact c
 - [ ] flag surface widened beyond ~117/190
 - [ ] speed/SIMD work, measured in CI bench (no claim without numbers)
 - [ ] docs fold (this ledger, BENCH, PARITY, README, PIRBABA_PROBLEMS)
+
+## Step 7 result (CI green)
+- Commit `5f3faa2`, CI run `50676825733` GREEN, Pirbaba 0.11.0, reference rg 15.1.0.
+- Counts: selftest 49/49, ST3 81/81, cases 60/60, rg_diff 122/122,
+  wired 41/41, mainpath 51/51, streaming 22/22, flags-step7 50/50,
+  library consumer 8/8, prlib consumer OK (prebuilt ripgrep_lib 0.7.0).
+- Verify gates: 20 scripts + flags in CI. Not gate-ready, measured:
+  glob 32/80, trim 45/82, types 33/56 (honest failing lists kept).
+- Bench vs rg: small 6.00x, large 25.65x, regex 28.12x, no-match
+  7.60x slower. Mixed vs Step 6 (5.71/28.62/29.14/8.91): no blanket
+  speed-improvement claim.
+- Flag surface ~172/194 rg-16 names (117 baseline + 38 easy + 17 medium).
+- Limits: streaming plain mode only; library package entry is compact
+  self-contained subset (glob/ignore/literal, no class/escape in
+  package glob, no lib_selftest) because released 0.11.0 prebuilt
+  partition rejects larger/sibling-importing entries (R31); Bangla
+  script aliases absent; SIMD absent (SWAR unroll only); raw stat
+  remains for atime/ctime.

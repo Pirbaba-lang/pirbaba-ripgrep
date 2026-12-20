@@ -208,3 +208,10 @@ API + SIGPIPE, wider flag surface, speed/SIMD, docs fold — is in
 the current push with no CI verdict yet. Written is not working:
 no Step 7 parity, rg_diff, or speed claim exists until CI is green
 on the exact commit.
+
+## Step 7 status (CI green 50676825733, commit 5f3faa2)
+Streaming defects fixed (22/22), reusable library + prebuilt .prlib
+consumer proof, walk/stat std API, SIGPIPE ignore, flag surface
+~172/194 (rg 16 denominator), 20 verify scripts gated. Limits:
+glob 32/80, trim 45/82, types 33/56 not gate-ready; streaming plain
+mode only; package library subset; no SIMD; bench mixed (see BENCH).

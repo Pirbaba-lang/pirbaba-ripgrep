@@ -347,3 +347,13 @@ ager+delta and mot*100 overflow-panic (exit 101) before guard can run; guards mu
 - Workaround: exact mask (no subtraction), lane-add count (no
   multiply); 32-byte unroll kept.
 - Status: open, to send to Pirbaba creator chat. Suggested agents: 3 triage.
+
+## R31 — released 0.11.0 prebuilt partition rejects larger library entries
+`pirbaba publish --prebuilt` on a self-contained English entry with
+sibling-module imports, or a larger entry (~10KB with selftest), fails
+"ineligible surface" on released 0.11.0, while minimal packages and
+each half of the entry publish fine. Workaround in Step 7: compact
+self-contained subset entry (glob/ignore/literal, staged publish).
+Trilingual/large-library partition fix exists in pirbaba-lang main
+(932bff42) but is unreleased; CI receives 0.11.0. Suggested: 3 triage
+agents to confirm the exact size/surface threshold and release it.

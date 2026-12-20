@@ -448,3 +448,8 @@ Step 7 (streaming defect fixes, reusable library, walk/stat std API
 + SIGPIPE, wider flag surface, speed/SIMD, docs fold) is in the
 current push with **no CI verdict yet — unverified**. No Step 7
 timing, ratio, or speed claim exists until CI measures it.
+
+### Step 7 measured (CI run 50676825733, commit 5f3faa2, Pirbaba 0.11.0)
+small 6.00x, large 25.65x, regex 28.12x, no-match 7.60x slower than
+rg 15.1.0. Vs Step 6 (5.71/28.62/29.14/8.91): large/regex/no-match
+better, small worse — mixed, no blanket improvement claim.
