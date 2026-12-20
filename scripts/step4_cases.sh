@@ -250,7 +250,7 @@ check_contains generate_zsh_lists_engine 0 '--engine' \
     --generate complete-zsh
 check_contains generate_fish_complete_line 0 'complete -c pirbaba-ripgrep' \
     --generate complete-fish
-check_contains generate_fish_lists_hyperlink 0 '--hyperlink-format' \
+check_contains generate_fish_lists_hyperlink 0 '-l hyperlink-format' \
     --generate complete-fish
 check_contains generate_man_is_roff 0 '.TH' \
     --generate man
