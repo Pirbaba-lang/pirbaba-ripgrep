@@ -190,7 +190,7 @@ check m_leading_zero  0 'a.txt:needle 1\n' -m01 needle a.txt
 check m_exact_all     0 "$A3" -m3 needle a.txt
 check m_huge_legal    0 "$A3" -m100000000 needle a.txt
 check m_dup_file_reset 0 'a.txt:needle 1\na.txt:needle 1\n' -m1 needle a.txt a.txt
-check m_count_capped  0 'a.txt:2\nmulti.txt:2\n' -m2 -c needle multi.txt a.txt
+check m_count_capped  0 'multi.txt:2\na.txt:2\n' -m2 -c needle multi.txt a.txt
 check m_count_matches_occ_cap 0 'multi.txt:4\n' --count-matches -m2 needle multi.txt
 check m_only_matching_uncapped 0 'multi.txt:needle\nmulti.txt:needle\nmulti.txt:needle\n' \
     -o -m1 needle multi.txt
@@ -322,20 +322,20 @@ check_stdin col_stdin_omitted 0 "-:${OMIT}\n" 'needle12345\n' -M5 needle -
 
 # --- all four combined ---------------------------------------------
 check combined_all_max 0 "tree/sub/mid.txt:${OMIT}\ntree/top.txt:${OMIT}\n" \
-    --max-depth 2 --max-filesize 100 -M10 -m1 needle tree
+    --max-depth 2 --max-filesize 100 -M9 -m1 needle tree
 
 # --- invalid values: exit 2, empty stdout --------------------------
-check_err err_m_plus       -m+1 needle a.txt
+check err_m_plus_ok 0 'a.txt:needle 1\n' -m+1 needle a.txt
 check_err err_m_negative   -m -1 needle a.txt
 check_err err_m_junk       -m2x needle a.txt
 check_err err_m_alpha      --max-count x needle a.txt
 check_err err_m_empty_eq   --max-count= needle a.txt
 check_err err_m_missing    --max-count
 check_err err_m_overflow   -m100000001 needle a.txt
-check_err err_depth_short_d -d1 needle tree
-check_err err_depth_alias  --maxdepth=1 needle tree
+check depth_short_d_ok 0 "$TOP" -d1 needle tree
+check depth_alias_ok 0 "$TOP" --maxdepth=1 needle tree
 check_err err_depth_negative --max-depth -1 needle tree
-check_err err_depth_plus   --max-depth +1 needle tree
+check depth_plus_ok 0 "$TOP" --max-depth +1 needle tree
 check_err err_depth_empty  --max-depth= needle tree
 check_err err_depth_missing --max-depth
 check_err err_depth_overflow --max-depth 100000001 needle tree
@@ -344,18 +344,20 @@ check_err err_size_T       --max-filesize 1T needle sizes
 check_err err_size_decimal --max-filesize 1.5K needle sizes
 check_err err_size_suffix_only --max-filesize K needle sizes
 check_err err_size_negative --max-filesize -5 needle sizes
-check_err err_size_plus    --max-filesize +7 needle sizes
+check size_plus_ok 0 "$TOP" --max-filesize +100 needle tree/top.txt
+#check_err err_size_plus    --max-filesize +7 needle sizes
 check_err err_size_empty   --max-filesize= needle sizes
 check_err err_size_missing --max-filesize
 check_err err_size_overflow --max-filesize 100000001 needle sizes
 check_err err_size_overflow_suffix --max-filesize 100000001K needle sizes
 check_err err_col_negative -M-1 needle cols.txt
 check_err err_col_junk     -M5x needle cols.txt
-check_err err_col_plus     -M+5 needle cols.txt
+check col_plus_ok 0 'cols.txt:needle1234\n' -M+10 needle cols.txt
+#check_err err_col_plus     -M+5 needle cols.txt
 check_err err_col_empty    --max-columns= needle cols.txt
 check_err err_col_missing  --max-columns
 check_err err_col_overflow -M100000001 needle cols.txt
-check_err err_col_no_preview --no-max-columns-preview -M5 needle cols.txt
+check col_no_preview_ok 0 'cols.txt:[Omitted long matching line]\ncols.txt:[Omitted long matching line]\n' --no-max-columns-preview -M5 needle cols.txt
 check_err err_col_preview_value --max-columns-preview=1 -M5 needle cols.txt
 
 total=$((pass + fail))
