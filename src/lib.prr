@@ -1,149 +1,142 @@
 // ripgrep_lib package entry: glob/ignore/literal API, Banglish aliases.
-
-fn rglib_byte(s: &str, i: i64) -> i64 {
-    if i < 0 { return 0 - 1; }
-    if i >= s.len() { return 0 - 1; }
-    unsafe { return load8(str_ptr(s), i); }
+fn rb(s: &str, i: i64) -> i64 {
+if i < 0 { return 0 - 1; }
+if i >= s.len() { return 0 - 1; }
+unsafe { return load8(str_ptr(s), i); }
 }
-
-fn rglib_pack(p0: i64, p1: i64, n0: i64, n1: i64) -> i64 {
-    return ((p0 * 256 + p1) * 256 + n0) * 256 + n1;
+fn rp(p0: i64, p1: i64, n0: i64, n1: i64) -> i64 {
+return ((p0 * 256 + p1) * 256 + n0) * 256 + n1;
 }
-fn rglib_glob_span_from(pat: &str, name: &str, pack: i64) -> i64 {
-    let n1: i64 = pack - (pack / 256) * 256;
-    let mut ni: i64 = (pack / 256) - ((pack / 256) / 256) * 256;
-    let p1: i64 = (pack / 65536) - ((pack / 65536) / 256) * 256;
-    let mut pi: i64 = pack / 16777216;
-    while pi < p1 {
-        let c: i64 = rglib_byte(pat, pi);
-        if c == 42 {
-            let mut stars: i64 = 0;
-            let mut go2: i64 = 1;
-            while go2 == 1 {
-                if pi >= p1 { go2 = 0; }
-                if go2 == 1 {
-                    if rglib_byte(pat, pi) == 42 { stars = stars + 1; pi = pi + 1; }
-                    if pi < p1 {
-                        if rglib_byte(pat, pi) != 42 { go2 = 0; }
-                    }
-                }
-            }
-            if pi >= p1 {
-                if stars >= 2 { return 1; }
-                let mut k: i64 = ni;
-                while k < n1 {
-                    if rglib_byte(name, k) == 47 { return 0; }
-                    k = k + 1;
-                }
-                return 1;
-            }
-            let mut k: i64 = ni;
-            let mut go: i64 = 1;
-            while go == 1 {
-                if rglib_glob_span_from(pat, name, rglib_pack(pi, p1, k, n1)) == 1 { return 1; }
-                if k >= n1 { go = 0; }
-                if go == 1 {
-                    if stars < 2 {
-                        if rglib_byte(name, k) == 47 { go = 0; }
-                    }
-                    k = k + 1;
-                }
-            }
-            return 0;
-        }
-        if ni >= n1 { return 0; }
-        let ch: i64 = rglib_byte(name, ni);
-        if c == 63 {
-            if ch == 47 { return 0; }
-            pi = pi + 1; ni = ni + 1;
-        }
-        if c != 63 {
-            if c != ch { return 0; }
-            pi = pi + 1; ni = ni + 1;
-        }
-    }
-    if ni == n1 { return 1; }
-    return 0;
+fn rgs(pat: &str, name: &str, pack: i64) -> i64 {
+let n1: i64 = pack - (pack / 256) * 256;
+let mut ni: i64 = (pack / 256) - ((pack / 256) / 256) * 256;
+let p1: i64 = (pack / 65536) - ((pack / 65536) / 256) * 256;
+let mut pi: i64 = pack / 16777216;
+while pi < p1 {
+let c: i64 = rb(pat, pi);
+if c == 42 {
+let mut stars: i64 = 0;
+let mut go2: i64 = 1;
+while go2 == 1 {
+if pi >= p1 { go2 = 0; }
+if go2 == 1 {
+if rb(pat, pi) == 42 { stars = stars + 1; pi = pi + 1; }
+if pi < p1 {
+if rb(pat, pi) != 42 { go2 = 0; }
 }
-
+}
+}
+if pi >= p1 {
+if stars >= 2 { return 1; }
+let mut k: i64 = ni;
+while k < n1 {
+if rb(name, k) == 47 { return 0; }
+k = k + 1;
+}
+return 1;
+}
+let mut k: i64 = ni;
+let mut go: i64 = 1;
+while go == 1 {
+if rgs(pat, name, rp(pi, p1, k, n1)) == 1 { return 1; }
+if k >= n1 { go = 0; }
+if go == 1 {
+if stars < 2 {
+if rb(name, k) == 47 { go = 0; }
+}
+k = k + 1;
+}
+}
+return 0;
+}
+if ni >= n1 { return 0; }
+let ch: i64 = rb(name, ni);
+if c == 63 {
+if ch == 47 { return 0; }
+pi = pi + 1; ni = ni + 1;
+}
+if c != 63 {
+if c != ch { return 0; }
+pi = pi + 1; ni = ni + 1;
+}
+}
+if ni == n1 { return 1; }
+return 0;
+}
 fn rg_glob_match(pat: &str, name: &str) -> i64 {
-    return rglib_glob_span_from(pat, name, rglib_pack(0, pat.len(), 0, name.len()));
+return rgs(pat, name, rp(0, pat.len(), 0, name.len()));
 }
 fn glob_mile(pat: &str, name: &str) -> i64 {
-    return rg_glob_match(pat, name);
+return rg_glob_match(pat, name);
 }
-
 fn rg_ignore_match(pat: &str, path: &str, isdir: i64) -> i64 {
-    let mut plen: i64 = pat.len();
-    if plen == 0 { return 0; }
-    if rglib_byte(pat, plen - 1) == 47 {
-        if isdir == 0 { return 0; }
-        plen = plen - 1;
-        if plen == 0 { return 0; }
-    }
-    let mut start: i64 = 0;
-    let mut anchored: i64 = 0;
-    if rglib_byte(pat, 0) == 47 { start = 1; anchored = 1; }
-    let mut has_slash: i64 = 0;
-    let mut i: i64 = start;
-    while i < plen {
-        if rglib_byte(pat, i) == 47 { has_slash = 1; }
-        i = i + 1;
-    }
-    if has_slash == 1 { anchored = 1; }
-    if anchored == 1 {
-        return rglib_glob_span_from(pat, path, rglib_pack(start, plen, 0, path.len()));
-    }
-    let mut off: i64 = 0;
-    let mut go: i64 = 1;
-    while go == 1 {
-        if rglib_glob_span_from(pat, path, rglib_pack(start, plen, off, path.len())) == 1 { return 1; }
-        let mut nxt: i64 = off;
-        while nxt < path.len() {
-            if rglib_byte(path, nxt) == 47 { nxt = path.len() + 1; }
-            if nxt <= path.len() { nxt = nxt + 1; }
-        }
-        if nxt > path.len() + 1 { off = nxt - path.len() - 1 + off + 1; }
-        if off >= path.len() { go = 0; }
-        if nxt == path.len() { go = 0; }
-    }
-    return 0;
+let mut plen: i64 = pat.len();
+if plen == 0 { return 0; }
+if rb(pat, plen - 1) == 47 {
+if isdir == 0 { return 0; }
+plen = plen - 1;
+if plen == 0 { return 0; }
 }
-
+let mut start: i64 = 0;
+let mut anchored: i64 = 0;
+if rb(pat, 0) == 47 { start = 1; anchored = 1; }
+let mut has_slash: i64 = 0;
+let mut i: i64 = start;
+while i < plen {
+if rb(pat, i) == 47 { has_slash = 1; }
+i = i + 1;
+}
+if has_slash == 1 { anchored = 1; }
+if anchored == 1 {
+return rgs(pat, path, rp(start, plen, 0, path.len()));
+}
+let mut off: i64 = 0;
+let mut go: i64 = 1;
+while go == 1 {
+if rgs(pat, path, rp(start, plen, off, path.len())) == 1 { return 1; }
+let mut nxt: i64 = off;
+while nxt < path.len() {
+if rb(path, nxt) == 47 { nxt = path.len() + 1; }
+if nxt <= path.len() { nxt = nxt + 1; }
+}
+if nxt > path.len() + 1 { off = nxt - path.len() - 1 + off + 1; }
+if off >= path.len() { go = 0; }
+if nxt == path.len() { go = 0; }
+}
+return 0;
+}
 fn upekkha_mile(pat: &str, path: &str, isdir: i64) -> i64 {
-    return rg_ignore_match(pat, path, isdir);
+return rg_ignore_match(pat, path, isdir);
 }
-
-fn rglib_fold(c: i64, icase: i64) -> i64 {
-    if icase == 1 {
-        if c >= 65 { if c <= 90 { return c + 32; } }
-    }
-    return c;
+fn rf(c: i64, icase: i64) -> i64 {
+if icase == 1 {
+if c >= 65 { if c <= 90 { return c + 32; } }
+}
+return c;
 }
 fn rg_literal_search(text: &str, pat: &str, icase: i64) -> i64 {
-    if pat.len() == 0 { return 0; }
-    if pat.len() > text.len() { return 0 - 1; }
-    let mut i: i64 = 0;
-    while i + pat.len() <= text.len() {
-        let mut j: i64 = 0;
-        let mut ok: i64 = 1;
-        while j < pat.len() {
-            if rglib_fold(rglib_byte(text, i + j), icase) != rglib_fold(rglib_byte(pat, j), icase) { ok = 0; j = pat.len(); }
-            if ok == 1 { j = j + 1; }
-        }
-        if ok == 1 { return i; }
-        i = i + 1;
-    }
-    return 0 - 1;
+if pat.len() == 0 { return 0; }
+if pat.len() > text.len() { return 0 - 1; }
+let mut i: i64 = 0;
+while i + pat.len() <= text.len() {
+let mut j: i64 = 0;
+let mut ok: i64 = 1;
+while j < pat.len() {
+if rf(rb(text, i + j), icase) != rf(rb(pat, j), icase) { ok = 0; j = pat.len(); }
+if ok == 1 { j = j + 1; }
+}
+if ok == 1 { return i; }
+i = i + 1;
+}
+return 0 - 1;
 }
 fn khonjo_literal(text: &str, pat: &str, icase: i64) -> i64 {
-    return rg_literal_search(text, pat, icase);
+return rg_literal_search(text, pat, icase);
 }
 fn rg_literal_contains(text: &str, pat: &str, icase: i64) -> i64 {
-    if rg_literal_search(text, pat, icase) >= 0 { return 1; }
-    return 0;
+if rg_literal_search(text, pat, icase) >= 0 { return 1; }
+return 0;
 }
 fn literal_ache(text: &str, pat: &str, icase: i64) -> i64 {
-    return rg_literal_contains(text, pat, icase);
+return rg_literal_contains(text, pat, icase);
 }
-
