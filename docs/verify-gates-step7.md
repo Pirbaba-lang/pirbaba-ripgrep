@@ -197,3 +197,7 @@ list for a future glob-depth step; it is not a CI gate.
 `verify_trim.sh` likewise removed after CI measured **45/82**:
 trim byte-offset/vimgrep/CRLF and max-columns terminator/preview
 counting diverge. Not a gate; future trim/maxcol depth step.
+
+`verify_types.sh` likewise removed after CI measured **33/56**:
+type table/aliases (ruby/python/pirbaba), explicit bypass and
+type-list exactness diverge. Not a gate; future types depth step.
