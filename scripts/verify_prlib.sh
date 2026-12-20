@@ -78,7 +78,7 @@ mkdir -p "$STAGE/src"
 printf '[package]\nname = "ripgrep_lib"\nversion = "0.7.0"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
 cp "$ROOT/src/lib.prr" "$STAGE/src/lib.prr"
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
-if ! (cd "$STAGE" && "$BIN" publish --prebuilt --registry "$REG") \
+if ! (cd "$STAGE" && timeout 60 "$BIN" publish --prebuilt --registry "$REG") \
         >"$TMP/publish.out" 2>&1; then
     fail "publish --prebuilt failed" "$TMP/publish.out"
 fi
@@ -153,14 +153,14 @@ kaj mul() -> songkhya {
 EOF
 
 echo "== add $PKG@^$VER"
-if ! (cd "$TMP/consumer" && "$BIN" add "$PKG@^$VER" --registry "$REG") \
+if ! (cd "$TMP/consumer" && timeout 60 "$BIN" add "$PKG@^$VER" --registry "$REG") \
         >"$TMP/add.out" 2>&1; then
     fail "add failed" "$TMP/add.out"
 fi
 cat "$TMP/add.out"
 
 echo "== build consumer"
-if ! (cd "$TMP/consumer" && "$BIN" build) >"$TMP/build.out" 2>&1; then
+if ! (cd "$TMP/consumer" && timeout 60 "$BIN" build) >"$TMP/build.out" 2>&1; then
     fail "consumer build failed" "$TMP/build.out"
 fi
 cat "$TMP/build.out"
@@ -170,7 +170,7 @@ if ! grep -q "^prebuilt $PKG $VER" "$TMP/build.out"; then
 fi
 
 echo "== run consumer"
-"$TMP/consumer/prlib_consumer" >"$TMP/run.out" 2>&1
+timeout 10 "$TMP/consumer/prlib_consumer" >"$TMP/run.out" 2>&1
 rc=$?
 cat "$TMP/run.out"
 if [ "$rc" != 42 ]; then
