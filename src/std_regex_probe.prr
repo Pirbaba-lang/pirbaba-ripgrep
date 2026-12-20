@@ -1,0 +1,558 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// std_regex_probe.prr -- Step 5 seat 19: std regex grohon
+// (adoption) probe. std/regex.prr-er compile/match API
+// rx_engine.prr-er dorkari semantics-er shathe miliye dekha.
+// Ei file shudhu songkhya model; ashol wiring main.prr-e hobe,
+// jekhane byabohar regex jog hobe. Ekhane alloc, io, string-i
+// thake, jate model-ta ekla jachai kora jay. Memory chhoya
+// hoy na, tai poro64/lekho64 ekhane lage na.
+//
+// Std API (Banglish rup, std/regex.prr theke):
+//   regeks_notun() -> regeks
+//   regeks_toiri(pattern: &lekha, r: &bodlano regeks)
+//       -> folafol<songkhya, songkhya>   (na mille bhul(-22))
+//   regeks_toiri_nijlekha(pattern: &nij-lekha, r) -> folafol
+//   regeks_mil_ki(r: &regeks, text: &lekha) -> bul
+//   regeks_mil_nijlekha_ki(r, text: &nij-lekha) -> bul
+//   regeks_khojo(r: &bodlano regeks, text) -> bul
+//       leftmost-longest span; regeks_shuru/regeks_shesh pore.
+//   regeks_prothom_khojo(r, text) -> bul
+//       leftmost-first (Perl/Rust-regex priority) span.
+//   regeks_khojo_theke / regeks_prothom_khojo_theke
+//       (r, text: &nij-lekha, from: songkhya) -> bul
+//       from-offset rup shudhu nij-lekha-te ache, lekha-te nai.
+//   regeks_mukto(r) -> songkhya; FeleDao-o ache. Abar toiri
+//       korle purono prog nijei mukto hoy.
+//
+// Ekhonkar rx_engine poth (main.prr ja bebohar kore):
+//   rx_compile(pat_ptr, patlen) -> prog ba 0
+//   rx_search(prog, text_ptr, textlen, icase) -> 1/0
+//   rx_find_span_from(prog, ptr, len, icase, from, spanbuf)
+//   rx_group_count(prog) -> capture group gona
+//   Kancha pointer + lomba: mmap/chunk buffer, buf+pos slice,
+//   NUL byte shoho non-UTF8 byte-o hubuhu khonja jay.
+//   icase proti khonje alada deya jay (-i / smart-case),
+//   ek-i prog abar bebohar kore.
+//
+// Mile jawa semantics (std upstream hoyeche ei engine thekei):
+//   Thompson NFA / Pike VM, byte-oriented, linear-time,
+//   backtracking nai. Literal, ., *, +, ?, lazy *? +? ??,
+//   [abc] [^abc] [a-z], ^ $ line anchor, |, (), (?:...),
+//   (?i) ar (?i:...), {m,n} {m,} {m} {,n} (m,n <= 255),
+//   \d \w \s \D \W \S, \b \B, \n \t \r, escaped punctuation.
+//   . newline match kore na. Pattern lomba sima 8192 byte
+//   duitar-i. \d \w \s \b ar (?i) ASCII-only byte class/fold,
+//   Unicode class ekhono jora nai duitar konotatei.
+//   Capture span keu-i dey na: main $1-er jonno subpattern
+//   alada kore compile kore khonje, shei workaround thakbe.
+//
+// Gap (rx_engine-e ache, std-te nai ba durbol):
+//   1. icase parameter nai: std mil/khojo bhitore icase 0
+//      pathay, shudhu pattern-er (?i) kaj kore. -i ba
+//      smart-case chaile pattern-e (?i) bosiye rewrite korte
+//      hobe, nahole std-te icase parameter jog korte hobe.
+//      Rewrite-e (?-i) scope-er mane bodle jete pare.
+//   2. Kancha pointer+lomba public API nai: shudhu lekha ar
+//      nij-lekha. Buffer slice, mmap, NUL-shoho byte khujte
+//      copy kore nij-lekha banate hobe (khoroch + byte bodol
+//      er jhunki), nahole ptr+len rup std-te jog korte hobe.
+//      Bhitore regex_i_* onirapod rup ache, kintu sheta
+//      public API noy, tar upor nirbhor kora cholbe na.
+//   3. \A ar \z hubuhu nai: std \A-ke ^ (line shuru) ar
+//      \z-ke $ (line shesh) banay, rx_engine-e alada
+//      BOTEXT/EOTEXT state ache. Multiline text-e fol alada.
+//   4. POSIX class [[:alpha:]] jatiyo ar \p{L} \p{N} \P
+//      subset rx_engine-e ache, std-te nai.
+//   5. Named group (?P<name>...) (?<name>...) rx_engine-e
+//      ache (count-e dhore), std-te compile na-mila hobe.
+//   6. Flag (?s) dotall, (?m) (?x) (?u), ar (?-i) bondho
+//      kora rx_engine-e ache, std-te shudhu (?i). Tai
+//      --multiline-dotall std diye ekhon hobe na.
+//   7. Capture group gona API nai (rx_group_count-er moto);
+//      replace-e $n boidho kina jante pattern scan korte hobe.
+//   8. Compile na-mila shudhu -22, obosthan/baarta nai;
+//      rx_compile-o 0-i dey, kintu main-er error baarta
+//      ekhon pattern dekhe banano, sheta hubuhu rakhte hobe.
+//
+// Dui engine-er-i sima, grohon-e bodlabe na:
+//   Prog header-e proti khonje text/icase/gen lekha hoy ar
+//   scratch bhag kora, tai ek prog onek thread-e ekshathe
+//   chalano nirapod noy: proti worker-er nijer prog lagbe.
+//   Khali match-e -o egono caller-er dayitto: from = shesh,
+//   khali hole ek byte egiye, nahole oshim ghurni.
+//
+// Grohon-er niyom:
+//   Porjay shunno rx_engine, ek adapter-er pichone std
+//   (icase rewrite + nij-lekha copy shoho), dui shudhu std,
+//   rx_engine muche fela. Prottek porjay-e tulonamulok
+//   porikkha: compile mil/na-mil, mil fol, span (longest ar
+//   first alada), from-offset, khali match, icase, anchor,
+//   class, {m,n} sima, 8192 sima. Mismatch shunno na hole
+//   porjay egobe na; gap baki thakle shesh porjay noy,
+//   workaround likhito thakle majher porjay cholte pare.
+//
+// Shob helper-er prefix stdrx_, entry stdrx_selftest.
+// Oboidho input-e stdrx_oboidho ferot ashe, jekhane alada
+// kore bola nai. Code-er mane prottek helper-er upore lekha.
+
+// Oboidho input-er chinno: rinattok ek.
+onirapod kaj stdrx_oboidho() -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Pataka boidho kina: shudhu shunno ba ek.
+onirapod kaj stdrx_pataka_boidho(pataka: songkhya) -> songkhya {
+    jodi pataka == 0 { ferot 1; }
+    jodi pataka == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Compile fol mil: code shunno compile hoyeche, code ek
+// na-mila. Fol ek duitar-i ek, fol shunno mismatch.
+// Pattern 8192-r beshi hole duitar-i na-mila hote hobe,
+// ekta compile hole sheta mismatch, grohon atkabe.
+onirapod kaj stdrx_compile_mil(patlen: songkhya, std_code: songkhya, rx_code: songkhya) -> songkhya {
+    jodi patlen < 0 { ferot stdrx_oboidho(); }
+    jodi std_code < 0 { ferot stdrx_oboidho(); }
+    jodi std_code > 1 { ferot stdrx_oboidho(); }
+    jodi rx_code < 0 { ferot stdrx_oboidho(); }
+    jodi rx_code > 1 { ferot stdrx_oboidho(); }
+    jodi patlen > 8192 {
+        jodi std_code == 1 {
+            jodi rx_code == 1 { ferot 1; }
+        }
+        ferot 0;
+    }
+    jodi std_code == rx_code { ferot 1; }
+    ferot 0;
+}
+
+// Std compile na-mila code boidho kina: folafol bhul(-22)
+// ekmatro na-mila chinno, obosthan/baarta ashe na. Code
+// shunno thik, code ek -22 na-mila, onno man oboidho.
+onirapod kaj stdrx_compile_code(code: songkhya) -> songkhya {
+    jodi code == 0 { ferot 0; }
+    jodi code == stdrx_oboidho() - 21 { ferot 1; }
+    ferot stdrx_oboidho();
+}
+
+// icase siddhanto: cli -i ba smart-case theke karjokor
+// icase ashle std-te poth lagbe. Fol shunno icase lage na,
+// fol ek pattern-er (?i) ba rewrite diye hobe, fol dui
+// atkalo: icase dorkar kintu std parameter-o nai, rewrite-o
+// kora hoy ni. Rewrite thakle (?-i) scope jachai alada.
+onirapod kaj stdrx_icase_siddhanto(cli_icase: songkhya, smart_icase: songkhya, pat_icase: songkhya, rewrite: songkhya) -> songkhya {
+    jodi stdrx_pataka_boidho(cli_icase) == 0 { ferot stdrx_oboidho(); }
+    jodi stdrx_pataka_boidho(smart_icase) == 0 { ferot stdrx_oboidho(); }
+    jodi stdrx_pataka_boidho(pat_icase) == 0 { ferot stdrx_oboidho(); }
+    jodi stdrx_pataka_boidho(rewrite) == 0 { ferot stdrx_oboidho(); }
+    dhoro bodlano karjokor: songkhya = 0;
+    jodi cli_icase == 1 { karjokor = 1; }
+    jodi smart_icase == 1 { karjokor = 1; }
+    jodi karjokor == 0 { ferot 0; }
+    jodi pat_icase == 1 { ferot 1; }
+    jodi rewrite == 1 { ferot 1; }
+    ferot 2;
+}
+
+// Span dhoron mil: dorkar shunno leftmost-longest
+// (regeks_khojo), dorkar ek leftmost-first
+// (regeks_prothom_khojo). Bebohar kora std rup dorkar-er
+// shathe na mille -o span bodle jabe, fol shunno.
+onirapod kaj stdrx_span_dhoron(dorkar: songkhya, bebohar: songkhya) -> songkhya {
+    jodi stdrx_pataka_boidho(dorkar) == 0 { ferot stdrx_oboidho(); }
+    jodi stdrx_pataka_boidho(bebohar) == 0 { ferot stdrx_oboidho(); }
+    jodi dorkar == bebohar { ferot 1; }
+    ferot 0;
+}
+
+// From-offset poth: text dhoron shunno lekha, ek nij-lekha,
+// dui kancha buffer slice. Fol ek soja hobe, fol dui
+// copy kore nij-lekha banale hobe, fol tin atkalo.
+// Lekha-te from rup nai, tai copy chara atkalo; kancha
+// buffer-o copy chara atkalo, copy hole byte hubuhu thaka
+// jachai korte hobe.
+onirapod kaj stdrx_from_poth(text_dhoron: songkhya, copy_ok: songkhya) -> songkhya {
+    jodi text_dhoron < 0 { ferot stdrx_oboidho(); }
+    jodi text_dhoron > 2 { ferot stdrx_oboidho(); }
+    jodi stdrx_pataka_boidho(copy_ok) == 0 { ferot stdrx_oboidho(); }
+    jodi text_dhoron == 1 { ferot 1; }
+    jodi copy_ok == 1 { ferot 2; }
+    ferot 3;
+}
+
+// Span boidho kina: shuru from-er age noy, shesh shuru-r
+// age noy, duitai text simar bhitore. Khali span (shuru
+// shesh ek) boidho. Na-mila span-e shuru shesh rinattok
+// ek thake, sheta ekhane oboidho dhora hoy.
+onirapod kaj stdrx_span_boidho(shuru: songkhya, shesh: songkhya, textlen: songkhya, from_pos: songkhya) -> songkhya {
+    jodi textlen < 0 { ferot stdrx_oboidho(); }
+    jodi from_pos < 0 { ferot stdrx_oboidho(); }
+    jodi from_pos > textlen { ferot stdrx_oboidho(); }
+    jodi shuru < from_pos { ferot 0; }
+    jodi shesh < shuru { ferot 0; }
+    jodi shesh > textlen { ferot 0; }
+    ferot 1;
+}
+
+// -o egono: porer from obosthan. Match khali na hole
+// shesh theke, khali hole ek byte egiye, nahole eki
+// jaygay oshim ghurni. Fol textlen-er beshi hole khonja
+// shesh, sheta boidho chinno.
+onirapod kaj stdrx_porer_from(shuru: songkhya, shesh: songkhya, textlen: songkhya) -> songkhya {
+    jodi textlen < 0 { ferot stdrx_oboidho(); }
+    jodi shuru < 0 { ferot stdrx_oboidho(); }
+    jodi shesh < shuru { ferot stdrx_oboidho(); }
+    jodi shesh > textlen { ferot stdrx_oboidho(); }
+    jodi shesh > shuru { ferot shesh; }
+    ferot shesh + 1;
+}
+
+// Baisishtya gap: code onujayi fol shunno std-te ache,
+// fol ek gap (std-te nai ba durbol), fol dui caller
+// workaround diye chole. Code: shunno moulik (literal,
+// class, alt, quantifier), ek \b \B, dui {m,n}, tin (?i),
+// char lazy quantifier, panch \A \z hubuhu, chhoy POSIX
+// class, shat \p \P, aat named group, noy (?s) dotall,
+// dosh (?-i) shoho onno flag, egaro capture span, baro
+// capture gona, tero icase parameter, chouddo kancha
+// pointer+lomba, ponero compile na-mila obosthan.
+onirapod kaj stdrx_baisishtya_gap(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot stdrx_oboidho(); }
+    jodi code > 15 { ferot stdrx_oboidho(); }
+    jodi code <= 4 { ferot 0; }
+    jodi code == 11 { ferot 2; }
+    jodi code == 12 { ferot 2; }
+    jodi code == 13 { ferot 2; }
+    ferot 1;
+}
+
+// Gap gona: prothom kotogulo baisishtya code-er modhye
+// koyta ashol gap (fol ek). Workaround-wala gap dhora
+// hoy na, karon shegulo likhito pothe chole.
+onirapod kaj stdrx_gap_gona(shesh_code: songkhya) -> songkhya {
+    jodi shesh_code < 0 { ferot stdrx_oboidho(); }
+    jodi shesh_code > 15 { ferot stdrx_oboidho(); }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano code: songkhya = 0;
+    jotokkhon code <= shesh_code {
+        jodi stdrx_baisishtya_gap(code) == 1 { gona = gona + 1; }
+        code = code + 1;
+    }
+    ferot gona;
+}
+
+// Prog bhag nirapod kina: prog header ar scratch proti
+// khonje lekha hoy, tai proti thread-er nijer prog lagbe.
+// Prog gona thread gona-r kom hole bhag kora hocche, fol
+// shunno. Thread ek hole ek prog-i jotheshto.
+onirapod kaj stdrx_prog_bhag(thread_gona: songkhya, prog_gona: songkhya) -> songkhya {
+    jodi thread_gona < 1 { ferot stdrx_oboidho(); }
+    jodi prog_gona < 0 { ferot stdrx_oboidho(); }
+    jodi prog_gona >= thread_gona { ferot 1; }
+    ferot 0;
+}
+
+// Mil fol tulona: std mil, rx mil, span mil tin-tai
+// ekshathe. Fol ek hubuhu mil, fol shunno mismatch.
+// Span mil na thakle mil fol ek holeo mismatch, karon
+// -o ar replace span-er upor dariye.
+onirapod kaj stdrx_mil_tulona(std_mil: songkhya, rx_mil: songkhya, span_mil: songkhya) -> songkhya {
+    jodi stdrx_pataka_boidho(std_mil) == 0 { ferot stdrx_oboidho(); }
+    jodi stdrx_pataka_boidho(rx_mil) == 0 { ferot stdrx_oboidho(); }
+    jodi stdrx_pataka_boidho(span_mil) == 0 { ferot stdrx_oboidho(); }
+    jodi std_mil != rx_mil { ferot 0; }
+    jodi std_mil == 1 {
+        jodi span_mil == 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Porjay boidho kina reference gona diye: porjay shunno
+// rx_engine ache std nai, porjay ek std esheche adapter-er
+// pichone rx thakte pare, porjay dui rx shunno std ache.
+// Gap baki thakle porjay dui boidho noy.
+onirapod kaj stdrx_porjay_boidho(porjay: songkhya, rx_ref: songkhya, std_ref: songkhya, gap_baki: songkhya) -> songkhya {
+    jodi porjay < 0 { ferot stdrx_oboidho(); }
+    jodi porjay > 2 { ferot stdrx_oboidho(); }
+    jodi rx_ref < 0 { ferot stdrx_oboidho(); }
+    jodi std_ref < 0 { ferot stdrx_oboidho(); }
+    jodi gap_baki < 0 { ferot stdrx_oboidho(); }
+    jodi porjay == 0 {
+        jodi rx_ref == 0 { ferot 0; }
+        jodi std_ref > 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi porjay == 1 {
+        jodi std_ref == 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi rx_ref > 0 { ferot 0; }
+    jodi std_ref == 0 { ferot 0; }
+    jodi gap_baki > 0 { ferot 0; }
+    ferot 1;
+}
+
+// Grohon raay: fol ek pass. Mismatch thakle pass noy.
+// Gap baki thakle shesh grohon pass noy, kintu workaround
+// likhito thakle majher porjay-er raay alada: ekhane
+// shesh raay-i deya hoy, tai gap thaklei fol shunno.
+onirapod kaj stdrx_raay(mismatch: songkhya, gap_baki: songkhya, workaround_likhito: songkhya) -> songkhya {
+    jodi mismatch < 0 { ferot stdrx_oboidho(); }
+    jodi gap_baki < 0 { ferot stdrx_oboidho(); }
+    jodi stdrx_pataka_boidho(workaround_likhito) == 0 { ferot stdrx_oboidho(); }
+    jodi mismatch > 0 { ferot 0; }
+    jodi gap_baki > 0 { ferot 0; }
+    ferot 1;
+}
+
+// Tulonamulok porikkha gona: pattern case, text case, ar
+// flag sajano case-er gunofol.
+onirapod kaj stdrx_porikkha_gona(pattern_case: songkhya, text_case: songkhya, flag_case: songkhya) -> songkhya {
+    jodi pattern_case < 0 { ferot stdrx_oboidho(); }
+    jodi pattern_case > 1000 { ferot stdrx_oboidho(); }
+    jodi text_case < 0 { ferot stdrx_oboidho(); }
+    jodi text_case > 1000 { ferot stdrx_oboidho(); }
+    jodi flag_case < 0 { ferot stdrx_oboidho(); }
+    jodi flag_case > 1000 { ferot stdrx_oboidho(); }
+    ferot (pattern_case * text_case) * flag_case;
+}
+
+// Check ek: compile mil, 8192 sima shoho, ar std
+// na-mila code -22.
+onirapod kaj stdrx_check_compile() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi stdrx_compile_mil(0, 0, 0) != 1 { ok = 0; }
+    jodi stdrx_compile_mil(5, 0, 0) != 1 { ok = 0; }
+    jodi stdrx_compile_mil(5, 1, 1) != 1 { ok = 0; }
+    jodi stdrx_compile_mil(5, 0, 1) != 0 { ok = 0; }
+    jodi stdrx_compile_mil(5, 1, 0) != 0 { ok = 0; }
+    jodi stdrx_compile_mil(8192, 0, 0) != 1 { ok = 0; }
+    jodi stdrx_compile_mil(8193, 1, 1) != 1 { ok = 0; }
+    jodi stdrx_compile_mil(8193, 0, 1) != 0 { ok = 0; }
+    jodi stdrx_compile_mil(8193, 1, 0) != 0 { ok = 0; }
+    jodi stdrx_compile_mil(stdrx_oboidho(), 0, 0) != stdrx_oboidho() { ok = 0; }
+    jodi stdrx_compile_mil(5, 2, 0) != stdrx_oboidho() { ok = 0; }
+    jodi stdrx_compile_code(0) != 0 { ok = 0; }
+    jodi stdrx_compile_code(stdrx_oboidho() - 21) != 1 { ok = 0; }
+    jodi stdrx_compile_code(stdrx_oboidho()) != stdrx_oboidho() { ok = 0; }
+    jodi stdrx_compile_code(1) != stdrx_oboidho() { ok = 0; }
+    ferot ok;
+}
+
+// Check dui: icase siddhanto, cli, smart-case, pattern
+// (?i), rewrite, atkalo obostha shoho.
+onirapod kaj stdrx_check_icase() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi stdrx_icase_siddhanto(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi stdrx_icase_siddhanto(0, 0, 1, 0) != 0 { ok = 0; }
+    jodi stdrx_icase_siddhanto(1, 0, 1, 0) != 1 { ok = 0; }
+    jodi stdrx_icase_siddhanto(1, 0, 0, 1) != 1 { ok = 0; }
+    jodi stdrx_icase_siddhanto(0, 1, 0, 1) != 1 { ok = 0; }
+    jodi stdrx_icase_siddhanto(1, 0, 0, 0) != 2 { ok = 0; }
+    jodi stdrx_icase_siddhanto(0, 1, 0, 0) != 2 { ok = 0; }
+    jodi stdrx_icase_siddhanto(2, 0, 0, 0) != stdrx_oboidho() { ok = 0; }
+    ferot ok;
+}
+
+// Check tin: span dhoron, longest bonam first.
+onirapod kaj stdrx_check_span_dhoron() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi stdrx_span_dhoron(0, 0) != 1 { ok = 0; }
+    jodi stdrx_span_dhoron(1, 1) != 1 { ok = 0; }
+    jodi stdrx_span_dhoron(0, 1) != 0 { ok = 0; }
+    jodi stdrx_span_dhoron(1, 0) != 0 { ok = 0; }
+    jodi stdrx_span_dhoron(2, 0) != stdrx_oboidho() { ok = 0; }
+    ferot ok;
+}
+
+// Check char: from-offset poth, lekha, nij-lekha, kancha
+// buffer, copy shoho ar copy chara.
+onirapod kaj stdrx_check_from_poth() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi stdrx_from_poth(1, 0) != 1 { ok = 0; }
+    jodi stdrx_from_poth(1, 1) != 1 { ok = 0; }
+    jodi stdrx_from_poth(0, 1) != 2 { ok = 0; }
+    jodi stdrx_from_poth(2, 1) != 2 { ok = 0; }
+    jodi stdrx_from_poth(0, 0) != 3 { ok = 0; }
+    jodi stdrx_from_poth(2, 0) != 3 { ok = 0; }
+    jodi stdrx_from_poth(3, 0) != stdrx_oboidho() { ok = 0; }
+    ferot ok;
+}
+
+// Check panch: span boidhota, khali span, sima, from-er
+// age shuru.
+onirapod kaj stdrx_check_span_boidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi stdrx_span_boidho(0, 5, 10, 0) != 1 { ok = 0; }
+    jodi stdrx_span_boidho(3, 3, 10, 0) != 1 { ok = 0; }
+    jodi stdrx_span_boidho(10, 10, 10, 10) != 1 { ok = 0; }
+    jodi stdrx_span_boidho(0, 0, 0, 0) != 1 { ok = 0; }
+    jodi stdrx_span_boidho(2, 5, 10, 3) != 0 { ok = 0; }
+    jodi stdrx_span_boidho(5, 4, 10, 0) != 0 { ok = 0; }
+    jodi stdrx_span_boidho(0, 11, 10, 0) != 0 { ok = 0; }
+    jodi stdrx_span_boidho(stdrx_oboidho(), stdrx_oboidho(), 10, 0) != 0 { ok = 0; }
+    jodi stdrx_span_boidho(0, 1, stdrx_oboidho(), 0) != stdrx_oboidho() { ok = 0; }
+    jodi stdrx_span_boidho(0, 1, 10, 11) != stdrx_oboidho() { ok = 0; }
+    ferot ok;
+}
+
+// Check chhoy: -o egono, khali match-e ek byte, sheshe
+// khali match-e textlen chhariye shesh chinno.
+onirapod kaj stdrx_check_porer_from() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi stdrx_porer_from(0, 5, 10) != 5 { ok = 0; }
+    jodi stdrx_porer_from(3, 3, 10) != 4 { ok = 0; }
+    jodi stdrx_porer_from(0, 0, 10) != 1 { ok = 0; }
+    jodi stdrx_porer_from(10, 10, 10) != 11 { ok = 0; }
+    jodi stdrx_porer_from(0, 10, 10) != 10 { ok = 0; }
+    jodi stdrx_porer_from(5, 4, 10) != stdrx_oboidho() { ok = 0; }
+    jodi stdrx_porer_from(0, 11, 10) != stdrx_oboidho() { ok = 0; }
+    ferot ok;
+}
+
+// Check shat: baisishtya gap shuchi hubuhu, moulik ache,
+// \A \z POSIX \p named dotall flag gap, capture ar icase
+// workaround, kancha pointer ar obosthan gap.
+onirapod kaj stdrx_check_gap() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi stdrx_baisishtya_gap(0) != 0 { ok = 0; }
+    jodi stdrx_baisishtya_gap(1) != 0 { ok = 0; }
+    jodi stdrx_baisishtya_gap(2) != 0 { ok = 0; }
+    jodi stdrx_baisishtya_gap(3) != 0 { ok = 0; }
+    jodi stdrx_baisishtya_gap(4) != 0 { ok = 0; }
+    jodi stdrx_baisishtya_gap(5) != 1 { ok = 0; }
+    jodi stdrx_baisishtya_gap(6) != 1 { ok = 0; }
+    jodi stdrx_baisishtya_gap(7) != 1 { ok = 0; }
+    jodi stdrx_baisishtya_gap(8) != 1 { ok = 0; }
+    jodi stdrx_baisishtya_gap(9) != 1 { ok = 0; }
+    jodi stdrx_baisishtya_gap(10) != 1 { ok = 0; }
+    jodi stdrx_baisishtya_gap(11) != 2 { ok = 0; }
+    jodi stdrx_baisishtya_gap(12) != 2 { ok = 0; }
+    jodi stdrx_baisishtya_gap(13) != 2 { ok = 0; }
+    jodi stdrx_baisishtya_gap(14) != 1 { ok = 0; }
+    jodi stdrx_baisishtya_gap(15) != 1 { ok = 0; }
+    jodi stdrx_baisishtya_gap(16) != stdrx_oboidho() { ok = 0; }
+    jodi stdrx_gap_gona(4) != 0 { ok = 0; }
+    jodi stdrx_gap_gona(10) != 6 { ok = 0; }
+    jodi stdrx_gap_gona(15) != 8 { ok = 0; }
+    ferot ok;
+}
+
+// Check aat: prog bhag, proti thread nijer prog.
+onirapod kaj stdrx_check_prog_bhag() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi stdrx_prog_bhag(1, 1) != 1 { ok = 0; }
+    jodi stdrx_prog_bhag(4, 4) != 1 { ok = 0; }
+    jodi stdrx_prog_bhag(4, 8) != 1 { ok = 0; }
+    jodi stdrx_prog_bhag(4, 1) != 0 { ok = 0; }
+    jodi stdrx_prog_bhag(4, 3) != 0 { ok = 0; }
+    jodi stdrx_prog_bhag(1, 0) != 0 { ok = 0; }
+    jodi stdrx_prog_bhag(0, 1) != stdrx_oboidho() { ok = 0; }
+    ferot ok;
+}
+
+// Check noy: mil tulona, span mismatch shoho.
+onirapod kaj stdrx_check_mil_tulona() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi stdrx_mil_tulona(1, 1, 1) != 1 { ok = 0; }
+    jodi stdrx_mil_tulona(0, 0, 0) != 1 { ok = 0; }
+    jodi stdrx_mil_tulona(0, 0, 1) != 1 { ok = 0; }
+    jodi stdrx_mil_tulona(1, 1, 0) != 0 { ok = 0; }
+    jodi stdrx_mil_tulona(1, 0, 1) != 0 { ok = 0; }
+    jodi stdrx_mil_tulona(0, 1, 1) != 0 { ok = 0; }
+    jodi stdrx_mil_tulona(2, 1, 1) != stdrx_oboidho() { ok = 0; }
+    ferot ok;
+}
+
+// Check dosh: porjay, raay, porikkha gona. Gap baki
+// thakay shesh porjay ekhon boidho noy, shetai probe-er
+// fol: adapter porjay cholbe, rx muche fela ekhon noy.
+onirapod kaj stdrx_check_porjay_raay() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro gap: songkhya = stdrx_gap_gona(15);
+    jodi gap != 8 { ok = 0; }
+    jodi stdrx_porjay_boidho(0, 3, 0, gap) != 1 { ok = 0; }
+    jodi stdrx_porjay_boidho(0, 3, 2, gap) != 0 { ok = 0; }
+    jodi stdrx_porjay_boidho(1, 1, 4, gap) != 1 { ok = 0; }
+    jodi stdrx_porjay_boidho(1, 0, 0, gap) != 0 { ok = 0; }
+    jodi stdrx_porjay_boidho(2, 0, 4, gap) != 0 { ok = 0; }
+    jodi stdrx_porjay_boidho(2, 0, 4, 0) != 1 { ok = 0; }
+    jodi stdrx_porjay_boidho(2, 1, 4, 0) != 0 { ok = 0; }
+    jodi stdrx_porjay_boidho(3, 0, 4, 0) != stdrx_oboidho() { ok = 0; }
+    jodi stdrx_raay(0, 0, 0) != 1 { ok = 0; }
+    jodi stdrx_raay(0, 0, 1) != 1 { ok = 0; }
+    jodi stdrx_raay(1, 0, 1) != 0 { ok = 0; }
+    jodi stdrx_raay(0, gap, 1) != 0 { ok = 0; }
+    jodi stdrx_porikkha_gona(12, 9, 4) != 432 { ok = 0; }
+    jodi stdrx_porikkha_gona(0, 9, 4) != 0 { ok = 0; }
+    jodi stdrx_porikkha_gona(1001, 9, 4) != stdrx_oboidho() { ok = 0; }
+    ferot ok;
+}
+
+// Check egaro: ghure ghure jachai. Span shuru shesh
+// mishron, porer from egono, ar gap code shob.
+onirapod kaj stdrx_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano shuru: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano boidho_gona: songkhya = 0;
+    dhoro bodlano mishron: songkhya = 0;
+    jotokkhon shuru <= 6 {
+        shesh = 0;
+        jotokkhon shesh <= 6 {
+            mishron = mishron + 1;
+            jodi stdrx_span_boidho(shuru, shesh, 6, 0) == 1 {
+                boidho_gona = boidho_gona + 1;
+                jodi stdrx_porer_from(shuru, shesh, 6) <= shuru {
+                    jodi shesh > shuru { ok = 0; }
+                }
+            }
+            shesh = shesh + 1;
+        }
+        shuru = shuru + 1;
+    }
+    jodi mishron != 49 { ok = 0; }
+    jodi boidho_gona != 28 { ok = 0; }
+    dhoro bodlano code: songkhya = 0;
+    dhoro bodlano ache_gona: songkhya = 0;
+    dhoro bodlano gap_gona: songkhya = 0;
+    dhoro bodlano workaround_gona: songkhya = 0;
+    jotokkhon code <= 15 {
+        jodi stdrx_baisishtya_gap(code) == 0 { ache_gona = ache_gona + 1; }
+        jodi stdrx_baisishtya_gap(code) == 1 { gap_gona = gap_gona + 1; }
+        jodi stdrx_baisishtya_gap(code) == 2 { workaround_gona = workaround_gona + 1; }
+        code = code + 1;
+    }
+    jodi ache_gona != 5 { ok = 0; }
+    jodi gap_gona != 8 { ok = 0; }
+    jodi workaround_gona != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+// Mot egaro check: compile, icase, span dhoron, from poth,
+// span boidho, porer from, gap, prog bhag, mil tulona,
+// porjay raay, ghure jachai.
+onirapod kaj stdrx_selftest() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + stdrx_check_compile();
+    passed = passed + stdrx_check_icase();
+    passed = passed + stdrx_check_span_dhoron();
+    passed = passed + stdrx_check_from_poth();
+    passed = passed + stdrx_check_span_boidho();
+    passed = passed + stdrx_check_porer_from();
+    passed = passed + stdrx_check_gap();
+    passed = passed + stdrx_check_prog_bhag();
+    passed = passed + stdrx_check_mil_tulona();
+    passed = passed + stdrx_check_porjay_raay();
+    passed = passed + stdrx_check_ghure();
+    jodi passed == 11 {
+        ferot 1;
+    }
+    ferot 0;
+}

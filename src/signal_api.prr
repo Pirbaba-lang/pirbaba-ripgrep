@@ -1,0 +1,155 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar fs;
+
+// signal_api.prr -- Step 5: SIGPIPE upekkha, std fs diye.
+// Banglish. Shob naam-er prefix sigapi_; selftest sigapi_selftest.
+//
+// Keno: output pipe-er pathok (head, less) age bondho hole porer
+// write SIGPIPE pathay. Default obosthay process signal-e more
+// jay, shell code 141 ashe, pipefail-e pipeline bhenge jay.
+// ripgrep-er achoron ulto: shurutei SIGPIPE upekkha kore, tokhon
+// write -32 (EPIPE) ferot dey, ar seta sadharon shesh hishebe
+// chupchap exit 0 hoy -- mil thakuk ba na thakuk.
+//
+// Std signature (pirba/std/fs.prr):
+//   signal_upekkha(signum: songkhya) -> bul
+//   signal_sadharon(signum: songkhya) -> bul
+// Duita-i rt_sigaction diye disposition bosay; shofol hole sotto.
+// Handler bosano jay na, shudhu upekkha ba sadharon obostha.
+//
+// Babohar: main-er ekdom shurute sigapi_shuru() ekbar daklei hobe.
+// Abar dakleo khoti nai, eki obostha abar boshe (idempotent).
+// Write-er fol ele sigapi_epipe_kina / sigapi_sesh_code diye
+// siddhanto nao: EPIPE hole thamte hobe, truti-barta noy, exit 0;
+// onno rinattok fol (ENOSPC, EIO, EBADF) ashol truti, exit 2.
+
+// Linux signal number: SIGPIPE 13.
+onirapod kaj sigapi_sigpipe() -> songkhya { ferot 13; }
+
+// Linux errno: EPIPE 32. Write byartho hole fol hoy 0 - 32.
+onirapod kaj sigapi_epipe() -> songkhya { ferot 32; }
+
+// Boidho signal kina: 1..31 sadharon, 34..64 realtime.
+// 0 disposition-er jonno noy, 32 ar 33 runtime-er jonno rakha.
+onirapod kaj sigapi_boidho(sig: songkhya) -> songkhya {
+    jodi sig >= 1 {
+        jodi sig <= 31 { ferot 1; }
+    }
+    jodi sig >= 34 {
+        jodi sig <= 64 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Upekkha kora jay kina: boidho hote hobe, ar SIGKILL (9) ba
+// SIGSTOP (19) hole hobe na -- kernel shei duita dhorte, upekkha
+// korte ba block korte dey na, rt_sigaction byartho hoto.
+onirapod kaj sigapi_upekkha_jay(sig: songkhya) -> songkhya {
+    jodi sigapi_boidho(sig) == 0 { ferot 0; }
+    jodi sig == 9 { ferot 0; }
+    jodi sig == 19 { ferot 0; }
+    ferot 1;
+}
+
+// Ekta signal upekkha koro std fs signal_upekkha diye.
+// Shofol hole 1, oboidho signal ba std byartho hole 0.
+// Oboidho signal std porjonto pathano-i hoy na.
+onirapod kaj sigapi_upekkha(sig: songkhya) -> songkhya {
+    jodi sigapi_upekkha_jay(sig) == 0 { ferot 0; }
+    dhoro ok: bul = signal_upekkha(sig);
+    jodi ok { ferot 1; }
+    ferot 0;
+}
+
+// SIGPIPE upekkha: ei module-er mul uddeshyo.
+onirapod kaj sigapi_sigpipe_upekkha() -> songkhya {
+    ferot sigapi_upekkha(sigapi_sigpipe());
+}
+
+// Main-er shurute ekbar dako. Idempotent: abar dakle eki
+// upekkha obostha abar boshe, kono parsho-protikriya nai.
+// Shofol hole 1; 0 ele write-e EPIPE na eshe signal-e morar
+// jhuki thake, tai caller chaile sotorko korte pare.
+onirapod kaj sigapi_shuru() -> songkhya {
+    ferot sigapi_sigpipe_upekkha();
+}
+
+// Signal-ke sadharon (default) obosthay ferot nao std fs
+// signal_sadharon diye. SIGPIPE-e eta dakle abar signal-e
+// morar obostha fire ashe, tai sadharonoto dorkar nai;
+// child process chalanor age ba porikkhay lagte pare.
+onirapod kaj sigapi_sadharon(sig: songkhya) -> songkhya {
+    jodi sigapi_upekkha_jay(sig) == 0 { ferot 0; }
+    dhoro ok: bul = signal_sadharon(sig);
+    jodi ok { ferot 1; }
+    ferot 0;
+}
+
+// Write-er fol bhanga pipe kina: thik 0 - 32 hole-i 1.
+// Shudhu rinattok dekhlei hobe na, ENOSPC (0 - 28) ba EIO
+// (0 - 5) bhanga pipe noy, shegulo ashol truti.
+onirapod kaj sigapi_epipe_kina(fol: songkhya) -> songkhya {
+    jodi fol == 0 - sigapi_epipe() { ferot 1; }
+    ferot 0;
+}
+
+// Write-er fol ar mil ache kina theke sesh code:
+// bhanga pipe hole 0 (pathok ja cheyeche peye geche, mil
+// thakuk ba na thakuk), onno rinattok fol hole 2, nahole
+// mil thakle 0 ar mil na thakle 1.
+onirapod kaj sigapi_sesh_code(fol: songkhya, mil: songkhya) -> songkhya {
+    jodi sigapi_epipe_kina(fol) == 1 { ferot 0; }
+    jodi fol < 0 { ferot 2; }
+    jodi mil == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Signal-e morle shell je code dekhe: 128 jog signal.
+// SIGPIPE hole 141 -- thik je code amra chai na bolei
+// upekkha kori. Oboidho signal-e 0 - 1.
+onirapod kaj sigapi_shell_code(sig: songkhya) -> songkhya {
+    jodi sigapi_boidho(sig) == 0 { ferot 0 - 1; }
+    ferot 128 + sig;
+}
+
+// Selftest: shob thik thakle 1, nahole 0. Mot 20-er beshi
+// jachai. SIGPIPE upekkha shotti-i bosano hoy, karon seta-i
+// chawa obostha; SIGWINCH (28) diye sadharon obosthay ferot
+// neya porikkha hoy, SIGPIPE-ke chhoya hoy na.
+onirapod kaj sigapi_selftest() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi sigapi_sigpipe() != 13 { ok = 0; }
+    jodi sigapi_epipe() != 32 { ok = 0; }
+    jodi sigapi_boidho(13) != 1 { ok = 0; }
+    jodi sigapi_boidho(1) != 1 { ok = 0; }
+    jodi sigapi_boidho(64) != 1 { ok = 0; }
+    jodi sigapi_boidho(0) != 0 { ok = 0; }
+    jodi sigapi_boidho(32) != 0 { ok = 0; }
+    jodi sigapi_boidho(33) != 0 { ok = 0; }
+    jodi sigapi_boidho(65) != 0 { ok = 0; }
+    jodi sigapi_boidho(0 - 1) != 0 { ok = 0; }
+    jodi sigapi_upekkha_jay(13) != 1 { ok = 0; }
+    jodi sigapi_upekkha_jay(9) != 0 { ok = 0; }
+    jodi sigapi_upekkha_jay(19) != 0 { ok = 0; }
+    jodi sigapi_upekkha(0) != 0 { ok = 0; }
+    jodi sigapi_upekkha(9) != 0 { ok = 0; }
+    jodi sigapi_sadharon(19) != 0 { ok = 0; }
+    jodi sigapi_sigpipe_upekkha() != 1 { ok = 0; }
+    jodi sigapi_shuru() != 1 { ok = 0; }
+    jodi sigapi_upekkha(28) != 1 { ok = 0; }
+    jodi sigapi_sadharon(28) != 1 { ok = 0; }
+    jodi sigapi_epipe_kina(0 - 32) != 1 { ok = 0; }
+    jodi sigapi_epipe_kina(0 - 28) != 0 { ok = 0; }
+    jodi sigapi_epipe_kina(0 - 5) != 0 { ok = 0; }
+    jodi sigapi_epipe_kina(5) != 0 { ok = 0; }
+    jodi sigapi_sesh_code(0 - 32, 0) != 0 { ok = 0; }
+    jodi sigapi_sesh_code(0 - 32, 1) != 0 { ok = 0; }
+    jodi sigapi_sesh_code(0 - 28, 1) != 2 { ok = 0; }
+    jodi sigapi_sesh_code(5, 1) != 0 { ok = 0; }
+    jodi sigapi_sesh_code(5, 0) != 1 { ok = 0; }
+    jodi sigapi_shell_code(13) != 141 { ok = 0; }
+    jodi sigapi_shell_code(0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}

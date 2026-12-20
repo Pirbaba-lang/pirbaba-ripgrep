@@ -1,0 +1,667 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// debug_trace.prr -- Step 5 seat 50: --debug / --trace barta
+// stor-er jukti (Banglish). Eta shudhu siddhanto ar sajano:
+// kon barta dekhabe, uposorgo ki hobe, sajano barta koto
+// lomba hobe, ar koyta barta gelo ba chepe roilo. Asol
+// pathano caller-er hate; sajano barta caller-er buffer-e
+// boshe, tai porikkha-y kono output dhorar dorkar pore na.
+//
+// Stor man flag_surface.prr-er log slot-er shathe miliye:
+// 0 bondho, 1 debug, 2 trace. Barta-r stor-o eki map-e:
+// debug barta 1, trace barta 2. Barta dekhabe tokhon-i,
+// jokhon chalu stor barta-r stor-er soman ba beshi; tai
+// trace chalu thakle debug barta-o jay, kintu debug chalu
+// thakle trace barta chepe thake. Bondho obosthay kichui
+// jay na.
+//
+// --debug ar --trace porpor ele shesh-ta jete: flag proyog
+// stor hubuhu bosiye dey, ager man dhore rakhe na. Seat 65
+// oracle-pin (rg 14.1.0): --trace --debug dile shudhu
+// DEBUG barta ashe, --debug --trace dile DEBUG + TRACE.
+//
+// Uposorgo oracle-er hubuhu: debug barta-y "rg: DEBUG|",
+// trace barta-y "rg: TRACE|", duita-i 10 bait. Er por
+// caller barta hishebe "module|file:line: mul-barta"
+// dile puro rup rg-er moto hoy, jemon
+// "rg: DEBUG|rg::flags::parse|parse.rs:97: ...".
+// Sajano barta stderr-e pathano caller-er dayitto, rg
+// debug/trace stdout-e dey na. Sajano barta-r sheshe
+// notun line thake; barta nijei notun line diye shesh
+// hole dwitiyo-ta jog hoy na. Khali barta hole shudhu
+// uposorgo ar notun line jay.
+//
+// Obostha buffer: 5 word, poro64 / lekho64 word suchok
+// ney, bait obosthan noy.
+//   word 0: chalu stor (0, 1 ba 2)
+//   word 1: jawa debug barta-r gona
+//   word 2: jawa trace barta-r gona
+//   word 3: chepe thaka barta-r gona
+//   word 4: shesh proyog kora flag code (0, 1 ba 2)
+// Barta-r stor 1 ba 2 bolei word 1 ar 2 shei suchok-ei
+// bare. Shob helper-er prefix dbgtrace_.
+
+// Rinattok ek, literal baam dike na rekhe banano.
+onirapod kaj dbgtrace_rin1() -> songkhya {
+    dhoro bodlano shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Barta lomba-r sorbochcho: 2^62-1. Er beshi hole uposorgo
+// jog korte giye songkhya overflow korto, tai oboidho.
+onirapod kaj dbgtrace_lomba_sima() -> songkhya {
+    ferot 4611686018427387903;
+}
+
+// Gona-r sorbochcho: 2^60-1. Tin gona-r jogfol-o tahole
+// overflow kore na.
+onirapod kaj dbgtrace_gona_sima() -> songkhya {
+    ferot 1152921504606846975;
+}
+
+// Stor man boidho kina: 0, 1 ba 2 hole 1, nahole 0.
+onirapod kaj dbgtrace_stor_boidho(stor: songkhya) -> songkhya {
+    jodi stor < 0 { ferot 0; }
+    jodi stor > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Obostha word poro. State na thakle ba ghor sima-r baire
+// hole rinattok ek.
+onirapod kaj dbgtrace_word_poro(state: songkhya, ghor: songkhya) -> songkhya {
+    jodi state <= 0 { ferot dbgtrace_rin1(); }
+    jodi ghor < 0 { ferot dbgtrace_rin1(); }
+    jodi ghor > 4 { ferot dbgtrace_rin1(); }
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro64(state, ghor);
+    }
+    ferot man;
+}
+
+// Obostha word boshao. Shofol hole 1, nahole 0.
+onirapod kaj dbgtrace_word_boshau(state: songkhya, ghor: songkhya, man: songkhya) -> songkhya {
+    jodi state <= 0 { ferot 0; }
+    jodi ghor < 0 { ferot 0; }
+    jodi ghor > 4 { ferot 0; }
+    onirapod {
+        dhoro w: songkhya = lekho64(state, ghor, man);
+    }
+    ferot 1;
+}
+
+// Ek ghor-er gona ek barano. Ferot notun gona, oboidho
+// hole rinattok ek.
+onirapod kaj dbgtrace_gona_baro(state: songkhya, ghor: songkhya) -> songkhya {
+    dhoro ager: songkhya = dbgtrace_word_poro(state, ghor);
+    jodi ager < 0 { ferot dbgtrace_rin1(); }
+    jodi ager >= dbgtrace_gona_sima() { ferot dbgtrace_rin1(); }
+    dhoro notun: songkhya = ager + 1;
+    jodi dbgtrace_word_boshau(state, ghor, notun) == 0 {
+        ferot dbgtrace_rin1();
+    }
+    ferot notun;
+}
+
+// Notun obostha banao prathomik stor diye. Oboidho stor
+// ba boraddo byartho hole 0. Caller dbgtrace_mukto diye
+// chharbe.
+onirapod kaj dbgtrace_notun(stor: songkhya) -> songkhya {
+    jodi dbgtrace_stor_boidho(stor) == 0 { ferot 0; }
+    dhoro state: songkhya = boraddo(40);
+    jodi state <= 0 { ferot 0; }
+    dhoro bodlano ghor: songkhya = 0;
+    jotokkhon ghor < 5 {
+        dhoro w: songkhya = dbgtrace_word_boshau(state, ghor, 0);
+        ghor = ghor + 1;
+    }
+    dhoro w0: songkhya = dbgtrace_word_boshau(state, 0, stor);
+    dhoro w4: songkhya = dbgtrace_word_boshau(state, 4, stor);
+    ferot state;
+}
+
+// Obostha chharo. State na thakleo 0, tai duibar dakleo
+// dwitiyo bar shudhu 0 ferot ashe, jodi caller prothom
+// bar-er pore nijer thikana shunno kore rakhe.
+onirapod kaj dbgtrace_mukto(state: songkhya) -> songkhya {
+    jodi state > 0 {
+        mukto(state);
+    }
+    ferot 0;
+}
+
+// Chalu stor poro. State na thakle rinattok ek.
+onirapod kaj dbgtrace_stor(state: songkhya) -> songkhya {
+    ferot dbgtrace_word_poro(state, 0);
+}
+
+// Stor hubuhu boshao. Ferot bosha stor; oboidho stor ba
+// state na thakle rinattok ek, ar ager stor oporibortito
+// thake.
+onirapod kaj dbgtrace_stor_boshau(state: songkhya, stor: songkhya) -> songkhya {
+    jodi state <= 0 { ferot dbgtrace_rin1(); }
+    jodi dbgtrace_stor_boidho(stor) == 0 { ferot dbgtrace_rin1(); }
+    jodi dbgtrace_word_boshau(state, 0, stor) == 0 {
+        ferot dbgtrace_rin1();
+    }
+    ferot stor;
+}
+
+// Flag code proyog koro: 1 mane --debug, 2 mane --trace,
+// 0 mane bondho kora. Shesh proyog-i jete, tai --trace-er
+// pore --debug ele stor 1-e neme ashe. Ferot notun stor;
+// oboidho code hole rinattok ek, stor bodlay na. Shesh
+// code word 4-e thake, jate pore bojha jay konta eshechilo.
+onirapod kaj dbgtrace_flag_proyog(state: songkhya, code: songkhya) -> songkhya {
+    dhoro bosha: songkhya = dbgtrace_stor_boshau(state, code);
+    jodi bosha < 0 { ferot dbgtrace_rin1(); }
+    dhoro w: songkhya = dbgtrace_word_boshau(state, 4, code);
+    ferot bosha;
+}
+
+// Shesh proyog kora flag code. State na thakle rinattok ek.
+onirapod kaj dbgtrace_shesh_flag(state: songkhya) -> songkhya {
+    ferot dbgtrace_word_poro(state, 4);
+}
+
+// Raw bait theke flag code cheno: hubuhu "--debug" hole
+// 1, hubuhu "--trace" hole 2, onno kichu hole rinattok
+// ek. Soman-chinno diye man jora rup ekhane grohon hoy
+// na, karon duita-i man-chhara flag; lomba 7 na hole-i
+// mil hobe na.
+onirapod kaj dbgtrace_flag_code(ptr: songkhya, lomba: songkhya) -> songkhya {
+    jodi ptr <= 0 { ferot dbgtrace_rin1(); }
+    jodi lomba != 7 { ferot dbgtrace_rin1(); }
+    dhoro bodlano b0: songkhya = 0;
+    dhoro bodlano b1: songkhya = 0;
+    dhoro bodlano b2: songkhya = 0;
+    dhoro bodlano b3: songkhya = 0;
+    dhoro bodlano b4: songkhya = 0;
+    dhoro bodlano b5: songkhya = 0;
+    dhoro bodlano b6: songkhya = 0;
+    onirapod {
+        b0 = poro8(ptr, 0);
+        b1 = poro8(ptr, 1);
+        b2 = poro8(ptr, 2);
+        b3 = poro8(ptr, 3);
+        b4 = poro8(ptr, 4);
+        b5 = poro8(ptr, 5);
+        b6 = poro8(ptr, 6);
+    }
+    jodi b0 != 45 { ferot dbgtrace_rin1(); }
+    jodi b1 != 45 { ferot dbgtrace_rin1(); }
+    // debug: d e b u g
+    jodi b2 == 100 {
+        jodi b3 == 101 {
+            jodi b4 == 98 {
+                jodi b5 == 117 {
+                    jodi b6 == 103 { ferot 1; }
+                }
+            }
+        }
+    }
+    // trace: t r a c e
+    jodi b2 == 116 {
+        jodi b3 == 114 {
+            jodi b4 == 97 {
+                jodi b5 == 99 {
+                    jodi b6 == 101 { ferot 2; }
+                }
+            }
+        }
+    }
+    ferot dbgtrace_rin1();
+}
+
+// Barta dekhabe kina: 1 dekhabe, 0 chepe thakbe. Barta-r
+// stor shudhu 1 ba 2 hote pare; onno man, ba state na
+// thakle, 0. Eta shudhu siddhanto, gona bodlay na.
+onirapod kaj dbgtrace_dekhabe_kina(state: songkhya, barta_stor: songkhya) -> songkhya {
+    jodi barta_stor < 1 { ferot 0; }
+    jodi barta_stor > 2 { ferot 0; }
+    dhoro stor: songkhya = dbgtrace_stor(state);
+    // Noshto state (stor sima-r baire) kichui dekhay na.
+    jodi dbgtrace_stor_boidho(stor) == 0 { ferot 0; }
+    jodi stor < barta_stor { ferot 0; }
+    ferot 1;
+}
+
+// Uposorgo koto lomba: duita stor-ei 10 ("rg: DEBUG|" ba
+// "rg: TRACE|"), oboidho barta stor hole rinattok ek.
+onirapod kaj dbgtrace_uposorgo_lomba(barta_stor: songkhya) -> songkhya {
+    jodi barta_stor == 1 { ferot 10; }
+    jodi barta_stor == 2 { ferot 10; }
+    ferot dbgtrace_rin1();
+}
+
+// Uposorgo-r ekta bait: obosthan 0..9. Oboidho stor ba
+// obosthan sima-r baire hole rinattok ek.
+onirapod kaj dbgtrace_uposorgo_bait(barta_stor: songkhya, obosthan: songkhya) -> songkhya {
+    jodi dbgtrace_uposorgo_lomba(barta_stor) < 0 {
+        ferot dbgtrace_rin1();
+    }
+    jodi obosthan < 0 { ferot dbgtrace_rin1(); }
+    jodi obosthan > 9 { ferot dbgtrace_rin1(); }
+    // Shadharon ongsho: r g : faka-jayga ... |
+    jodi obosthan == 0 { ferot 114; }
+    jodi obosthan == 1 { ferot 103; }
+    jodi obosthan == 2 { ferot 58; }
+    jodi obosthan == 3 { ferot 32; }
+    jodi obosthan == 9 { ferot 124; }
+    jodi barta_stor == 1 {
+        // DEBUG
+        jodi obosthan == 4 { ferot 68; }
+        jodi obosthan == 5 { ferot 69; }
+        jodi obosthan == 6 { ferot 66; }
+        jodi obosthan == 7 { ferot 85; }
+        ferot 71;
+    }
+    // TRACE
+    jodi obosthan == 4 { ferot 84; }
+    jodi obosthan == 5 { ferot 82; }
+    jodi obosthan == 6 { ferot 65; }
+    jodi obosthan == 7 { ferot 67; }
+    ferot 69;
+}
+
+// Sajano barta-r puro lomba: uposorgo jog barta jog
+// proyojon hole notun line. Barta notun line diye shesh
+// hole sheta-i shesh, dwitiyo jog hoy na. Oboidho stor,
+// rinattok lomba, ba lomba thaka sotteo thikana na thakle
+// rinattok ek. Khali barta-y thikana shunno holeo chole.
+onirapod kaj dbgtrace_barta_lomba(barta_stor: songkhya, barta_ptr: songkhya, barta_lomba: songkhya) -> songkhya {
+    dhoro upo: songkhya = dbgtrace_uposorgo_lomba(barta_stor);
+    jodi upo < 0 { ferot dbgtrace_rin1(); }
+    jodi barta_lomba < 0 { ferot dbgtrace_rin1(); }
+    jodi barta_lomba > dbgtrace_lomba_sima() {
+        ferot dbgtrace_rin1();
+    }
+    jodi barta_lomba > 0 {
+        jodi barta_ptr <= 0 { ferot dbgtrace_rin1(); }
+    }
+    dhoro bodlano mot: songkhya = upo + barta_lomba;
+    dhoro bodlano shesh_bait: songkhya = 0;
+    jodi barta_lomba > 0 {
+        onirapod {
+            shesh_bait = poro8(barta_ptr, barta_lomba - 1);
+        }
+    }
+    jodi shesh_bait != 10 {
+        mot = mot + 1;
+    }
+    ferot mot;
+}
+
+// Barta sajiye caller-er buffer-e boshao.
+// Ferot: bosha bait-er gona; barta chepe thakle 0; oboidho
+// man ba jayga kom hole rinattok ek.
+// Krom: age state, barta stor ar barta thikana jachai,
+// tarpor chepe thaka-r siddhanto, tarpor buffer-er jayga.
+// Tai chepe thaka barta chhoto buffer-eo 0 ferot dey, ar
+// shei gona bare; jayga kom hole kichui bosha hoy na,
+// ordhek sajano barta buffer-e thake na, gona-o bare na.
+// Shofol hole barta stor-er ghor-e gona bare. Gona agei
+// jachai hoy, tai noshto gona-te kichu lekha-r agei
+// rinattok ek ashe, ordhek kaj hoy na.
+// buf ar barta ek-i jayga holeo chole (nijer jaygay
+// sajano): barta age memmove-krome sore, uposorgo pore
+// boshe, tai utsho noshto hoy na.
+onirapod kaj dbgtrace_barta_banao(state: songkhya, barta_stor: songkhya, barta_ptr: songkhya, barta_lomba: songkhya, buf: songkhya, sima: songkhya) -> songkhya {
+    jodi state <= 0 { ferot dbgtrace_rin1(); }
+    dhoro mot: songkhya = dbgtrace_barta_lomba(barta_stor, barta_ptr, barta_lomba);
+    jodi mot < 0 { ferot dbgtrace_rin1(); }
+    dhoro upo: songkhya = dbgtrace_uposorgo_lomba(barta_stor);
+    jodi dbgtrace_dekhabe_kina(state, barta_stor) == 0 {
+        dhoro chepe: songkhya = dbgtrace_gona_baro(state, 3);
+        jodi chepe < 0 { ferot dbgtrace_rin1(); }
+        ferot 0;
+    }
+    jodi buf <= 0 { ferot dbgtrace_rin1(); }
+    jodi sima < mot { ferot dbgtrace_rin1(); }
+    dhoro ager_gona: songkhya = dbgtrace_word_poro(state, barta_stor);
+    jodi ager_gona < 0 { ferot dbgtrace_rin1(); }
+    jodi ager_gona >= dbgtrace_gona_sima() {
+        ferot dbgtrace_rin1();
+    }
+    // Barta sorano: gontobbo utsho-r pore hole pichhon
+    // theke, nahole shamne theke (memmove krom).
+    dhoro bodlano i: songkhya = 0;
+    jodi buf + upo > barta_ptr {
+        i = barta_lomba;
+        jotokkhon i > 0 {
+            i = i - 1;
+            onirapod {
+                dhoro w2: songkhya = lekho8(buf, upo + i, poro8(barta_ptr, i));
+            }
+        }
+    } nahole {
+        jotokkhon i < barta_lomba {
+            onirapod {
+                dhoro w2: songkhya = lekho8(buf, upo + i, poro8(barta_ptr, i));
+            }
+            i = i + 1;
+        }
+    }
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < upo {
+        onirapod {
+            dhoro w: songkhya = lekho8(buf, k, dbgtrace_uposorgo_bait(barta_stor, k));
+        }
+        k = k + 1;
+    }
+    jodi mot > upo + barta_lomba {
+        onirapod {
+            dhoro w3: songkhya = lekho8(buf, mot - 1, 10);
+        }
+    }
+    dhoro gona: songkhya = dbgtrace_gona_baro(state, barta_stor);
+    jodi gona < 0 { ferot dbgtrace_rin1(); }
+    ferot mot;
+}
+
+// Gona poro: konta 1 jawa debug, 2 jawa trace, 3 chepe
+// thaka, 4 tin-ta-r jogfol. Oboidho konta ba state na
+// thakle rinattok ek.
+onirapod kaj dbgtrace_gona(state: songkhya, konta: songkhya) -> songkhya {
+    jodi konta < 1 { ferot dbgtrace_rin1(); }
+    jodi konta > 4 { ferot dbgtrace_rin1(); }
+    jodi konta < 4 {
+        ferot dbgtrace_word_poro(state, konta);
+    }
+    dhoro d: songkhya = dbgtrace_word_poro(state, 1);
+    jodi d < 0 { ferot dbgtrace_rin1(); }
+    dhoro t: songkhya = dbgtrace_word_poro(state, 2);
+    jodi t < 0 { ferot dbgtrace_rin1(); }
+    dhoro c: songkhya = dbgtrace_word_poro(state, 3);
+    jodi c < 0 { ferot dbgtrace_rin1(); }
+    ferot d + t + c;
+}
+
+// Tin gona shunno koro, stor ar shesh flag thakuk.
+// Ferot ager jogfol, state na thakle rinattok ek.
+onirapod kaj dbgtrace_gona_reset(state: songkhya) -> songkhya {
+    dhoro ager: songkhya = dbgtrace_gona(state, 4);
+    jodi ager < 0 { ferot dbgtrace_rin1(); }
+    dhoro w1: songkhya = dbgtrace_word_boshau(state, 1, 0);
+    dhoro w2: songkhya = dbgtrace_word_boshau(state, 2, 0);
+    dhoro w3: songkhya = dbgtrace_word_boshau(state, 3, 0);
+    ferot ager;
+}
+
+// Nijer porikkha: sholo check, ferot pass gona.
+// Sholo manei shob pass. Buffer-e sajiye bait miliye
+// dekha hoy, kono asol output pathano hoy na.
+onirapod kaj dbgtrace_selftest() -> songkhya {
+    dhoro bodlano pass: songkhya = 0;
+    dhoro state: songkhya = dbgtrace_notun(0);
+    dhoro buf: songkhya = boraddo(64);
+    dhoro chhoto: songkhya = boraddo(16);
+    jodi state <= 0 { ferot 0; }
+    jodi buf <= 0 {
+        dhoro ms0: songkhya = dbgtrace_mukto(state);
+        ferot 0;
+    }
+    jodi chhoto <= 0 {
+        dhoro ms1: songkhya = dbgtrace_mukto(state);
+        mukto(buf);
+        ferot 0;
+    }
+
+    // Check 1: bondho obosthay duita barta-i chepe thake.
+    jodi dbgtrace_stor(state) == 0 {
+        jodi dbgtrace_dekhabe_kina(state, 1) == 0 {
+            jodi dbgtrace_dekhabe_kina(state, 2) == 0 {
+                pass = pass + 1;
+            }
+        }
+    }
+
+    // Check 2: --debug ele debug jay, trace jay na.
+    jodi dbgtrace_flag_proyog(state, 1) == 1 {
+        jodi dbgtrace_dekhabe_kina(state, 1) == 1 {
+            jodi dbgtrace_dekhabe_kina(state, 2) == 0 {
+                jodi dbgtrace_shesh_flag(state) == 1 {
+                    pass = pass + 1;
+                }
+            }
+        }
+    }
+
+    // Check 3: --trace ele duita-i jay.
+    jodi dbgtrace_flag_proyog(state, 2) == 2 {
+        jodi dbgtrace_dekhabe_kina(state, 1) == 1 {
+            jodi dbgtrace_dekhabe_kina(state, 2) == 1 {
+                pass = pass + 1;
+            }
+        }
+    }
+
+    // Check 4: shesh flag jete, trace-er pore debug ele
+    // stor neme ashe ar trace barta abar chepe thake.
+    jodi dbgtrace_flag_proyog(state, 1) == 1 {
+        jodi dbgtrace_stor(state) == 1 {
+            jodi dbgtrace_dekhabe_kina(state, 2) == 0 {
+                pass = pass + 1;
+            }
+        }
+    }
+
+    // Check 5: oboidho stor ba code ele rinattok ek,
+    // ager stor bodlay na.
+    jodi dbgtrace_stor_boshau(state, 3) == dbgtrace_rin1() {
+        jodi dbgtrace_flag_proyog(state, 0 - 1) == dbgtrace_rin1() {
+            jodi dbgtrace_stor(state) == 1 {
+                pass = pass + 1;
+            }
+        }
+    }
+
+    // Check 6: raw bait theke flag chena. Age "--debug",
+    // tarpor majher bait bodle "--trace", tarpor noshto
+    // rup ar chhoto lomba milbe na.
+    onirapod {
+        dhoro f0: songkhya = lekho8(chhoto, 0, 45);
+        dhoro f1: songkhya = lekho8(chhoto, 1, 45);
+        dhoro f2: songkhya = lekho8(chhoto, 2, 100);
+        dhoro f3: songkhya = lekho8(chhoto, 3, 101);
+        dhoro f4: songkhya = lekho8(chhoto, 4, 98);
+        dhoro f5: songkhya = lekho8(chhoto, 5, 117);
+        dhoro f6: songkhya = lekho8(chhoto, 6, 103);
+    }
+    jodi dbgtrace_flag_code(chhoto, 7) == 1 {
+        onirapod {
+            dhoro g2: songkhya = lekho8(chhoto, 2, 116);
+            dhoro g3: songkhya = lekho8(chhoto, 3, 114);
+            dhoro g4: songkhya = lekho8(chhoto, 4, 97);
+            dhoro g5: songkhya = lekho8(chhoto, 5, 99);
+            dhoro g6: songkhya = lekho8(chhoto, 6, 101);
+        }
+        jodi dbgtrace_flag_code(chhoto, 7) == 2 {
+            jodi dbgtrace_flag_code(chhoto, 6) == dbgtrace_rin1() {
+                jodi dbgtrace_flag_code(0, 7) == dbgtrace_rin1() {
+                    pass = pass + 1;
+                }
+            }
+        }
+    }
+
+    // Check 7: uposorgo bait "rg: DEBUG|" / "rg: TRACE|":
+    // r, D, T, colon, khara-dari, ar sima-r baire rinattok.
+    jodi dbgtrace_uposorgo_bait(1, 0) == 114 {
+        jodi dbgtrace_uposorgo_bait(1, 4) == 68 {
+            jodi dbgtrace_uposorgo_bait(2, 4) == 84 {
+                jodi dbgtrace_uposorgo_bait(1, 9) == 124 {
+                    jodi dbgtrace_uposorgo_bait(1, 10) == dbgtrace_rin1() {
+                        jodi dbgtrace_uposorgo_lomba(0) == dbgtrace_rin1() {
+                            pass = pass + 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Barta-r bait sajao chhoto buffer-e: "hi".
+    onirapod {
+        dhoro h0: songkhya = lekho8(chhoto, 0, 104);
+        dhoro h1: songkhya = lekho8(chhoto, 1, 105);
+    }
+
+    // Check 8: debug stor-e debug barta sajano: lomba
+    // 10 jog 2 jog 1, uposorgo ar shesh notun line mile,
+    // debug gona ek bare.
+    jodi dbgtrace_barta_banao(state, 1, chhoto, 2, buf, 64) == 13 {
+        dhoro bodlano p0: songkhya = 0;
+        dhoro bodlano p10: songkhya = 0;
+        dhoro bodlano p12: songkhya = 0;
+        onirapod {
+            p0 = poro8(buf, 0);
+            p10 = poro8(buf, 10);
+            p12 = poro8(buf, 12);
+        }
+        jodi p0 == 114 {
+            jodi p10 == 104 {
+                jodi p12 == 10 {
+                    jodi dbgtrace_gona(state, 1) == 1 {
+                        pass = pass + 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Check 9: debug stor-e trace barta chepe thake:
+    // ferot 0, chepe gona bare, trace gona bare na.
+    jodi dbgtrace_barta_banao(state, 2, chhoto, 2, buf, 64) == 0 {
+        jodi dbgtrace_gona(state, 3) == 1 {
+            jodi dbgtrace_gona(state, 2) == 0 {
+                pass = pass + 1;
+            }
+        }
+    }
+
+    // Check 10: trace stor-e notun line diye shesh barta:
+    // dwitiyo notun line jog hoy na, lomba 10 jog 2.
+    dhoro tflag: songkhya = dbgtrace_flag_proyog(state, 2);
+    onirapod {
+        dhoro x0: songkhya = lekho8(chhoto, 0, 120);
+        dhoro x1: songkhya = lekho8(chhoto, 1, 10);
+    }
+    jodi dbgtrace_barta_banao(state, 2, chhoto, 2, buf, 64) == 12 {
+        dhoro bodlano q4: songkhya = 0;
+        dhoro bodlano q11: songkhya = 0;
+        onirapod {
+            q4 = poro8(buf, 4);
+            q11 = poro8(buf, 11);
+        }
+        jodi q4 == 84 {
+            jodi q11 == 10 {
+                jodi dbgtrace_gona(state, 2) == 1 {
+                    pass = pass + 1;
+                }
+            }
+        }
+    }
+
+    // Check 11: jayga kom hole rinattok ek, gona bodlay
+    // na. Khali barta-r lomba uposorgo jog notun line.
+    jodi dbgtrace_barta_banao(state, 1, chhoto, 2, buf, 8) == dbgtrace_rin1() {
+        jodi dbgtrace_gona(state, 1) == 1 {
+            jodi dbgtrace_barta_lomba(1, 0, 0) == 11 {
+                pass = pass + 1;
+            }
+        }
+    }
+
+    // Check 12: oboidho barta stor dekhabe na, sajano-o
+    // rinattok ek.
+    jodi dbgtrace_dekhabe_kina(state, 0) == 0 {
+        jodi dbgtrace_dekhabe_kina(state, 3) == 0 {
+            jodi dbgtrace_barta_banao(state, 3, chhoto, 2, buf, 64) == dbgtrace_rin1() {
+                pass = pass + 1;
+            }
+        }
+    }
+
+    // Check 13: jogfol gona mile, reset-e tin gona shunno
+    // hoy kintu stor thake.
+    jodi dbgtrace_gona(state, 4) == 3 {
+        jodi dbgtrace_gona_reset(state) == 3 {
+            jodi dbgtrace_gona(state, 4) == 0 {
+                jodi dbgtrace_stor(state) == 2 {
+                    pass = pass + 1;
+                }
+            }
+        }
+    }
+
+    // Check 14: state na thakle shob mukh nirapod man dey.
+    jodi dbgtrace_stor(0) == dbgtrace_rin1() {
+        jodi dbgtrace_dekhabe_kina(0, 1) == 0 {
+            jodi dbgtrace_gona(0, 1) == dbgtrace_rin1() {
+                jodi dbgtrace_barta_banao(0, 1, chhoto, 2, buf, 64) == dbgtrace_rin1() {
+                    jodi dbgtrace_mukto(0) == 0 {
+                        pass = pass + 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Check 15: oboidho stor-e notun obostha hoy na, trace
+    // stor-e notun obostha shei stor niyei ashe.
+    jodi dbgtrace_notun(3) == 0 {
+        dhoro onno: songkhya = dbgtrace_notun(2);
+        jodi onno != 0 {
+            jodi dbgtrace_stor(onno) == 2 {
+                jodi dbgtrace_shesh_flag(onno) == 2 {
+                    pass = pass + 1;
+                }
+            }
+            dhoro mo: songkhya = dbgtrace_mukto(onno);
+        }
+    }
+
+    // Check 16: nijer jaygay sajano (buf == barta) utsho
+    // noshto kore na; rinattok thikana ar sima-perono
+    // lomba nirapod man dey. State ekhon trace stor-e,
+    // gona reset kora.
+    onirapod {
+        dhoro y0: songkhya = lekho8(buf, 0, 104);
+        dhoro y1: songkhya = lekho8(buf, 1, 105);
+    }
+    jodi dbgtrace_barta_banao(state, 1, buf, 2, buf, 64) == 13 {
+        dhoro bodlano r0: songkhya = 0;
+        dhoro bodlano r10: songkhya = 0;
+        dhoro bodlano r11: songkhya = 0;
+        dhoro bodlano r12: songkhya = 0;
+        onirapod {
+            r0 = poro8(buf, 0);
+            r10 = poro8(buf, 10);
+            r11 = poro8(buf, 11);
+            r12 = poro8(buf, 12);
+        }
+        jodi r0 == 114 {
+            jodi r10 == 104 {
+                jodi r11 == 105 {
+                    jodi r12 == 10 {
+                        jodi dbgtrace_stor(0 - 5) == dbgtrace_rin1() {
+                            jodi dbgtrace_flag_code(0 - 5, 7) == dbgtrace_rin1() {
+                                jodi dbgtrace_barta_lomba(1, buf, dbgtrace_lomba_sima() + 1) == dbgtrace_rin1() {
+                                    pass = pass + 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    dhoro ms: songkhya = dbgtrace_mukto(state);
+    mukto(buf);
+    mukto(chhoto);
+    ferot pass;
+}

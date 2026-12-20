@@ -1,0 +1,849 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// stats_report.prr -- Step 5 seat 54: --stats jog-joma
+// (aggregation) Banglish-e. rg --stats sheshe aat line-er
+// block chape, ei krome:
+//   matches, matched lines, files contained matches,
+//   files searched, bytes printed, bytes searched,
+//   seconds spent searching, seconds total.
+// Ekhane sei block-er pichoner joma hisab: ekta record-e
+// aat slot, prottek slot aat bait, suchi shunno theke shaat
+// porjonto block-er krom-ei. Nothi dhore dhore jog hoy,
+// somantoral worker-der record merge hoy, sheshe block-er
+// lomba ar mot stdout bait ber hoy.
+//
+// Jog-er duto niyom alada, eta-i mool kotha:
+// - Ek suta-y nothi jog: counter jog hoy, khonjar somoy-o
+//   jog hoy, karon nothi-gulo por por khonja hoyeche.
+//   Mot wall somoy shesh-e ekbar boshe, khonjar somoy-er
+//   kom hote pare na.
+// - Somantoral merge: counter jog hoy, kintu somoy jog
+//   hoy na, boro-tai thake, karon worker-ra ekshathe
+//   choleche; wall somoy jog korle beshi dekhabe.
+// Bytes printed-e stats block nije dhora hoy na, block-er
+// ager faka line-o na; duto alada kore jog hoy mot
+// stdout-e. Chapa raw songkhya diye: comma nai, ekok
+// bodol nai, somoy-e doshomik-er por choy ongko, age
+// shunno boshe padding shoho.
+// Shob helper-er prefix statsrep_; oboidho man ele ferot
+// rin ek, boidho kina jachai-e ferot shunno ba ek.
+// Slot pora-bosano shobdo-suchi diye: poro64 ar lekho64-r
+// suchi bait noy, aat-bait shobdo-r suchi.
+// Step 5 seat 67 audit: shunno buf oboidho, boraddo
+// fail hole notun record shunno ferot, rinattok counter
+// record banay na (shunno ferot), jog upche porle
+// kichui bodlay na, merge-e mot bosha-na thakle-o shesh
+// record boidho thakte hobe, nijer shathe merge noy.
+
+// Rin ek: oboidho man-er chinno.
+onirapod kaj statsrep_rin_ek() -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Hya-na man boidho kina: shudhu shunno ba ek.
+onirapod kaj statsrep_hya_na_boidho_kina(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 1; }
+    jodi man == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Suchi boidho kina: shunno theke shaat, aat slot.
+onirapod kaj statsrep_suchi_boidho_kina(suchi: songkhya) -> songkhya {
+    jodi suchi < 0 { ferot 0; }
+    jodi suchi > 7 { ferot 0; }
+    ferot 1;
+}
+
+// Notun record: aat slot-i shunno. Choushotti bait jayga,
+// aat slot, protteke aat bait kore.
+onirapod kaj statsrep_notun() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf <= 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 8 {
+        onirapod { lekho64(buf, i, 0); }
+        i = i + 1;
+    }
+    ferot buf;
+}
+
+// Slot-er man pora, suchi diye.
+onirapod kaj statsrep_man(buf: songkhya, suchi: songkhya) -> songkhya {
+    jodi buf <= 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_suchi_boidho_kina(suchi) == 0 { ferot statsrep_rin_ek(); }
+    dhoro bodlano man: songkhya = 0;
+    onirapod { man = poro64(buf, suchi); }
+    ferot man;
+}
+
+// Slot-e man bosano. Shudhu slot-er niyom: suchi thik ar
+// man rinattok noy. Puro record-er somporko ekhane jachai
+// hoy na, karon slot dhore dhore sajano-r majhe record
+// samoyik oboidho thaktei pare.
+onirapod kaj statsrep_boshao(buf: songkhya, suchi: songkhya, man: songkhya) -> songkhya {
+    jodi buf <= 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_suchi_boidho_kina(suchi) == 0 { ferot statsrep_rin_ek(); }
+    jodi man < 0 { ferot statsrep_rin_ek(); }
+    onirapod { lekho64(buf, suchi, man); }
+    ferot 1;
+}
+
+// Jog upche porbe kina age jachai: dutoi rinattok noy
+// ar jogfol ager cheye choto hole upche poreche.
+onirapod kaj statsrep_jog_safe_kina(ager: songkhya, delta: songkhya) -> songkhya {
+    jodi ager < 0 { ferot 0; }
+    jodi delta < 0 { ferot 0; }
+    jodi ager + delta < ager { ferot 0; }
+    ferot 1;
+}
+
+// Record mukto kora; shunno ba rinattok buf-e kichu noy.
+onirapod kaj statsrep_buf_mukto(buf: songkhya) -> songkhya {
+    jodi buf <= 0 { ferot 0; }
+    dhoro muk: songkhya = mukto(buf);
+    ferot 1;
+}
+
+// Slot-e jog: notun man ferot, oboidho ele rin ek ar
+// slot ager motoi thake.
+onirapod kaj statsrep_jog_man(buf: songkhya, suchi: songkhya, delta: songkhya) -> songkhya {
+    jodi delta < 0 { ferot statsrep_rin_ek(); }
+    dhoro ager: songkhya = statsrep_man(buf, suchi);
+    jodi ager < 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_jog_safe_kina(ager, delta) == 0 { ferot statsrep_rin_ek(); }
+    dhoro notun_man: songkhya = ager + delta;
+    jodi statsrep_boshao(buf, suchi, notun_man) < 0 { ferot statsrep_rin_ek(); }
+    ferot notun_man;
+}
+
+// Slot-e boro man rakha: wall somoy merge-e lage. Notun
+// man choto hole ager-tai thake. Ferot slot-er shesh man.
+onirapod kaj statsrep_boro_man(buf: songkhya, suchi: songkhya, man: songkhya) -> songkhya {
+    jodi man < 0 { ferot statsrep_rin_ek(); }
+    dhoro ager: songkhya = statsrep_man(buf, suchi);
+    jodi ager < 0 { ferot statsrep_rin_ek(); }
+    jodi man <= ager { ferot ager; }
+    jodi statsrep_boshao(buf, suchi, man) < 0 { ferot statsrep_rin_ek(); }
+    ferot man;
+}
+
+// Choy counter-er somporko boidho kina: shob man shunno
+// ba beshi, mil-line mil-er beshi noy, mil thaklei
+// mil-line ar mil-ala nothi thakbei, mil na thakle dutoi
+// shunno, mil-ala nothi khonja nothi-r beshi noy, nothi
+// khonja na hole mil-o nai khonja bait-o nai. Chapa bait
+// khonja bait-er beshi hote pare, nam ar line songkhya
+// jog hoy bole, tai sei jora-y sima nai.
+onirapod kaj statsrep_counter_boidho_kina(mil: songkhya, mil_line: songkhya, file_mil: songkhya, file_khonja: songkhya, bait_chapa: songkhya, bait_khonja: songkhya) -> songkhya {
+    jodi mil < 0 { ferot 0; }
+    jodi mil_line < 0 { ferot 0; }
+    jodi file_mil < 0 { ferot 0; }
+    jodi file_khonja < 0 { ferot 0; }
+    jodi bait_chapa < 0 { ferot 0; }
+    jodi bait_khonja < 0 { ferot 0; }
+    jodi mil < mil_line { ferot 0; }
+    jodi mil == 0 {
+        jodi mil_line != 0 { ferot 0; }
+        jodi file_mil != 0 { ferot 0; }
+    }
+    jodi mil > 0 {
+        jodi mil_line == 0 { ferot 0; }
+        jodi file_mil == 0 { ferot 0; }
+    }
+    jodi file_khonja < file_mil { ferot 0; }
+    jodi file_khonja == 0 {
+        jodi mil != 0 { ferot 0; }
+        jodi bait_khonja != 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Puro record boidho kina: counter somporko thik, somoy
+// duto rinattok noy, ar mot somoy boshe thakle khonjar
+// somoy tar beshi noy. Mot shunno mane ekhono boshe ni,
+// tokhon khonjar somoy joma thakte pare.
+onirapod kaj statsrep_boidho_kina(buf: songkhya) -> songkhya {
+    jodi buf <= 0 { ferot 0; }
+    dhoro counter_thik: songkhya = statsrep_counter_boidho_kina(statsrep_man(buf, 0), statsrep_man(buf, 1), statsrep_man(buf, 2), statsrep_man(buf, 3), statsrep_man(buf, 4), statsrep_man(buf, 5));
+    jodi counter_thik == 0 { ferot 0; }
+    dhoro khonja_micro: songkhya = statsrep_man(buf, 6);
+    dhoro mot_micro: songkhya = statsrep_man(buf, 7);
+    jodi khonja_micro < 0 { ferot 0; }
+    jodi mot_micro < 0 { ferot 0; }
+    jodi mot_micro > 0 {
+        jodi mot_micro < khonja_micro { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Record sajano, prothom dhap: choy counter slot-e boshe.
+// Kono counter rinattok hole ba jayga na pele shunno
+// ferot, jate bhul man chupchap shunno hoye na jay.
+// Counter-der somporko ekhane jachai hoy na, sheta
+// boidho_kina-r kaj, tai somporko-bhanga record banano
+// jay kintu boidho bole gonno hoy na.
+onirapod kaj statsrep_record_banano(mil: songkhya, mil_line: songkhya, file_mil: songkhya, file_khonja: songkhya, bait_chapa: songkhya, bait_khonja: songkhya) -> songkhya {
+    jodi mil < 0 { ferot 0; }
+    jodi mil_line < 0 { ferot 0; }
+    jodi file_mil < 0 { ferot 0; }
+    jodi file_khonja < 0 { ferot 0; }
+    jodi bait_chapa < 0 { ferot 0; }
+    jodi bait_khonja < 0 { ferot 0; }
+    dhoro buf: songkhya = statsrep_notun();
+    jodi buf <= 0 { ferot 0; }
+    dhoro bodlano fele: songkhya = 0;
+    fele = statsrep_boshao(buf, 0, mil);
+    fele = statsrep_boshao(buf, 1, mil_line);
+    fele = statsrep_boshao(buf, 2, file_mil);
+    fele = statsrep_boshao(buf, 3, file_khonja);
+    fele = statsrep_boshao(buf, 4, bait_chapa);
+    fele = statsrep_boshao(buf, 5, bait_khonja);
+    ferot buf;
+}
+
+// Record sajano, ditiyo dhap: dui somoy slot-e boshe.
+// Age dutoi jachai, na hole ekta boshe giye record
+// ordhek-bodlano theke jeto.
+onirapod kaj statsrep_somoy_jora_boshao(buf: songkhya, khonja_micro: songkhya, mot_micro: songkhya) -> songkhya {
+    jodi buf <= 0 { ferot statsrep_rin_ek(); }
+    jodi khonja_micro < 0 { ferot statsrep_rin_ek(); }
+    jodi mot_micro < 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_boshao(buf, 6, khonja_micro) < 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_boshao(buf, 7, mot_micro) < 0 { ferot statsrep_rin_ek(); }
+    ferot 1;
+}
+
+// Ek nothi-r hisab record-e jog. Files searched ek bare,
+// mil thakle files contained matches-o ek bare, mil jotoi
+// hok. Age shob jachai: nothi-r mil-line mil-er beshi
+// hole, mil na thakle-o mil-line thakle, ba record age
+// thekei oboidho hole kichui bodlay na, ferot rin ek.
+onirapod kaj statsrep_file_jog(buf: songkhya, mil: songkhya, mil_line: songkhya, bait_chapa: songkhya, bait_khonja: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    jodi mil < 0 { ferot statsrep_rin_ek(); }
+    jodi mil_line < 0 { ferot statsrep_rin_ek(); }
+    jodi bait_chapa < 0 { ferot statsrep_rin_ek(); }
+    jodi bait_khonja < 0 { ferot statsrep_rin_ek(); }
+    jodi mil < mil_line { ferot statsrep_rin_ek(); }
+    jodi mil == 0 {
+        jodi mil_line != 0 { ferot statsrep_rin_ek(); }
+    }
+    jodi mil > 0 {
+        jodi mil_line == 0 { ferot statsrep_rin_ek(); }
+    }
+    // Upche porar jachai age shob slot-e, na hole majh
+    // pothe theme ordhek jog hoye thakto.
+    dhoro bodlano file_mil_delta: songkhya = 0;
+    jodi mil > 0 { file_mil_delta = 1; }
+    jodi statsrep_jog_safe_kina(statsrep_man(buf, 0), mil) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_jog_safe_kina(statsrep_man(buf, 1), mil_line) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_jog_safe_kina(statsrep_man(buf, 2), file_mil_delta) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_jog_safe_kina(statsrep_man(buf, 3), 1) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_jog_safe_kina(statsrep_man(buf, 4), bait_chapa) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_jog_safe_kina(statsrep_man(buf, 5), bait_khonja) == 0 { ferot statsrep_rin_ek(); }
+    dhoro bodlano fele: songkhya = 0;
+    fele = statsrep_jog_man(buf, 0, mil);
+    fele = statsrep_jog_man(buf, 1, mil_line);
+    jodi mil > 0 {
+        fele = statsrep_jog_man(buf, 2, 1);
+    }
+    fele = statsrep_jog_man(buf, 3, 1);
+    fele = statsrep_jog_man(buf, 4, bait_chapa);
+    fele = statsrep_jog_man(buf, 5, bait_khonja);
+    ferot 1;
+}
+
+// Ek nothi-r khonjar somoy jog, ek suta-r niyom-e.
+// Mot somoy age boshe thakle jog kore khonjar somoy
+// mot-er beshi hote parbe na, na hole record oboidho
+// hoye jeto kintu jog shofol bole ferot asto.
+onirapod kaj statsrep_file_somoy_jog(buf: songkhya, khonja_micro: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    jodi khonja_micro < 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_jog_safe_kina(statsrep_man(buf, 6), khonja_micro) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_man(buf, 7) > 0 {
+        jodi statsrep_man(buf, 6) + khonja_micro > statsrep_man(buf, 7) { ferot statsrep_rin_ek(); }
+    }
+    dhoro fele: songkhya = statsrep_jog_man(buf, 6, khonja_micro);
+    jodi fele < 0 { ferot statsrep_rin_ek(); }
+    ferot 1;
+}
+
+// Mot wall somoy bosano, shadharonoto shesh-e ekbar.
+// Somoy pichiye jete pare na, ar joma khonjar somoy-er
+// kom-o hote pare na, karon khonja wall-er bhitorei.
+onirapod kaj statsrep_mot_somoy_boshao(buf: songkhya, mot_micro: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    jodi mot_micro < 0 { ferot statsrep_rin_ek(); }
+    jodi mot_micro < statsrep_man(buf, 7) { ferot statsrep_rin_ek(); }
+    jodi mot_micro < statsrep_man(buf, 6) { ferot statsrep_rin_ek(); }
+    ferot statsrep_boshao(buf, 7, mot_micro);
+}
+
+// Dui worker-er record merge, ditiyo-ta prothom-tay joma
+// hoy: counter jog, somoy boro-ta. Duto record-i age
+// boidho hote hobe, na hole kichui bodlay na. Nijer
+// shathe merge oboidho, counter dugun hoye jeto. Ek
+// dik-e mot bosha-na (shunno) ar onno dik-e khonjar
+// cheye choto mot thakle shesh record oboidho hoto,
+// tai shei merge-o age theke baad.
+onirapod kaj statsrep_merge(dst_buf: songkhya, src_buf: songkhya) -> songkhya {
+    jodi dst_buf == src_buf { ferot statsrep_rin_ek(); }
+    jodi statsrep_boidho_kina(dst_buf) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_boidho_kina(src_buf) == 0 { ferot statsrep_rin_ek(); }
+    dhoro bodlano shesh_khonja: songkhya = statsrep_man(dst_buf, 6);
+    jodi statsrep_man(src_buf, 6) > shesh_khonja { shesh_khonja = statsrep_man(src_buf, 6); }
+    dhoro bodlano shesh_mot: songkhya = statsrep_man(dst_buf, 7);
+    jodi statsrep_man(src_buf, 7) > shesh_mot { shesh_mot = statsrep_man(src_buf, 7); }
+    jodi shesh_mot > 0 {
+        jodi shesh_mot < shesh_khonja { ferot statsrep_rin_ek(); }
+    }
+    dhoro bodlano jachai: songkhya = 0;
+    jotokkhon jachai < 6 {
+        jodi statsrep_jog_safe_kina(statsrep_man(dst_buf, jachai), statsrep_man(src_buf, jachai)) == 0 { ferot statsrep_rin_ek(); }
+        jachai = jachai + 1;
+    }
+    dhoro bodlano fele: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 6 {
+        fele = statsrep_jog_man(dst_buf, i, statsrep_man(src_buf, i));
+        i = i + 1;
+    }
+    fele = statsrep_boro_man(dst_buf, 6, statsrep_man(src_buf, 6));
+    fele = statsrep_boro_man(dst_buf, 7, statsrep_man(src_buf, 7));
+    ferot 1;
+}
+
+// Khonja nothi-r moddhe mil-charha koyta.
+onirapod kaj statsrep_mil_charha_file(buf: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    ferot statsrep_man(buf, 3) - statsrep_man(buf, 2);
+}
+
+// Upori somoy: mot theke khonjar wall somoy baad dile
+// hata, chapa ar shuru-shesh-er somoy thake. Mot ekhono
+// na boshe thakle jana jay na, rin ek; dutoi shunno hole
+// upori-o shunno.
+onirapod kaj statsrep_upori_micro(buf: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    dhoro khonja_micro: songkhya = statsrep_man(buf, 6);
+    dhoro mot_micro: songkhya = statsrep_man(buf, 7);
+    jodi mot_micro == 0 {
+        jodi khonja_micro > 0 { ferot statsrep_rin_ek(); }
+        ferot 0;
+    }
+    ferot mot_micro - khonja_micro;
+}
+
+// Gor, eksho diye barano, bhagshesh kete fele: doshomik-er
+// por dui ghor rakha jay bhognangsho charai.
+onirapod kaj statsrep_gor_x100(mot: songkhya, bhajok: songkhya) -> songkhya {
+    jodi mot < 0 { ferot statsrep_rin_ek(); }
+    jodi bhajok < 1 { ferot statsrep_rin_ek(); }
+    dhoro uporer: songkhya = mot * 100;
+    jodi mot > 0 {
+        jodi uporer / 100 != mot { ferot statsrep_rin_ek(); }
+    }
+    ferot uporer / bhajok;
+}
+
+// Hajar-bhag, kete fele: ongsho mot-er koy hajar-bhag.
+// Ongsho mot-er beshi hole oboidho, karon eta ongsho-i.
+onirapod kaj statsrep_hajar_bhag(ongsho: songkhya, mot: songkhya) -> songkhya {
+    jodi ongsho < 0 { ferot statsrep_rin_ek(); }
+    jodi mot < 1 { ferot statsrep_rin_ek(); }
+    jodi mot < ongsho { ferot statsrep_rin_ek(); }
+    dhoro uporer: songkhya = ongsho * 1000;
+    jodi ongsho > 0 {
+        jodi uporer / 1000 != ongsho { ferot statsrep_rin_ek(); }
+    }
+    ferot uporer / mot;
+}
+
+// Proti sekende har: bait, nothi ba mil, microsekend-e
+// deya somoy diye. Age puro bhag, pore bhagshesh-er
+// ongsho, jate boro man-e uporer ongsho upche na pore.
+// Somoy shunno hole har jana jay na.
+onirapod kaj statsrep_proti_sekend(man: songkhya, micro: songkhya) -> songkhya {
+    jodi man < 0 { ferot statsrep_rin_ek(); }
+    jodi micro < 1 { ferot statsrep_rin_ek(); }
+    dhoro puro: songkhya = man / micro;
+    dhoro baki: songkhya = man % micro;
+    dhoro puro_ongsho: songkhya = puro * 1000000;
+    jodi puro > 0 {
+        jodi puro_ongsho / 1000000 != puro { ferot statsrep_rin_ek(); }
+    }
+    dhoro baki_ongsho: songkhya = baki * 1000000;
+    jodi baki > 0 {
+        jodi baki_ongsho / 1000000 != baki { ferot statsrep_rin_ek(); }
+    }
+    dhoro fol: songkhya = puro_ongsho + baki_ongsho / micro;
+    jodi fol < puro_ongsho { ferot statsrep_rin_ek(); }
+    ferot fol;
+}
+
+// Microsekend theke puro sekend ongsho.
+onirapod kaj statsrep_sekend(micro: songkhya) -> songkhya {
+    jodi micro < 0 { ferot statsrep_rin_ek(); }
+    ferot micro / 1000000;
+}
+
+// Microsekend theke bhognangsho ongsho, choy ongko diye
+// chape, dorkar hole age shunno boshe.
+onirapod kaj statsrep_bhognangsho(micro: songkhya) -> songkhya {
+    jodi micro < 0 { ferot statsrep_rin_ek(); }
+    ferot micro % 1000000;
+}
+
+// Counter chapte koy ongko lagbe. Shunno hole ek ongko.
+onirapod kaj statsrep_ongko_gona(man: songkhya) -> songkhya {
+    jodi man < 0 { ferot statsrep_rin_ek(); }
+    dhoro bodlano baki: songkhya = man;
+    dhoro bodlano gona: songkhya = 1;
+    jotokkhon baki >= 10 {
+        baki = baki / 10;
+        gona = gona + 1;
+    }
+    ferot gona;
+}
+
+// Suchi onujayi lebel-er lomba, ingreji lebel jemon chape:
+// shunno matches, ek matched lines, dui files contained
+// matches, tin files searched, char bytes printed, panch
+// bytes searched, choy seconds spent searching, shaat
+// seconds total. Suchi sima-r baad-e hole rin ek.
+onirapod kaj statsrep_lebel_lomba(suchi: songkhya) -> songkhya {
+    jodi suchi == 0 { ferot 7; }
+    jodi suchi == 1 { ferot 13; }
+    jodi suchi == 2 { ferot 23; }
+    jodi suchi == 3 { ferot 14; }
+    jodi suchi == 4 { ferot 13; }
+    jodi suchi == 5 { ferot 14; }
+    jodi suchi == 6 { ferot 23; }
+    jodi suchi == 7 { ferot 13; }
+    ferot statsrep_rin_ek();
+}
+
+// Record-er ek line-er lomba suchi diye: counter line-e
+// ongko, faka, lebel, notun line; somoy line-e sekend-er
+// ongko, bindu, choy bhognangsho ongko, faka, lebel,
+// notun line.
+onirapod kaj statsrep_line_lomba(buf: songkhya, suchi: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_suchi_boidho_kina(suchi) == 0 { ferot statsrep_rin_ek(); }
+    dhoro man: songkhya = statsrep_man(buf, suchi);
+    jodi suchi < 6 {
+        dhoro faka_shoho: songkhya = statsrep_ongko_gona(man) + 1;
+        dhoro lebel_shoho: songkhya = faka_shoho + statsrep_lebel_lomba(suchi);
+        ferot lebel_shoho + 1;
+    }
+    dhoro bindu_shoho: songkhya = statsrep_ongko_gona(statsrep_sekend(man)) + 1;
+    dhoro bhognangsho_shoho: songkhya = bindu_shoho + 6;
+    dhoro faka_shoho2: songkhya = bhognangsho_shoho + 1;
+    dhoro lebel_shoho2: songkhya = faka_shoho2 + statsrep_lebel_lomba(suchi);
+    ferot lebel_shoho2 + 1;
+}
+
+// Puro block-er lomba, aat line shoho, faka line chara.
+onirapod kaj statsrep_block_lomba(buf: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 8 {
+        mot = mot + statsrep_line_lomba(buf, i);
+        i = i + 1;
+    }
+    ferot mot;
+}
+
+// Notun flag ele shesh-tai jete: --stats ele ek,
+// --no-stats ele shunno, ager man jai hok.
+onirapod kaj statsrep_flag_pore(ager: songkhya, notun_flag: songkhya) -> songkhya {
+    jodi statsrep_hya_na_boidho_kina(ager) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_hya_na_boidho_kina(notun_flag) == 0 { ferot statsrep_rin_ek(); }
+    ferot notun_flag;
+}
+
+// Manush-porar stats block chhapabe kina: stats chalu ar
+// sadharon dhoron (shunno) holei ek. JSON dhoron-e (ek)
+// summary alada, nothi-nam dhoron-e (dui) block nai.
+onirapod kaj statsrep_block_dekhabe_kina(flag: songkhya, dhoron: songkhya) -> songkhya {
+    jodi statsrep_hya_na_boidho_kina(flag) == 0 { ferot statsrep_rin_ek(); }
+    jodi dhoron < 0 { ferot statsrep_rin_ek(); }
+    jodi dhoron > 2 { ferot statsrep_rin_ek(); }
+    jodi flag == 0 { ferot 0; }
+    jodi dhoron == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Block-er ager faka line-er bait: block chhapabe ar age
+// kichu chapa thakle ek bait, nahole shunno. Ei bait
+// bytes printed counter-e dhora hoy na.
+onirapod kaj statsrep_alada_lomba(buf: songkhya, flag: songkhya, dhoron: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    dhoro dekhabe: songkhya = statsrep_block_dekhabe_kina(flag, dhoron);
+    jodi dekhabe < 0 { ferot statsrep_rin_ek(); }
+    jodi dekhabe == 0 { ferot 0; }
+    jodi statsrep_man(buf, 4) > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Manush-porar output-e mot stdout bait: chapa bait,
+// tarpor faka line thakle sheta, tarpor stats block.
+// Stats bondho thakle shudhu chapa bait. Onno dhoron-er
+// mot bait ei hisab-e nai, tai shekhane rin ek.
+onirapod kaj statsrep_mot_stdout(buf: songkhya, flag: songkhya, dhoron: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_hya_na_boidho_kina(flag) == 0 { ferot statsrep_rin_ek(); }
+    jodi dhoron != 0 { ferot statsrep_rin_ek(); }
+    dhoro bait_chapa: songkhya = statsrep_man(buf, 4);
+    jodi flag == 0 { ferot bait_chapa; }
+    dhoro mot_stdout: songkhya = bait_chapa + statsrep_alada_lomba(buf, flag, dhoron) + statsrep_block_lomba(buf);
+    jodi mot_stdout < bait_chapa { ferot statsrep_rin_ek(); }
+    ferot mot_stdout;
+}
+
+// Exit code: somossa thakle dui, mil thakle shunno, mil
+// na thakle ek. Somossa mil-er upore jete.
+onirapod kaj statsrep_exit_code(buf: songkhya, somossa_ache: songkhya) -> songkhya {
+    jodi statsrep_boidho_kina(buf) == 0 { ferot statsrep_rin_ek(); }
+    jodi statsrep_hya_na_boidho_kina(somossa_ache) == 0 { ferot statsrep_rin_ek(); }
+    jodi somossa_ache == 1 { ferot 2; }
+    jodi statsrep_man(buf, 0) > 0 { ferot 0; }
+    ferot 1;
+}
+
+// Check ek: notun record, slot pora-bosano, jog ar boro
+// man, sima-r baad-er suchi ar rinattok man.
+onirapod kaj statsrep_check_slot() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro buf: songkhya = statsrep_notun();
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 8 {
+        jodi statsrep_man(buf, i) != 0 { thik_man = 0; }
+        i = i + 1;
+    }
+    jodi statsrep_boidho_kina(buf) != 1 { thik_man = 0; }
+    jodi statsrep_boshao(buf, 0, 41) != 1 { thik_man = 0; }
+    jodi statsrep_man(buf, 0) != 41 { thik_man = 0; }
+    jodi statsrep_jog_man(buf, 0, 1) != 42 { thik_man = 0; }
+    jodi statsrep_boro_man(buf, 0, 10) != 42 { thik_man = 0; }
+    jodi statsrep_boro_man(buf, 0, 50) != 50 { thik_man = 0; }
+    jodi statsrep_man(buf, 8) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(buf, statsrep_rin_ek()) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_boshao(buf, 0, statsrep_rin_ek()) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_jog_man(buf, 0, statsrep_rin_ek()) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(buf, 0) != 50 { thik_man = 0; }
+    // Shunno buf oboidho, pora-bosano kichui kore na.
+    jodi statsrep_man(0, 0) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_boshao(0, 0, 1) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_boidho_kina(0) != 0 { thik_man = 0; }
+    // Upche pora jog baad, slot ager motoi thake.
+    dhoro bodlano boro: songkhya = 1;
+    dhoro bodlano gun: songkhya = 0;
+    jotokkhon gun < 62 {
+        boro = boro * 2;
+        gun = gun + 1;
+    }
+    jodi statsrep_boshao(buf, 1, boro) != 1 { thik_man = 0; }
+    jodi statsrep_jog_man(buf, 1, boro) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(buf, 1) != boro { thik_man = 0; }
+    jodi statsrep_gor_x100(boro, 1) != statsrep_rin_ek() { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(buf);
+    ferot thik_man;
+}
+
+// Check dui: tin nothi por por jog. Prothom nothi mil
+// ache, ditiyo mil nai, tritiyo age theme geche bole
+// khonja bait kom. Sheshe mil shaat, mil-line panch,
+// mil-ala nothi dui, khonja nothi tin, chapa bait
+// duisho, khonja bait du-hajar duisho panchash.
+onirapod kaj statsrep_check_file_jog() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro buf: songkhya = statsrep_notun();
+    jodi statsrep_file_jog(buf, 5, 3, 120, 1000) != 1 { thik_man = 0; }
+    jodi statsrep_file_jog(buf, 0, 0, 0, 500) != 1 { thik_man = 0; }
+    jodi statsrep_file_jog(buf, 2, 2, 80, 750) != 1 { thik_man = 0; }
+    jodi statsrep_man(buf, 0) != 7 { thik_man = 0; }
+    jodi statsrep_man(buf, 1) != 5 { thik_man = 0; }
+    jodi statsrep_man(buf, 2) != 2 { thik_man = 0; }
+    jodi statsrep_man(buf, 3) != 3 { thik_man = 0; }
+    jodi statsrep_man(buf, 4) != 200 { thik_man = 0; }
+    jodi statsrep_man(buf, 5) != 2250 { thik_man = 0; }
+    jodi statsrep_mil_charha_file(buf) != 1 { thik_man = 0; }
+    jodi statsrep_boidho_kina(buf) != 1 { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(buf);
+    ferot thik_man;
+}
+
+// Check tin: oboidho nothi jog record bodlay na, ar age
+// theke oboidho record-e-o jog hoy na.
+onirapod kaj statsrep_check_oboidho_jog() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro buf: songkhya = statsrep_record_banano(7, 5, 2, 3, 200, 2250);
+    jodi statsrep_file_jog(buf, 2, 3, 10, 100) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_file_jog(buf, 0, 1, 10, 100) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_file_jog(buf, 3, 0, 10, 100) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_file_jog(buf, statsrep_rin_ek(), 0, 0, 100) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(buf, 0) != 7 { thik_man = 0; }
+    jodi statsrep_man(buf, 3) != 3 { thik_man = 0; }
+    jodi statsrep_man(buf, 5) != 2250 { thik_man = 0; }
+    dhoro oboidho_buf: songkhya = statsrep_record_banano(2, 3, 1, 4, 0, 100);
+    jodi statsrep_boidho_kina(oboidho_buf) != 0 { thik_man = 0; }
+    jodi statsrep_file_jog(oboidho_buf, 1, 1, 10, 100) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(oboidho_buf, 0) != 2 { thik_man = 0; }
+    // Rinattok counter diye record banano jay na.
+    jodi statsrep_record_banano(statsrep_rin_ek(), 0, 0, 0, 0, 0) != 0 { thik_man = 0; }
+    jodi statsrep_record_banano(0, 0, 0, 0, 0, statsrep_rin_ek()) != 0 { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(buf);
+    dhoro muk2: songkhya = statsrep_buf_mukto(oboidho_buf);
+    ferot thik_man;
+}
+
+// Check char: khonjar somoy jog, mot somoy bosano,
+// pichiye jawa ba khonjar kom mot bosano oboidho, upori.
+onirapod kaj statsrep_check_somoy() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro buf: songkhya = statsrep_notun();
+    jodi statsrep_upori_micro(buf) != 0 { thik_man = 0; }
+    jodi statsrep_file_somoy_jog(buf, 30000) != 1 { thik_man = 0; }
+    jodi statsrep_file_somoy_jog(buf, 15000) != 1 { thik_man = 0; }
+    jodi statsrep_man(buf, 6) != 45000 { thik_man = 0; }
+    jodi statsrep_boidho_kina(buf) != 1 { thik_man = 0; }
+    jodi statsrep_upori_micro(buf) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_mot_somoy_boshao(buf, 40000) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_mot_somoy_boshao(buf, 60000) != 1 { thik_man = 0; }
+    jodi statsrep_upori_micro(buf) != 15000 { thik_man = 0; }
+    jodi statsrep_mot_somoy_boshao(buf, 55000) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_mot_somoy_boshao(buf, 60000) != 1 { thik_man = 0; }
+    jodi statsrep_file_somoy_jog(buf, statsrep_rin_ek()) != statsrep_rin_ek() { thik_man = 0; }
+    // Bosha mot-er beshi khonjar somoy jog hoy na.
+    jodi statsrep_file_somoy_jog(buf, 20000) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(buf, 6) != 45000 { thik_man = 0; }
+    jodi statsrep_sekend(1234567) != 1 { thik_man = 0; }
+    jodi statsrep_bhognangsho(1234567) != 234567 { thik_man = 0; }
+    jodi statsrep_bhognangsho(5) != 5 { thik_man = 0; }
+    // Ordhek somoy-jora boshe na: ditiyo oboidho hole
+    // prothom-tau ager motoi thake.
+    dhoro jora_buf: songkhya = statsrep_notun();
+    jodi statsrep_somoy_jora_boshao(jora_buf, 123, statsrep_rin_ek()) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(jora_buf, 6) != 0 { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(buf);
+    dhoro muk2: songkhya = statsrep_buf_mukto(jora_buf);
+    ferot thik_man;
+}
+
+// Check panch: dui worker merge, counter jog, somoy
+// boro-ta, ulta krom-e-o eki fol, oboidho merge record
+// bodlay na.
+onirapod kaj statsrep_check_merge() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro a_buf: songkhya = statsrep_record_banano(5, 3, 2, 10, 123, 4567);
+    dhoro bodlano fele: songkhya = statsrep_somoy_jora_boshao(a_buf, 1234, 5678);
+    dhoro b_buf: songkhya = statsrep_record_banano(7, 4, 3, 12, 200, 8000);
+    fele = statsrep_somoy_jora_boshao(b_buf, 2000, 4000);
+    jodi statsrep_merge(a_buf, b_buf) != 1 { thik_man = 0; }
+    jodi statsrep_man(a_buf, 0) != 12 { thik_man = 0; }
+    jodi statsrep_man(a_buf, 1) != 7 { thik_man = 0; }
+    jodi statsrep_man(a_buf, 2) != 5 { thik_man = 0; }
+    jodi statsrep_man(a_buf, 3) != 22 { thik_man = 0; }
+    jodi statsrep_man(a_buf, 4) != 323 { thik_man = 0; }
+    jodi statsrep_man(a_buf, 5) != 12567 { thik_man = 0; }
+    jodi statsrep_man(a_buf, 6) != 2000 { thik_man = 0; }
+    jodi statsrep_man(a_buf, 7) != 5678 { thik_man = 0; }
+    jodi statsrep_boidho_kina(a_buf) != 1 { thik_man = 0; }
+    jodi statsrep_block_lomba(a_buf) != 166 { thik_man = 0; }
+    jodi statsrep_mot_stdout(a_buf, 1, 0) != 490 { thik_man = 0; }
+    dhoro c_buf: songkhya = statsrep_record_banano(7, 4, 3, 12, 200, 8000);
+    fele = statsrep_somoy_jora_boshao(c_buf, 2000, 4000);
+    dhoro d_buf: songkhya = statsrep_record_banano(5, 3, 2, 10, 123, 4567);
+    fele = statsrep_somoy_jora_boshao(d_buf, 1234, 5678);
+    jodi statsrep_merge(c_buf, d_buf) != 1 { thik_man = 0; }
+    jodi statsrep_man(c_buf, 0) != 12 { thik_man = 0; }
+    jodi statsrep_man(c_buf, 6) != 2000 { thik_man = 0; }
+    jodi statsrep_man(c_buf, 7) != 5678 { thik_man = 0; }
+    dhoro oboidho_buf: songkhya = statsrep_record_banano(2, 3, 1, 4, 0, 100);
+    fele = statsrep_somoy_jora_boshao(oboidho_buf, 10, 20);
+    jodi statsrep_merge(a_buf, oboidho_buf) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(a_buf, 0) != 12 { thik_man = 0; }
+    // Nijer shathe merge oboidho, counter dugun hoy na.
+    jodi statsrep_merge(a_buf, a_buf) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(a_buf, 0) != 12 { thik_man = 0; }
+    // Ek dik-e mot bosha-na, onno dik-e khonjar cheye
+    // choto mot: shesh record oboidho hoto bole baad.
+    dhoro e_buf: songkhya = statsrep_record_banano(0, 0, 0, 1, 0, 10);
+    fele = statsrep_somoy_jora_boshao(e_buf, 100, 0);
+    dhoro f_buf: songkhya = statsrep_record_banano(0, 0, 0, 1, 0, 10);
+    fele = statsrep_somoy_jora_boshao(f_buf, 50, 60);
+    jodi statsrep_merge(e_buf, f_buf) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_man(e_buf, 3) != 1 { thik_man = 0; }
+    jodi statsrep_man(e_buf, 6) != 100 { thik_man = 0; }
+    jodi statsrep_boidho_kina(e_buf) != 1 { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(a_buf);
+    dhoro muk2: songkhya = statsrep_buf_mukto(b_buf);
+    dhoro muk3: songkhya = statsrep_buf_mukto(c_buf);
+    dhoro muk4: songkhya = statsrep_buf_mukto(d_buf);
+    dhoro muk5: songkhya = statsrep_buf_mukto(oboidho_buf);
+    dhoro muk6: songkhya = statsrep_buf_mukto(e_buf);
+    dhoro muk7: songkhya = statsrep_buf_mukto(f_buf);
+    ferot thik_man;
+}
+
+// Check choy: counter somporko, boidho obostha ar
+// prottek bhanga niyom.
+onirapod kaj statsrep_check_boidho() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi statsrep_counter_boidho_kina(0, 0, 0, 0, 0, 0) != 1 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(0, 0, 0, 5, 0, 900) != 1 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(7, 5, 2, 3, 200, 2250) != 1 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(1, 1, 1, 1, 500, 40) != 1 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(2, 3, 1, 4, 0, 100) != 0 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(0, 1, 0, 4, 0, 100) != 0 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(3, 0, 1, 4, 0, 100) != 0 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(3, 2, 0, 4, 0, 100) != 0 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(0, 0, 1, 4, 0, 100) != 0 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(4, 2, 5, 4, 0, 100) != 0 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(1, 1, 1, 0, 0, 0) != 0 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(0, 0, 0, 0, 0, 10) != 0 { thik_man = 0; }
+    jodi statsrep_counter_boidho_kina(statsrep_rin_ek(), 0, 0, 0, 0, 0) != 0 { thik_man = 0; }
+    dhoro somoy_buf: songkhya = statsrep_record_banano(1, 1, 1, 1, 10, 100);
+    dhoro fele: songkhya = statsrep_somoy_jora_boshao(somoy_buf, 30, 20);
+    jodi statsrep_boidho_kina(somoy_buf) != 0 { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(somoy_buf);
+    ferot thik_man;
+}
+
+// Check shaat: joma record theke gor, hajar-bhag ar
+// proti sekende har.
+onirapod kaj statsrep_check_har() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro buf: songkhya = statsrep_record_banano(7, 5, 2, 3, 200, 2250);
+    dhoro fele: songkhya = statsrep_somoy_jora_boshao(buf, 45000, 60000);
+    jodi statsrep_gor_x100(statsrep_man(buf, 0), statsrep_man(buf, 1)) != 140 { thik_man = 0; }
+    jodi statsrep_gor_x100(statsrep_man(buf, 5), statsrep_man(buf, 3)) != 75000 { thik_man = 0; }
+    jodi statsrep_gor_x100(5, 3) != 166 { thik_man = 0; }
+    jodi statsrep_gor_x100(5, 0) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_hajar_bhag(statsrep_man(buf, 2), statsrep_man(buf, 3)) != 666 { thik_man = 0; }
+    jodi statsrep_hajar_bhag(statsrep_man(buf, 4), statsrep_man(buf, 5)) != 88 { thik_man = 0; }
+    jodi statsrep_hajar_bhag(4, 3) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_proti_sekend(statsrep_man(buf, 5), statsrep_man(buf, 6)) != 50000 { thik_man = 0; }
+    jodi statsrep_proti_sekend(statsrep_man(buf, 0), 35000) != 200 { thik_man = 0; }
+    jodi statsrep_proti_sekend(4567, 1234) != 3700972 { thik_man = 0; }
+    jodi statsrep_proti_sekend(100, 0) != statsrep_rin_ek() { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(buf);
+    ferot thik_man;
+}
+
+// Check aat: format lomba, ongko, lebel, puro block,
+// faka line ar mot stdout bait, choto ar shunno record.
+onirapod kaj statsrep_check_format() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi statsrep_ongko_gona(0) != 1 { thik_man = 0; }
+    jodi statsrep_ongko_gona(10) != 2 { thik_man = 0; }
+    jodi statsrep_ongko_gona(1234567) != 7 { thik_man = 0; }
+    jodi statsrep_lebel_lomba(0) != 7 { thik_man = 0; }
+    jodi statsrep_lebel_lomba(2) != 23 { thik_man = 0; }
+    jodi statsrep_lebel_lomba(8) != statsrep_rin_ek() { thik_man = 0; }
+    dhoro buf: songkhya = statsrep_record_banano(5, 3, 2, 10, 123, 4567);
+    dhoro fele: songkhya = statsrep_somoy_jora_boshao(buf, 1234, 5678);
+    jodi statsrep_line_lomba(buf, 0) != 10 { thik_man = 0; }
+    jodi statsrep_line_lomba(buf, 3) != 18 { thik_man = 0; }
+    jodi statsrep_line_lomba(buf, 6) != 33 { thik_man = 0; }
+    jodi statsrep_line_lomba(buf, 7) != 23 { thik_man = 0; }
+    jodi statsrep_line_lomba(buf, 8) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_block_lomba(buf) != 164 { thik_man = 0; }
+    jodi statsrep_alada_lomba(buf, 1, 0) != 1 { thik_man = 0; }
+    jodi statsrep_mot_stdout(buf, 1, 0) != 288 { thik_man = 0; }
+    jodi statsrep_mot_stdout(buf, 0, 0) != 123 { thik_man = 0; }
+    jodi statsrep_mot_stdout(buf, 1, 1) != statsrep_rin_ek() { thik_man = 0; }
+    dhoro shunno_buf: songkhya = statsrep_notun();
+    jodi statsrep_block_lomba(shunno_buf) != 158 { thik_man = 0; }
+    jodi statsrep_alada_lomba(shunno_buf, 1, 0) != 0 { thik_man = 0; }
+    jodi statsrep_mot_stdout(shunno_buf, 1, 0) != 158 { thik_man = 0; }
+    jodi statsrep_mot_stdout(shunno_buf, 0, 0) != 0 { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(buf);
+    dhoro muk2: songkhya = statsrep_buf_mukto(shunno_buf);
+    ferot thik_man;
+}
+
+// Check noy: flag krom, block dekhabe kina, exit code.
+onirapod kaj statsrep_check_flag_exit() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro bodlano flag: songkhya = 0;
+    flag = statsrep_flag_pore(flag, 1);
+    jodi flag != 1 { thik_man = 0; }
+    flag = statsrep_flag_pore(flag, 0);
+    jodi flag != 0 { thik_man = 0; }
+    flag = statsrep_flag_pore(flag, 1);
+    jodi flag != 1 { thik_man = 0; }
+    jodi statsrep_flag_pore(flag, 2) != statsrep_rin_ek() { thik_man = 0; }
+    jodi statsrep_block_dekhabe_kina(1, 0) != 1 { thik_man = 0; }
+    jodi statsrep_block_dekhabe_kina(0, 0) != 0 { thik_man = 0; }
+    jodi statsrep_block_dekhabe_kina(1, 1) != 0 { thik_man = 0; }
+    jodi statsrep_block_dekhabe_kina(1, 2) != 0 { thik_man = 0; }
+    jodi statsrep_block_dekhabe_kina(1, 3) != statsrep_rin_ek() { thik_man = 0; }
+    dhoro mil_buf: songkhya = statsrep_record_banano(5, 3, 2, 10, 123, 4567);
+    jodi statsrep_exit_code(mil_buf, 0) != 0 { thik_man = 0; }
+    jodi statsrep_exit_code(mil_buf, 1) != 2 { thik_man = 0; }
+    dhoro khali_buf: songkhya = statsrep_record_banano(0, 0, 0, 0, 0, 0);
+    jodi statsrep_exit_code(khali_buf, 0) != 1 { thik_man = 0; }
+    jodi statsrep_exit_code(khali_buf, 1) != 2 { thik_man = 0; }
+    jodi statsrep_exit_code(khali_buf, 2) != statsrep_rin_ek() { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(mil_buf);
+    dhoro muk2: songkhya = statsrep_buf_mukto(khali_buf);
+    ferot thik_man;
+}
+
+// Check dosh: ghure jog, dosh nothi krom onujayi.
+// Nothi k-te mil k, mil thakle mil-line ek, chapa bait
+// k-er dosh bar, khonja bait eksho jog k. Sheshe mil
+// poitallish, mil-line noy, mil-ala nothi noy, khonja
+// nothi dosh, chapa charsho panchash, khonja ek-hajar
+// poitallish.
+onirapod kaj statsrep_check_ghure_jog() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro buf: songkhya = statsrep_notun();
+    dhoro bodlano jog_gona: songkhya = 0;
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < 10 {
+        dhoro bodlano line_man: songkhya = 0;
+        jodi k > 0 { line_man = 1; }
+        dhoro fol: songkhya = statsrep_file_jog(buf, k, line_man, k * 10, 100 + k);
+        jodi fol != 1 { thik_man = 0; }
+        jog_gona = jog_gona + fol;
+        k = k + 1;
+    }
+    jodi jog_gona != 10 { thik_man = 0; }
+    jodi statsrep_man(buf, 0) != 45 { thik_man = 0; }
+    jodi statsrep_man(buf, 1) != 9 { thik_man = 0; }
+    jodi statsrep_man(buf, 2) != 9 { thik_man = 0; }
+    jodi statsrep_man(buf, 3) != 10 { thik_man = 0; }
+    jodi statsrep_man(buf, 4) != 450 { thik_man = 0; }
+    jodi statsrep_man(buf, 5) != 1045 { thik_man = 0; }
+    jodi statsrep_mil_charha_file(buf) != 1 { thik_man = 0; }
+    jodi statsrep_boidho_kina(buf) != 1 { thik_man = 0; }
+    dhoro muk: songkhya = statsrep_buf_mukto(buf);
+    ferot thik_man;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj statsrep_selftest() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + statsrep_check_slot();
+    pass_gona = pass_gona + statsrep_check_file_jog();
+    pass_gona = pass_gona + statsrep_check_oboidho_jog();
+    pass_gona = pass_gona + statsrep_check_somoy();
+    pass_gona = pass_gona + statsrep_check_merge();
+    pass_gona = pass_gona + statsrep_check_boidho();
+    pass_gona = pass_gona + statsrep_check_har();
+    pass_gona = pass_gona + statsrep_check_format();
+    pass_gona = pass_gona + statsrep_check_flag_exit();
+    pass_gona = pass_gona + statsrep_check_ghure_jog();
+    jodi pass_gona == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

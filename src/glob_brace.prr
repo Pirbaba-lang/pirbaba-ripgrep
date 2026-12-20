@@ -1,0 +1,620 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// glob_brace.prr -- Step 5 seat 60: glob brace bikolpo (Banglish).
+// Helper naam-er prefix gbr_; mul API globbrace_match ar
+// globbrace_selftest. Pattern ar naam kacha buffer (thikana,
+// doirgho) jora hishebe ashe; tulona bait hishebe hoy.
+// Mil hole 1, na mil hole 0.
+//
+// Niyom (glob.prr er niyom er upore brace jog):
+//   {a,b}    koma diye alada prottek bikolpo chesta hoy.
+//            Khali bikolpo chole ({a,}, {,b}, {,}), nested
+//            brace chole ({a,{b,c}}, {{a,b},c}), porpor group
+//            chole ({a,b}{c,d}). Bikolpo-r bhitore *, **, ?,
+//            class ar '/' sob eki niyome chole.
+//   {a} / {} koma na thakle ba bondho '}' na thakle '{'
+//            literal, jemon {a}, {}, {a,b -- egulo nijer
+//            roop er sathei mile.
+//   *        jekono songkhya bait, kintu '/' (47) par hoy na.
+//   **       porpor 2 ba beshi tara: '/' shoho par hoy; tai
+//            "a/**/b" diye "a/b" mile na, pasher '/' duto
+//            alada kore milte hoy.
+//   ?        thik ekta bait, kintu '/' noy.
+//   [abc]    class er jekono ekta bait; [a-z] range chole,
+//            prothom ']' literal, pranter '-' literal.
+//            Ulta class [^abc] ba [!abc] '/' dhore na.
+//   \x       x literal: pattern e, class e, brace er bhitoreo
+//            (\{, \,, \} bikolpo alada kore na). Sheshe eka
+//            '\' nijei literal.
+//   [        bondho ']' na thakle literal '['.
+//
+// Poth: prothom asol brace group pele prottek bikolpo notun
+// buffer e bosiye (prefix + bikolpo + suffix) recursion diye
+// milano hoy, tai nested group porer dhape khule. Asol group
+// na thakle mul matcher (gbr_core) chole, jekhane '{', '}'
+// ar ',' literal. Class ba escape er bhitore koma ba brace
+// bikolpo alada kore na: {[a,b],c} te class er koma gonay
+// ashe na. Shob function-e 6 ba tar kom param.
+
+// Buffer er i-tomo bait poro.
+onirapod kaj gbr_byte(addr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(addr, i);
+    }
+    ferot v;
+}
+
+// Buffer er i-tomo ghore ekta bait bosao.
+onirapod kaj gbr_bosao(addr: songkhya, i: songkhya, maan: songkhya) -> songkhya {
+    onirapod {
+        lekho8(addr, i, maan);
+    }
+    ferot 1;
+}
+
+// pat[p] == '[' dhore class er shesh (bondho ']' er porer
+// jayga) ferot dao. Class bondho na hole 0, mane '[' literal.
+onirapod kaj gbr_class_shesh(pat: songkhya, plen: songkhya, p: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = p + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano prothom: songkhya = 1;
+    jodi i < plen {
+        c = gbr_byte(pat, i);
+        jodi c == 94 {
+            i = i + 1;
+        }
+        jodi c == 33 {
+            i = i + 1;
+        }
+    }
+    jotokkhon i < plen {
+        c = gbr_byte(pat, i);
+        jodi c == 93 {
+            jodi prothom == 0 {
+                ferot i + 1;
+            }
+        }
+        jodi c == 92 {
+            jodi plen > i + 1 {
+                i = i + 1;
+            }
+        }
+        i = i + 1;
+        prothom = 0;
+    }
+    ferot 0;
+}
+
+// Bondho class pat[p..] diye ch mile kina. Ulta class '/'
+// dhore na; positive class e '/' thaklei kebol '/' mile.
+onirapod kaj gbr_class_hit(pat: songkhya, plen: songkhya, p: songkhya, ch: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = p + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano ulta: songkhya = 0;
+    dhoro bodlano mileche: songkhya = 0;
+    dhoro bodlano prothom: songkhya = 1;
+    dhoro bodlano lo: songkhya = 0;
+    dhoro bodlano hi: songkhya = 0;
+    dhoro bodlano range: songkhya = 0;
+    dhoro bodlano hit: songkhya = 0;
+    jodi i < plen {
+        c = gbr_byte(pat, i);
+        jodi c == 94 {
+            ulta = 1;
+            i = i + 1;
+        }
+        jodi c == 33 {
+            ulta = 1;
+            i = i + 1;
+        }
+    }
+    jotokkhon i < plen {
+        c = gbr_byte(pat, i);
+        jodi c == 93 {
+            jodi prothom == 0 {
+                hit = mileche;
+                jodi ulta == 1 {
+                    hit = 0;
+                    jodi mileche == 0 {
+                        hit = 1;
+                    }
+                    jodi ch == 47 {
+                        hit = 0;
+                    }
+                }
+                ferot hit;
+            }
+        }
+        lo = c;
+        jodi c == 92 {
+            jodi plen > i + 1 {
+                i = i + 1;
+                lo = gbr_byte(pat, i);
+            }
+        }
+        i = i + 1;
+        prothom = 0;
+        range = 0;
+        jodi i < plen {
+            jodi gbr_byte(pat, i) == 45 {
+                jodi plen > i + 1 {
+                    jodi gbr_byte(pat, i + 1) != 93 {
+                        range = 1;
+                    }
+                }
+            }
+        }
+        jodi range == 1 {
+            i = i + 1;
+            hi = gbr_byte(pat, i);
+            jodi hi == 92 {
+                jodi plen > i + 1 {
+                    i = i + 1;
+                    hi = gbr_byte(pat, i);
+                }
+            }
+            i = i + 1;
+            jodi lo <= ch {
+                jodi ch <= hi {
+                    mileche = 1;
+                }
+            }
+        } nahole {
+            jodi ch == lo {
+                mileche = 1;
+            }
+        }
+    }
+    ferot 0;
+}
+
+// pat[khola] == '{' dhore milano bondho '}' er index ferot
+// dao, kintu shudhu tokhoni jokhon uporer store ontoto ekta
+// koma ache (asol bikolpo). Na hole 0-1, mane '{' literal.
+// Nested brace, class ar escape er bhitore koma ba '}' gona
+// hoy na. Bondho na howa class literal '[' dhore egiye jay,
+// tai [{a,b} te bhitore-r group asol bikolpo hishebe khule.
+onirapod kaj gbr_bondho(pat: songkhya, plen: songkhya, khola: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = khola + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano govir: songkhya = 1;
+    dhoro bodlano koma: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano hoyeche: songkhya = 0;
+    jotokkhon i < plen {
+        c = gbr_byte(pat, i);
+        hoyeche = 0;
+        jodi c == 92 {
+            i = i + 1;
+            jodi i < plen {
+                i = i + 1;
+            }
+            hoyeche = 1;
+        }
+        jodi hoyeche == 0 {
+            jodi c == 91 {
+                shesh = gbr_class_shesh(pat, plen, i);
+                jodi shesh > 0 {
+                    i = shesh;
+                } nahole {
+                    i = i + 1;
+                }
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 123 {
+                govir = govir + 1;
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 125 {
+                govir = govir - 1;
+                i = i + 1;
+                hoyeche = 1;
+                jodi govir == 0 {
+                    jodi koma > 0 {
+                        ferot i - 1;
+                    }
+                    ferot 0 - 1;
+                }
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 44 {
+                jodi govir == 1 {
+                    koma = koma + 1;
+                }
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            i = i + 1;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// Bikolpo pat[shuru..bondho) er shesh kothay: uporer store
+// koma pele tar index, na pele bondho nijei. Nested brace,
+// class ar escape er bhitore koma bikolpo alada kore na.
+onirapod kaj gbr_alt_shesh(pat: songkhya, plen: songkhya, shuru: songkhya, bondho: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = shuru;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano govir: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano hoyeche: songkhya = 0;
+    jotokkhon i < bondho {
+        c = gbr_byte(pat, i);
+        hoyeche = 0;
+        jodi c == 92 {
+            i = i + 1;
+            jodi i < bondho {
+                i = i + 1;
+            }
+            hoyeche = 1;
+        }
+        jodi hoyeche == 0 {
+            jodi c == 91 {
+                shesh = gbr_class_shesh(pat, plen, i);
+                jodi shesh > 0 {
+                    i = shesh;
+                } nahole {
+                    i = i + 1;
+                }
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 123 {
+                govir = govir + 1;
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 125 {
+                jodi govir > 0 {
+                    govir = govir - 1;
+                }
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 44 {
+                jodi govir == 0 {
+                    ferot i;
+                }
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            i = i + 1;
+        }
+    }
+    ferot bondho;
+}
+
+// src[s0..s0+gona) bait dst[d0..] ghore bosao; porer khali
+// ghorer index ferot dao.
+onirapod kaj gbr_nokol(dst: songkhya, d0: songkhya, src: songkhya, s0: songkhya, gona: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    jotokkhon i < gona {
+        r = gbr_bosao(dst, d0 + i, gbr_byte(src, s0 + i));
+        i = i + 1;
+    }
+    ferot d0 + gona;
+}
+
+// Brace chara mul matcher: pat[p0..] diye txt[t0..] milay.
+// Tara pele recursion diye backtrack kore: tara kototuku
+// khabe tar prottek sombhabona chesta kore. '{', '}' ar ','
+// ekhane literal, karon asol brace group agei khule fela hoy.
+onirapod kaj gbr_core(pat: songkhya, plen: songkhya, p0: songkhya, txt: songkhya, tlen: songkhya, t0: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = p0;
+    dhoro bodlano t: songkhya = t0;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano ch: songkhya = 0;
+    dhoro bodlano tara: songkhya = 0;
+    dhoro bodlano chol: songkhya = 0;
+    dhoro bodlano k: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano hit: songkhya = 0;
+    jotokkhon p < plen {
+        c = gbr_byte(pat, p);
+        jodi c == 42 {
+            // Porpor sob tara ekshathe nao; 2 ba beshi hole
+            // '/' par hobe, eka tara segment ei thakbe.
+            tara = 0;
+            chol = 1;
+            jotokkhon chol == 1 {
+                jodi p < plen {
+                    jodi gbr_byte(pat, p) == 42 {
+                        tara = tara + 1;
+                        p = p + 1;
+                    } nahole {
+                        chol = 0;
+                    }
+                } nahole {
+                    chol = 0;
+                }
+            }
+            jodi p >= plen {
+                // Shesher tara: baki txt khaite hobe.
+                jodi tara >= 2 {
+                    ferot 1;
+                }
+                k = t;
+                jotokkhon k < tlen {
+                    jodi gbr_byte(txt, k) == 47 {
+                        ferot 0;
+                    }
+                    k = k + 1;
+                }
+                ferot 1;
+            }
+            // Tara k - t ta bait khak, baki pattern miluk.
+            k = t;
+            chol = 1;
+            jotokkhon chol == 1 {
+                jodi gbr_core(pat, plen, p, txt, tlen, k) == 1 {
+                    ferot 1;
+                }
+                jodi k >= tlen {
+                    chol = 0;
+                } nahole {
+                    jodi tara >= 2 {
+                        k = k + 1;
+                    } nahole {
+                        jodi gbr_byte(txt, k) == 47 {
+                            chol = 0;
+                        } nahole {
+                            k = k + 1;
+                        }
+                    }
+                }
+            }
+            ferot 0;
+        }
+        // Tara chara prottek token ekta kore txt bait khay.
+        jodi t >= tlen {
+            ferot 0;
+        }
+        ch = gbr_byte(txt, t);
+        jodi c == 63 {
+            // '?' : thik ekta bait, '/' noy.
+            jodi ch == 47 {
+                ferot 0;
+            }
+            p = p + 1;
+            t = t + 1;
+        } nahole {
+            jodi c == 91 {
+                // '[' : class, bondho na hole literal.
+                shesh = gbr_class_shesh(pat, plen, p);
+                jodi shesh == 0 {
+                    jodi ch != 91 {
+                        ferot 0;
+                    }
+                    p = p + 1;
+                    t = t + 1;
+                } nahole {
+                    hit = gbr_class_hit(pat, plen, p, ch);
+                    jodi hit == 0 {
+                        ferot 0;
+                    }
+                    p = shesh;
+                    t = t + 1;
+                }
+            } nahole {
+                jodi c == 92 {
+                    // '\' : porer bait literal; sheshe eka
+                    // hole nijei literal.
+                    jodi plen > p + 1 {
+                        jodi gbr_byte(pat, p + 1) != ch {
+                            ferot 0;
+                        }
+                        p = p + 2;
+                        t = t + 1;
+                    } nahole {
+                        jodi ch != 92 {
+                            ferot 0;
+                        }
+                        p = p + 1;
+                        t = t + 1;
+                    }
+                } nahole {
+                    jodi c != ch {
+                        ferot 0;
+                    }
+                    p = p + 1;
+                    t = t + 1;
+                }
+            }
+        }
+    }
+    jodi t == tlen {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Puro matcher: prothom asol brace group pele prottek bikolpo
+// notun buffer e bosiye recursion; na pele mul matcher.
+// Escape ba class er bhitore '{' group shuru kore na, ar
+// koma chara group literal bole scan egiye jay -- tai
+// {{a,b}} te bhitore-r group khule, bairer jora literal
+// thake.
+onirapod kaj globbrace_match(pat: songkhya, plen: songkhya, txt: songkhya, tlen: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano bondho: songkhya = 0;
+    dhoro bodlano alt_shuru: songkhya = 0;
+    dhoro bodlano alt_shesh: songkhya = 0;
+    dhoro bodlano notun_len: songkhya = 0;
+    dhoro bodlano buf: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    dhoro bodlano chol: songkhya = 0;
+    dhoro bodlano hoyeche: songkhya = 0;
+    jodi plen < 0 {
+        ferot 0;
+    }
+    jodi tlen < 0 {
+        ferot 0;
+    }
+    jotokkhon i < plen {
+        c = gbr_byte(pat, i);
+        hoyeche = 0;
+        jodi c == 92 {
+            i = i + 1;
+            jodi i < plen {
+                i = i + 1;
+            }
+            hoyeche = 1;
+        }
+        jodi hoyeche == 0 {
+            jodi c == 91 {
+                shesh = gbr_class_shesh(pat, plen, i);
+                jodi shesh > 0 {
+                    i = shesh;
+                } nahole {
+                    i = i + 1;
+                }
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            jodi c == 123 {
+                bondho = gbr_bondho(pat, plen, i);
+                jodi bondho >= 0 {
+                    alt_shuru = i + 1;
+                    chol = 1;
+                    jotokkhon chol == 1 {
+                        alt_shesh = gbr_alt_shesh(pat, plen, alt_shuru, bondho);
+                        notun_len = i + (alt_shesh - alt_shuru) + (plen - bondho - 1);
+                        buf = boraddo(notun_len + 1);
+                        jodi buf == 0 {
+                            ferot 0;
+                        }
+                        pos = 0;
+                        pos = gbr_nokol(buf, pos, pat, 0, i);
+                        pos = gbr_nokol(buf, pos, pat, alt_shuru, alt_shesh - alt_shuru);
+                        pos = gbr_nokol(buf, pos, pat, bondho + 1, plen - bondho - 1);
+                        r = globbrace_match(buf, notun_len, txt, tlen);
+                        mukto(buf);
+                        jodi r == 1 {
+                            ferot 1;
+                        }
+                        jodi alt_shesh >= bondho {
+                            chol = 0;
+                        } nahole {
+                            alt_shuru = alt_shesh + 1;
+                        }
+                    }
+                    ferot 0;
+                }
+                i = i + 1;
+                hoyeche = 1;
+            }
+        }
+        jodi hoyeche == 0 {
+            i = i + 1;
+        }
+    }
+    ferot gbr_core(pat, plen, 0, txt, tlen, 0);
+}
+
+// Ekta jachai: mil er fol chai er shoman hole 1, nahole 0.
+onirapod kaj gbr_asha(pat: &lekha, txt: &lekha, chai: songkhya) -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    dhoro bodlano txt_ptr: songkhya = 0;
+    dhoro bodlano pawa: songkhya = 0;
+    onirapod {
+        pat_ptr = lekha_thikana(pat);
+        txt_ptr = lekha_thikana(txt);
+    }
+    pawa = globbrace_match(pat_ptr, pat.doirgho(), txt_ptr, txt.doirgho());
+    jodi pawa == chai {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Selftest: mot 48 jachai, sob pass korle 1, ekta fail
+// korlei 0. Moulik bikolpo, khali bikolpo, porpor ar nested
+// group, wildcard/class/escape er sathe mishro, koma chara
+// ba bondho na howa brace literal -- sob dhora ache.
+onirapod kaj globbrace_selftest() -> songkhya {
+    dhoro bodlano pass: songkhya = 0;
+    // Moulik bikolpo ar suffix/prefix.
+    pass = pass + gbr_asha("{a,b}", "a", 1);
+    pass = pass + gbr_asha("{a,b}", "b", 1);
+    pass = pass + gbr_asha("{a,b}", "c", 0);
+    pass = pass + gbr_asha("*.{prr,rs}", "glob.prr", 1);
+    pass = pass + gbr_asha("*.{prr,rs}", "glob.txt", 0);
+    pass = pass + gbr_asha("{src,tests}/main.prr", "tests/main.prr", 1);
+    pass = pass + gbr_asha("{src,tests}/main.prr", "docs/main.prr", 0);
+    pass = pass + gbr_asha("{a,b,c}", "c", 1);
+    pass = pass + gbr_asha("x{a,b}y", "xby", 1);
+    pass = pass + gbr_asha("x{a,b}y", "xy", 0);
+    // Khali bikolpo.
+    pass = pass + gbr_asha("{a,}", "", 1);
+    pass = pass + gbr_asha("{,b}", "b", 1);
+    pass = pass + gbr_asha("{,}", "", 1);
+    // Porpor group ar nested group.
+    pass = pass + gbr_asha("{a,b}{c,d}", "bd", 1);
+    pass = pass + gbr_asha("{a,b}{c,d}", "ab", 0);
+    pass = pass + gbr_asha("{a,{b,c}}", "c", 1);
+    pass = pass + gbr_asha("{{a,b},c}", "b", 1);
+    pass = pass + gbr_asha("{{a,b}}", "{a}", 1);
+    pass = pass + gbr_asha("{a,{b}}", "{b}", 1);
+    // Bikolpo te wildcard, '**', class, '?'.
+    pass = pass + gbr_asha("{*.prr,*.rs}", "src/a.prr", 0);
+    pass = pass + gbr_asha("{src/**,tests/**}", "tests/a/b", 1);
+    pass = pass + gbr_asha("**/*.{prr,rs}", "src/a.rs", 1);
+    pass = pass + gbr_asha("**/*.{prr,rs}", "a.rs", 0);
+    pass = pass + gbr_asha("{[a-z],9}", "m", 1);
+    pass = pass + gbr_asha("{[a,b],c}", ",", 1);
+    pass = pass + gbr_asha("{[}],x}", "}", 1);
+    pass = pass + gbr_asha("{?,??}", "ab", 1);
+    pass = pass + gbr_asha("{?,??}", "/", 0);
+    // Escape: brace, koma, bondho chinno literal.
+    pass = pass + gbr_asha("\\{a,b}", "{a,b}", 1);
+    pass = pass + gbr_asha("\\{a,b}", "a", 0);
+    pass = pass + gbr_asha("{a\\,b,c}", "a,b", 1);
+    pass = pass + gbr_asha("{a\\}b,c}", "a}b", 1);
+    // Koma chara ba bondho na howa brace literal.
+    pass = pass + gbr_asha("{a}", "{a}", 1);
+    pass = pass + gbr_asha("{a}", "a", 0);
+    pass = pass + gbr_asha("{}", "{}", 1);
+    pass = pass + gbr_asha("{a,b", "{a,b", 1);
+    pass = pass + gbr_asha("{a,b}}", "b}", 1);
+    // Bastob mishro pattern.
+    pass = pass + gbr_asha("{tar.gz,zip}", "tar.gz", 1);
+    pass = pass + gbr_asha("{src,tests}/**/*.prr", "tests/a/b.prr", 1);
+    pass = pass + gbr_asha("{src,tests}/**/*.prr", "src/a.prr", 0);
+    // Seat 70 audit: class-er pranto ar '**' slash niyom.
+    pass = pass + gbr_asha("[^]a]", "b", 1);
+    pass = pass + gbr_asha("[]a]", "]", 1);
+    pass = pass + gbr_asha("[/]", "/", 1);
+    pass = pass + gbr_asha("[^/]", "/", 0);
+    pass = pass + gbr_asha("a/**/b", "a/b", 0);
+    pass = pass + gbr_asha("a/**/b", "a//b", 1);
+    pass = pass + gbr_asha("", "", 1);
+    pass = pass + gbr_asha("{[0-9],x}{[0-9],y}", "5y", 1);
+    jodi pass == 48 {
+        ferot 1;
+    }
+    ferot 0;
+}

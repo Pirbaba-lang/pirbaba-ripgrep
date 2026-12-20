@@ -1,0 +1,567 @@
+byabohar alloc;
+byabohar string;
+byabohar unicode;
+
+// unicode_class.prr -- Step 5 seat 13: regex Unicode class
+// \p{L}, \p{N}, \p{Lu} ar word char (Banglish). Ager st3/st4
+// model-gulo chhilo haate lekha subset range; ekhane ashol
+// shreni std unicode theke ashe (Unicode 15.0.0, puro
+// codespace), tai Greek, Cyrillic, Arabic, Hebrew, CJK,
+// Hangul, Bangla -- sob script-i dhora pore. Sob kaj
+// songkhya ney, songkhya ferot dey: 1 ha, 0 na, oboidho
+// input-e 0 - 1 jekhane sheta alada kore bola ache.
+//
+// Class id: 1 = L (Letter, L*), 2 = N, 3 = Lu, 4 = word.
+// Parse fol code: id * 10 + ulta, ulta 0 soja (\p), 1 ulta
+// (\P). Jemon \p{L} fol 10, \P{Lu} fol 31, \p{word} fol 40.
+//
+// Sima (limits), std unicode-er sima-i ekhane sima:
+//   - \p{N} ekhane shudhu Nd (decimal digit): std-er onko
+//     shreni Nd-i. Nl ar No ekhane nai, tai Roman numeral
+//     (8551), superscript 2 (178), ordhek chinno (189),
+//     Bangla mudra numerator (2548) \p{N}-e mile na, jodio
+//     ashol regex-e tara N. Eta jana parthokko.
+//   - Word char holo okkhor + Nd onko + mark (M*) +
+//     underscore (95). Connector punctuation (8255) ar
+//     join control ZWJ/ZWNJ (8205/8204) word char noy,
+//     jodio ashol regex \w-te tara thake.
+//   - \p{Lu} shudhu Lu: titlecase Lt (453) L holeo Lu noy,
+//     Bangla okkhor Lo bole Lu noy.
+//   - Oboidho codepoint (0-r niche, 1114111-er upore,
+//     surrogate 55296-57343) kono class-ei pore na.
+//   - Parse shudhu uporer char class: \p{L}, \p{N},
+//     \p{Lu}, \p{word}, ulta \P{...}, ar chhoto roop
+//     \pL, \pN, \PL, \PN. \p{Ll}, \p{Z}, script naam,
+//     gc= roop ekhane nai, oboidho dhora hoy.
+
+// Std bul maan songkhya-te: sotto hole 1, mittha hole 0.
+onirapod kaj uniclass_bul_songkhya(b: bul) -> songkhya {
+    jodi b { ferot 1; }
+    ferot 0;
+}
+
+// \p{L} kina: std borno shreni (L*).
+onirapod kaj uniclass_l_kina(cp: songkhya) -> songkhya {
+    ferot uniclass_bul_songkhya(iunikod_borno_ki(cp));
+}
+
+// \p{N} kina: std onko shreni, mane shudhu Nd (upore sima
+// dekho, Nl/No ekhane nai).
+onirapod kaj uniclass_n_kina(cp: songkhya) -> songkhya {
+    ferot uniclass_bul_songkhya(iunikod_onko_ki(cp));
+}
+
+// \p{Lu} kina: std borohater shreni (Lu).
+onirapod kaj uniclass_lu_kina(cp: songkhya) -> songkhya {
+    ferot uniclass_bul_songkhya(iunikod_borohater_ki(cp));
+}
+
+// Word char kina: std shobdo shreni (okkhor + Nd onko +
+// mark + underscore).
+onirapod kaj uniclass_word_kina(cp: songkhya) -> songkhya {
+    ferot uniclass_bul_songkhya(iunikod_shobdo_ki(cp));
+}
+
+// Class id boidho kina: 1 theke 4.
+onirapod kaj uniclass_id_boidho_kina(id: songkhya) -> songkhya {
+    jodi id < 1 { ferot 0; }
+    jodi id > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Id diye class jachai. Oboidho id hole 0 - 1.
+onirapod kaj uniclass_id_kina(cp: songkhya, id: songkhya) -> songkhya {
+    jodi id == 1 { ferot uniclass_l_kina(cp); }
+    jodi id == 2 { ferot uniclass_n_kina(cp); }
+    jodi id == 3 { ferot uniclass_lu_kina(cp); }
+    jodi id == 4 { ferot uniclass_word_kina(cp); }
+    ferot 0 - 1;
+}
+
+// Sob class ek songkhya-te pack: L hole +1, N hole +2,
+// Lu hole +4, word hole +8. Jemon boro A (65) code 13,
+// chhoto a (97) code 9, onko 5 (53) code 10, underscore
+// (95) code 8, faka jayga (32) code 0.
+onirapod kaj uniclass_code(cp: songkhya) -> songkhya {
+    dhoro bodlano code: songkhya = 0;
+    jodi uniclass_l_kina(cp) == 1 { code = code + 1; }
+    jodi uniclass_n_kina(cp) == 1 { code = code + 2; }
+    jodi uniclass_lu_kina(cp) == 1 { code = code + 4; }
+    jodi uniclass_word_kina(cp) == 1 { code = code + 8; }
+    ferot code;
+}
+
+// Codepoint id class-e mile kina; ulta 1 hole \P{...}
+// mane na-milei mile. Oboidho id ba ulta hole 0 - 1.
+onirapod kaj uniclass_mile_kina(cp: songkhya, id: songkhya, ulta: songkhya) -> songkhya {
+    jodi uniclass_id_boidho_kina(id) == 0 { ferot 0 - 1; }
+    jodi ulta < 0 { ferot 0 - 1; }
+    jodi ulta > 1 { ferot 0 - 1; }
+    dhoro bodlano mile: songkhya = uniclass_id_kina(cp, id);
+    jodi ulta == 1 { mile = 1 - mile; }
+    ferot mile;
+}
+
+// Buffer-er i obosthan-er byte. Caller sima jachai kore.
+onirapod kaj uniclass_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// p byte theke ulta maan: chhoto p (112) hole 0, boro
+// P (80) hole 1, onno kichu hole 0 - 1.
+onirapod kaj uniclass_ulta_code(b: songkhya) -> songkhya {
+    jodi b == 112 { ferot 0; }
+    jodi b == 80 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Brace-er bhitore-r naam theke id. Naam shudhu L, N, Lu,
+// word. Oboidho naam hole 0 - 1. Caller nishchit kore
+// shuru jog lomba buffer-er bhitore ache.
+onirapod kaj uniclass_naam_id(buf: songkhya, shuru: songkhya, lomba: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi lomba == 1 {
+        jodi uniclass_byte(buf, shuru) == 76 { ferot 1; }
+        jodi uniclass_byte(buf, shuru) == 78 { ferot 2; }
+        ferot 0 - 1;
+    }
+    jodi lomba == 2 {
+        jodi uniclass_byte(buf, shuru) == 76 {
+            jodi uniclass_byte(buf, shuru + 1) == 117 { ferot 3; }
+        }
+        ferot 0 - 1;
+    }
+    jodi lomba == 4 {
+        dhoro bodlano mile: songkhya = 0;
+        jodi uniclass_byte(buf, shuru) == 119 { mile = mile + 1; }
+        jodi uniclass_byte(buf, shuru + 1) == 111 { mile = mile + 1; }
+        jodi uniclass_byte(buf, shuru + 2) == 114 { mile = mile + 1; }
+        jodi uniclass_byte(buf, shuru + 3) == 100 { mile = mile + 1; }
+        jodi mile == 4 { ferot 4; }
+        ferot 0 - 1;
+    }
+    ferot 0 - 1;
+}
+
+// pos theke class token parse. Fol code id * 10 + ulta,
+// oboidho token hole 0 - 1. Roop: backslash p ba P, tarpor
+// brace naam, ba chhoto roop-e shudhu L (76) ba N (78).
+onirapod kaj uniclass_parse(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi mot < 1 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi pos >= mot { ferot 0 - 1; }
+    jodi uniclass_byte(buf, pos) != 92 { ferot 0 - 1; }
+    jodi pos + 1 >= mot { ferot 0 - 1; }
+    dhoro ulta: songkhya = uniclass_ulta_code(uniclass_byte(buf, pos + 1));
+    jodi ulta < 0 { ferot 0 - 1; }
+    jodi pos + 2 >= mot { ferot 0 - 1; }
+    dhoro tritiyo: songkhya = uniclass_byte(buf, pos + 2);
+    jodi tritiyo != 123 {
+        jodi tritiyo == 76 { ferot 10 + ulta; }
+        jodi tritiyo == 78 { ferot 20 + ulta; }
+        ferot 0 - 1;
+    }
+    dhoro bodlano i: songkhya = pos + 3;
+    dhoro bodlano bondho: songkhya = 0 - 1;
+    jotokkhon i < mot {
+        jodi uniclass_byte(buf, i) == 125 {
+            bondho = i;
+            i = mot;
+        } nahole {
+            i = i + 1;
+        }
+    }
+    jodi bondho < 0 { ferot 0 - 1; }
+    dhoro bhitore_lomba: songkhya = bondho - pos - 3;
+    jodi bhitore_lomba < 1 { ferot 0 - 1; }
+    dhoro id: songkhya = uniclass_naam_id(buf, pos + 3, bhitore_lomba);
+    jodi id < 1 { ferot 0 - 1; }
+    ferot id * 10 + ulta;
+}
+
+// Token koy byte khay: chhoto roop-e 3, brace roop-e
+// bondho brace porjonto. Oboidho hole 0 - 1.
+onirapod kaj uniclass_token_lomba(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    jodi uniclass_parse(buf, mot, pos) < 0 { ferot 0 - 1; }
+    jodi uniclass_byte(buf, pos + 2) != 123 { ferot 3; }
+    dhoro bodlano i: songkhya = pos + 3;
+    jotokkhon i < mot {
+        jodi uniclass_byte(buf, i) == 125 {
+            ferot i - pos + 1;
+        }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Fol code theke id. Oboidho code hole 0 - 1.
+onirapod kaj uniclass_fol_id(code: songkhya) -> songkhya {
+    jodi code < 10 { ferot 0 - 1; }
+    dhoro id: songkhya = code / 10;
+    jodi uniclass_id_boidho_kina(id) == 0 { ferot 0 - 1; }
+    jodi code % 10 > 1 { ferot 0 - 1; }
+    ferot id;
+}
+
+// Fol code theke ulta maan. Oboidho code hole 0 - 1.
+onirapod kaj uniclass_fol_ulta(code: songkhya) -> songkhya {
+    jodi uniclass_fol_id(code) < 1 { ferot 0 - 1; }
+    ferot code % 10;
+}
+
+// Parse fol code diye codepoint mile kina: fol code-er
+// id ar ulta niye uniclass_mile_kina. Oboidho code hole
+// 0 - 1.
+onirapod kaj uniclass_fol_mile_kina(cp: songkhya, code: songkhya) -> songkhya {
+    dhoro id: songkhya = uniclass_fol_id(code);
+    jodi id < 1 { ferot 0 - 1; }
+    ferot uniclass_mile_kina(cp, id, uniclass_fol_ulta(code));
+}
+
+// lo theke hi porjonto id class-e koyta codepoint ache.
+// Oboidho id ba lo hi-r beshi hole 0 - 1. Codespace-er
+// bairer ongsho (0-r niche, 1114111-er upore) kono
+// class-ei pore na bole baad diye gona hoy, tai joto
+// boro range-i dao loop codespace-ei simito thake.
+onirapod kaj uniclass_gona(lo: songkhya, hi: songkhya, id: songkhya) -> songkhya {
+    jodi uniclass_id_boidho_kina(id) == 0 { ferot 0 - 1; }
+    jodi hi < lo { ferot 0 - 1; }
+    dhoro bodlano shuru: songkhya = lo;
+    dhoro bodlano shesh: songkhya = hi;
+    jodi shuru < 0 { shuru = 0; }
+    jodi shesh > 1114111 { shesh = 1114111; }
+    jodi shesh < shuru { ferot 0; }
+    dhoro bodlano cp: songkhya = shuru;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon cp <= shesh {
+        gona = gona + uniclass_id_kina(cp, id);
+        cp = cp + 1;
+    }
+    ferot gona;
+}
+
+// Dui pasher majhe word boundary kina: baam ar daan
+// diker word-ness alada hole 1. Pranto bojhate cp hisabe
+// 0 - 1 dile sheta non-word dhora hoy.
+onirapod kaj uniclass_boundary_kina(baam_cp: songkhya, daan_cp: songkhya) -> songkhya {
+    jodi uniclass_word_kina(baam_cp) == uniclass_word_kina(daan_cp) { ferot 0; }
+    ferot 1;
+}
+
+// Check sahajjo: lekha theke buffer thikana niye puro
+// lekha-r pos theke fol code ar token lomba jachai.
+onirapod kaj uniclass_asha(s: &lekha, pos: songkhya, fol: songkhya, lomba: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi uniclass_parse(buf, mot, pos) != fol { ferot 0; }
+    jodi uniclass_token_lomba(buf, mot, pos) != lomba { ferot 0; }
+    ferot 1;
+}
+
+// Check 1: \p{L} ASCII ar Latin-1 -- pranto, cross chinno
+// (215) ar bhag chinno (247) okkhor noy, onko okkhor noy.
+onirapod kaj uniclass_check_l_ascii() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_l_kina(65) != 1 { ok = 0; }
+    jodi uniclass_l_kina(90) != 1 { ok = 0; }
+    jodi uniclass_l_kina(97) != 1 { ok = 0; }
+    jodi uniclass_l_kina(122) != 1 { ok = 0; }
+    jodi uniclass_l_kina(64) != 0 { ok = 0; }
+    jodi uniclass_l_kina(91) != 0 { ok = 0; }
+    jodi uniclass_l_kina(96) != 0 { ok = 0; }
+    jodi uniclass_l_kina(123) != 0 { ok = 0; }
+    jodi uniclass_l_kina(192) != 1 { ok = 0; }
+    jodi uniclass_l_kina(214) != 1 { ok = 0; }
+    jodi uniclass_l_kina(215) != 0 { ok = 0; }
+    jodi uniclass_l_kina(216) != 1 { ok = 0; }
+    jodi uniclass_l_kina(246) != 1 { ok = 0; }
+    jodi uniclass_l_kina(247) != 0 { ok = 0; }
+    jodi uniclass_l_kina(248) != 1 { ok = 0; }
+    jodi uniclass_l_kina(255) != 1 { ok = 0; }
+    jodi uniclass_l_kina(53) != 0 { ok = 0; }
+    jodi uniclass_l_kina(95) != 0 { ok = 0; }
+    jodi uniclass_l_kina(32) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: \p{L} onno script -- Greek, Cyrillic, Arabic,
+// Hebrew, Bangla, CJK, Hangul, modifier okkhor (700),
+// titlecase (453). Bangla matra (2494) okkhor noy.
+onirapod kaj uniclass_check_l_script() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_l_kina(913) != 1 { ok = 0; }
+    jodi uniclass_l_kina(945) != 1 { ok = 0; }
+    jodi uniclass_l_kina(1040) != 1 { ok = 0; }
+    jodi uniclass_l_kina(1072) != 1 { ok = 0; }
+    jodi uniclass_l_kina(1575) != 1 { ok = 0; }
+    jodi uniclass_l_kina(1488) != 1 { ok = 0; }
+    jodi uniclass_l_kina(2437) != 1 { ok = 0; }
+    jodi uniclass_l_kina(2453) != 1 { ok = 0; }
+    jodi uniclass_l_kina(2478) != 1 { ok = 0; }
+    jodi uniclass_l_kina(20013) != 1 { ok = 0; }
+    jodi uniclass_l_kina(44032) != 1 { ok = 0; }
+    jodi uniclass_l_kina(700) != 1 { ok = 0; }
+    jodi uniclass_l_kina(453) != 1 { ok = 0; }
+    jodi uniclass_l_kina(2494) != 0 { ok = 0; }
+    jodi uniclass_l_kina(2509) != 0 { ok = 0; }
+    jodi uniclass_l_kina(769) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: \p{N} Nd onko -- ASCII, Bangla, Arabic-Indic,
+// Devanagari, fullwidth. No/Nl (178, 189, 2548, 8551)
+// ekhane mile na, sima onujayi.
+onirapod kaj uniclass_check_n() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_n_kina(48) != 1 { ok = 0; }
+    jodi uniclass_n_kina(57) != 1 { ok = 0; }
+    jodi uniclass_n_kina(47) != 0 { ok = 0; }
+    jodi uniclass_n_kina(58) != 0 { ok = 0; }
+    jodi uniclass_n_kina(2534) != 1 { ok = 0; }
+    jodi uniclass_n_kina(2543) != 1 { ok = 0; }
+    jodi uniclass_n_kina(1633) != 1 { ok = 0; }
+    jodi uniclass_n_kina(2407) != 1 { ok = 0; }
+    jodi uniclass_n_kina(65301) != 1 { ok = 0; }
+    jodi uniclass_n_kina(178) != 0 { ok = 0; }
+    jodi uniclass_n_kina(189) != 0 { ok = 0; }
+    jodi uniclass_n_kina(2548) != 0 { ok = 0; }
+    jodi uniclass_n_kina(8551) != 0 { ok = 0; }
+    jodi uniclass_n_kina(65) != 0 { ok = 0; }
+    jodi uniclass_n_kina(2453) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: \p{Lu} -- ASCII, Latin-1, Greek, Cyrillic,
+// 452, Kelvin chinno (8490). Chhoto hater, titlecase
+// (453), Bangla Lo, onko Lu noy.
+onirapod kaj uniclass_check_lu() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_lu_kina(65) != 1 { ok = 0; }
+    jodi uniclass_lu_kina(90) != 1 { ok = 0; }
+    jodi uniclass_lu_kina(97) != 0 { ok = 0; }
+    jodi uniclass_lu_kina(192) != 1 { ok = 0; }
+    jodi uniclass_lu_kina(214) != 1 { ok = 0; }
+    jodi uniclass_lu_kina(222) != 1 { ok = 0; }
+    jodi uniclass_lu_kina(223) != 0 { ok = 0; }
+    jodi uniclass_lu_kina(913) != 1 { ok = 0; }
+    jodi uniclass_lu_kina(945) != 0 { ok = 0; }
+    jodi uniclass_lu_kina(1040) != 1 { ok = 0; }
+    jodi uniclass_lu_kina(1072) != 0 { ok = 0; }
+    jodi uniclass_lu_kina(452) != 1 { ok = 0; }
+    jodi uniclass_lu_kina(453) != 0 { ok = 0; }
+    jodi uniclass_lu_kina(8490) != 1 { ok = 0; }
+    jodi uniclass_lu_kina(2453) != 0 { ok = 0; }
+    jodi uniclass_lu_kina(53) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: word char -- okkhor, onko, underscore, mark
+// (769, Bangla matra 2494, virama 2509). Faka jayga,
+// apostrophe, hyphen, ZWJ (8205), connector (8255)
+// word char noy.
+onirapod kaj uniclass_check_word() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_word_kina(97) != 1 { ok = 0; }
+    jodi uniclass_word_kina(65) != 1 { ok = 0; }
+    jodi uniclass_word_kina(53) != 1 { ok = 0; }
+    jodi uniclass_word_kina(95) != 1 { ok = 0; }
+    jodi uniclass_word_kina(769) != 1 { ok = 0; }
+    jodi uniclass_word_kina(2453) != 1 { ok = 0; }
+    jodi uniclass_word_kina(2494) != 1 { ok = 0; }
+    jodi uniclass_word_kina(2509) != 1 { ok = 0; }
+    jodi uniclass_word_kina(2534) != 1 { ok = 0; }
+    jodi uniclass_word_kina(20013) != 1 { ok = 0; }
+    jodi uniclass_word_kina(32) != 0 { ok = 0; }
+    jodi uniclass_word_kina(39) != 0 { ok = 0; }
+    jodi uniclass_word_kina(45) != 0 { ok = 0; }
+    jodi uniclass_word_kina(46) != 0 { ok = 0; }
+    jodi uniclass_word_kina(8205) != 0 { ok = 0; }
+    jodi uniclass_word_kina(8204) != 0 { ok = 0; }
+    jodi uniclass_word_kina(8255) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: oboidho codepoint -- negative, codespace-er
+// baire, surrogate. Sob class-e 0, code 0.
+onirapod kaj uniclass_check_oboidho_cp() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_code(0 - 1) != 0 { ok = 0; }
+    jodi uniclass_code(1114112) != 0 { ok = 0; }
+    jodi uniclass_code(55296) != 0 { ok = 0; }
+    jodi uniclass_code(57343) != 0 { ok = 0; }
+    jodi uniclass_l_kina(0 - 100) != 0 { ok = 0; }
+    jodi uniclass_n_kina(2000000) != 0 { ok = 0; }
+    jodi uniclass_lu_kina(56000) != 0 { ok = 0; }
+    jodi uniclass_word_kina(0 - 1) != 0 { ok = 0; }
+    jodi uniclass_code(0) != 0 { ok = 0; }
+    jodi uniclass_code(1114111) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: pack code maan -- prottek class-er jogfol.
+onirapod kaj uniclass_check_code() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_code(65) != 13 { ok = 0; }
+    jodi uniclass_code(97) != 9 { ok = 0; }
+    jodi uniclass_code(53) != 10 { ok = 0; }
+    jodi uniclass_code(95) != 8 { ok = 0; }
+    jodi uniclass_code(769) != 8 { ok = 0; }
+    jodi uniclass_code(2453) != 9 { ok = 0; }
+    jodi uniclass_code(913) != 13 { ok = 0; }
+    jodi uniclass_code(2534) != 10 { ok = 0; }
+    jodi uniclass_code(32) != 0 { ok = 0; }
+    jodi uniclass_code(39) != 0 { ok = 0; }
+    jodi uniclass_id_kina(65, 1) != 1 { ok = 0; }
+    jodi uniclass_id_kina(65, 2) != 0 { ok = 0; }
+    jodi uniclass_id_kina(65, 3) != 1 { ok = 0; }
+    jodi uniclass_id_kina(65, 4) != 1 { ok = 0; }
+    jodi uniclass_id_kina(65, 0) != 0 - 1 { ok = 0; }
+    jodi uniclass_id_kina(65, 5) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: mile ar ulta -- \p ar \P dui dik, oboidho
+// id ba ulta hole 0 - 1.
+onirapod kaj uniclass_check_mile() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_mile_kina(97, 1, 0) != 1 { ok = 0; }
+    jodi uniclass_mile_kina(97, 1, 1) != 0 { ok = 0; }
+    jodi uniclass_mile_kina(53, 1, 1) != 1 { ok = 0; }
+    jodi uniclass_mile_kina(53, 2, 0) != 1 { ok = 0; }
+    jodi uniclass_mile_kina(2534, 2, 0) != 1 { ok = 0; }
+    jodi uniclass_mile_kina(65, 3, 0) != 1 { ok = 0; }
+    jodi uniclass_mile_kina(97, 3, 1) != 1 { ok = 0; }
+    jodi uniclass_mile_kina(95, 4, 0) != 1 { ok = 0; }
+    jodi uniclass_mile_kina(32, 4, 1) != 1 { ok = 0; }
+    jodi uniclass_mile_kina(97, 0, 0) != 0 - 1 { ok = 0; }
+    jodi uniclass_mile_kina(97, 5, 0) != 0 - 1 { ok = 0; }
+    jodi uniclass_mile_kina(97, 1, 2) != 0 - 1 { ok = 0; }
+    jodi uniclass_mile_kina(97, 1, 0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: parse soja roop -- brace naam char-ta, chhoto
+// roop duita, token lomba shoho. Fol code theke mile-o.
+onirapod kaj uniclass_check_parse_soja() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_asha("\\p{L}", 0, 10, 5) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{N}", 0, 20, 5) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{Lu}", 0, 30, 6) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{word}", 0, 40, 8) == 0 { ok = 0; }
+    jodi uniclass_asha("\\pL", 0, 10, 3) == 0 { ok = 0; }
+    jodi uniclass_asha("\\pN", 0, 20, 3) == 0 { ok = 0; }
+    jodi uniclass_fol_id(30) != 3 { ok = 0; }
+    jodi uniclass_fol_ulta(30) != 0 { ok = 0; }
+    jodi uniclass_fol_mile_kina(65, 30) != 1 { ok = 0; }
+    jodi uniclass_fol_mile_kina(97, 30) != 0 { ok = 0; }
+    jodi uniclass_fol_mile_kina(2453, 10) != 1 { ok = 0; }
+    jodi uniclass_fol_mile_kina(95, 40) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: parse ulta roop ar majhkhane token -- \P
+// brace, chhoto roop, age-pore sadharon byte thakleo
+// token lomba shudhu token-tuku.
+onirapod kaj uniclass_check_parse_ulta() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_asha("\\P{L}", 0, 11, 5) == 0 { ok = 0; }
+    jodi uniclass_asha("\\P{N}", 0, 21, 5) == 0 { ok = 0; }
+    jodi uniclass_asha("\\P{Lu}", 0, 31, 6) == 0 { ok = 0; }
+    jodi uniclass_asha("\\P{word}", 0, 41, 8) == 0 { ok = 0; }
+    jodi uniclass_asha("\\PL", 0, 11, 3) == 0 { ok = 0; }
+    jodi uniclass_asha("\\PN", 0, 21, 3) == 0 { ok = 0; }
+    jodi uniclass_asha("x\\p{Lu}y", 1, 30, 6) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{L}\\P{N}", 5, 21, 5) == 0 { ok = 0; }
+    jodi uniclass_fol_id(31) != 3 { ok = 0; }
+    jodi uniclass_fol_ulta(31) != 1 { ok = 0; }
+    jodi uniclass_fol_mile_kina(97, 31) != 1 { ok = 0; }
+    jodi uniclass_fol_mile_kina(65, 31) != 0 { ok = 0; }
+    jodi uniclass_fol_id(19) != 0 - 1 { ok = 0; }
+    jodi uniclass_fol_id(50) != 0 - 1 { ok = 0; }
+    jodi uniclass_fol_mile_kina(65, 19) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: parse oboidho -- ajana naam, khali brace,
+// bondho brace nai, jhule thaka p, backslash nai,
+// chhoto roop-e Lu cholbe na.
+onirapod kaj uniclass_check_parse_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_asha("\\p{Z}", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{Ll}", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{}", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{Lu", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{word", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("p{L}", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\q{L}", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\px", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{LU}", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("\\p{Word}", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi uniclass_asha("", 0, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 12: gona ar boundary -- ASCII L 52, N 10, Lu 26,
+// word 63; Bangla block L 55, N 10, Lu 0, word 85 (55
+// okkhor + 10 onko + 20 mark); Greek block L 129, Lu 60.
+// Boundary pranto shoho.
+onirapod kaj uniclass_check_gona_boundary() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi uniclass_gona(0, 127, 1) != 52 { ok = 0; }
+    jodi uniclass_gona(0, 127, 2) != 10 { ok = 0; }
+    jodi uniclass_gona(0, 127, 3) != 26 { ok = 0; }
+    jodi uniclass_gona(0, 127, 4) != 63 { ok = 0; }
+    jodi uniclass_gona(2432, 2559, 1) != 55 { ok = 0; }
+    jodi uniclass_gona(2432, 2559, 2) != 10 { ok = 0; }
+    jodi uniclass_gona(2432, 2559, 3) != 0 { ok = 0; }
+    jodi uniclass_gona(2432, 2559, 4) != 85 { ok = 0; }
+    jodi uniclass_gona(880, 1023, 1) != 129 { ok = 0; }
+    jodi uniclass_gona(880, 1023, 3) != 60 { ok = 0; }
+    jodi uniclass_gona(0, 127, 5) != 0 - 1 { ok = 0; }
+    jodi uniclass_gona(127, 0, 1) != 0 - 1 { ok = 0; }
+    jodi uniclass_gona(0 - 5, 65, 1) != 1 { ok = 0; }
+    jodi uniclass_gona(1114110, 2000000, 4) != 0 { ok = 0; }
+    jodi uniclass_gona(2000000, 3000000, 1) != 0 { ok = 0; }
+    jodi uniclass_gona(0 - 100, 0 - 1, 1) != 0 { ok = 0; }
+    jodi uniclass_boundary_kina(0 - 1, 97) != 1 { ok = 0; }
+    jodi uniclass_boundary_kina(97, 0 - 1) != 1 { ok = 0; }
+    jodi uniclass_boundary_kina(97, 98) != 0 { ok = 0; }
+    jodi uniclass_boundary_kina(32, 97) != 1 { ok = 0; }
+    jodi uniclass_boundary_kina(97, 32) != 1 { ok = 0; }
+    jodi uniclass_boundary_kina(32, 46) != 0 { ok = 0; }
+    jodi uniclass_boundary_kina(2453, 2494) != 0 { ok = 0; }
+    jodi uniclass_boundary_kina(0 - 1, 32) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Shob 12 check pass korle 1, ekta fail korlei 0.
+onirapod kaj uniclass_selftest() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + uniclass_check_l_ascii();
+    pass_gona = pass_gona + uniclass_check_l_script();
+    pass_gona = pass_gona + uniclass_check_n();
+    pass_gona = pass_gona + uniclass_check_lu();
+    pass_gona = pass_gona + uniclass_check_word();
+    pass_gona = pass_gona + uniclass_check_oboidho_cp();
+    pass_gona = pass_gona + uniclass_check_code();
+    pass_gona = pass_gona + uniclass_check_mile();
+    pass_gona = pass_gona + uniclass_check_parse_soja();
+    pass_gona = pass_gona + uniclass_check_parse_ulta();
+    pass_gona = pass_gona + uniclass_check_parse_oboidho();
+    pass_gona = pass_gona + uniclass_check_gona_boundary();
+    jodi pass_gona == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,353 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// mmap_flag.prr -- Step 5 seat 64: --mmap / --no-mmap
+// potaka-r siddhanto (Banglish). Shob naam-er prefix
+// mmapflag_; selftest mmapflag_selftest. Map khola-bondho
+// mmap_file.prr-er kaj (mmapf_); ei file shudhu bole map
+// chesta hobe kina. Age ei file chhilo-i na: mmap chalu
+// chhilo kintu potaka diye jor kora ba bondho kora jeto na.
+//
+// Upstream (defs.rs/hiargs.rs) tin obostha rakhe:
+// - auto (0, purbosthiti): ripgrep mone korle map. Tar
+//   heuristic: poth jukti 10 ba kom ar shobgulo file hole
+//   map chesta, nahole (gachh hanta, onek poth) pora.
+// - always (1, --mmap): jekhane sombhob map chesta.
+// - never (2, --no-mmap): kokhonoi map noy.
+// Shesh potaka-i jite: --mmap --no-mmap dile never,
+// ulto krome always. Potaka na dile auto-i thake,
+// always hoye jay na -- eta-i --mmap ar purbosthiti-r
+// parthokko.
+//
+// Ekhane auto-te ekta atirikto sima ache: file kompokkhe
+// 1 MiB (1048576 bait) na hole pora. Eta main-er purono
+// raw poth ar mmapf_sima-r eki sima; chhoto file-e map
+// khola-bondho ar page chhowa-r khoroch ek pora-y poshay
+// na. Upstream auto chhoto file-eo map chesta kore, tai
+// eta jana parthokko: --mmap dile sima periye jekono
+// akar-e (0-r beshi) map chesta hoy, --no-mmap dile boro
+// file-eo map hoy na. Sima bodlale mmapf_sima-r shathe
+// miliye bodlate hobe, nahole duto module duto kotha
+// bolbe.
+//
+// Map chesta hobe na, mode jai hok:
+// - stdin, pipe, virtual file (/proc, /dev): dak-kari
+//   bishesh 1 diye janabe. Upstream-eo egulo-te map hoy na.
+// - regular file noy emon kind (directory, symlink,
+//   fifo, socket, device; kind fs_stat.prr-er moto,
+//   1-i shudhu regular file).
+// - khali file (akar 0): map korar kichu nai, pora-i fol.
+// Akar ojana (rinattok) ba onno oboidho man ele bhul_gona
+// bare ar pora-y fera hoy: oboidho tottho diye map-e
+// jawa hobe na (fail safe). Poth gona ojana (0) hole
+// auto-te pora, karon 10 ba kom kina proman hoy ni;
+// always-te poth gona lage na.
+//
+// Map chesta byartho hole sheta truti noy: upstream chup-
+// chap pora-y fire jay. Dak-kari mmapflag_byartho dakbe,
+// ferot 0 mane pora poth nao; byartho_gona bare jate
+// --debug-e dekha jay. Map sofol hole mmapflag_shofol.
+// Mone rakha: file majhkhane chhoto kore dile map chhule
+// SIGBUS-e program porte pare, upstream-o eta mene ney;
+// --no-mmap shei jhuki theke bachar poth, tai never
+// obostha-y kono jukti-i map ferabe na.
+//
+// Platform shima ekhane nai: upstream macOS-e map kore
+// na. Shei platform-e dak-kari bishesh 1 diye ba mode
+// never bosiye bondho rakhbe; ei module platform chene na.
+//
+// State buffer dak-kari boraddo kore, ontoto 64 bait
+// (8 word). poro64/lekho64-er dwitiyo man word suchi,
+// bait offset noy.
+//   0 mode         1 map_gona     2 poro_gona
+//   3 byartho_gona 4 bhul_gona    5 shesh_siddhanto
+//   6 shofol_gona  7 bodol_gona
+// Siddhanto: 1 map chesta, 0 pora.
+
+// State-er word poro.
+onirapod kaj mmapflag_pao(st: songkhya, shobdo: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro64(st, shobdo);
+    }
+    ferot man;
+}
+
+// State-er word-e man lekho, man-i ferot.
+onirapod kaj mmapflag_rakho(st: songkhya, shobdo: songkhya, man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(st, shobdo, man);
+    }
+    ferot man;
+}
+
+// State buffer-er akar bait-e: 8 word, 64 bait.
+onirapod kaj mmapflag_state_akar() -> songkhya {
+    ferot 64;
+}
+
+// Mode man: auto 0, always 1, never 2.
+onirapod kaj mmapflag_auto() -> songkhya { ferot 0; }
+onirapod kaj mmapflag_always() -> songkhya { ferot 1; }
+onirapod kaj mmapflag_never() -> songkhya { ferot 2; }
+
+// Auto-te map-er sorbonimno akar: 1 MiB, mmapf_sima-r
+// shathe miliye rakha. Always-te ei sima lage na.
+onirapod kaj mmapflag_sima() -> songkhya {
+    ferot 1048576;
+}
+
+// Auto heuristic-er sorbochcho poth gona: upstream-er 10.
+onirapod kaj mmapflag_auto_poth_sima() -> songkhya {
+    ferot 10;
+}
+
+// Mode boidho kina: 0/1/2 hole 1, nahole 0.
+onirapod kaj mmapflag_mode_boidho(mode: songkhya) -> songkhya {
+    jodi mode < 0 { ferot 0; }
+    jodi mode > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Notun kore shuru: mode 0/1/2, shob gona shunno.
+// Shofol hole 0; st 0 ba oboidho mode hole 0-1, ar
+// tokhon state chhoya hoy na.
+onirapod kaj mmapflag_shuru(st: songkhya, mode: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    jodi mmapflag_mode_boidho(mode) == 0 { ferot 0 - 1; }
+    dhoro bodlano w: songkhya = 0;
+    jotokkhon w < 8 {
+        dhoro z: songkhya = mmapflag_rakho(st, w, 0);
+        w = w + 1;
+    }
+    dhoro a: songkhya = mmapflag_rakho(st, 0, mode);
+    ferot 0;
+}
+
+// Bosano mode, st 0 hole 0-1.
+onirapod kaj mmapflag_mode(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot mmapflag_pao(st, 0);
+}
+
+// Potaka bosao: chalu 1 mane --mmap (always), chalu 0
+// mane --no-mmap (never). Shesh potaka-i jite bole prottek
+// dak ager mode bodle dey, bodol_gona bare. Ferot notun
+// mode; st 0 ba chalu 0/1 na hole 0-1, mode bodlay na.
+onirapod kaj mmapflag_potaka(st: songkhya, chalu: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    dhoro bodlano mode: songkhya = 0;
+    jodi chalu == 1 { mode = mmapflag_always(); }
+    nahole jodi chalu == 0 { mode = mmapflag_never(); }
+    nahole { ferot 0 - 1; }
+    dhoro a: songkhya = mmapflag_rakho(st, 0, mode);
+    dhoro b: songkhya = mmapflag_rakho(st, 7, mmapflag_pao(st, 7) + 1);
+    ferot mode;
+}
+
+// flag_surface.prr-er potaka suchok theke bosao: 1 holo
+// --mmap, 2 holo --no-mmap. Onno suchok oboidho: ferot
+// 0-1, mode bodlay na. Suchok bodlale ekhaneo bodlate
+// hobe; selftest-e 1/2 pin kora ache.
+onirapod kaj mmapflag_id_boshao(st: songkhya, id: songkhya) -> songkhya {
+    jodi id == 1 { ferot mmapflag_potaka(st, 1); }
+    jodi id == 2 { ferot mmapflag_potaka(st, 0); }
+    ferot 0 - 1;
+}
+
+// Map joggo kina, mode chara: regular file (kind 1),
+// akar 0-r beshi, bishesh (stdin/virtual) noy hole 1.
+// Oboidho bishesh man-e 0.
+onirapod kaj mmapflag_joggo_ki(kind: songkhya, akar: songkhya, bishesh: songkhya) -> songkhya {
+    jodi bishesh != 0 { ferot 0; }
+    jodi kind != 1 { ferot 0; }
+    jodi akar <= 0 { ferot 0; }
+    ferot 1;
+}
+
+// Ekta file-er siddhanto: 1 map chesta, 0 pora.
+// poth_gona holo poth jukti-r songkhya, shob_file 1
+// hole shob poth-i file (upstream auto heuristic-er
+// duto shorto). Oboidho man (rinattok akar/poth_gona/
+// kind, shob_file ba bishesh 0/1 na) hole bhul_gona
+// bare ar pora. Khali file ba non-regular kind bhul
+// noy, soja pora. State-e mode oboidho thakleo pora
+// ar bhul_gona, map noy.
+onirapod kaj mmapflag_siddhanto(st: songkhya, kind: songkhya, akar: songkhya, bishesh: songkhya, poth_gona: songkhya, shob_file: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    dhoro bodlano bhul: songkhya = 0;
+    jodi kind < 0 { bhul = 1; }
+    jodi akar < 0 { bhul = 1; }
+    jodi bishesh < 0 { bhul = 1; }
+    jodi bishesh > 1 { bhul = 1; }
+    jodi poth_gona < 0 { bhul = 1; }
+    jodi shob_file < 0 { bhul = 1; }
+    jodi shob_file > 1 { bhul = 1; }
+    dhoro mode: songkhya = mmapflag_pao(st, 0);
+    jodi mmapflag_mode_boidho(mode) == 0 { bhul = 1; }
+    jodi bhul == 1 {
+        dhoro a: songkhya = mmapflag_rakho(st, 4, mmapflag_pao(st, 4) + 1);
+        dhoro b: songkhya = mmapflag_rakho(st, 2, mmapflag_pao(st, 2) + 1);
+        dhoro c: songkhya = mmapflag_rakho(st, 5, 0);
+        ferot 0;
+    }
+    dhoro bodlano fol: songkhya = 0;
+    jodi mode == mmapflag_always() {
+        jodi mmapflag_joggo_ki(kind, akar, bishesh) == 1 { fol = 1; }
+    }
+    jodi mode == mmapflag_auto() {
+        jodi mmapflag_joggo_ki(kind, akar, bishesh) == 1 {
+            jodi akar >= mmapflag_sima() {
+                jodi poth_gona >= 1 {
+                    jodi poth_gona <= mmapflag_auto_poth_sima() {
+                        jodi shob_file == 1 { fol = 1; }
+                    }
+                }
+            }
+        }
+    }
+    jodi fol == 1 {
+        dhoro d: songkhya = mmapflag_rakho(st, 1, mmapflag_pao(st, 1) + 1);
+    } nahole {
+        dhoro e: songkhya = mmapflag_rakho(st, 2, mmapflag_pao(st, 2) + 1);
+    }
+    dhoro f: songkhya = mmapflag_rakho(st, 5, fol);
+    ferot fol;
+}
+
+// Map chesta byartho: pora-y fire jao, ferot 0.
+// byartho_gona bare; map_gona agei bereche bole poro_gona
+// ekhane bare na, nahole ek file dubar gona hoto.
+// st 0 holeo ferot 0.
+onirapod kaj mmapflag_byartho(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    dhoro a: songkhya = mmapflag_rakho(st, 3, mmapflag_pao(st, 3) + 1);
+    dhoro b: songkhya = mmapflag_rakho(st, 5, 0);
+    ferot 0;
+}
+
+// Map chesta sofol: shofol_gona bare, ferot 1.
+// st 0 hole 0.
+onirapod kaj mmapflag_shofol(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    dhoro a: songkhya = mmapflag_rakho(st, 6, mmapflag_pao(st, 6) + 1);
+    ferot 1;
+}
+
+// Gona pora. st 0 hole 0-1.
+onirapod kaj mmapflag_map_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot mmapflag_pao(st, 1);
+}
+
+onirapod kaj mmapflag_poro_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot mmapflag_pao(st, 2);
+}
+
+onirapod kaj mmapflag_byartho_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot mmapflag_pao(st, 3);
+}
+
+onirapod kaj mmapflag_bhul_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot mmapflag_pao(st, 4);
+}
+
+onirapod kaj mmapflag_shofol_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot mmapflag_pao(st, 6);
+}
+
+onirapod kaj mmapflag_bodol_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot mmapflag_pao(st, 7);
+}
+
+// Shesh siddhanto: 1 map, 0 pora. st 0 hole 0-1.
+onirapod kaj mmapflag_shesh_siddhanto(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot mmapflag_pao(st, 5);
+}
+
+// Selftest: shob thik thakle 1, nahole 0. Jachai:
+// purbosthiti auto, auto heuristic-er pranto (10/11 poth,
+// shob_file, sima-r thik niche/upore, poth gona 0),
+// always chhoto file-eo kintu khali/bishesh/non-regular-e
+// noy, never boro file-eo noy, shesh potaka jite duto
+// kromei, id bosano, oboidho man-e pora ar bhul_gona,
+// byartho-te pora-y fera, shunno thikana.
+onirapod kaj mmapflag_selftest() -> songkhya {
+    dhoro st: songkhya = boraddo(mmapflag_state_akar());
+    jodi st == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi mmapflag_state_akar() != 64 { ok = 0; }
+    jodi mmapflag_sima() != 1048576 { ok = 0; }
+    jodi mmapflag_auto_poth_sima() != 10 { ok = 0; }
+    jodi mmapflag_shuru(0, 0) != 0 - 1 { ok = 0; }
+    jodi mmapflag_shuru(st, 3) != 0 - 1 { ok = 0; }
+    jodi mmapflag_shuru(st, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi mmapflag_shuru(st, mmapflag_auto()) != 0 { ok = 0; }
+    jodi mmapflag_mode(st) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 1048576, 0, 1, 1) != 1 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 1048576, 0, 10, 1) != 1 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 1048576, 0, 11, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 1048576, 0, 1, 0) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 1048575, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 99999999, 0, 0, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 99999999, 1, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 0, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 2, 99999999, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 3, 99999999, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_map_gona(st) != 2 { ok = 0; }
+    jodi mmapflag_poro_gona(st) != 8 { ok = 0; }
+    jodi mmapflag_bhul_gona(st) != 0 { ok = 0; }
+    jodi mmapflag_potaka(st, 1) != mmapflag_always() { ok = 0; }
+    jodi mmapflag_mode(st) != 1 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 1, 0, 999, 0) != 1 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 279, 0, 0, 0) != 1 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 0, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 279, 1, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 4, 279, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_shofol(st) != 1 { ok = 0; }
+    jodi mmapflag_byartho(st) != 0 { ok = 0; }
+    jodi mmapflag_shesh_siddhanto(st) != 0 { ok = 0; }
+    jodi mmapflag_byartho_gona(st) != 1 { ok = 0; }
+    jodi mmapflag_shofol_gona(st) != 1 { ok = 0; }
+    jodi mmapflag_potaka(st, 0) != mmapflag_never() { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 99999999, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_potaka(st, 1) != mmapflag_always() { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 99999999, 0, 1, 1) != 1 { ok = 0; }
+    jodi mmapflag_bodol_gona(st) != 3 { ok = 0; }
+    jodi mmapflag_potaka(st, 2) != 0 - 1 { ok = 0; }
+    jodi mmapflag_mode(st) != mmapflag_always() { ok = 0; }
+    jodi mmapflag_id_boshao(st, 2) != mmapflag_never() { ok = 0; }
+    jodi mmapflag_id_boshao(st, 1) != mmapflag_always() { ok = 0; }
+    jodi mmapflag_id_boshao(st, 3) != 0 - 1 { ok = 0; }
+    jodi mmapflag_id_boshao(st, 0) != 0 - 1 { ok = 0; }
+    jodi mmapflag_mode(st) != mmapflag_always() { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 0 - 1, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 279, 2, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 279, 0, 0 - 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 279, 0, 1, 2) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 0 - 1, 279, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_bhul_gona(st) != 5 { ok = 0; }
+    jodi mmapflag_joggo_ki(1, 1, 0) != 1 { ok = 0; }
+    jodi mmapflag_joggo_ki(1, 0, 0) != 0 { ok = 0; }
+    jodi mmapflag_joggo_ki(1, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_joggo_ki(2, 1, 0) != 0 { ok = 0; }
+    jodi mmapflag_shuru(st, mmapflag_never()) != 0 { ok = 0; }
+    jodi mmapflag_map_gona(st) != 0 { ok = 0; }
+    jodi mmapflag_bodol_gona(st) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(st, 1, 99999999, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_siddhanto(0, 1, 99999999, 0, 1, 1) != 0 { ok = 0; }
+    jodi mmapflag_potaka(0, 1) != 0 - 1 { ok = 0; }
+    jodi mmapflag_mode(0) != 0 - 1 { ok = 0; }
+    jodi mmapflag_map_gona(0) != 0 - 1 { ok = 0; }
+    jodi mmapflag_byartho(0) != 0 { ok = 0; }
+    jodi mmapflag_shofol(0) != 0 { ok = 0; }
+    dhoro m1: songkhya = mukto(st);
+    ferot ok;
+}

@@ -231,3 +231,74 @@ blockers for the model-only modules.
 - Expected: builtin reference states word-index semantics loudly, or
   byte-offset variants exist with distinct names.
 - Workaround: fixed call site. Severity: medium. Agents: 5.
+
+## Step 5 candidates (R26+) — UNVERIFIED until CI
+
+The three entries below are candidates logged during Step 5 wiring,
+before any CI run on the wired tree. None is a proven compiler bug
+yet: each needs a minimal repro confirmed in CI (released Pirbaba
+only) before it is forwarded as a real R-number. Until then, treat
+them as risks with planned workarounds, not findings.
+
+## R26 (candidate, unverified) — Reserved-word expansion may break new Step 5 modules
+- Context: R23 — 0.11.0 reserved-word additions (`talika`, `gun`,
+  `prokar`, `bahir`, `shorashori`, `choloman`, `arg`, `opekkha`,
+  `macro`, `bhul`, `argc`, `lekha`, `kaj`) broke 24 modules here,
+  incl. 10 previously-green ones, with no migration note or rename
+  tool. Step 5 adds ~36 new wired modules (`src/buffered_out.prr`,
+  `src/cli_args.prr`, `src/pcre2_dl.prr`, `src/type_registry.prr`,
+  ...) written against the current reserved set.
+- Risk: the next reserved-word expansion (new std modules landing
+  with new keywords/builtins) can break these modules the same way,
+  and unlocated/cryptic errors (R10/R21/R24 class) make the breakage
+  expensive to bisect across 249 src files.
+- Expected: reserved additions announced with a migration path, a
+  rename/check tool, or context-sensitive keywords that do not
+  break existing identifiers; at minimum a located error naming
+  the reserved word.
+- Workaround (planned): keep new-module identifiers prefixed/
+  suffixed (`*_buf`, `*_gona`, module prefixes) and away from
+  plausible future keywords; rename on CI failure.
+- Severity: medium if it recurs. Agents: 10 (after 3-agent triage),
+  only if CI confirms a break.
+
+## R27 (candidate, unverified) — Expanded-source limit risk returns at Step 5 scale
+- Context: R22 — main including 81 Step 3 modules (~52k expanded
+  lines) failed with unlocated `error at 32984:35 EN: syntax error`
+  in v0.10.1; every module compiled standalone. Workaround was
+  per-module selftest binaries in CI.
+- Risk: Step 5 wires the new modules into the shipped binary
+  (`src/main.prr` 4,574 lines; 249 src files, ~160k lines total in
+  tree). If the expanded-source limit still exists in the released
+  compiler at this scale, the wired build fails the same unlocated
+  way, and prefix-bisecting 36 new modules in CI is the only
+  diagnosis path.
+- Expected: limit raised/removed, or a located error stating the
+  limit and the module that crossed it.
+- Workaround (planned): keep per-module selftest binaries
+  (`scripts/run_wired_selftests.py`); if the wired main fails,
+  split selftests out of the shipped binary first, then bisect.
+- Severity: high if it recurs (blocks the wired binary).
+  Agents: 50 (with R22) if CI confirms; 3-agent triage first.
+
+## R28 (candidate, unverified) — dlopen call_ptr arity limit blocks real PCRE2 calls
+- Context: R17 — no dlopen/FFI story for libpcre2. Step 5 seat 11
+  (`src/pcre2_dl.prr`) now probes libpcre2-8 via std `dl`
+  (`dl_kholo`/`dl_chinno`/`dl_bondho`, `dl_dak2`/`dl_dak3` small
+  calls) and resolves 14 symbols (12 required). But std `dl` only
+  offers calls up to 3 arguments: `pcre2_compile_8` takes 6 and
+  `pcre2_match_8` takes 7, so the probe can resolve symbols and
+  call small ones (`pcre2_config_8`, error message) yet cannot
+  compile or match — real -P stays unavailable.
+- Risk/limit: without a wider call_ptr (dl_dak6/dl_dak7 or a
+  variadic/typed FFI call), dlopen support is probe-only for any
+  C library whose core entry points take >3 args, which is most
+  of them. Also unverified: `byabohar dl` forces a dynamic PIE
+  build via cc with `--link -lc`; the default static build has no
+  dlopen, so the shipped binary's linkage story needs CI proof.
+- Expected: std `dl` call variants up to at least 8 args (1:1:1),
+  or a documented extern-linking path for released binaries.
+- Workaround: probe-only module; -P lookaround/backreferences
+  still error exit 2 "PCRE2 unavailable", never faked.
+- Severity: medium (blocks R17 closure). Agents: 20-30 (with R17)
+  if CI confirms the arity ceiling in the released std.

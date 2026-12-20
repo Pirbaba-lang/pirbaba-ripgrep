@@ -1,0 +1,542 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// unrestricted_mode.prr -- Step 5 seat 52: -u / -uu / -uuu
+// ladder-er model (Banglish). Shob naam-er prefix unrestr_;
+// selftest unrestr_selftest. Eta shudhu songkhya model: ekhane
+// asol walk, ignore milano ba binari pora hoy na, shudhu level
+// ar tar prabhab hisheb hoy, jate mul parser boshanor somoy
+// niyom ek jayga theke pawa jay.
+//
+// Level 0 (default): ignore niyom chole, lukano entry baad,
+//   recursive khonjay binari file baad.
+// Level 1 (-u, ba --unrestricted ekbar): --no-ignore.
+//   .ignore, .rgignore, .gitignore, exclude, global ar baba
+//   directory-r niyom bondho. Sposto --ignore-file diye deya
+//   file bondho hoy na, sheta alada adesh. Lukano tokhono
+//   baad, binari tokhono baad.
+// Level 2 (-uu): level 1-er upore --hidden. Lukano file ar
+//   directory dekha jay, .git shoho; .git-er jonno alada
+//   baad deyar niyom nai. Binari tokhono baad.
+// Level 3 (-uuu): level 2-er upore --binary. Binari file-o
+//   khonja hoy, kintu mil line chaapa thake ar binari mil-er
+//   notice ashe; eta -a / --text noy, kacha line chhape na.
+//
+// Level ekta gona-kari (counter), haa/naa noy. Prottekti -u
+// nijer obosthan-e prabhab fele: prothom-ta no-ignore, dwitiyo
+// hidden, tritiyo binary. Choturtho -u (-uuuu ba -uuu -u)
+// truti: unrestr_barao tokhon 0-1 ferot dey, caller nam dhore
+// truti dekhiye exit 2 debe, level bodlay na. Level kokhono
+// kome na, ulto flag level feray na: -u --ignore -u hole
+// dwitiyo -u level 2, mane hidden chalu, kintu no-ignore abar
+// boshe na bole ignore niyom chalu-i thake. Tai caller prottek
+// -u-ke tar obosthan-e unrestr_prabhab_notun diye proyog korbe,
+// sheshe mot level dekhe tin prabhab ekshathe bosabe na.
+// Bundle baam theke daane chole: -uu duibar gona hoy, -ua ar
+// -au-te -u ekbar, kintu a-r shathe krom alada bole caller
+// obosthan dhore dhore unrestr_bundle_u_kina diye egobe.
+// unrestr_token_level bundle-er shob 'u' gune, tai sheta
+// shudhu tokhon-i thik jokhon bundle-e maan-nea chhoto flag
+// nai (-e, -m, -A ityadi thakle porer akkhor maan, flag noy;
+// jemon -eu-te 'u' pattern, -u noy). Shei khetre caller
+// obosthan dhore unrestr_bundle_u_kina ar unrestr_barao
+// diye egobe, token_level diye noy.
+//
+// Prabhab mask bit: 1 = no-ignore, 2 = hidden, 4 = binary.
+// Level 0/1/2/3-er mask jothakrome 0/1/3/7.
+//
+// Obostha buffer 16 bait: word 0-te level, word 1-e mask.
+// poro64 ar lekho64 word suchok ney, bait obosthan noy: dwitiyo
+// word porte poro64(buf, 1), poro64(buf, 8) noy.
+
+// Sorbochcho level: 3. Choturtho dhap nai.
+onirapod kaj unrestr_sorbochcho() -> songkhya { ferot 3; }
+
+// Level boidho kina: 0 theke 3 hole 1, nahole 0.
+onirapod kaj unrestr_boidho(level: songkhya) -> songkhya {
+    jodi level < 0 { ferot 0; }
+    jodi level > unrestr_sorbochcho() { ferot 0; }
+    ferot 1;
+}
+
+// Ek dhap barao: notun level ferot. Level 3 theke barate gele
+// ba oboidho level hole 0-1, caller truti dekhabe.
+onirapod kaj unrestr_barao(level: songkhya) -> songkhya {
+    jodi unrestr_boidho(level) == 0 { ferot 0 - 1; }
+    jodi level == unrestr_sorbochcho() { ferot 0 - 1; }
+    ferot level + 1;
+}
+
+// Aro ekta -u neya jay kina: jay hole 1, level 3 ba oboidho
+// hole 0.
+onirapod kaj unrestr_aro_jay(level: songkhya) -> songkhya {
+    jodi unrestr_barao(level) < 0 { ferot 0; }
+    ferot 1;
+}
+
+// No-ignore prabhab ache kina: level 1 theke 1, level 0 hole
+// 0, oboidho level hole 0-1.
+onirapod kaj unrestr_no_ignore(level: songkhya) -> songkhya {
+    jodi unrestr_boidho(level) == 0 { ferot 0 - 1; }
+    jodi level >= 1 { ferot 1; }
+    ferot 0;
+}
+
+// Hidden prabhab ache kina: level 2 theke 1, tar niche 0,
+// oboidho level hole 0-1.
+onirapod kaj unrestr_lukano(level: songkhya) -> songkhya {
+    jodi unrestr_boidho(level) == 0 { ferot 0 - 1; }
+    jodi level >= 2 { ferot 1; }
+    ferot 0;
+}
+
+// Binary prabhab ache kina: shudhu level 3 hole 1, tar niche
+// 0, oboidho level hole 0-1.
+onirapod kaj unrestr_binari(level: songkhya) -> songkhya {
+    jodi unrestr_boidho(level) == 0 { ferot 0 - 1; }
+    jodi level >= 3 { ferot 1; }
+    ferot 0;
+}
+
+// Level-er mot prabhab mask: 0, 1, 3, 7. Oboidho hole 0-1.
+onirapod kaj unrestr_prabhab(level: songkhya) -> songkhya {
+    jodi unrestr_boidho(level) == 0 { ferot 0 - 1; }
+    dhoro bodlano mask: songkhya = 0;
+    jodi unrestr_no_ignore(level) == 1 { mask = mask + 1; }
+    jodi unrestr_lukano(level) == 1 { mask = mask + 2; }
+    jodi unrestr_binari(level) == 1 { mask = mask + 4; }
+    ferot mask;
+}
+
+// Ei level-e pouchhano -u-ta je notun prabhab bosay tar bit:
+// level 1 hole 1, 2 hole 2, 3 hole 4, level 0 hole 0,
+// oboidho hole 0-1. Caller eta diye obosthan onujayi proyog
+// kore, jate majhe ulto flag ele ager prabhab fire na ashe.
+onirapod kaj unrestr_prabhab_notun(level: songkhya) -> songkhya {
+    jodi level == 0 { ferot 0; }
+    jodi level == 1 { ferot 1; }
+    jodi level == 2 { ferot 2; }
+    jodi level == 3 { ferot 4; }
+    ferot 0 - 1;
+}
+
+// Mask-e ekta bit ache kina: bit 1, 2 ba 4 hote hobe. Ache
+// hole 1, nai hole 0, oboidho mask ba bit hole 0-1.
+onirapod kaj unrestr_mask_ache(mask: songkhya, bit: songkhya) -> songkhya {
+    jodi mask < 0 { ferot 0 - 1; }
+    jodi mask > 7 { ferot 0 - 1; }
+    jodi bit == 1 {
+        jodi (mask & 1) == 1 { ferot 1; }
+        ferot 0;
+    }
+    jodi bit == 2 {
+        jodi (mask & 2) == 2 { ferot 1; }
+        ferot 0;
+    }
+    jodi bit == 4 {
+        jodi (mask & 4) == 4 { ferot 1; }
+        ferot 0;
+    }
+    ferot 0 - 1;
+}
+
+// Buffer-er i-tomo bait. Caller nishchit kore i simar bhitor.
+onirapod kaj unrestr_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Chhoto bundle kina: '-' diye shuru, dwitiyo bait '-' noy,
+// lomba ontoto 2. Hole 1, nahole 0. "-" ekla bundle noy,
+// "--" diye shuru lomba naam ba shesh chinno.
+onirapod kaj unrestr_bundle_kina(buf: songkhya, n: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi n < 2 { ferot 0; }
+    jodi unrestr_byte(buf, 0) != 45 { ferot 0; }
+    jodi unrestr_byte(buf, 1) == 45 { ferot 0; }
+    ferot 1;
+}
+
+// Bundle-er i obosthan-e 'u' (117) ache kina: thakle 1, na
+// thakle 0, bundle noy ba i simar baire hole 0-1. Caller
+// baam theke daane giye prottek obosthan-e eta dekhe, jate
+// -ua ar -au-r krom thik thake.
+onirapod kaj unrestr_bundle_u_kina(buf: songkhya, n: songkhya, i: songkhya) -> songkhya {
+    jodi unrestr_bundle_kina(buf, n) == 0 { ferot 0 - 1; }
+    jodi i < 1 { ferot 0 - 1; }
+    jodi i >= n { ferot 0 - 1; }
+    jodi unrestr_byte(buf, i) == 117 { ferot 1; }
+    ferot 0;
+}
+
+// Bundle-e mot koyta 'u' ache. Bundle noy hole 0-1. Onno
+// akkhor thakleo gona chole, shegulo caller-er onno flag.
+onirapod kaj unrestr_bundle_u_gona(buf: songkhya, n: songkhya) -> songkhya {
+    jodi unrestr_bundle_kina(buf, n) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 1;
+    jotokkhon i < n {
+        jodi unrestr_byte(buf, i) == 117 { gona = gona + 1; }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Lomba naam hubuhu --unrestricted kina: hole 1, nahole 0.
+// Maan ney na bole --unrestricted=kichu mile na.
+onirapod kaj unrestr_lomba_kina(buf: songkhya, n: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi n != 14 { ferot 0; }
+    jodi unrestr_byte(buf, 0) != 45 { ferot 0; }
+    jodi unrestr_byte(buf, 1) != 45 { ferot 0; }
+    jodi unrestr_byte(buf, 2) != 117 { ferot 0; }
+    jodi unrestr_byte(buf, 3) != 110 { ferot 0; }
+    jodi unrestr_byte(buf, 4) != 114 { ferot 0; }
+    jodi unrestr_byte(buf, 5) != 101 { ferot 0; }
+    jodi unrestr_byte(buf, 6) != 115 { ferot 0; }
+    jodi unrestr_byte(buf, 7) != 116 { ferot 0; }
+    jodi unrestr_byte(buf, 8) != 114 { ferot 0; }
+    jodi unrestr_byte(buf, 9) != 105 { ferot 0; }
+    jodi unrestr_byte(buf, 10) != 99 { ferot 0; }
+    jodi unrestr_byte(buf, 11) != 116 { ferot 0; }
+    jodi unrestr_byte(buf, 12) != 101 { ferot 0; }
+    jodi unrestr_byte(buf, 13) != 100 { ferot 0; }
+    ferot 1;
+}
+
+// Ekta token level-ke kotodur nebe: lomba naam ek dhap,
+// bundle-e jotogulo 'u' totogulo dhap. Token-e -u na thakle
+// level oporibortito ferot. Sima chhariye gele ba level
+// oboidho hole 0-1, tokhon caller truti dekhabe ar ager
+// level-i thakbe, ordhek proyog hoy na.
+onirapod kaj unrestr_token_level(level: songkhya, buf: songkhya, n: songkhya) -> songkhya {
+    jodi unrestr_boidho(level) == 0 { ferot 0 - 1; }
+    dhoro bodlano dhap: songkhya = 0;
+    jodi unrestr_lomba_kina(buf, n) == 1 {
+        dhap = 1;
+    }
+    jodi unrestr_bundle_kina(buf, n) == 1 {
+        dhap = unrestr_bundle_u_gona(buf, n);
+    }
+    dhoro bodlano notun: songkhya = level;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < dhap {
+        notun = unrestr_barao(notun);
+        jodi notun < 0 { ferot 0 - 1; }
+        i = i + 1;
+    }
+    ferot notun;
+}
+
+// Obostha buffer-er dorkari akar bait-e: dui word, 16.
+onirapod kaj unrestr_obostha_akar() -> songkhya { ferot 16; }
+
+// Obostha shuru: word 0-te level 0, word 1-e mask 0.
+// Shofol hole 1, buf 0 hole 0.
+onirapod kaj unrestr_obostha_shuru(buf: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    onirapod {
+        lekho64(buf, 0, 0);
+        lekho64(buf, 1, 0);
+    }
+    ferot 1;
+}
+
+// Obostha theke level poro: word suchok 0. Buf 0 hole 0-1.
+onirapod kaj unrestr_obostha_level(buf: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    dhoro bodlano level: songkhya = 0;
+    onirapod {
+        level = poro64(buf, 0);
+    }
+    ferot level;
+}
+
+// Obostha theke prabhab mask poro: word suchok 1, bait
+// obosthan 8 noy. Buf 0 hole 0-1.
+onirapod kaj unrestr_obostha_prabhab(buf: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    dhoro bodlano mask: songkhya = 0;
+    onirapod {
+        mask = poro64(buf, 1);
+    }
+    ferot mask;
+}
+
+// Mask-e notun dhap-gulor bit jog koro: ager_level theke
+// notun_level porjonto prottek dhap-er prabhab_notun bit
+// OR hoy, ager mask-er baki bit hubuhu thake. Tai majhe
+// ulto flag (--ignore, --no-hidden, --no-binary) diye
+// muchhe deya bit porer -u-te fire ashe na, rg-r obosthan
+// onujayi niyom onujayi. Oboidho mask ba level, ba level
+// kome gele 0 - 1.
+onirapod kaj unrestr_prabhab_jog(mask: songkhya, ager_level: songkhya, notun_level: songkhya) -> songkhya {
+    jodi mask < 0 { ferot 0 - 1; }
+    jodi mask > 7 { ferot 0 - 1; }
+    jodi unrestr_boidho(ager_level) == 0 { ferot 0 - 1; }
+    jodi unrestr_boidho(notun_level) == 0 { ferot 0 - 1; }
+    jodi notun_level < ager_level { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = mask;
+    dhoro bodlano dhap: songkhya = ager_level + 1;
+    jotokkhon dhap <= notun_level {
+        fol = fol | unrestr_prabhab_notun(dhap);
+        dhap = dhap + 1;
+    }
+    ferot fol;
+}
+
+// Obostha theke ekta prabhab bit muchho: ulto flag ele
+// caller eta dakbe (--ignore hole bit 1, --no-hidden hole
+// bit 2, --no-binary hole bit 4). Level bodlay na, tai
+// porer -u porer dhap-er bit-i bosabe, muchha bit noy.
+// Notun mask ferot; buf 0, oboidho mask ba bit hole 0 - 1
+// ar obostha oporibortito thake.
+onirapod kaj unrestr_obostha_bit_muchho(buf: songkhya, bit: songkhya) -> songkhya {
+    dhoro bodlano mask: songkhya = unrestr_obostha_prabhab(buf);
+    jodi unrestr_mask_ache(mask, bit) < 0 { ferot 0 - 1; }
+    dhoro notun_mask: songkhya = mask & (7 - bit);
+    onirapod {
+        lekho64(buf, 1, notun_mask);
+    }
+    ferot notun_mask;
+}
+
+// Obosthay ek dhap barao: level ek bare, mask-e shudhu ei
+// dhap-er notun bit jog hoy (mot mask notun kore hisheb hoy
+// na, nahole majhe muchha bit fire asto). Notun level
+// ferot; sima chhariye gele ba buf 0 hole 0-1 ar obostha
+// oporibortito thake.
+onirapod kaj unrestr_obostha_barao(buf: songkhya) -> songkhya {
+    dhoro bodlano level: songkhya = unrestr_obostha_level(buf);
+    dhoro bodlano notun: songkhya = unrestr_barao(level);
+    jodi notun < 0 { ferot 0 - 1; }
+    dhoro mask: songkhya = unrestr_prabhab_jog(unrestr_obostha_prabhab(buf), level, notun);
+    jodi mask < 0 { ferot 0 - 1; }
+    onirapod {
+        lekho64(buf, 0, notun);
+        lekho64(buf, 1, mask);
+    }
+    ferot notun;
+}
+
+// Obosthay ekta token proyog koro: lomba naam ek dhap,
+// bundle-er 'u' gona onujayi dhap. Mask-e shudhu ei
+// dhap-gulor bit jog hoy, ager muchha bit fire ashe na.
+// Notun level ferot; sima chhariye gele 0-1 ar obostha
+// oporibortito thake. Bundle-e maan-nea chhoto flag thakle
+// eta noy, obosthan dhore egote hobe (upore lekha ache).
+onirapod kaj unrestr_obostha_token(buf: songkhya, tok: songkhya, n: songkhya) -> songkhya {
+    dhoro bodlano level: songkhya = unrestr_obostha_level(buf);
+    dhoro bodlano notun: songkhya = unrestr_token_level(level, tok, n);
+    jodi notun < 0 { ferot 0 - 1; }
+    dhoro mask: songkhya = unrestr_prabhab_jog(unrestr_obostha_prabhab(buf), level, notun);
+    jodi mask < 0 { ferot 0 - 1; }
+    onirapod {
+        lekho64(buf, 0, notun);
+        lekho64(buf, 1, mask);
+    }
+    ferot notun;
+}
+
+// Buffer-er i ghore bait bosao, selftest-er token banate.
+// Shofol hole 1, buf 0 hole 0.
+onirapod kaj unrestr_bosao(buf: songkhya, i: songkhya, maan: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    onirapod {
+        dhoro r: songkhya = lekho8(buf, i, maan & 255);
+    }
+    ferot 1;
+}
+
+// Buffer-e --unrestricted bosao, lomba 14 ferot.
+onirapod kaj unrestr_lomba_bosao(buf: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    i = i + unrestr_bosao(buf, 0, 45);
+    i = i + unrestr_bosao(buf, 1, 45);
+    i = i + unrestr_bosao(buf, 2, 117);
+    i = i + unrestr_bosao(buf, 3, 110);
+    i = i + unrestr_bosao(buf, 4, 114);
+    i = i + unrestr_bosao(buf, 5, 101);
+    i = i + unrestr_bosao(buf, 6, 115);
+    i = i + unrestr_bosao(buf, 7, 116);
+    i = i + unrestr_bosao(buf, 8, 114);
+    i = i + unrestr_bosao(buf, 9, 105);
+    i = i + unrestr_bosao(buf, 10, 99);
+    i = i + unrestr_bosao(buf, 11, 116);
+    i = i + unrestr_bosao(buf, 12, 101);
+    i = i + unrestr_bosao(buf, 13, 100);
+    ferot i;
+}
+
+// Pawa maan asha-r soman hole 0 truti, nahole 1 truti.
+onirapod kaj unrestr_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+// Selftest: shob check pass korle 1, ekta fail korlei 0.
+// Mot 14 check dol: sima, dhap, prabhab, notun bit, mask,
+// bundle gona, bundle obosthan, lomba naam, token level,
+// sima chharano, obostha buffer, oboidho maan, ulto flag
+// majhe ele muchha bit fire na asha.
+onirapod kaj unrestr_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano truti: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+
+    // Check 1: sima ar boidho level.
+    truti = truti + unrestr_asha(unrestr_sorbochcho(), 3);
+    truti = truti + unrestr_asha(unrestr_boidho(0), 1);
+    truti = truti + unrestr_asha(unrestr_boidho(3), 1);
+    truti = truti + unrestr_asha(unrestr_boidho(4), 0);
+    truti = truti + unrestr_asha(unrestr_boidho(0 - 1), 0);
+
+    // Check 2: dhap ladder 0 theke 3, choturtho-te truti.
+    truti = truti + unrestr_asha(unrestr_barao(0), 1);
+    truti = truti + unrestr_asha(unrestr_barao(1), 2);
+    truti = truti + unrestr_asha(unrestr_barao(2), 3);
+    truti = truti + unrestr_asha(unrestr_barao(3), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_aro_jay(2), 1);
+    truti = truti + unrestr_asha(unrestr_aro_jay(3), 0);
+
+    // Check 3: prottek level-e konta chalu, konta bondho.
+    truti = truti + unrestr_asha(unrestr_no_ignore(0), 0);
+    truti = truti + unrestr_asha(unrestr_no_ignore(1), 1);
+    truti = truti + unrestr_asha(unrestr_lukano(1), 0);
+    truti = truti + unrestr_asha(unrestr_lukano(2), 1);
+    truti = truti + unrestr_asha(unrestr_binari(2), 0);
+    truti = truti + unrestr_asha(unrestr_binari(3), 1);
+
+    // Check 4: mot mask 0, 1, 3, 7.
+    truti = truti + unrestr_asha(unrestr_prabhab(0), 0);
+    truti = truti + unrestr_asha(unrestr_prabhab(1), 1);
+    truti = truti + unrestr_asha(unrestr_prabhab(2), 3);
+    truti = truti + unrestr_asha(unrestr_prabhab(3), 7);
+
+    // Check 5: notun bit obosthan onujayi, jomano noy.
+    truti = truti + unrestr_asha(unrestr_prabhab_notun(0), 0);
+    truti = truti + unrestr_asha(unrestr_prabhab_notun(1), 1);
+    truti = truti + unrestr_asha(unrestr_prabhab_notun(2), 2);
+    truti = truti + unrestr_asha(unrestr_prabhab_notun(3), 4);
+    truti = truti + unrestr_asha(unrestr_prabhab_notun(4), 0 - 1);
+
+    // Check 6: mask bit pora, oboidho bit-e truti chinno.
+    truti = truti + unrestr_asha(unrestr_mask_ache(3, 1), 1);
+    truti = truti + unrestr_asha(unrestr_mask_ache(3, 2), 1);
+    truti = truti + unrestr_asha(unrestr_mask_ache(3, 4), 0);
+    truti = truti + unrestr_asha(unrestr_mask_ache(7, 4), 1);
+    truti = truti + unrestr_asha(unrestr_mask_ache(7, 3), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_mask_ache(8, 1), 0 - 1);
+
+    // Check 7: bundle gona, -u, -uu, -uuu, -ua, -au, -a.
+    n = unrestr_bosao(buf, 0, 45) + unrestr_bosao(buf, 1, 117);
+    truti = truti + unrestr_asha(unrestr_bundle_u_gona(buf, 2), 1);
+    n = unrestr_bosao(buf, 2, 117);
+    truti = truti + unrestr_asha(unrestr_bundle_u_gona(buf, 3), 2);
+    n = unrestr_bosao(buf, 3, 117);
+    truti = truti + unrestr_asha(unrestr_bundle_u_gona(buf, 4), 3);
+    n = unrestr_bosao(buf, 2, 97);
+    truti = truti + unrestr_asha(unrestr_bundle_u_gona(buf, 3), 1);
+    n = unrestr_bosao(buf, 1, 97) + unrestr_bosao(buf, 2, 117);
+    truti = truti + unrestr_asha(unrestr_bundle_u_gona(buf, 3), 1);
+    n = unrestr_bosao(buf, 2, 98);
+    truti = truti + unrestr_asha(unrestr_bundle_u_gona(buf, 3), 0);
+
+    // Check 8: bundle obosthan baam theke daane, -au token-e.
+    n = unrestr_bosao(buf, 1, 97) + unrestr_bosao(buf, 2, 117);
+    truti = truti + unrestr_asha(unrestr_bundle_u_kina(buf, 3, 1), 0);
+    truti = truti + unrestr_asha(unrestr_bundle_u_kina(buf, 3, 2), 1);
+    truti = truti + unrestr_asha(unrestr_bundle_u_kina(buf, 3, 0), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_bundle_u_kina(buf, 3, 3), 0 - 1);
+
+    // Check 9: lomba naam hubuhu, maan shoho mile na.
+    n = unrestr_lomba_bosao(buf);
+    truti = truti + unrestr_asha(n, 14);
+    truti = truti + unrestr_asha(unrestr_lomba_kina(buf, 14), 1);
+    truti = truti + unrestr_asha(unrestr_lomba_kina(buf, 13), 0);
+    n = unrestr_bosao(buf, 14, 61) + unrestr_bosao(buf, 15, 49);
+    truti = truti + unrestr_asha(unrestr_lomba_kina(buf, 16), 0);
+    truti = truti + unrestr_asha(unrestr_bundle_kina(buf, 14), 0);
+
+    // Check 10: token diye level, -uu ar lomba naam porpor.
+    n = unrestr_bosao(buf, 0, 45) + unrestr_bosao(buf, 1, 117);
+    n = n + unrestr_bosao(buf, 2, 117);
+    truti = truti + unrestr_asha(unrestr_token_level(0, buf, 3), 2);
+    truti = truti + unrestr_asha(unrestr_token_level(1, buf, 3), 3);
+    n = unrestr_lomba_bosao(buf);
+    truti = truti + unrestr_asha(unrestr_token_level(0, buf, 14), 1);
+    truti = truti + unrestr_asha(unrestr_token_level(2, buf, 14), 3);
+    n = unrestr_bosao(buf, 0, 45) + unrestr_bosao(buf, 1, 97);
+    truti = truti + unrestr_asha(unrestr_token_level(2, buf, 2), 2);
+
+    // Check 11: sima chharano token truti, ordhek proyog noy.
+    n = unrestr_bosao(buf, 1, 117) + unrestr_bosao(buf, 2, 117);
+    n = n + unrestr_bosao(buf, 3, 117) + unrestr_bosao(buf, 4, 117);
+    truti = truti + unrestr_asha(unrestr_token_level(0, buf, 5), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_token_level(3, buf, 2), 0 - 1);
+    n = unrestr_lomba_bosao(buf);
+    truti = truti + unrestr_asha(unrestr_token_level(3, buf, 14), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_token_level(4, buf, 14), 0 - 1);
+
+    // Check 12: obostha buffer, word 0 level, word 1 mask.
+    dhoro st: songkhya = buf + 32;
+    truti = truti + unrestr_asha(unrestr_obostha_akar(), 16);
+    truti = truti + unrestr_asha(unrestr_obostha_shuru(st), 1);
+    truti = truti + unrestr_asha(unrestr_obostha_level(st), 0);
+    truti = truti + unrestr_asha(unrestr_obostha_prabhab(st), 0);
+    truti = truti + unrestr_asha(unrestr_obostha_barao(st), 1);
+    truti = truti + unrestr_asha(unrestr_obostha_prabhab(st), 1);
+    n = unrestr_bosao(buf, 0, 45) + unrestr_bosao(buf, 1, 117);
+    n = n + unrestr_bosao(buf, 2, 117);
+    truti = truti + unrestr_asha(unrestr_obostha_token(st, buf, 3), 3);
+    truti = truti + unrestr_asha(unrestr_obostha_level(st), 3);
+    truti = truti + unrestr_asha(unrestr_obostha_prabhab(st), 7);
+    truti = truti + unrestr_asha(unrestr_obostha_barao(st), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_obostha_level(st), 3);
+    truti = truti + unrestr_asha(unrestr_obostha_prabhab(st), 7);
+
+    // Check 13: oboidho maan-e crash noy, truti chinno.
+    truti = truti + unrestr_asha(unrestr_no_ignore(4), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_lukano(0 - 1), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_binari(9), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_prabhab(4), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_bundle_u_gona(0, 3), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_lomba_kina(0, 14), 0);
+    truti = truti + unrestr_asha(unrestr_obostha_shuru(0), 0);
+    truti = truti + unrestr_asha(unrestr_obostha_level(0), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_obostha_barao(0), 0 - 1);
+    n = unrestr_bosao(buf, 0, 45);
+    truti = truti + unrestr_asha(unrestr_bundle_kina(buf, 1), 0);
+    n = unrestr_bosao(buf, 1, 45);
+    truti = truti + unrestr_asha(unrestr_bundle_kina(buf, 2), 0);
+
+    // Check 14: -u --ignore -u: dwitiyo -u hidden bosay,
+    // kintu muchha no-ignore bit fire ashe na. Mask 2, 3 noy.
+    truti = truti + unrestr_asha(unrestr_obostha_shuru(st), 1);
+    truti = truti + unrestr_asha(unrestr_obostha_barao(st), 1);
+    truti = truti + unrestr_asha(unrestr_obostha_prabhab(st), 1);
+    truti = truti + unrestr_asha(unrestr_obostha_bit_muchho(st, 1), 0);
+    truti = truti + unrestr_asha(unrestr_obostha_level(st), 1);
+    truti = truti + unrestr_asha(unrestr_obostha_barao(st), 2);
+    truti = truti + unrestr_asha(unrestr_obostha_prabhab(st), 2);
+    // -uu --no-hidden -u: binary boshe, hidden fire ashe na.
+    truti = truti + unrestr_asha(unrestr_obostha_bit_muchho(st, 2), 0);
+    n = unrestr_bosao(buf, 0, 45) + unrestr_bosao(buf, 1, 117);
+    truti = truti + unrestr_asha(unrestr_obostha_token(st, buf, 2), 3);
+    truti = truti + unrestr_asha(unrestr_obostha_prabhab(st), 4);
+    truti = truti + unrestr_asha(unrestr_prabhab_jog(0, 0, 3), 7);
+    truti = truti + unrestr_asha(unrestr_prabhab_jog(2, 1, 1), 2);
+    truti = truti + unrestr_asha(unrestr_prabhab_jog(0, 2, 1), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_obostha_bit_muchho(st, 3), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_obostha_bit_muchho(0, 1), 0 - 1);
+    truti = truti + unrestr_asha(unrestr_bosao(0, 0, 117), 0);
+
+    dhoro muk: songkhya = mukto(buf);
+    jodi truti == 0 { ferot 1; }
+    ferot 0;
+}

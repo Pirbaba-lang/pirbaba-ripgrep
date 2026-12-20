@@ -1,0 +1,849 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar unicode;
+
+// word_boundary2.prr -- Step 5 seat 69: -w word match ar
+// \b / \B boundary-r ashol niyom (Banglish). Eta main-e
+// ekhono jora noy; jora-r somoy niche-r kaj-gulo-i
+// byabohar hobe, karon ekhon main-e dui jaygay dui bhul
+// niyom chole:
+//   - regex -w main-e \b(?:pat)\b wrap diye hoy. Eta bhul
+//     jokhon pattern-er pranto non-word: rg -w '-cat' eka
+//     "-cat" line-e mile, wrap mile na; abar "x-cat"-e
+//     -cat span wrap-e mile, rg -w-te mile na.
+//   - literal -w main-e case_is_word diye hoy, shekhane
+//     128+ byte non-word: "ecat" (e-acute shoho) bhul kore
+//     mile jabe. Abar rx_engine-er rx_is_word-e 128+ byte
+//     shob-i word: guillemet ba euro chinno pashe thakle
+//     bhul kore milbe na. Dui-tai byte niyom; ashol niyom
+//     codepoint niyom, tai ekhane protibeshi UTF-8 decode
+//     kore dekha hoy.
+//
+// Asol rg niyom (14.1.0 diye jachai kora):
+//   -w span mile kebol tokhon-i jokhon span-er ager
+//   codepoint na thake ba non-word hoy, ar porer
+//   codepoint-o na thake ba non-word hoy. Span-er bhitore
+//   prothom / shesh codepoint word kina ta lage na. Eta
+//   (?<!\w)(?:pat)(?!\w) half-boundary niyom.
+//   \b holo baam ar daan protibeshi-r wordness alada
+//   kina; \B tar ulta. Khali jayga-y (du pashei kichu
+//   nai) \b hoy na, \B hoy.
+//   Word codepoint holo UTS#18 \w: okkhor, mark, onko,
+//   connector punctuation, join control (ZWJ/ZWNJ),
+//   underscore. Std iunikod_shobdo_ki okkhor + Nd onko +
+//   mark + underscore dey, kintu connector punctuation
+//   (8255 shoho Pc shreni) ar ZWJ (8205) / ZWNJ (8204)
+//   dey na -- shegulo ekhane alada kore jog kora, na hole
+//   ZWJ pashe thaka cat bhul kore -w-te milto. Baki sima
+//   std-er-i: Nl/No onko, Other_Alphabetic jatiyo pranto
+//   mamla std ja bole tai.
+//   --no-unicode / (?-u:...) hole word kebol ASCII
+//   [A-Za-z0-9_], protibeshi byte hishebe dekha hoy:
+//   e-acute-er byte non-word bole tokhon cat mile.
+//   Oboidho UTF-8 protibeshi unicode mode-e -w span
+//   batil kore (fol -1, caller mil noy dhore), kintu
+//   \b-te sheta non-word hishebe-i gona hoy -- rg-te
+//   cat-er pore 0xFF thakle -w mile na, \bcat\b mile.
+//
+// Mode: unicode_kina 1 = unicode codepoint niyom,
+// 0 = ASCII byte niyom, onno man oboidho (-1 fol).
+// Obosthan (pos/start/end) byte obosthan, 0 theke len
+// porjonto. Unicode mode-e codepoint-er majhkhane
+// obosthan oboidho (-1); ASCII mode-e jekono byte
+// obosthan chole. Shob helper-er prefix wb2_.
+// Selftest pass gona ferot dey, mot 12 check: 12 hole
+// shob pass. Eta 1 / 0 noy, jora-r somoy kheyal rakhte
+// hobe.
+
+// ---- word codepoint / byte ----
+
+// ASCII word byte kina: A-Z, a-z, 0-9, underscore 95.
+// Byte sima-r baire hole -1.
+onirapod kaj wb2_byte_word_kina(b: songkhya) -> songkhya {
+    jodi b < 0 { ferot 0 - 1; }
+    jodi b > 255 { ferot 0 - 1; }
+    jodi b >= 65 { jodi b <= 90 { ferot 1; } }
+    jodi b >= 97 { jodi b <= 122 { ferot 1; } }
+    jodi b >= 48 { jodi b <= 57 { ferot 1; } }
+    jodi b == 95 { ferot 1; }
+    ferot 0;
+}
+
+// Connector punctuation (Pc) kina: std word-e nai bole
+// alada talika. 8255 undertie, 8256 character tie,
+// 8276 inverted undertie, 65123 / 65124 fullwidth
+// low line roop, 65133-65135 wavy low line, 65343
+// fullwidth low line, 65381 halfwidth middle dot.
+onirapod kaj wb2_pc_kina(cp: songkhya) -> songkhya {
+    jodi cp == 8255 { ferot 1; }
+    jodi cp == 8256 { ferot 1; }
+    jodi cp == 8276 { ferot 1; }
+    jodi cp == 65123 { ferot 1; }
+    jodi cp == 65124 { ferot 1; }
+    jodi cp >= 65133 { jodi cp <= 65135 { ferot 1; } }
+    jodi cp == 65343 { ferot 1; }
+    jodi cp == 65381 { ferot 1; }
+    ferot 0;
+}
+
+// Unicode word codepoint kina. Oboidho codepoint
+// (0-r niche, 1114111-er upore, surrogate 55296-57343)
+// hole -1.
+onirapod kaj wb2_cp_word_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0 - 1; }
+    jodi cp > 1114111 { ferot 0 - 1; }
+    jodi cp >= 55296 { jodi cp <= 57343 { ferot 0 - 1; } }
+    jodi wb2_pc_kina(cp) == 1 { ferot 1; }
+    jodi cp == 8204 { ferot 1; }
+    jodi cp == 8205 { ferot 1; }
+    jodi iunikod_shobdo_ki(cp) { ferot 1; }
+    ferot 0;
+}
+
+// Mode onujayi codepoint / byte word kina. ASCII mode-e
+// 128+ man non-word (byte hishebe), unicode mode-e
+// codepoint hishebe. Mode oboidho hole -1.
+onirapod kaj wb2_word_kina(man: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi unicode_kina == 1 { ferot wb2_cp_word_kina(man); }
+    jodi unicode_kina == 0 {
+        jodi man < 0 { ferot 0 - 1; }
+        jodi man > 255 { ferot 0; }
+        ferot wb2_byte_word_kina(man);
+    }
+    ferot 0 - 1;
+}
+
+// ---- UTF-8 decode ----
+
+onirapod kaj wb2_byte_pao(p: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod { man = poro8(p, idx); }
+    ferot man;
+}
+
+// Continuation byte kina: 128-191.
+onirapod kaj wb2_cont_kina(b: songkhya) -> songkhya {
+    jodi b >= 128 { jodi b <= 191 { ferot 1; } }
+    ferot 0;
+}
+
+// Pos theke UTF-8 codepoint, kora niyom-e: overlong,
+// surrogate, 1114111-er beshi, kata (truncated) shob
+// oboidho. Boidho hole codepoint, nahole -1. P shunno,
+// len ba pos sima-r baire holeo -1, pora hoy na.
+onirapod kaj wb2_utf8_cp(p: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi p == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi pos >= len { ferot 0 - 1; }
+    dhoro b0: songkhya = wb2_byte_pao(p, pos);
+    jodi b0 < 128 { ferot b0; }
+    jodi b0 < 194 { ferot 0 - 1; }
+    jodi b0 < 224 {
+        jodi pos + 1 >= len { ferot 0 - 1; }
+        dhoro b1: songkhya = wb2_byte_pao(p, pos + 1);
+        jodi wb2_cont_kina(b1) == 0 { ferot 0 - 1; }
+        ferot (b0 - 192) * 64 + (b1 - 128);
+    }
+    jodi b0 < 240 {
+        jodi pos + 2 >= len { ferot 0 - 1; }
+        dhoro c1: songkhya = wb2_byte_pao(p, pos + 1);
+        dhoro c2: songkhya = wb2_byte_pao(p, pos + 2);
+        jodi wb2_cont_kina(c1) == 0 { ferot 0 - 1; }
+        jodi wb2_cont_kina(c2) == 0 { ferot 0 - 1; }
+        jodi b0 == 224 { jodi c1 < 160 { ferot 0 - 1; } }
+        jodi b0 == 237 { jodi c1 > 159 { ferot 0 - 1; } }
+        ferot (b0 - 224) * 4096 + (c1 - 128) * 64 + (c2 - 128);
+    }
+    jodi b0 < 245 {
+        jodi pos + 3 >= len { ferot 0 - 1; }
+        dhoro d1: songkhya = wb2_byte_pao(p, pos + 1);
+        dhoro d2: songkhya = wb2_byte_pao(p, pos + 2);
+        dhoro d3: songkhya = wb2_byte_pao(p, pos + 3);
+        jodi wb2_cont_kina(d1) == 0 { ferot 0 - 1; }
+        jodi wb2_cont_kina(d2) == 0 { ferot 0 - 1; }
+        jodi wb2_cont_kina(d3) == 0 { ferot 0 - 1; }
+        jodi b0 == 240 { jodi d1 < 144 { ferot 0 - 1; } }
+        jodi b0 == 244 { jodi d1 > 143 { ferot 0 - 1; } }
+        ferot (b0 - 240) * 262144 + (d1 - 128) * 4096 + (d2 - 128) * 64 + (d3 - 128);
+    }
+    ferot 0 - 1;
+}
+
+// Pos-e codepoint-er byte lomba 1-4, oboidho hole -1.
+onirapod kaj wb2_utf8_lomba(p: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro cp: songkhya = wb2_utf8_cp(p, len, pos);
+    jodi cp < 0 { ferot 0 - 1; }
+    dhoro b0: songkhya = wb2_byte_pao(p, pos);
+    jodi b0 < 128 { ferot 1; }
+    jodi b0 < 224 { ferot 2; }
+    jodi b0 < 240 { ferot 3; }
+    ferot 4;
+}
+
+// Pos-e shesh howa codepoint-er shuru obosthan. Pos 0
+// hole, ba ager byte-gulo boidho codepoint na banale
+// -1.
+onirapod kaj wb2_utf8_prev_start(p: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi p == 0 { ferot 0 - 1; }
+    jodi pos <= 0 { ferot 0 - 1; }
+    jodi pos > len { ferot 0 - 1; }
+    dhoro bodlano pichhon: songkhya = 1;
+    jotokkhon pichhon <= 4 {
+        dhoro start: songkhya = pos - pichhon;
+        jodi start >= 0 {
+            jodi wb2_utf8_lomba(p, len, start) == pichhon {
+                ferot start;
+            }
+        }
+        pichhon = pichhon + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Obosthan boidho kina: 0..len-er moddhe, ar unicode
+// mode-e codepoint-er majhkhane noy. Oboidho UTF-8
+// byte-er pasher obosthan boidho-i (sheta ek byte
+// protibeshi). Mode oboidho hole 0.
+onirapod kaj wb2_pos_boidho_kina(p: songkhya, len: songkhya, pos: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi p == 0 { jodi len > 0 { ferot 0; } }
+    jodi len < 0 { ferot 0; }
+    jodi pos < 0 { ferot 0; }
+    jodi pos > len { ferot 0; }
+    jodi unicode_kina == 0 { ferot 1; }
+    jodi unicode_kina != 1 { ferot 0; }
+    jodi pos == 0 { ferot 1; }
+    jodi pos == len { ferot 1; }
+    jodi wb2_cont_kina(wb2_byte_pao(p, pos)) == 0 { ferot 1; }
+    // Continuation byte: ager codepoint jodi pos periye
+    // jay tobe majhkhane, na hole oboidho byte-er pore.
+    dhoro bodlano pichhon: songkhya = 1;
+    jotokkhon pichhon <= 3 {
+        dhoro start: songkhya = pos - pichhon;
+        jodi start >= 0 {
+            dhoro lomba: songkhya = wb2_utf8_lomba(p, len, start);
+            jodi lomba > pichhon { ferot 0; }
+        }
+        pichhon = pichhon + 1;
+    }
+    ferot 1;
+}
+
+// ---- protibeshi wordness ----
+
+// Baam protibeshi word kina: na thakle 0, word hole 1,
+// unicode mode-e oboidho UTF-8 hole -1. ASCII mode-e
+// ager byte-i protibeshi. Obosthan / mode oboidho -1.
+onirapod kaj wb2_baam_word_kina(p: songkhya, len: songkhya, pos: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi wb2_pos_boidho_kina(p, len, pos, unicode_kina) == 0 {
+        ferot 0 - 1;
+    }
+    jodi pos == 0 { ferot 0; }
+    jodi unicode_kina == 0 {
+        ferot wb2_byte_word_kina(wb2_byte_pao(p, pos - 1));
+    }
+    dhoro start: songkhya = wb2_utf8_prev_start(p, len, pos);
+    jodi start < 0 { ferot 0 - 1; }
+    ferot wb2_cp_word_kina(wb2_utf8_cp(p, len, start));
+}
+
+// Daan protibeshi word kina: na thakle 0, word hole 1,
+// unicode mode-e oboidho UTF-8 hole -1.
+onirapod kaj wb2_daan_word_kina(p: songkhya, len: songkhya, pos: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi wb2_pos_boidho_kina(p, len, pos, unicode_kina) == 0 {
+        ferot 0 - 1;
+    }
+    jodi pos == len { ferot 0; }
+    jodi unicode_kina == 0 {
+        ferot wb2_byte_word_kina(wb2_byte_pao(p, pos));
+    }
+    dhoro cp: songkhya = wb2_utf8_cp(p, len, pos);
+    jodi cp < 0 { ferot 0 - 1; }
+    ferot wb2_cp_word_kina(cp);
+}
+
+// ---- \b ar \B ----
+
+// \b kina: baam ar daan wordness alada hole 1.
+// Oboidho UTF-8 protibeshi non-word (0) gona hoy,
+// upore karon ache. Obosthan / mode oboidho hole -1.
+onirapod kaj wb2_boundary_kina(p: songkhya, len: songkhya, pos: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi wb2_pos_boidho_kina(p, len, pos, unicode_kina) == 0 {
+        ferot 0 - 1;
+    }
+    dhoro bodlano baam: songkhya = wb2_baam_word_kina(p, len, pos, unicode_kina);
+    dhoro bodlano daan: songkhya = wb2_daan_word_kina(p, len, pos, unicode_kina);
+    jodi baam < 0 { baam = 0; }
+    jodi daan < 0 { daan = 0; }
+    jodi baam != daan { ferot 1; }
+    ferot 0;
+}
+
+// \B kina: \b-r ulta, oboidho hole -1.
+onirapod kaj wb2_nonboundary_kina(p: songkhya, len: songkhya, pos: songkhya, unicode_kina: songkhya) -> songkhya {
+    dhoro b: songkhya = wb2_boundary_kina(p, len, pos, unicode_kina);
+    jodi b < 0 { ferot 0 - 1; }
+    ferot 1 - b;
+}
+
+// ---- -w half-boundary ----
+
+// Shuru half (?<!\w): ager protibeshi na thakle ba
+// non-word hole 1, word hole 0, oboidho UTF-8
+// protibeshi ba oboidho obosthan hole -1.
+onirapod kaj wb2_half_start_kina(p: songkhya, len: songkhya, start: songkhya, unicode_kina: songkhya) -> songkhya {
+    dhoro baam: songkhya = wb2_baam_word_kina(p, len, start, unicode_kina);
+    jodi baam < 0 { ferot 0 - 1; }
+    ferot 1 - baam;
+}
+
+// Shesh half (?!\w): porer protibeshi na thakle ba
+// non-word hole 1, word hole 0, oboidho hole -1.
+onirapod kaj wb2_half_end_kina(p: songkhya, len: songkhya, endpos: songkhya, unicode_kina: songkhya) -> songkhya {
+    dhoro daan: songkhya = wb2_daan_word_kina(p, len, endpos, unicode_kina);
+    jodi daan < 0 { ferot 0 - 1; }
+    ferot 1 - daan;
+}
+
+// Puro -w span: dui half-i thik hole 1, ekta-o word
+// protibeshi pele 0, oboidho span / obosthan /
+// protibeshi hole -1. Khali span (start == end) chole.
+// Caller -1-ke mil noy hishebe ney, kintu 0 theke alada
+// rakha hoy jate oboidho input lukiye na jay.
+onirapod kaj wb2_word_span_ok(p: songkhya, len: songkhya, start: songkhya, endpos: songkhya, unicode_kina: songkhya) -> songkhya {
+    jodi start > endpos { ferot 0 - 1; }
+    dhoro hs: songkhya = wb2_half_start_kina(p, len, start, unicode_kina);
+    jodi hs < 0 { ferot 0 - 1; }
+    dhoro he: songkhya = wb2_half_end_kina(p, len, endpos, unicode_kina);
+    jodi he < 0 { ferot 0 - 1; }
+    jodi hs == 1 { jodi he == 1 { ferot 1; } }
+    ferot 0;
+}
+
+// Span verdict: -w niyom bonam purono \b wrap niyom.
+// 0 keu-i na, 1 kebol -w, 2 kebol wrap, 3 dui-i.
+// Oboidho span hole -1. Dui niyom kebol tokhon-i ek
+// hote pare jokhon span-er dui pranto-i word; pranto
+// non-word hole kebol ekta-i milte pare, dui-ta noy.
+onirapod kaj wb2_span_verdict(p: songkhya, len: songkhya, start: songkhya, endpos: songkhya, unicode_kina: songkhya) -> songkhya {
+    dhoro w: songkhya = wb2_word_span_ok(p, len, start, endpos, unicode_kina);
+    jodi w < 0 { ferot 0 - 1; }
+    dhoro bs: songkhya = wb2_boundary_kina(p, len, start, unicode_kina);
+    dhoro be: songkhya = wb2_boundary_kina(p, len, endpos, unicode_kina);
+    jodi bs < 0 { ferot 0 - 1; }
+    jodi be < 0 { ferot 0 - 1; }
+    dhoro bodlano wrap: songkhya = 0;
+    jodi bs == 1 { jodi be == 1 { wrap = 1; } }
+    ferot w + wrap * 2;
+}
+
+// ---- literal -w khonja ----
+
+// Literal pattern-er prothom -w span-er shuru, from
+// theke. Na mille ba input oboidho hole -1. Case
+// hubehu mile; case-fold caller-er kaj. Khali pattern
+// hole prothom obosthan jekhane dui half-i thik.
+// Porer khonja-y caller shuru + 1 (khali hole-o) theke
+// dake, na hole ek-i span ghure ashe.
+onirapod kaj wb2_lit_word_find(p: songkhya, len: songkhya, pat: songkhya, patlen: songkhya, unicode_kina: songkhya, from: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 1; }
+    jodi patlen < 0 { ferot 0 - 1; }
+    jodi patlen > 0 { jodi pat == 0 { ferot 0 - 1; } }
+    jodi from < 0 { ferot 0 - 1; }
+    jodi unicode_kina != 0 { jodi unicode_kina != 1 { ferot 0 - 1; } }
+    dhoro bodlano s: songkhya = from;
+    jotokkhon s + patlen <= len {
+        dhoro bodlano mile: songkhya = 1;
+        dhoro bodlano k: songkhya = 0;
+        jotokkhon k < patlen {
+            jodi wb2_byte_pao(p, s + k) != wb2_byte_pao(pat, k) {
+                mile = 0;
+            }
+            k = k + 1;
+        }
+        jodi mile == 1 {
+            jodi wb2_word_span_ok(p, len, s, s + patlen, unicode_kina) == 1 {
+                ferot s;
+            }
+        }
+        s = s + 1;
+    }
+    ferot 0 - 1;
+}
+
+// ---- check ----
+
+// Check buffer: chhoy byte code bosha-no 16 byte buffer
+// (parameter sima chhoy). Beshi byte lagle caller
+// lekho8 diye 6 theke bosha-y.
+onirapod kaj wb2_check_buf(c0: songkhya, c1: songkhya, c2: songkhya, c3: songkhya, c4: songkhya, c5: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = boraddo(16);
+    jodi buf == 0 { ferot 0; }
+    onirapod {
+        dhoro b0: songkhya = lekho8(buf, 0, c0);
+        dhoro b1: songkhya = lekho8(buf, 1, c1);
+        dhoro b2: songkhya = lekho8(buf, 2, c2);
+        dhoro b3: songkhya = lekho8(buf, 3, c3);
+        dhoro b4: songkhya = lekho8(buf, 4, c4);
+        dhoro b5: songkhya = lekho8(buf, 5, c5);
+        dhoro b6: songkhya = lekho8(buf, 6, 0);
+        dhoro b7: songkhya = lekho8(buf, 7, 0);
+    }
+    ferot buf;
+}
+
+// Check 1: ASCII word byte pranto-gulo.
+onirapod kaj wb2_check_byte_word() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi wb2_byte_word_kina(47) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(48) != 1 { ok = 0; }
+    jodi wb2_byte_word_kina(57) != 1 { ok = 0; }
+    jodi wb2_byte_word_kina(58) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(64) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(65) != 1 { ok = 0; }
+    jodi wb2_byte_word_kina(90) != 1 { ok = 0; }
+    jodi wb2_byte_word_kina(91) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(94) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(95) != 1 { ok = 0; }
+    jodi wb2_byte_word_kina(96) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(97) != 1 { ok = 0; }
+    jodi wb2_byte_word_kina(122) != 1 { ok = 0; }
+    jodi wb2_byte_word_kina(123) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(127) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(128) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(255) != 0 { ok = 0; }
+    jodi wb2_byte_word_kina(0 - 1) != 0 - 1 { ok = 0; }
+    jodi wb2_byte_word_kina(256) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: unicode word codepoint, Pc / ZWJ jog shoho.
+onirapod kaj wb2_check_cp_word() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi wb2_cp_word_kina(233) != 1 { ok = 0; }
+    jodi wb2_cp_word_kina(2453) != 1 { ok = 0; }
+    jodi wb2_cp_word_kina(2534) != 1 { ok = 0; }
+    jodi wb2_cp_word_kina(769) != 1 { ok = 0; }
+    jodi wb2_cp_word_kina(8204) != 1 { ok = 0; }
+    jodi wb2_cp_word_kina(8205) != 1 { ok = 0; }
+    jodi wb2_cp_word_kina(8255) != 1 { ok = 0; }
+    jodi wb2_cp_word_kina(95) != 1 { ok = 0; }
+    jodi wb2_cp_word_kina(171) != 0 { ok = 0; }
+    jodi wb2_cp_word_kina(187) != 0 { ok = 0; }
+    jodi wb2_cp_word_kina(8364) != 0 { ok = 0; }
+    jodi wb2_cp_word_kina(160) != 0 { ok = 0; }
+    jodi wb2_cp_word_kina(39) != 0 { ok = 0; }
+    jodi wb2_cp_word_kina(45) != 0 { ok = 0; }
+    jodi wb2_cp_word_kina(128512) != 0 { ok = 0; }
+    jodi wb2_cp_word_kina(55296) != 0 - 1 { ok = 0; }
+    jodi wb2_cp_word_kina(0 - 1) != 0 - 1 { ok = 0; }
+    jodi wb2_cp_word_kina(1114112) != 0 - 1 { ok = 0; }
+    jodi wb2_word_kina(233, 0) != 0 { ok = 0; }
+    jodi wb2_word_kina(233, 1) != 1 { ok = 0; }
+    jodi wb2_word_kina(97, 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: UTF-8 decode boidho ar oboidho roop.
+onirapod kaj wb2_check_utf8() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano buf: songkhya = wb2_check_buf(195, 169, 226, 130, 172, 240);
+    jodi buf == 0 { ok = 0; }
+    jodi buf != 0 {
+        onirapod {
+            dhoro b6: songkhya = lekho8(buf, 6, 159);
+            dhoro b7: songkhya = lekho8(buf, 7, 152);
+            dhoro b8: songkhya = lekho8(buf, 8, 128);
+        }
+        jodi wb2_utf8_cp(buf, 9, 0) != 233 { ok = 0; }
+        jodi wb2_utf8_lomba(buf, 9, 0) != 2 { ok = 0; }
+        jodi wb2_utf8_cp(buf, 9, 2) != 8364 { ok = 0; }
+        jodi wb2_utf8_lomba(buf, 9, 2) != 3 { ok = 0; }
+        jodi wb2_utf8_cp(buf, 9, 5) != 128512 { ok = 0; }
+        jodi wb2_utf8_lomba(buf, 9, 5) != 4 { ok = 0; }
+        jodi wb2_utf8_cp(buf, 9, 1) != 0 - 1 { ok = 0; }
+        jodi wb2_utf8_cp(buf, 9, 9) != 0 - 1 { ok = 0; }
+        jodi wb2_utf8_cp(0, 9, 0) != 0 - 1 { ok = 0; }
+        dhoro m: songkhya = mukto(buf);
+    }
+    // Overlong, surrogate, kata, sima-r beshi: shob -1.
+    dhoro bodlano bad: songkhya = wb2_check_buf(192, 175, 0, 0, 0, 0);
+    jodi bad != 0 {
+        jodi wb2_utf8_cp(bad, 2, 0) != 0 - 1 { ok = 0; }
+        dhoro m1: songkhya = mukto(bad);
+    }
+    bad = wb2_check_buf(237, 160, 128, 0, 0, 0);
+    jodi bad != 0 {
+        jodi wb2_utf8_cp(bad, 3, 0) != 0 - 1 { ok = 0; }
+        dhoro m2: songkhya = mukto(bad);
+    }
+    bad = wb2_check_buf(195, 0, 0, 0, 0, 0);
+    jodi bad != 0 {
+        jodi wb2_utf8_cp(bad, 1, 0) != 0 - 1 { ok = 0; }
+        dhoro m3: songkhya = mukto(bad);
+    }
+    bad = wb2_check_buf(244, 144, 128, 128, 0, 0);
+    jodi bad != 0 {
+        jodi wb2_utf8_cp(bad, 4, 0) != 0 - 1 { ok = 0; }
+        dhoro m4: songkhya = mukto(bad);
+    }
+    bad = wb2_check_buf(255, 128, 0, 0, 0, 0);
+    jodi bad != 0 {
+        jodi wb2_utf8_cp(bad, 2, 0) != 0 - 1 { ok = 0; }
+        jodi wb2_utf8_cp(bad, 2, 1) != 0 - 1 { ok = 0; }
+        dhoro m5: songkhya = mukto(bad);
+    }
+    ferot ok;
+}
+
+// Check 4: prev_start ar pos boidhota.
+onirapod kaj wb2_check_prev_pos() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // a, e-acute (195 169), b : lomba 4
+    dhoro bodlano buf: songkhya = wb2_check_buf(97, 195, 169, 98, 0, 0);
+    jodi buf == 0 { ok = 0; }
+    jodi buf != 0 {
+        jodi wb2_utf8_prev_start(buf, 4, 1) != 0 { ok = 0; }
+        jodi wb2_utf8_prev_start(buf, 4, 3) != 1 { ok = 0; }
+        jodi wb2_utf8_prev_start(buf, 4, 4) != 3 { ok = 0; }
+        jodi wb2_utf8_prev_start(buf, 4, 0) != 0 - 1 { ok = 0; }
+        jodi wb2_pos_boidho_kina(buf, 4, 0, 1) != 1 { ok = 0; }
+        jodi wb2_pos_boidho_kina(buf, 4, 1, 1) != 1 { ok = 0; }
+        jodi wb2_pos_boidho_kina(buf, 4, 2, 1) != 0 { ok = 0; }
+        jodi wb2_pos_boidho_kina(buf, 4, 2, 0) != 1 { ok = 0; }
+        jodi wb2_pos_boidho_kina(buf, 4, 3, 1) != 1 { ok = 0; }
+        jodi wb2_pos_boidho_kina(buf, 4, 4, 1) != 1 { ok = 0; }
+        jodi wb2_pos_boidho_kina(buf, 4, 5, 1) != 0 { ok = 0; }
+        jodi wb2_pos_boidho_kina(buf, 4, 0 - 1, 1) != 0 { ok = 0; }
+        jodi wb2_pos_boidho_kina(buf, 4, 1, 2) != 0 { ok = 0; }
+        dhoro m: songkhya = mukto(buf);
+    }
+    ferot ok;
+}
+
+// Check 5: ASCII \b / \B obosthan dhore.
+onirapod kaj wb2_check_boundary_ascii() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // cat
+    dhoro bodlano buf: songkhya = wb2_check_buf(99, 97, 116, 0, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_boundary_kina(buf, 3, 0, 0) != 1 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 3, 1, 0) != 0 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 3, 3, 0) != 1 { ok = 0; }
+        jodi wb2_nonboundary_kina(buf, 3, 1, 0) != 1 { ok = 0; }
+        jodi wb2_nonboundary_kina(buf, 3, 0, 0) != 0 { ok = 0; }
+        dhoro m: songkhya = mukto(buf);
+    }
+    // !!!
+    buf = wb2_check_buf(33, 33, 33, 0, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_boundary_kina(buf, 3, 0, 0) != 0 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 3, 1, 0) != 0 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 3, 3, 0) != 0 { ok = 0; }
+        jodi wb2_nonboundary_kina(buf, 3, 0, 0) != 1 { ok = 0; }
+        dhoro m2: songkhya = mukto(buf);
+    }
+    // space cat space: boundary 1 ar 4 obosthan-e
+    buf = wb2_check_buf(32, 99, 97, 116, 32, 0);
+    jodi buf != 0 {
+        jodi wb2_boundary_kina(buf, 5, 0, 0) != 0 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 5, 1, 0) != 1 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 5, 4, 0) != 1 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 5, 5, 0) != 0 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 5, 6, 0) != 0 - 1 { ok = 0; }
+        dhoro m3: songkhya = mukto(buf);
+    }
+    // Khali buffer: \b na, \B ha.
+    buf = wb2_check_buf(0, 0, 0, 0, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_boundary_kina(buf, 0, 0, 1) != 0 { ok = 0; }
+        jodi wb2_nonboundary_kina(buf, 0, 0, 1) != 1 { ok = 0; }
+        dhoro m4: songkhya = mukto(buf);
+    }
+    ferot ok;
+}
+
+// Check 6: unicode \b, codepoint protibeshi diye.
+onirapod kaj wb2_check_boundary_unicode() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // guillemet cat guillemet: 194 171 c a t 194 187
+    dhoro bodlano buf: songkhya = wb2_check_buf(194, 171, 99, 97, 116, 194);
+    jodi buf != 0 {
+        onirapod { dhoro b6: songkhya = lekho8(buf, 6, 187); }
+        jodi wb2_boundary_kina(buf, 7, 0, 1) != 0 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 7, 2, 1) != 1 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 7, 5, 1) != 1 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 7, 7, 1) != 0 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 7, 1, 1) != 0 - 1 { ok = 0; }
+        dhoro m: songkhya = mukto(buf);
+    }
+    // e-acute cat: 195 169 c a t
+    buf = wb2_check_buf(195, 169, 99, 97, 116, 0);
+    jodi buf != 0 {
+        jodi wb2_boundary_kina(buf, 5, 0, 1) != 1 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 5, 2, 1) != 0 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 5, 5, 1) != 1 { ok = 0; }
+        dhoro m2: songkhya = mukto(buf);
+    }
+    ferot ok;
+}
+
+// Check 7: ASCII -w span, non-word pranto shoho.
+onirapod kaj wb2_check_span_ascii() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // -cat eka mile, x-cat-e -cat span mile na, cat mile.
+    dhoro bodlano buf: songkhya = wb2_check_buf(45, 99, 97, 116, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 4, 0, 4, 0) != 1 { ok = 0; }
+        dhoro m: songkhya = mukto(buf);
+    }
+    buf = wb2_check_buf(120, 45, 99, 97, 116, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 1, 5, 0) != 0 { ok = 0; }
+        jodi wb2_word_span_ok(buf, 5, 2, 5, 0) != 1 { ok = 0; }
+        dhoro m2: songkhya = mukto(buf);
+    }
+    // cat- eka mile, cat-x-e cat- mile na, cat mile.
+    buf = wb2_check_buf(99, 97, 116, 45, 120, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 0, 4, 0) != 0 { ok = 0; }
+        jodi wb2_word_span_ok(buf, 5, 0, 3, 0) != 1 { ok = 0; }
+        jodi wb2_word_span_ok(buf, 4, 0, 4, 0) != 1 { ok = 0; }
+        dhoro m3: songkhya = mukto(buf);
+    }
+    // !!! faka jayga-y mile, x!!!x-e mile na.
+    buf = wb2_check_buf(32, 33, 33, 33, 32, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 1, 4, 0) != 1 { ok = 0; }
+        dhoro m4: songkhya = mukto(buf);
+    }
+    buf = wb2_check_buf(120, 33, 33, 33, 120, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 1, 4, 0) != 0 { ok = 0; }
+        dhoro m5: songkhya = mukto(buf);
+    }
+    // Underscore / onko protibeshi word: _cat, cat9 batil.
+    buf = wb2_check_buf(95, 99, 97, 116, 57, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 1, 4, 0) != 0 { ok = 0; }
+        jodi wb2_word_span_ok(buf, 5, 0, 4, 0) != 0 { ok = 0; }
+        dhoro m6: songkhya = mukto(buf);
+    }
+    // Apostrophe non-word: cat's-e cat mile.
+    buf = wb2_check_buf(99, 97, 116, 39, 115, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 0, 3, 0) != 1 { ok = 0; }
+        dhoro m7: songkhya = mukto(buf);
+    }
+    // Oboidho span.
+    buf = wb2_check_buf(99, 97, 116, 0, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 3, 2, 1, 0) != 0 - 1 { ok = 0; }
+        jodi wb2_word_span_ok(buf, 3, 0, 4, 0) != 0 - 1 { ok = 0; }
+        jodi wb2_word_span_ok(buf, 3, 0, 3, 2) != 0 - 1 { ok = 0; }
+        dhoro m8: songkhya = mukto(buf);
+    }
+    ferot ok;
+}
+
+// Check 8: unicode -w span protibeshi.
+onirapod kaj wb2_check_span_unicode() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // guillemet cat guillemet mile: protibeshi non-word.
+    dhoro bodlano buf: songkhya = wb2_check_buf(194, 171, 99, 97, 116, 194);
+    jodi buf != 0 {
+        onirapod { dhoro b6: songkhya = lekho8(buf, 6, 187); }
+        jodi wb2_word_span_ok(buf, 7, 2, 5, 1) != 1 { ok = 0; }
+        dhoro m: songkhya = mukto(buf);
+    }
+    // e-acute cat / cat e-acute mile na: word protibeshi.
+    buf = wb2_check_buf(195, 169, 99, 97, 116, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 2, 5, 1) != 0 { ok = 0; }
+        dhoro m2: songkhya = mukto(buf);
+    }
+    buf = wb2_check_buf(99, 97, 116, 195, 169, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 0, 3, 1) != 0 { ok = 0; }
+        dhoro m3: songkhya = mukto(buf);
+    }
+    // cat euro mile: euro non-word.
+    buf = wb2_check_buf(99, 97, 116, 226, 130, 172);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 6, 0, 3, 1) != 1 { ok = 0; }
+        dhoro m4: songkhya = mukto(buf);
+    }
+    // cat + combining acute (204 129) mile na: mark word.
+    buf = wb2_check_buf(99, 97, 116, 204, 129, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 0, 3, 1) != 0 { ok = 0; }
+        dhoro m5: songkhya = mukto(buf);
+    }
+    // cat + ZWJ (226 128 141) mile na: join control word.
+    buf = wb2_check_buf(99, 97, 116, 226, 128, 141);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 6, 0, 3, 1) != 0 { ok = 0; }
+        dhoro m6: songkhya = mukto(buf);
+    }
+    // cat + undertie Pc (226 128 191) mile na.
+    buf = wb2_check_buf(99, 97, 116, 226, 128, 191);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 6, 0, 3, 1) != 0 { ok = 0; }
+        dhoro m7: songkhya = mukto(buf);
+    }
+    ferot ok;
+}
+
+// Check 9: ASCII mode-e unicode protibeshi non-word.
+onirapod kaj wb2_check_span_ascii_mode() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // e-acute cat: ASCII mode-e mile, unicode-e mile na.
+    dhoro bodlano buf: songkhya = wb2_check_buf(195, 169, 99, 97, 116, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 2, 5, 0) != 1 { ok = 0; }
+        jodi wb2_word_span_ok(buf, 5, 2, 5, 1) != 0 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 5, 2, 0) != 1 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 5, 2, 1) != 0 { ok = 0; }
+        dhoro m: songkhya = mukto(buf);
+    }
+    ferot ok;
+}
+
+// Check 10: oboidho UTF-8 protibeshi.
+onirapod kaj wb2_check_invalid_neighbour() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // cat 0xFF: unicode -w -1 (batil), \b 1, ASCII -w 1.
+    dhoro bodlano buf: songkhya = wb2_check_buf(99, 97, 116, 255, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 4, 0, 3, 1) != 0 - 1 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 4, 3, 1) != 1 { ok = 0; }
+        jodi wb2_word_span_ok(buf, 4, 0, 3, 0) != 1 { ok = 0; }
+        dhoro m: songkhya = mukto(buf);
+    }
+    // 0xFF cat: baam protibeshi oboidho, eki niyom.
+    buf = wb2_check_buf(255, 99, 97, 116, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 4, 1, 4, 1) != 0 - 1 { ok = 0; }
+        jodi wb2_boundary_kina(buf, 4, 1, 1) != 1 { ok = 0; }
+        dhoro m2: songkhya = mukto(buf);
+    }
+    // Dure oboidho byte khoti kore na: cat space 0xFF.
+    buf = wb2_check_buf(99, 97, 116, 32, 255, 0);
+    jodi buf != 0 {
+        jodi wb2_word_span_ok(buf, 5, 0, 3, 1) != 1 { ok = 0; }
+        dhoro m3: songkhya = mukto(buf);
+    }
+    ferot ok;
+}
+
+// Check 11: verdict -- -w bonam purono \b wrap.
+onirapod kaj wb2_check_verdict() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // cat eka: dui niyom-i mile, verdict 3.
+    dhoro bodlano buf: songkhya = wb2_check_buf(99, 97, 116, 0, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_span_verdict(buf, 3, 0, 3, 0) != 3 { ok = 0; }
+        // Khali span cat-er shuru-te: kebol wrap, 2.
+        jodi wb2_span_verdict(buf, 3, 0, 0, 0) != 2 { ok = 0; }
+        // Khali span cat-er majhe: keu-i na, 0.
+        jodi wb2_span_verdict(buf, 3, 1, 1, 0) != 0 { ok = 0; }
+        dhoro m: songkhya = mukto(buf);
+    }
+    // -cat eka: kebol -w, 1. x-cat-e -cat: kebol wrap, 2.
+    buf = wb2_check_buf(45, 99, 97, 116, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_span_verdict(buf, 4, 0, 4, 0) != 1 { ok = 0; }
+        dhoro m2: songkhya = mukto(buf);
+    }
+    buf = wb2_check_buf(120, 45, 99, 97, 116, 0);
+    jodi buf != 0 {
+        jodi wb2_span_verdict(buf, 5, 1, 5, 0) != 2 { ok = 0; }
+        jodi wb2_span_verdict(buf, 5, 2, 5, 0) != 3 { ok = 0; }
+        dhoro m3: songkhya = mukto(buf);
+    }
+    // !!! faka-y kebol -w, x!!!x-e kebol wrap.
+    buf = wb2_check_buf(32, 33, 33, 33, 32, 0);
+    jodi buf != 0 {
+        jodi wb2_span_verdict(buf, 5, 1, 4, 0) != 1 { ok = 0; }
+        // Khali span !!!-er majhe: kebol -w.
+        jodi wb2_span_verdict(buf, 5, 2, 2, 0) != 1 { ok = 0; }
+        dhoro m4: songkhya = mukto(buf);
+    }
+    buf = wb2_check_buf(120, 33, 33, 33, 120, 0);
+    jodi buf != 0 {
+        jodi wb2_span_verdict(buf, 5, 1, 4, 0) != 2 { ok = 0; }
+        dhoro m5: songkhya = mukto(buf);
+    }
+    ferot ok;
+}
+
+// Check 12: literal -w khonja, porer prarthi uddhar shoho.
+onirapod kaj wb2_check_lit_find() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // x-cat space -cat: -cat kebol dwitiyo-ta, obosthan 6.
+    dhoro bodlano buf: songkhya = wb2_check_buf(120, 45, 99, 97, 116, 32);
+    dhoro bodlano pat: songkhya = wb2_check_buf(45, 99, 97, 116, 0, 0);
+    jodi buf != 0 {
+        onirapod {
+            dhoro b6: songkhya = lekho8(buf, 6, 45);
+            dhoro b7: songkhya = lekho8(buf, 7, 99);
+            dhoro b8: songkhya = lekho8(buf, 8, 97);
+            dhoro b9: songkhya = lekho8(buf, 9, 116);
+        }
+        jodi pat != 0 {
+            jodi wb2_lit_word_find(buf, 10, pat, 4, 1, 0) != 6 { ok = 0; }
+            jodi wb2_lit_word_find(buf, 10, pat, 4, 1, 7) != 0 - 1 { ok = 0; }
+        }
+        dhoro m: songkhya = mukto(buf);
+    }
+    jodi pat != 0 { dhoro mp: songkhya = mukto(pat); }
+    // cat e-acute space cat: unicode-e dwitiyo cat (6),
+    // ASCII mode-e prothom cat (0).
+    buf = wb2_check_buf(99, 97, 116, 195, 169, 32);
+    pat = wb2_check_buf(99, 97, 116, 0, 0, 0);
+    jodi buf != 0 {
+        onirapod {
+            dhoro b6: songkhya = lekho8(buf, 6, 99);
+            dhoro b7: songkhya = lekho8(buf, 7, 97);
+            dhoro b8: songkhya = lekho8(buf, 8, 116);
+        }
+        jodi pat != 0 {
+            jodi wb2_lit_word_find(buf, 9, pat, 3, 1, 0) != 6 { ok = 0; }
+            jodi wb2_lit_word_find(buf, 9, pat, 3, 0, 0) != 0 { ok = 0; }
+            jodi wb2_lit_word_find(buf, 9, pat, 3, 1, 0 - 1) != 0 - 1 { ok = 0; }
+            jodi wb2_lit_word_find(buf, 9, 0, 3, 1, 0) != 0 - 1 { ok = 0; }
+        }
+        dhoro m2: songkhya = mukto(buf);
+    }
+    jodi pat != 0 { dhoro mp2: songkhya = mukto(pat); }
+    // Khali pattern: !!-te obosthan 0, cat-e kothao na.
+    buf = wb2_check_buf(33, 33, 0, 0, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_lit_word_find(buf, 2, 0, 0, 1, 0) != 0 { ok = 0; }
+        dhoro m3: songkhya = mukto(buf);
+    }
+    buf = wb2_check_buf(99, 97, 116, 0, 0, 0);
+    jodi buf != 0 {
+        jodi wb2_lit_word_find(buf, 3, 0, 0, 1, 0) != 0 - 1 { ok = 0; }
+        dhoro m4: songkhya = mukto(buf);
+    }
+    ferot ok;
+}
+
+// Mot 12 check, pass gona ferot: 12 hole shob pass.
+onirapod kaj wb2_selftest() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + wb2_check_byte_word();
+    passed = passed + wb2_check_cp_word();
+    passed = passed + wb2_check_utf8();
+    passed = passed + wb2_check_prev_pos();
+    passed = passed + wb2_check_boundary_ascii();
+    passed = passed + wb2_check_boundary_unicode();
+    passed = passed + wb2_check_span_ascii();
+    passed = passed + wb2_check_span_unicode();
+    passed = passed + wb2_check_span_ascii_mode();
+    passed = passed + wb2_check_invalid_neighbour();
+    passed = passed + wb2_check_verdict();
+    passed = passed + wb2_check_lit_find();
+    ferot passed;
+}

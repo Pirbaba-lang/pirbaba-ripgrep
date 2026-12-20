@@ -1,0 +1,831 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// flag_surface.prr -- Step 5 seat 16: baki rg flag surface-er
+// parser suchi model (Banglish). Utsa: docs/step4/FLAG_AUDIT.md
+// (rg 14.1.0 oracle, 31-ta long flag tokhon missing chhilo).
+// Eta shudhu songkhya model: ekhane asol search, walk, output
+// ba log chalano hoy na. Kaj holo prottek baki flag-ke ekta
+// sari-te sajano, jate mul parser boshanor somoy bivag, man
+// neyar dhoron, ostha, khoroch, jora, short code, state slot
+// ar slot man -- shob ek jayga theke pawa jay, ar kon flag
+// soja grohon hobe, kon-ta nam dhore refuse hobe, sheta age
+// thekei porishkar thake.
+//
+// Sari-r khettro (flagsurf_ongsho konta code):
+// 1 bivag: 1 search, 2 filter/walk, 3 output, 4 logging,
+//   5 meta. Bivag shudhu bishoy bojhay; deprecated kina sheta
+//   ostha bole, bivag noy.
+// 2 man_dhoron: 0 bool (man nai), 1 man abosshok, 2 man
+//   oichchhik (shudhu soman-chinno diye), 3 stackable bool
+//   (bar bar ele bare, jemon -u -uu -uuu), 4 alias bool,
+//   5 alias man-ala (jemon --maxdepth). Ei suchi-te oichchhik
+//   man-er sari nai, kintu pack/decode sheta dhore rakhe,
+//   karon --color dhoroner flag pore ei suchi-te aste pare.
+// 3 ostha: 0 missing, implement korte hobe; 1 sosta poth,
+//   chhoto composition ba alias map; 2 (byabohar hoy na,
+//   faka rakha); 3 nam dhore refuse; 4 deprecated, refuse;
+//   5 noop fix (parser chene kintu kichu kore na, shobcheye
+//   age thik korte hobe); 6 negation sweep, ek line-er ulto
+//   rup, config-er man CLI diye batil korar jonno.
+// 4 khoroch: 1 sosta, 2 majhari, 3 kothin ba gate-ala.
+// 5 jora: ulto rup-er sari id, ba alias hole lokkho sari id;
+//   0 mane jora nai. Jora shudhu audit-e thaka ulto rup-er
+//   jonnoi deya: --passthru, --null-data, --debug, --trace,
+//   --stop-on-nonmatch-er ulto rup audit-e nai, tai ekhane
+//   notun kore banano hoy nai. Oracle-e ulto rup pele sari
+//   jog hobe, onuman diye noy.
+// 6 short code: ek okkhor-er short rup thakle tar ASCII man,
+//   nahole 0. Jemon -u 117, -p 112, -E 69, -d 100, -. 46,
+//   -N 78, -0 48.
+// 7 slot: state-er kon ghore man boshe. 1 passthru, 2
+//   null-data, 3 one-file-system, 4 mmap, 5 buffered, 6 log
+//   level, 7 unicode, 8 unrestricted, 9 pretty, 10
+//   stop-on-nonmatch, 11 glob-case-insensitive, 12
+//   ignore-file-case-insensitive, 13 trim, 14 ignore-exclude,
+//   15 ignore-files, 16 context-separator, 17
+//   field-context-separator, 18 field-match-separator, 19
+//   path-separator, 20 engine, 21 dfa-size-limit, 22
+//   regex-size-limit, 23 pcre2-unicode, 24 auto-hybrid-regex,
+//   25 hyperlink-format, 26 hostname-bin, 27 generate, 28
+//   sort, 29 null, 30 max-depth, 34 ignore-messages, 40
+//   binary, 41 crlf, 42 multiline, 43 fixed-strings, 44
+//   invert-match, 45 text, 46 pcre2, 47 search-zip, 48 json,
+//   49 stats, 50 pre, 51 messages, 52 require-git, 53
+//   encoding, 54 hidden, 55 line-number, 56 multiline-dotall,
+//   57 ignore, 58 ignore-dot, 59 ignore-global, 60
+//   ignore-parent, 61 ignore-vcs, 62 byte-offset, 63 column,
+//   64 include-zero, 65 max-columns-preview. Slot 0 mane state
+//   nai (shudhu --pcre2-version, refuse sari).
+// 8 slot_man: oi slot-e bosha man. Bool toggle-e 1 chalu,
+//   0 bondho. Tri-state slot-e alada man: mmap 0 auto, 1 jor
+//   kore, 2 kokhonoi noy; buffered 0 auto, 1 line, 2 block;
+//   log 0 bondho, 1 debug, 2 trace; unicode 1 chalu, 2
+//   bondho. Man-ala flag-e slot_man 1 mane uposthit chinno,
+//   asol man parser alada kore rakhe.
+//
+// Man neyar rup (flagsurf_man_grohon rup code): 0 khali flag,
+// 1 soman-chinno diye man, 2 porer alada ongsho man hishebe.
+// Bool, stackable ar alias-bool shudhu rup 0 ney; man abosshok
+// ar alias man-ala rup 1 ba 2 ney, rup 0 ney na; oichchhik
+// man rup 0 ba 1 ney, rup 2 ney na, karon porer ongsho tokhon
+// pattern ba path hote pare.
+//
+// Proyog niyom (flagsurf_proyog): shesh adesh jete, tai sadharon
+// sari ager man jai hok slot_man ferot dey. Ekmatro byatikrom
+// --unrestricted: ager level ek bare, sorbochcho 3, karon -u,
+// -uu, -uuu ladder-er tin dhap-i ache; choturtho bar ele rg
+// truti dey, tai ekhane rinattok ek ferot ashe.
+// Refuse sari (ostha 3 ba 4) rinattok ek ferot dey: caller
+// ager man rekhe nam dhore truti dekhabe, chupchap grohon
+// korbe na. --engine, --pcre2-version, size limit duto ar
+// deprecated sari-gulo ei dol-e. --debug ar --trace ekhane
+// log level slot-e boshe, kintu asol logger na asha porjonto
+// parser-e egulo nam dhore refuse korte hobe, noop grohon
+// noy; slot-ta lokkho obostha, bortoman dabir proman noy.
+// --trim ostha 5: parser chene, state boshe na, tai fix
+// shobcheye age. --generate khoroch 3 ar shesh-e, karon flag
+// suchi sthir na hole toiri completion abar toiri korte hoy.
+// --sort-files deprecated: alias map hishebe --sort=path-er
+// slot-e jay, alada sort poth khola hoy na.
+//
+// Oracle diye jachai baki (model-e dhore neya, proman noy):
+// --passthru count, files ar context mode-er shathe kivabe
+// mile; --no-block-buffered ba --no-line-buffered ele buffered
+// auto-te fire jay kina, na onno mode thake; --debug ar
+// --trace porpor ele shesh-ta jete kina, na trace debug-ke
+// dhore rakhe; --null-data crlf ba multiline-er shathe mile
+// kina. Egulo rg_diff case diye pin korte hobe.
+//
+// Suchi buffer: flagsurf_suchi_banao prottek sari ekta word-e
+// pack kore rakhe. poro64 ar lekho64 word index ney, bait
+// obosthan noy, tai id 1-er index 0, id 79-er index 78.
+// Shob helper-er prefix flagsurf_; entry flagsurf_selftest.
+
+// Rinattok ek, literal baam dike na rekhe banano.
+onirapod kaj flagsurf_rin1() -> songkhya {
+    dhoro bodlano shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Suchi-te mot koyta sari.
+onirapod kaj flagsurf_mot() -> songkhya {
+    ferot 79;
+}
+
+// Selftest-e mot koyta check.
+onirapod kaj flagsurf_check_mot() -> songkhya {
+    ferot 12;
+}
+
+// Sari-r prothom ongsho pack koro: bivag, man_dhoron, ostha,
+// khoroch, jora, short code. Sima-r baire man ele rinattok ek.
+onirapod kaj flagsurf_pack(bivag: songkhya, man_dhoron: songkhya, ostha: songkhya, khoroch: songkhya, jora: songkhya, short_code: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = bivag;
+    jodi bivag < 1 { ferot flagsurf_rin1(); }
+    jodi bivag > 5 { ferot flagsurf_rin1(); }
+    jodi man_dhoron < 0 { ferot flagsurf_rin1(); }
+    jodi man_dhoron > 5 { ferot flagsurf_rin1(); }
+    jodi ostha < 0 { ferot flagsurf_rin1(); }
+    jodi ostha > 6 { ferot flagsurf_rin1(); }
+    jodi khoroch < 1 { ferot flagsurf_rin1(); }
+    jodi khoroch > 3 { ferot flagsurf_rin1(); }
+    jodi jora < 0 { ferot flagsurf_rin1(); }
+    jodi jora > flagsurf_mot() { ferot flagsurf_rin1(); }
+    jodi short_code < 0 { ferot flagsurf_rin1(); }
+    jodi short_code > 127 { ferot flagsurf_rin1(); }
+    p = (p * 10) + man_dhoron;
+    p = (p * 10) + ostha;
+    p = (p * 10) + khoroch;
+    p = (p * 100) + jora;
+    p = (p * 1000) + short_code;
+    ferot p;
+}
+
+// Pack-er shathe slot ar slot_man jog kore puro sari banao.
+onirapod kaj flagsurf_purno(core: songkhya, slot: songkhya, slot_man: songkhya) -> songkhya {
+    jodi core < 0 { ferot flagsurf_rin1(); }
+    jodi slot < 0 { ferot flagsurf_rin1(); }
+    jodi slot > 99 { ferot flagsurf_rin1(); }
+    jodi slot_man < 0 { ferot flagsurf_rin1(); }
+    jodi slot_man > 9 { ferot flagsurf_rin1(); }
+    ferot (core * 1000) + (slot * 10) + slot_man;
+}
+
+// Id diye sari nao. Prottek line ekta flag: pack-er chhoy
+// man, tarpor slot ar slot_man, sheshe flag-er naam montobye.
+// Oboidho id hole rinattok ek.
+onirapod kaj flagsurf_sari(id: songkhya) -> songkhya {
+    jodi id == 1 { ferot flagsurf_purno(flagsurf_pack(1, 0, 1, 1, 2, 0), 4, 1); } // --mmap
+    jodi id == 2 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 1, 0), 4, 2); } // --no-mmap
+    jodi id == 3 { ferot flagsurf_purno(flagsurf_pack(1, 0, 0, 2, 0, 0), 2, 1); } // --null-data
+    jodi id == 4 { ferot flagsurf_purno(flagsurf_pack(1, 0, 0, 2, 5, 0), 7, 1); } // --unicode
+    jodi id == 5 { ferot flagsurf_purno(flagsurf_pack(1, 0, 0, 2, 4, 0), 7, 2); } // --no-unicode
+    jodi id == 6 { ferot flagsurf_purno(flagsurf_pack(1, 0, 1, 1, 0, 0), 10, 1); } // --stop-on-nonmatch
+    jodi id == 7 { ferot flagsurf_purno(flagsurf_pack(1, 1, 3, 3, 0, 0), 20, 1); } // --engine
+    jodi id == 8 { ferot flagsurf_purno(flagsurf_pack(1, 1, 3, 2, 0, 0), 21, 1); } // --dfa-size-limit
+    jodi id == 9 { ferot flagsurf_purno(flagsurf_pack(1, 1, 3, 2, 0, 0), 22, 1); } // --regex-size-limit
+    jodi id == 10 { ferot flagsurf_purno(flagsurf_pack(1, 0, 3, 2, 11, 0), 23, 1); } // --pcre2-unicode
+    jodi id == 11 { ferot flagsurf_purno(flagsurf_pack(1, 0, 4, 1, 10, 0), 23, 2); } // --no-pcre2-unicode
+    jodi id == 12 { ferot flagsurf_purno(flagsurf_pack(1, 0, 4, 1, 13, 0), 24, 1); } // --auto-hybrid-regex
+    jodi id == 13 { ferot flagsurf_purno(flagsurf_pack(1, 0, 4, 1, 12, 0), 24, 2); } // --no-auto-hybrid-regex
+    jodi id == 14 { ferot flagsurf_purno(flagsurf_pack(2, 3, 1, 1, 0, 117), 8, 1); } // -u --unrestricted
+    jodi id == 15 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 16, 0), 14, 1); } // --ignore-exclude
+    jodi id == 16 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 15, 0), 14, 0); } // --no-ignore-exclude
+    jodi id == 17 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 18, 0), 15, 1); } // --ignore-files
+    jodi id == 18 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 17, 0), 15, 0); } // --no-ignore-files
+    jodi id == 19 { ferot flagsurf_purno(flagsurf_pack(2, 0, 0, 2, 20, 0), 11, 1); } // --glob-case-insensitive
+    jodi id == 20 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 19, 0), 11, 0); } // --no-glob-case-insensitive
+    jodi id == 21 { ferot flagsurf_purno(flagsurf_pack(2, 0, 0, 2, 22, 0), 12, 1); } // --ignore-file-case-insensitive
+    jodi id == 22 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 21, 0), 12, 0); } // --no-ignore-file-case-insensitive
+    jodi id == 23 { ferot flagsurf_purno(flagsurf_pack(2, 0, 0, 2, 24, 0), 3, 1); } // --one-file-system
+    jodi id == 24 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 23, 0), 3, 0); } // --no-one-file-system
+    jodi id == 25 { ferot flagsurf_purno(flagsurf_pack(2, 5, 1, 1, 0, 0), 30, 1); } // --maxdepth
+    jodi id == 26 { ferot flagsurf_purno(flagsurf_pack(3, 0, 1, 1, 0, 0), 1, 1); } // --passthru
+    jodi id == 27 { ferot flagsurf_purno(flagsurf_pack(3, 4, 1, 1, 26, 0), 1, 1); } // --passthrough
+    jodi id == 28 { ferot flagsurf_purno(flagsurf_pack(3, 0, 1, 1, 0, 112), 9, 1); } // -p --pretty
+    jodi id == 29 { ferot flagsurf_purno(flagsurf_pack(3, 0, 5, 1, 30, 0), 13, 1); } // --trim
+    jodi id == 30 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 29, 0), 13, 0); } // --no-trim
+    jodi id == 31 { ferot flagsurf_purno(flagsurf_pack(3, 1, 1, 1, 32, 0), 16, 1); } // --context-separator
+    jodi id == 32 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 31, 0), 16, 0); } // --no-context-separator
+    jodi id == 33 { ferot flagsurf_purno(flagsurf_pack(3, 1, 1, 1, 0, 0), 17, 1); } // --field-context-separator
+    jodi id == 34 { ferot flagsurf_purno(flagsurf_pack(3, 1, 1, 1, 0, 0), 18, 1); } // --field-match-separator
+    jodi id == 35 { ferot flagsurf_purno(flagsurf_pack(3, 1, 1, 1, 0, 0), 19, 1); } // --path-separator
+    jodi id == 36 { ferot flagsurf_purno(flagsurf_pack(3, 0, 0, 2, 38, 0), 5, 2); } // --block-buffered
+    jodi id == 37 { ferot flagsurf_purno(flagsurf_pack(3, 0, 0, 2, 39, 0), 5, 1); } // --line-buffered
+    jodi id == 38 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 36, 0), 5, 0); } // --no-block-buffered
+    jodi id == 39 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 37, 0), 5, 0); } // --no-line-buffered
+    jodi id == 40 { ferot flagsurf_purno(flagsurf_pack(3, 1, 0, 3, 0, 0), 25, 1); } // --hyperlink-format
+    jodi id == 41 { ferot flagsurf_purno(flagsurf_pack(3, 1, 0, 3, 0, 0), 26, 1); } // --hostname-bin
+    jodi id == 42 { ferot flagsurf_purno(flagsurf_pack(3, 4, 1, 1, 0, 0), 28, 1); } // --sort-files
+    jodi id == 43 { ferot flagsurf_purno(flagsurf_pack(3, 4, 1, 1, 0, 0), 29, 1); } // --print0
+    jodi id == 44 { ferot flagsurf_purno(flagsurf_pack(4, 0, 0, 2, 0, 0), 6, 1); } // --debug
+    jodi id == 45 { ferot flagsurf_purno(flagsurf_pack(4, 0, 0, 2, 0, 0), 6, 2); } // --trace
+    jodi id == 46 { ferot flagsurf_purno(flagsurf_pack(4, 0, 1, 1, 47, 0), 34, 0); } // --no-ignore-messages
+    jodi id == 47 { ferot flagsurf_purno(flagsurf_pack(4, 0, 6, 1, 46, 0), 34, 1); } // --ignore-messages
+    jodi id == 48 { ferot flagsurf_purno(flagsurf_pack(5, 1, 0, 3, 0, 0), 27, 1); } // --generate
+    jodi id == 49 { ferot flagsurf_purno(flagsurf_pack(5, 0, 3, 1, 0, 0), 0, 0); } // --pcre2-version
+    jodi id == 50 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 40, 0); } // --no-binary
+    jodi id == 51 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 41, 0); } // --no-crlf
+    jodi id == 52 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 42, 0); } // --no-multiline
+    jodi id == 53 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 43, 0); } // --no-fixed-strings
+    jodi id == 54 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 44, 0); } // --no-invert-match
+    jodi id == 55 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 45, 0); } // --no-text
+    jodi id == 56 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 46, 0); } // --no-pcre2
+    jodi id == 57 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 47, 0); } // --no-search-zip
+    jodi id == 58 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 0, 0), 48, 0); } // --no-json
+    jodi id == 59 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 0, 0), 49, 0); } // --no-stats
+    jodi id == 60 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 50, 0); } // --no-pre
+    jodi id == 61 { ferot flagsurf_purno(flagsurf_pack(4, 0, 6, 1, 0, 0), 51, 1); } // --messages
+    jodi id == 62 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 0, 0), 52, 1); } // --require-git
+    jodi id == 63 { ferot flagsurf_purno(flagsurf_pack(1, 1, 1, 1, 0, 69), 53, 1); } // -E encoding short
+    jodi id == 64 { ferot flagsurf_purno(flagsurf_pack(2, 1, 1, 1, 0, 100), 30, 1); } // -d max-depth short
+    jodi id == 65 { ferot flagsurf_purno(flagsurf_pack(2, 0, 1, 1, 0, 46), 54, 1); } // -. hidden short
+    jodi id == 66 { ferot flagsurf_purno(flagsurf_pack(3, 0, 1, 1, 0, 78), 55, 0); } // -N no-line-number short
+    jodi id == 67 { ferot flagsurf_purno(flagsurf_pack(3, 0, 1, 1, 0, 48), 29, 1); } // -0 null short
+    jodi id == 68 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 53, 0); } // --no-encoding
+    jodi id == 69 { ferot flagsurf_purno(flagsurf_pack(1, 0, 6, 1, 0, 0), 56, 0); } // --no-multiline-dotall
+    jodi id == 70 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 0, 0), 57, 1); } // --ignore
+    jodi id == 71 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 0, 0), 58, 1); } // --ignore-dot
+    jodi id == 72 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 0, 0), 59, 1); } // --ignore-global
+    jodi id == 73 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 0, 0), 60, 1); } // --ignore-parent
+    jodi id == 74 { ferot flagsurf_purno(flagsurf_pack(2, 0, 6, 1, 0, 0), 61, 1); } // --ignore-vcs
+    jodi id == 75 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 0, 0), 62, 0); } // --no-byte-offset
+    jodi id == 76 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 0, 0), 63, 0); } // --no-column
+    jodi id == 77 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 0, 0), 64, 0); } // --no-include-zero
+    jodi id == 78 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 0, 0), 65, 0); } // --no-max-columns-preview
+    jodi id == 79 { ferot flagsurf_purno(flagsurf_pack(3, 0, 6, 1, 0, 0), 28, 0); } // --no-sort-files
+    ferot flagsurf_rin1();
+}
+
+// Pack kora puro sari theke konta ongsho ber koro. Konta code
+// upore deya ache: 1 bivag, 2 man_dhoron, 3 ostha, 4 khoroch,
+// 5 jora, 6 short code, 7 slot, 8 slot_man.
+onirapod kaj flagsurf_ongsho_purno(p: songkhya, konta: songkhya) -> songkhya {
+    dhoro bodlano t: songkhya = p;
+    jodi p < 0 { ferot flagsurf_rin1(); }
+    jodi konta == 8 { ferot t % 10; }
+    t = t / 10;
+    jodi konta == 7 { ferot t % 100; }
+    t = t / 100;
+    jodi konta == 6 { ferot t % 1000; }
+    t = t / 1000;
+    jodi konta == 5 { ferot t % 100; }
+    t = t / 100;
+    jodi konta == 4 { ferot t % 10; }
+    t = t / 10;
+    jodi konta == 3 { ferot t % 10; }
+    t = t / 10;
+    jodi konta == 2 { ferot t % 10; }
+    t = t / 10;
+    jodi konta == 1 { ferot t; }
+    ferot flagsurf_rin1();
+}
+
+// Id diye sari-r konta ongsho.
+onirapod kaj flagsurf_ongsho(id: songkhya, konta: songkhya) -> songkhya {
+    ferot flagsurf_ongsho_purno(flagsurf_sari(id), konta);
+}
+
+// Bivag code, oboidho id hole rinattok ek.
+onirapod kaj flagsurf_bivag(id: songkhya) -> songkhya {
+    ferot flagsurf_ongsho(id, 1);
+}
+
+// Man neyar dhoron code.
+onirapod kaj flagsurf_man_dhoron(id: songkhya) -> songkhya {
+    ferot flagsurf_ongsho(id, 2);
+}
+
+// Ostha code.
+onirapod kaj flagsurf_ostha(id: songkhya) -> songkhya {
+    ferot flagsurf_ongsho(id, 3);
+}
+
+// Khoroch code.
+onirapod kaj flagsurf_khoroch(id: songkhya) -> songkhya {
+    ferot flagsurf_ongsho(id, 4);
+}
+
+// Jora sari id, na thakle shunno.
+onirapod kaj flagsurf_jora(id: songkhya) -> songkhya {
+    ferot flagsurf_ongsho(id, 5);
+}
+
+// Short code, na thakle shunno.
+onirapod kaj flagsurf_short_code(id: songkhya) -> songkhya {
+    ferot flagsurf_ongsho(id, 6);
+}
+
+// State slot number.
+onirapod kaj flagsurf_slot(id: songkhya) -> songkhya {
+    ferot flagsurf_ongsho(id, 7);
+}
+
+// Slot-e bosha man.
+onirapod kaj flagsurf_slot_man(id: songkhya) -> songkhya {
+    ferot flagsurf_ongsho(id, 8);
+}
+
+// Id boidho kina: sima-r moddhe ar sari pack hoy.
+onirapod kaj flagsurf_boidho(id: songkhya) -> songkhya {
+    jodi id < 1 { ferot 0; }
+    jodi id > flagsurf_mot() { ferot 0; }
+    jodi flagsurf_sari(id) < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Alias sari kina: man_dhoron 4 ba 5.
+onirapod kaj flagsurf_alias_kina(id: songkhya) -> songkhya {
+    dhoro man_dhoron: songkhya = flagsurf_man_dhoron(id);
+    jodi man_dhoron < 0 { ferot flagsurf_rin1(); }
+    jodi man_dhoron == 4 { ferot 1; }
+    jodi man_dhoron == 5 { ferot 1; }
+    ferot 0;
+}
+
+// Nam dhore refuse korte hobe kina: ostha 3 ba 4.
+onirapod kaj flagsurf_refuse_kina(id: songkhya) -> songkhya {
+    dhoro ostha: songkhya = flagsurf_ostha(id);
+    jodi ostha < 0 { ferot flagsurf_rin1(); }
+    jodi ostha == 3 { ferot 1; }
+    jodi ostha == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Man neyar rup grohon hobe kina. Rup: 0 khali, 1 soman-
+// chinno diye man, 2 porer alada ongsho. Grohon hole 1, na
+// hole 0, oboidho id ba rup hole rinattok ek.
+onirapod kaj flagsurf_man_grohon(id: songkhya, rup: songkhya) -> songkhya {
+    dhoro man_dhoron: songkhya = flagsurf_man_dhoron(id);
+    jodi man_dhoron < 0 { ferot flagsurf_rin1(); }
+    jodi rup < 0 { ferot flagsurf_rin1(); }
+    jodi rup > 2 { ferot flagsurf_rin1(); }
+    jodi man_dhoron == 0 {
+        jodi rup == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi man_dhoron == 3 {
+        jodi rup == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi man_dhoron == 4 {
+        jodi rup == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi man_dhoron == 1 {
+        jodi rup == 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi man_dhoron == 5 {
+        jodi rup == 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi man_dhoron == 2 {
+        jodi rup == 2 { ferot 0; }
+        ferot 1;
+    }
+    ferot flagsurf_rin1();
+}
+
+// Flag proyog kore slot-er notun man. Shesh adesh jete bole
+// sadharon sari slot_man-i ferot dey. Unrestricted ager level
+// ek baray, sorbochcho 3; choturtho bar ba ager man sima-r
+// baire hole rinattok
+// ek. Refuse sari ar oboidho id-o rinattok ek: caller ager
+// man rekhe nam dhore truti dekhabe.
+onirapod kaj flagsurf_proyog(id: songkhya, ager: songkhya) -> songkhya {
+    jodi flagsurf_boidho(id) == 0 { ferot flagsurf_rin1(); }
+    jodi flagsurf_refuse_kina(id) == 1 { ferot flagsurf_rin1(); }
+    jodi id == 14 {
+        jodi ager < 0 { ferot flagsurf_rin1(); }
+        jodi ager > 3 { ferot flagsurf_rin1(); }
+        jodi ager == 3 { ferot flagsurf_rin1(); }
+        ferot ager + 1;
+    }
+    ferot flagsurf_slot_man(id);
+}
+
+// Short code diye sari id khonjo. Mile gele id, na mille
+// shunno, oboidho code hole rinattok ek.
+onirapod kaj flagsurf_short_id(code: songkhya) -> songkhya {
+    dhoro bodlano id: songkhya = 1;
+    jodi code < 1 { ferot flagsurf_rin1(); }
+    jodi code > 127 { ferot flagsurf_rin1(); }
+    jotokkhon id <= flagsurf_mot() {
+        jodi flagsurf_short_code(id) == code { ferot id; }
+        id = id + 1;
+    }
+    ferot 0;
+}
+
+// Ek bivag-e koyta sari ache. Oboidho bivag hole rinattok ek.
+onirapod kaj flagsurf_bivag_gona(bivag: songkhya) -> songkhya {
+    dhoro bodlano id: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    jodi bivag < 1 { ferot flagsurf_rin1(); }
+    jodi bivag > 5 { ferot flagsurf_rin1(); }
+    jotokkhon id <= flagsurf_mot() {
+        jodi flagsurf_bivag(id) == bivag { gona = gona + 1; }
+        id = id + 1;
+    }
+    ferot gona;
+}
+
+// Ek ostha-y koyta sari ache. Oboidho ostha hole rinattok ek.
+onirapod kaj flagsurf_ostha_gona(ostha: songkhya) -> songkhya {
+    dhoro bodlano id: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    jodi ostha < 0 { ferot flagsurf_rin1(); }
+    jodi ostha > 6 { ferot flagsurf_rin1(); }
+    jotokkhon id <= flagsurf_mot() {
+        jodi flagsurf_ostha(id) == ostha { gona = gona + 1; }
+        id = id + 1;
+    }
+    ferot gona;
+}
+
+// Jora somporko mil ache kina: alias chara jora thakle ulto
+// dik-eo jora thakte hobe, dujoner slot eki hote hobe. Alias
+// sari-r jora thakle lokkho alias hote parbe na, slot eki
+// hote hobe. Shob mille 1, nahole 0.
+onirapod kaj flagsurf_jora_mil() -> songkhya {
+    dhoro bodlano id: songkhya = 1;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon id <= flagsurf_mot() {
+        jora = flagsurf_jora(id);
+        jodi jora != 0 {
+            jodi flagsurf_boidho(jora) == 0 { ferot 0; }
+            jodi flagsurf_slot(jora) != flagsurf_slot(id) { ferot 0; }
+            jodi flagsurf_alias_kina(id) == 1 {
+                jodi flagsurf_alias_kina(jora) == 1 { ferot 0; }
+            } nahole {
+                jodi flagsurf_jora(jora) != id { ferot 0; }
+            }
+        }
+        id = id + 1;
+    }
+    ferot 1;
+}
+
+// Short code-gulo protteke ekbar-i ache kina: short thaka
+// prottek sari-r code diye khunjle shei sari-i firte hobe.
+onirapod kaj flagsurf_short_unique() -> songkhya {
+    dhoro bodlano id: songkhya = 1;
+    dhoro bodlano code: songkhya = 0;
+    jotokkhon id <= flagsurf_mot() {
+        code = flagsurf_short_code(id);
+        jodi code != 0 {
+            jodi flagsurf_short_id(code) != id { ferot 0; }
+        }
+        id = id + 1;
+    }
+    ferot 1;
+}
+
+// Suchi buffer banao: prottek sari ekta word. lekho64 word
+// index ney, tai index holo id biyog ek. Byartho hole 0,
+// caller mukto korbe.
+onirapod kaj flagsurf_suchi_banao() -> songkhya {
+    dhoro bodlano buf: songkhya = boraddo(flagsurf_mot() * 8);
+    dhoro bodlano id: songkhya = 1;
+    jodi buf == 0 { ferot 0; }
+    jotokkhon id <= flagsurf_mot() {
+        onirapod {
+            lekho64(buf, id - 1, flagsurf_sari(id));
+        }
+        id = id + 1;
+    }
+    ferot buf;
+}
+
+// Suchi buffer theke id-r sari poro. poro64 word index ney,
+// tai index holo id biyog ek, bait obosthan noy.
+onirapod kaj flagsurf_suchi_poro(buf: songkhya, id: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    jodi buf == 0 { ferot flagsurf_rin1(); }
+    jodi flagsurf_boidho(id) == 0 { ferot flagsurf_rin1(); }
+    onirapod {
+        v = poro64(buf, id - 1);
+    }
+    ferot v;
+}
+
+// Buffer-er prottek sari soja sari-r shathe mile kina.
+onirapod kaj flagsurf_suchi_mil() -> songkhya {
+    dhoro bodlano buf: songkhya = flagsurf_suchi_banao();
+    dhoro bodlano id: songkhya = 1;
+    dhoro bodlano ok: songkhya = 1;
+    jodi buf == 0 { ferot 0; }
+    jotokkhon id <= flagsurf_mot() {
+        jodi flagsurf_suchi_poro(buf, id) != flagsurf_sari(id) { ok = 0; }
+        id = id + 1;
+    }
+    mukto(buf);
+    ferot ok;
+}
+
+// Check 1: mot sari, oboidho id, bivag gona-r jogfol.
+onirapod kaj flagsurf_check_sari() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano id: songkhya = 1;
+    dhoro bodlano jog: songkhya = 0;
+    jodi flagsurf_mot() != 79 { ok = 0; }
+    jodi flagsurf_sari(0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_sari(flagsurf_rin1()) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_sari(80) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_boidho(1) != 1 { ok = 0; }
+    jodi flagsurf_boidho(79) != 1 { ok = 0; }
+    jodi flagsurf_boidho(0) != 0 { ok = 0; }
+    jodi flagsurf_boidho(80) != 0 { ok = 0; }
+    jotokkhon id <= flagsurf_mot() {
+        jodi flagsurf_boidho(id) != 1 { ok = 0; }
+        id = id + 1;
+    }
+    jog = jog + flagsurf_bivag_gona(1);
+    jog = jog + flagsurf_bivag_gona(2);
+    jog = jog + flagsurf_bivag_gona(3);
+    jog = jog + flagsurf_bivag_gona(4);
+    jog = jog + flagsurf_bivag_gona(5);
+    jodi jog != flagsurf_mot() { ok = 0; }
+    jodi flagsurf_bivag_gona(1) != 25 { ok = 0; }
+    jodi flagsurf_bivag_gona(2) != 20 { ok = 0; }
+    jodi flagsurf_bivag_gona(3) != 27 { ok = 0; }
+    jodi flagsurf_bivag_gona(4) != 5 { ok = 0; }
+    jodi flagsurf_bivag_gona(5) != 2 { ok = 0; }
+    jodi flagsurf_bivag_gona(0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_bivag_gona(6) != flagsurf_rin1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: nam dhora mul flag-gulor bivag, man_dhoron, slot.
+onirapod kaj flagsurf_check_mul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi flagsurf_bivag(26) != 3 { ok = 0; }
+    jodi flagsurf_man_dhoron(26) != 0 { ok = 0; }
+    jodi flagsurf_slot(26) != 1 { ok = 0; }
+    jodi flagsurf_bivag(3) != 1 { ok = 0; }
+    jodi flagsurf_slot(3) != 2 { ok = 0; }
+    jodi flagsurf_khoroch(3) != 2 { ok = 0; }
+    jodi flagsurf_bivag(23) != 2 { ok = 0; }
+    jodi flagsurf_slot(23) != 3 { ok = 0; }
+    jodi flagsurf_slot(1) != 4 { ok = 0; }
+    jodi flagsurf_slot_man(1) != 1 { ok = 0; }
+    jodi flagsurf_slot(2) != 4 { ok = 0; }
+    jodi flagsurf_slot_man(2) != 2 { ok = 0; }
+    jodi flagsurf_jora(1) != 2 { ok = 0; }
+    jodi flagsurf_jora(2) != 1 { ok = 0; }
+    jodi flagsurf_slot(36) != 5 { ok = 0; }
+    jodi flagsurf_slot_man(36) != 2 { ok = 0; }
+    jodi flagsurf_slot(37) != 5 { ok = 0; }
+    jodi flagsurf_slot_man(37) != 1 { ok = 0; }
+    jodi flagsurf_bivag(44) != 4 { ok = 0; }
+    jodi flagsurf_slot(44) != 6 { ok = 0; }
+    jodi flagsurf_slot_man(44) != 1 { ok = 0; }
+    jodi flagsurf_bivag(45) != 4 { ok = 0; }
+    jodi flagsurf_slot_man(45) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: man neyar rup-er grohon chhok.
+onirapod kaj flagsurf_check_man() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi flagsurf_man_grohon(26, 0) != 1 { ok = 0; }
+    jodi flagsurf_man_grohon(26, 1) != 0 { ok = 0; }
+    jodi flagsurf_man_grohon(26, 2) != 0 { ok = 0; }
+    jodi flagsurf_man_grohon(7, 0) != 0 { ok = 0; }
+    jodi flagsurf_man_grohon(7, 1) != 1 { ok = 0; }
+    jodi flagsurf_man_grohon(7, 2) != 1 { ok = 0; }
+    jodi flagsurf_man_grohon(14, 0) != 1 { ok = 0; }
+    jodi flagsurf_man_grohon(14, 1) != 0 { ok = 0; }
+    jodi flagsurf_man_grohon(25, 0) != 0 { ok = 0; }
+    jodi flagsurf_man_grohon(25, 1) != 1 { ok = 0; }
+    jodi flagsurf_man_grohon(25, 2) != 1 { ok = 0; }
+    jodi flagsurf_man_grohon(27, 0) != 1 { ok = 0; }
+    jodi flagsurf_man_grohon(27, 1) != 0 { ok = 0; }
+    jodi flagsurf_man_grohon(31, 0) != 0 { ok = 0; }
+    jodi flagsurf_man_grohon(31, 1) != 1 { ok = 0; }
+    jodi flagsurf_man_grohon(0, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_man_grohon(26, 3) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_man_grohon(26, flagsurf_rin1()) != flagsurf_rin1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: pack ar decode ghure ashe, sima-r baire man bad.
+onirapod kaj flagsurf_check_pack() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = flagsurf_purno(flagsurf_pack(3, 2, 6, 2, 42, 117), 55, 7);
+    jodi p < 0 { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 1) != 3 { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 2) != 2 { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 3) != 6 { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 4) != 2 { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 5) != 42 { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 6) != 117 { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 7) != 55 { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 8) != 7 { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_ongsho_purno(p, 9) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_pack(0, 0, 0, 1, 0, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_pack(6, 0, 0, 1, 0, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_pack(1, 6, 0, 1, 0, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_pack(1, 0, 7, 1, 0, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_pack(1, 0, 0, 0, 0, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_pack(1, 0, 0, 1, 80, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_pack(1, 0, 0, 1, 0, 128) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_purno(flagsurf_rin1(), 1, 1) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_purno(flagsurf_pack(1, 0, 0, 1, 0, 0), 100, 1) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_purno(flagsurf_pack(1, 0, 0, 1, 0, 0), 1, 10) != flagsurf_rin1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: jora mil, alias lokkho ar slot.
+onirapod kaj flagsurf_check_jora() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi flagsurf_jora_mil() != 1 { ok = 0; }
+    jodi flagsurf_alias_kina(27) != 1 { ok = 0; }
+    jodi flagsurf_alias_kina(25) != 1 { ok = 0; }
+    jodi flagsurf_alias_kina(42) != 1 { ok = 0; }
+    jodi flagsurf_alias_kina(43) != 1 { ok = 0; }
+    jodi flagsurf_alias_kina(26) != 0 { ok = 0; }
+    jodi flagsurf_alias_kina(0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_jora(27) != 26 { ok = 0; }
+    jodi flagsurf_slot(27) != flagsurf_slot(26) { ok = 0; }
+    jodi flagsurf_slot(43) != 29 { ok = 0; }
+    jodi flagsurf_slot(25) != 30 { ok = 0; }
+    jodi flagsurf_slot(42) != 28 { ok = 0; }
+    jodi flagsurf_man_dhoron(42) != 4 { ok = 0; }
+    jodi flagsurf_man_dhoron(25) != 5 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: mmap ar buffered tri-state, shesh adesh jete.
+onirapod kaj flagsurf_check_tristate() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano man: songkhya = 0;
+    man = flagsurf_proyog(1, man);
+    jodi man != 1 { ok = 0; }
+    man = flagsurf_proyog(2, man);
+    jodi man != 2 { ok = 0; }
+    man = flagsurf_proyog(1, man);
+    jodi man != 1 { ok = 0; }
+    man = 0;
+    man = flagsurf_proyog(37, man);
+    jodi man != 1 { ok = 0; }
+    man = flagsurf_proyog(36, man);
+    jodi man != 2 { ok = 0; }
+    man = flagsurf_proyog(38, man);
+    jodi man != 0 { ok = 0; }
+    man = flagsurf_proyog(36, man);
+    jodi man != 2 { ok = 0; }
+    man = flagsurf_proyog(39, man);
+    jodi man != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: log level shesh adesh, unrestricted ladder sima.
+onirapod kaj flagsurf_check_level() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano man: songkhya = 0;
+    man = flagsurf_proyog(44, man);
+    jodi man != 1 { ok = 0; }
+    man = flagsurf_proyog(45, man);
+    jodi man != 2 { ok = 0; }
+    man = flagsurf_proyog(44, man);
+    jodi man != 1 { ok = 0; }
+    man = 0;
+    man = flagsurf_proyog(14, man);
+    jodi man != 1 { ok = 0; }
+    man = flagsurf_proyog(14, man);
+    jodi man != 2 { ok = 0; }
+    man = flagsurf_proyog(14, man);
+    jodi man != 3 { ok = 0; }
+    man = flagsurf_proyog(14, man);
+    jodi man != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_proyog(14, 4) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_proyog(14, flagsurf_rin1()) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_proyog(26, 99) != 1 { ok = 0; }
+    jodi flagsurf_proyog(0, 0) != flagsurf_rin1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: refuse dol nam dhore bad, chupchap grohon noy.
+onirapod kaj flagsurf_check_refuse() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi flagsurf_ostha(7) != 3 { ok = 0; }
+    jodi flagsurf_ostha(8) != 3 { ok = 0; }
+    jodi flagsurf_ostha(9) != 3 { ok = 0; }
+    jodi flagsurf_ostha(10) != 3 { ok = 0; }
+    jodi flagsurf_ostha(49) != 3 { ok = 0; }
+    jodi flagsurf_ostha(11) != 4 { ok = 0; }
+    jodi flagsurf_ostha(12) != 4 { ok = 0; }
+    jodi flagsurf_ostha(13) != 4 { ok = 0; }
+    jodi flagsurf_refuse_kina(7) != 1 { ok = 0; }
+    jodi flagsurf_refuse_kina(12) != 1 { ok = 0; }
+    jodi flagsurf_refuse_kina(26) != 0 { ok = 0; }
+    jodi flagsurf_refuse_kina(0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_proyog(7, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_proyog(49, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_proyog(12, 1) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_slot(49) != 0 { ok = 0; }
+    jodi flagsurf_ostha_gona(3) != 5 { ok = 0; }
+    jodi flagsurf_ostha_gona(4) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: short code map ar protteke ekbar.
+onirapod kaj flagsurf_check_short() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi flagsurf_short_id(117) != 14 { ok = 0; }
+    jodi flagsurf_short_id(112) != 28 { ok = 0; }
+    jodi flagsurf_short_id(69) != 63 { ok = 0; }
+    jodi flagsurf_short_id(100) != 64 { ok = 0; }
+    jodi flagsurf_short_id(46) != 65 { ok = 0; }
+    jodi flagsurf_short_id(78) != 66 { ok = 0; }
+    jodi flagsurf_short_id(48) != 67 { ok = 0; }
+    jodi flagsurf_short_id(120) != 0 { ok = 0; }
+    jodi flagsurf_short_id(0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_short_id(128) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_short_unique() != 1 { ok = 0; }
+    jodi flagsurf_short_code(26) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: suchi buffer poro64 word index diye mile.
+onirapod kaj flagsurf_check_suchi() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano buf: songkhya = flagsurf_suchi_banao();
+    jodi buf == 0 { ferot 0; }
+    jodi flagsurf_suchi_poro(buf, 1) != flagsurf_sari(1) { ok = 0; }
+    jodi flagsurf_suchi_poro(buf, 26) != flagsurf_sari(26) { ok = 0; }
+    jodi flagsurf_suchi_poro(buf, 79) != flagsurf_sari(79) { ok = 0; }
+    jodi flagsurf_suchi_poro(buf, 0) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_suchi_poro(buf, 80) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_suchi_poro(0, 1) != flagsurf_rin1() { ok = 0; }
+    mukto(buf);
+    jodi flagsurf_suchi_mil() != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: ostha gona, trim noop fix shobcheye age.
+onirapod kaj flagsurf_check_ostha() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano jog: songkhya = 0;
+    jodi flagsurf_ostha(29) != 5 { ok = 0; }
+    jodi flagsurf_ostha_gona(5) != 1 { ok = 0; }
+    jodi flagsurf_ostha_gona(2) != 0 { ok = 0; }
+    jodi flagsurf_ostha_gona(1) != 19 { ok = 0; }
+    jodi flagsurf_ostha_gona(0) != 13 { ok = 0; }
+    jodi flagsurf_ostha_gona(6) != 38 { ok = 0; }
+    jog = jog + flagsurf_ostha_gona(0);
+    jog = jog + flagsurf_ostha_gona(1);
+    jog = jog + flagsurf_ostha_gona(2);
+    jog = jog + flagsurf_ostha_gona(3);
+    jog = jog + flagsurf_ostha_gona(4);
+    jog = jog + flagsurf_ostha_gona(5);
+    jog = jog + flagsurf_ostha_gona(6);
+    jodi jog != flagsurf_mot() { ok = 0; }
+    jodi flagsurf_ostha_gona(7) != flagsurf_rin1() { ok = 0; }
+    jodi flagsurf_khoroch(48) != 3 { ok = 0; }
+    jodi flagsurf_khoroch(40) != 3 { ok = 0; }
+    jodi flagsurf_khoroch(26) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 12: negation sweep proyog, banano ulto rup nai.
+onirapod kaj flagsurf_check_negation() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano man: songkhya = 0;
+    man = flagsurf_proyog(23, man);
+    jodi man != 1 { ok = 0; }
+    man = flagsurf_proyog(24, man);
+    jodi man != 0 { ok = 0; }
+    man = flagsurf_proyog(29, man);
+    jodi man != 1 { ok = 0; }
+    man = flagsurf_proyog(30, man);
+    jodi man != 0 { ok = 0; }
+    man = flagsurf_proyog(19, man);
+    jodi man != 1 { ok = 0; }
+    man = flagsurf_proyog(20, man);
+    jodi man != 0 { ok = 0; }
+    jodi flagsurf_ostha(50) != 6 { ok = 0; }
+    jodi flagsurf_slot(50) != 40 { ok = 0; }
+    jodi flagsurf_slot_man(50) != 0 { ok = 0; }
+    jodi flagsurf_bivag(61) != 4 { ok = 0; }
+    jodi flagsurf_bivag(62) != 2 { ok = 0; }
+    jodi flagsurf_jora(26) != 0 { ok = 0; }
+    jodi flagsurf_jora(3) != 0 { ok = 0; }
+    jodi flagsurf_jora(44) != 0 { ok = 0; }
+    jodi flagsurf_jora(45) != 0 { ok = 0; }
+    jodi flagsurf_ostha(68) != 6 { ok = 0; }
+    jodi flagsurf_slot(68) != 53 { ok = 0; }
+    jodi flagsurf_slot_man(68) != 0 { ok = 0; }
+    jodi flagsurf_slot(70) != 57 { ok = 0; }
+    jodi flagsurf_slot_man(70) != 1 { ok = 0; }
+    jodi flagsurf_slot(79) != 28 { ok = 0; }
+    jodi flagsurf_slot_man(79) != 0 { ok = 0; }
+    jodi flagsurf_proyog(79, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj flagsurf_selftest() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + flagsurf_check_sari();
+    pass_gona = pass_gona + flagsurf_check_mul();
+    pass_gona = pass_gona + flagsurf_check_man();
+    pass_gona = pass_gona + flagsurf_check_pack();
+    pass_gona = pass_gona + flagsurf_check_jora();
+    pass_gona = pass_gona + flagsurf_check_tristate();
+    pass_gona = pass_gona + flagsurf_check_level();
+    pass_gona = pass_gona + flagsurf_check_refuse();
+    pass_gona = pass_gona + flagsurf_check_short();
+    pass_gona = pass_gona + flagsurf_check_suchi();
+    pass_gona = pass_gona + flagsurf_check_ostha();
+    pass_gona = pass_gona + flagsurf_check_negation();
+    jodi pass_gona == flagsurf_check_mot() {
+        ferot 1;
+    }
+    ferot 0;
+}

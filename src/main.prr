@@ -27,6 +27,15 @@ byabohar ignore;
 byabohar case;
 byabohar path;
 byabohar iobuf;
+byabohar memchr_scan;
+byabohar swar_scan;
+byabohar stream_search;
+byabohar unicode_fold;
+byabohar unicode_class;
+byabohar pcre2_dl;
+byabohar fs_walk;
+byabohar env_api;
+byabohar tty_detect;
 byabohar st_sort;
 byabohar st_stack;
 byabohar st_queue;
@@ -324,13 +333,31 @@ onirapod kaj selftest_chalao() -> songkhya {
   jodi r_st2_memchr == 0 { dhoro f_st2_memchr: songkhya = chhapao_line("SELFTEST MODULE FAIL st2_memchr"); }
   dhoro r_st2_argparse: songkhya = st2_argparse(); mot = mot + r_st2_argparse;
   jodi r_st2_argparse == 0 { dhoro f_st2_argparse: songkhya = chhapao_line("SELFTEST MODULE FAIL st2_argparse"); }
-  jodi mot == 40 {
-    dhoro a: songkhya = chhapao_line("SELFTEST OK 40/40");
+  dhoro r_memchr: songkhya = memchr_selftest(); mot = mot + r_memchr;
+  jodi r_memchr == 0 { dhoro f_memchr: songkhya = chhapao_line("SELFTEST MODULE FAIL memchr_scan"); }
+  dhoro r_swar: songkhya = swar_selftest(); mot = mot + r_swar;
+  jodi r_swar == 0 { dhoro f_swar: songkhya = chhapao_line("SELFTEST MODULE FAIL swar_scan"); }
+  dhoro r_streamsearch: songkhya = streamsearch_selftest(); mot = mot + r_streamsearch;
+  jodi r_streamsearch == 0 { dhoro f_streamsearch: songkhya = chhapao_line("SELFTEST MODULE FAIL stream_search"); }
+  dhoro r_unifold: songkhya = unifold_selftest(); mot = mot + r_unifold;
+  jodi r_unifold == 0 { dhoro f_unifold: songkhya = chhapao_line("SELFTEST MODULE FAIL unicode_fold"); }
+  dhoro r_uniclass: songkhya = uniclass_selftest(); mot = mot + r_uniclass;
+  jodi r_uniclass == 0 { dhoro f_uniclass: songkhya = chhapao_line("SELFTEST MODULE FAIL unicode_class"); }
+  dhoro r_pcre2dl: songkhya = pcre2dl_selftest(); mot = mot + r_pcre2dl;
+  jodi r_pcre2dl == 0 { dhoro f_pcre2dl: songkhya = chhapao_line("SELFTEST MODULE FAIL pcre2_dl"); }
+  dhoro r_fswalk: songkhya = fswalk_selftest(); mot = mot + r_fswalk;
+  jodi r_fswalk == 0 { dhoro f_fswalk: songkhya = chhapao_line("SELFTEST MODULE FAIL fs_walk"); }
+  dhoro r_envapi: songkhya = envapi_selftest(); mot = mot + r_envapi;
+  jodi r_envapi == 0 { dhoro f_envapi: songkhya = chhapao_line("SELFTEST MODULE FAIL env_api"); }
+  dhoro r_tty: songkhya = tty_selftest(); mot = mot + r_tty;
+  jodi r_tty == 0 { dhoro f_tty: songkhya = chhapao_line("SELFTEST MODULE FAIL tty_detect"); }
+  jodi mot == 49 {
+    dhoro a: songkhya = chhapao_line("SELFTEST OK 49/49");
     ferot 0;
   }
   dhoro b: songkhya = chhapao("SELFTEST FAIL ");
   dhoro c: songkhya = songkhya_chhapao(mot);
-  dhoro d: songkhya = chhapao_line("/40");
+  dhoro d: songkhya = chhapao_line("/49");
   ferot 1;
 }
 // ---- glob list ----
@@ -2130,6 +2157,42 @@ onirapod kaj extract_prefilter(g: songkhya) -> songkhya {
     dhoro m: songkhya = mukto(cur);
     ferot 0;
   }
+  // Inline (?i)/(?x) thakle exact prefilter nirapod na: eff_icase
+  // (G 248) shudhu -i/-S/case-mode dekhe, pattern-er bhitore-r
+  // (?i) dekhe na, tai (?i)AB pattern-e memchr/lit exact 'A' khuje
+  // "ab" file bhul kore skip korto; (?x)-e faka jayga-o literal na.
+  // Flag ongshe i/x thaklei prefilter bondho (pre_len 0). Escaped
+  // ba class-er bhitore-r "(?i" mithya positive holeo khoti shudhu
+  // goti-te, fol-e na. (?-i)-o ekibhabe bondho hoy.
+  dhoro bodlano q: songkhya = 0;
+  jotokkhon q + 2 < patlen {
+    jodi byte_at(pat, q) == 40 {
+      jodi byte_at(pat, q + 1) == 63 {
+        dhoro bodlano r: songkhya = q + 2;
+        dhoro bodlano flag_scan: songkhya = 1;
+        jotokkhon flag_scan == 1 {
+          jodi r >= patlen { flag_scan = 0; }
+          jodi r < patlen {
+            dhoro fc: songkhya = byte_at(pat, r);
+            jodi fc == 105 {
+              dhoro s5: songkhya = g_set(g, 224, 0);
+              dhoro m4: songkhya = mukto(cur);
+              ferot 0;
+            }
+            jodi fc == 120 {
+              dhoro s6: songkhya = g_set(g, 224, 0);
+              dhoro m5: songkhya = mukto(cur);
+              ferot 0;
+            }
+            jodi fc == 41 { flag_scan = 0; }
+            jodi fc == 58 { flag_scan = 0; }
+            r = r + 1;
+          }
+        }
+      }
+    }
+    q = q + 1;
+  }
   dhoro bodlano i: songkhya = 0;
   dhoro bodlano in_class: songkhya = 0;
   dhoro bodlano depth: songkhya = 0;
@@ -3546,7 +3609,20 @@ onirapod kaj search_buf(g: songkhya, buf: songkhya, len: songkhya, ppath: songkh
     jodi flag_ache(g, 8) == 0 {
     jodi g_get(g, 376) == 0 {
     jodi g_get(g, 224) >= 2 {
+      // Prefilter-e skip holeo file-ta scan hoyeche: --stats-er
+      // files/bytes (712/720) ekhane-o jog korte hobe, nahole
+      // -c chara stats kom dekhato (-c-te prefilter bondho bole
+      // shekhane thik-i gona hoto).
+      jodi g_get(g, 248) == 0 {
+        jodi memchr_find(buf, len, byte_at(g_get(g, 216), 0)) < 0 {
+          dhoro pst1: songkhya = g_set(g, 712, g_get(g, 712) + 1);
+          dhoro pst2: songkhya = g_set(g, 720, g_get(g, 720) + len);
+          ferot 0;
+        }
+      }
       jodi lit_search_tbl(buf, len, g_get(g, 216), g_get(g, 224), g_get(g, 248), g_get(g, 232)) < 0 {
+        dhoro pst3: songkhya = g_set(g, 712, g_get(g, 712) + 1);
+        dhoro pst4: songkhya = g_set(g, 720, g_get(g, 720) + len);
         ferot 0;
       }
     }

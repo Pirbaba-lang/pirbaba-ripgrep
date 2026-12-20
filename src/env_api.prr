@@ -1,0 +1,280 @@
+byabohar alloc;
+byabohar string;
+byabohar env;
+
+// env_api.prr -- Step 5 seat 4: poribesh (environment) std env
+// diye, purono haate-pora poth-er bodle (Banglish).
+//
+// Purono obostha: main.prr nije /proc/self/environ nothi khule
+// byte byte khujto (env_get). Std env ekhon shei kaj-i kore:
+// poribesh_nao naam dhore maan nijlekha-te dey, poribesh_achhe_ki
+// uposthiti bole, poribesh_gona mot gona dey. Base poribesh-er
+// upore overlay-o ache (poribesh_bosao / poribesh_muchho), tai
+// porikkha-y nijer naam bosiye nischit fol paoa jay.
+//
+// Ei module raw-address bondhu mukh dey, jate main-er baki ongsho
+// (buf + cap dhore chola code) bodlate na hoy:
+//   envapi_get(name, buf, cap) -> kopir lomba, na thakle -1
+//     Purono env_get-er hubuhu chukti: maan buf-e kopi hoy,
+//     sheshe NUL bose, cap-er cheye lomba hole cap-1 byte-e
+//     kata pore. Naam na thakle ba naam oboidho hole -1;
+//     naam ache kintu maan khali hole 0. Tai "ache kina" ar
+//     "maan khali kina" alada kore bojha jay -- NO_COLOR-er
+//     moto jaygay uposthiti-i ashol, maan noy.
+//   envapi_has(name) -> 1 ache, 0 nai/oboidho
+//   envapi_maan_lomba(name) -> puro maan-er lomba, na thakle -1
+//     Kata porlo kina jante: envapi_get-er ferot er cheye kom
+//     holei bujhbe buf chhoto chhilo.
+//   envapi_maan_mil(name, expected) -> 1 hubuhu mile, nahole 0
+//
+// Naam std-er lekha-dhar hishebe ashe; raw naam-thikana theke
+// shei dhar bananor std poth nai bole shei mukh ekhane nai. Maan-er
+// dik-ta puropuri raw: buf songkhya thikana, cap songkhya.
+//
+// Nirdishto naam-er chhoto mukh, jate dakar jaygay banan omil
+// na hoy: envapi_no_color, envapi_term_dumb,
+// envapi_config_path, envapi_home, envapi_xdg_config_home,
+// envapi_path_ache. Shob-i uporer tin mukh-er upore sajano.
+//
+// Shob helper-er prefix: envapi_ (selftest shoho).
+
+// Naam ache kina: 1 haa, 0 naa. Maan khali holeo 1.
+onirapod kaj envapi_has(name: &lekha) -> songkhya {
+    jodi poribesh_achhe_ki(name) { ferot 1; }
+    ferot 0;
+}
+
+// Maan buf-e kopi: ferot kopir lomba (0..cap-1), sheshe NUL.
+// Naam na thakle/oboidho hole, buf shunno hole, ba cap 1-er kom
+// hole -1, ar buf-e haat pore na.
+onirapod kaj envapi_get(name: &lekha, buf: songkhya, cap: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi cap < 1 { ferot 0 - 1; }
+    dhoro bodlano v: nijlekha = nijlekha_notun();
+    jodi poribesh_nao(name, &bodlano v) == mittha {
+        dhoro m: songkhya = nijlekha_mukto(&bodlano v);
+        ferot 0 - 1;
+    }
+    // Maan-er thikana ar lomba std mukh diyei (nijlekha matha-r
+    // raw shobdo-sajano dhore pora noy): tottho_thikana onirapod
+    // kaj, ei kaj nijeo onirapod bole shorashori daka jay.
+    dhoro tottho: songkhya = nijlekha_tottho_thikana(&v);
+    dhoro lomba: songkhya = nijlekha_doirgho(&v);
+    dhoro bodlano kopi: songkhya = lomba;
+    jodi kopi > cap - 1 { kopi = cap - 1; }
+    dhoro bodlano i: songkhya = 0;
+    onirapod {
+        jotokkhon i < kopi {
+            dhoro w: songkhya = lekho8(buf, i, poro8(tottho, i));
+            i = i + 1;
+        }
+        dhoro z: songkhya = lekho8(buf, kopi, 0);
+    }
+    dhoro m2: songkhya = nijlekha_mukto(&bodlano v);
+    ferot kopi;
+}
+
+// Puro maan-er lomba kata-chhara: na thakle -1.
+onirapod kaj envapi_maan_lomba(name: &lekha) -> songkhya {
+    dhoro bodlano v: nijlekha = nijlekha_notun();
+    jodi poribesh_nao(name, &bodlano v) == mittha {
+        dhoro m: songkhya = nijlekha_mukto(&bodlano v);
+        ferot 0 - 1;
+    }
+    dhoro lomba: songkhya = nijlekha_doirgho(&v);
+    dhoro m2: songkhya = nijlekha_mukto(&bodlano v);
+    ferot lomba;
+}
+
+// Maan hubuhu expected kina: 1 mile, 0 mile na / naam nai.
+onirapod kaj envapi_maan_mil(name: &lekha, expected: &lekha) -> songkhya {
+    dhoro bodlano v: nijlekha = nijlekha_notun();
+    jodi poribesh_nao(name, &bodlano v) == mittha {
+        dhoro m: songkhya = nijlekha_mukto(&bodlano v);
+        ferot 0;
+    }
+    dhoro bodlano fol: songkhya = 0;
+    jodi lekha_mil(&v, expected) { fol = 1; }
+    dhoro m2: songkhya = nijlekha_mukto(&bodlano v);
+    ferot fol;
+}
+
+// Mot poribesh cholok gona (base + overlay miliye).
+// Boraddo na hole std rinattok errno dey, tai ferot
+// rinattok-o hote pare -- shudhu gona dhore nio na.
+onirapod kaj envapi_gona() -> songkhya {
+    ferot poribesh_gona();
+}
+
+// NO_COLOR: uposthiti-i rong bondho kore, maan khali holeo.
+onirapod kaj envapi_no_color() -> songkhya {
+    ferot envapi_has("NO_COLOR");
+}
+
+// TERM hubuhu "dumb" kina; TERM na thakle 0.
+onirapod kaj envapi_term_dumb() -> songkhya {
+    ferot envapi_maan_mil("TERM", "dumb");
+}
+
+// RIPGREP_CONFIG_PATH maan buf-e: envapi_get-er chukti-i.
+onirapod kaj envapi_config_path(buf: songkhya, cap: songkhya) -> songkhya {
+    ferot envapi_get("RIPGREP_CONFIG_PATH", buf, cap);
+}
+
+// HOME maan buf-e.
+onirapod kaj envapi_home(buf: songkhya, cap: songkhya) -> songkhya {
+    ferot envapi_get("HOME", buf, cap);
+}
+
+// XDG_CONFIG_HOME maan buf-e.
+onirapod kaj envapi_xdg_config_home(buf: songkhya, cap: songkhya) -> songkhya {
+    ferot envapi_get("XDG_CONFIG_HOME", buf, cap);
+}
+
+// PATH ache kina (maan jai hok).
+onirapod kaj envapi_path_ache() -> songkhya {
+    ferot envapi_has("PATH");
+}
+
+// buf-er i-tomo byte; selftest-er porar mukh. Buf shunno
+// ba suchok rinattok hole -1 (byte maan 0..255, tai alada).
+onirapod kaj envapi_byte(buf: songkhya, i: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi i < 0 { ferot 0 - 1; }
+    dhoro bodlano b: songkhya = 0;
+    onirapod { b = poro8(buf, i); }
+    ferot b;
+}
+
+// Selftest: 1 shob thik, 0 kothao omil. Overlay-te nijer naam
+// bosiye nischit check, sheshe muchhe fela hoy jate ashol
+// poribesh bodle na jay. PATH/HOME-er moto ashol naam-e shudhu
+// mil-jachai (has ar get ek kotha bole kina), karon khali
+// poribesh-e chalale shegulo nao thakte pare.
+onirapod kaj envapi_selftest() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro buf: songkhya = boraddo(4096);
+    jodi buf == 0 { ferot 0; }
+
+    // Check 1: overlay-te bosano jay, has 1 bole.
+    jodi poribesh_bosao("PRG_ENVAPI_SELFTEST", "envapi-ok") == mittha { kharap = kharap + 1; }
+    jodi envapi_has("PRG_ENVAPI_SELFTEST") != 1 { kharap = kharap + 1; }
+
+    // Check 2: get hubuhu maan, lomba 9, sheshe NUL.
+    dhoro n: songkhya = envapi_get("PRG_ENVAPI_SELFTEST", buf, 4096);
+    jodi n != 9 { kharap = kharap + 1; }
+    jodi envapi_byte(buf, 0) != 101 { kharap = kharap + 1; }
+    jodi envapi_byte(buf, 8) != 107 { kharap = kharap + 1; }
+    jodi envapi_byte(buf, 9) != 0 { kharap = kharap + 1; }
+
+    // Check 3: puro lomba kata-chhara paoa jay.
+    jodi envapi_maan_lomba("PRG_ENVAPI_SELFTEST") != 9 { kharap = kharap + 1; }
+
+    // Check 4: chhoto cap-e kata pore, NUL thik jaygay.
+    dhoro n2: songkhya = envapi_get("PRG_ENVAPI_SELFTEST", buf, 4);
+    jodi n2 != 3 { kharap = kharap + 1; }
+    jodi envapi_byte(buf, 3) != 0 { kharap = kharap + 1; }
+    dhoro n3: songkhya = envapi_get("PRG_ENVAPI_SELFTEST", buf, 1);
+    jodi n3 != 0 { kharap = kharap + 1; }
+    jodi envapi_byte(buf, 0) != 0 { kharap = kharap + 1; }
+
+    // Check 5: maan mil hubuhu, onno maan-e mile na.
+    jodi envapi_maan_mil("PRG_ENVAPI_SELFTEST", "envapi-ok") != 1 { kharap = kharap + 1; }
+    jodi envapi_maan_mil("PRG_ENVAPI_SELFTEST", "envapi-no") != 0 { kharap = kharap + 1; }
+    jodi envapi_maan_mil("PRG_ENVAPI_SELFTEST", "envapi-okx") != 0 { kharap = kharap + 1; }
+
+    // Check 6: khali maan -- ache, kintu lomba 0 (NO_COLOR-er
+    // niyom-er vitti). Bosiye, jachai kore, abar ager maan.
+    jodi poribesh_bosao("PRG_ENVAPI_SELFTEST", "") == mittha { kharap = kharap + 1; }
+    jodi envapi_has("PRG_ENVAPI_SELFTEST") != 1 { kharap = kharap + 1; }
+    jodi envapi_get("PRG_ENVAPI_SELFTEST", buf, 4096) != 0 { kharap = kharap + 1; }
+    jodi envapi_maan_lomba("PRG_ENVAPI_SELFTEST") != 0 { kharap = kharap + 1; }
+    jodi poribesh_bosao("PRG_ENVAPI_SELFTEST", "envapi-ok") == mittha { kharap = kharap + 1; }
+
+    // Check 7: nai emon naam -- has 0, get/lomba -1, ar
+    // buf-e haat pore na (sentinel byte theke jay).
+    onirapod { dhoro sw: songkhya = lekho8(buf, 0, 65); }
+    jodi envapi_has("PRG_ENVAPI_NAI_EMON_NAAM") != 0 { kharap = kharap + 1; }
+    jodi envapi_get("PRG_ENVAPI_NAI_EMON_NAAM", buf, 4096) != 0 - 1 { kharap = kharap + 1; }
+    jodi envapi_byte(buf, 0) != 65 { kharap = kharap + 1; }
+    jodi envapi_maan_lomba("PRG_ENVAPI_NAI_EMON_NAAM") != 0 - 1 { kharap = kharap + 1; }
+
+    // Check 8: oboidho naam ("=" ache, khali) -- has 0, get -1.
+    jodi envapi_has("BAD=NAME") != 0 { kharap = kharap + 1; }
+    jodi envapi_get("BAD=NAME", buf, 4096) != 0 - 1 { kharap = kharap + 1; }
+    jodi envapi_has("") != 0 { kharap = kharap + 1; }
+    jodi envapi_get("", buf, 4096) != 0 - 1 { kharap = kharap + 1; }
+
+    // Check 9: oboidho buf/cap -- -1, crash noy.
+    jodi envapi_get("PRG_ENVAPI_SELFTEST", 0, 4096) != 0 - 1 { kharap = kharap + 1; }
+    jodi envapi_get("PRG_ENVAPI_SELFTEST", buf, 0) != 0 - 1 { kharap = kharap + 1; }
+    jodi envapi_get("PRG_ENVAPI_SELFTEST", buf, 0 - 5) != 0 - 1 { kharap = kharap + 1; }
+    jodi envapi_byte(0, 0) != 0 - 1 { kharap = kharap + 1; }
+    jodi envapi_byte(buf, 0 - 1) != 0 - 1 { kharap = kharap + 1; }
+
+    // Check 10: gona ontoto nijer bosano naam-ta dhore.
+    jodi envapi_gona() < 1 { kharap = kharap + 1; }
+
+    // Check 11: PATH -- has ar get ek kotha bole; thakle maan
+    // NUL diye shuru hoy na (khali PATH hole lomba 0 hote pare).
+    dhoro path_ache: songkhya = envapi_path_ache();
+    dhoro path_n: songkhya = envapi_get("PATH", buf, 4096);
+    jodi path_ache == 1 {
+        jodi path_n < 0 { kharap = kharap + 1; }
+        jodi path_n > 0 {
+            jodi envapi_byte(buf, 0) == 0 { kharap = kharap + 1; }
+            jodi envapi_byte(buf, path_n) != 0 { kharap = kharap + 1; }
+        }
+    }
+    jodi path_ache == 0 {
+        jodi path_n != 0 - 1 { kharap = kharap + 1; }
+    }
+
+    // Check 12: HOME / config mukh has-er shathe mile.
+    dhoro home_n: songkhya = envapi_home(buf, 4096);
+    jodi envapi_has("HOME") == 1 {
+        jodi home_n < 0 { kharap = kharap + 1; }
+    }
+    jodi envapi_has("HOME") == 0 {
+        jodi home_n != 0 - 1 { kharap = kharap + 1; }
+    }
+    dhoro cfg_n: songkhya = envapi_config_path(buf, 4096);
+    jodi envapi_has("RIPGREP_CONFIG_PATH") == 1 {
+        jodi cfg_n < 0 { kharap = kharap + 1; }
+    }
+    jodi envapi_has("RIPGREP_CONFIG_PATH") == 0 {
+        jodi cfg_n != 0 - 1 { kharap = kharap + 1; }
+    }
+    dhoro xdg_n: songkhya = envapi_xdg_config_home(buf, 4096);
+    jodi envapi_has("XDG_CONFIG_HOME") == 1 {
+        jodi xdg_n < 0 { kharap = kharap + 1; }
+    }
+    jodi envapi_has("XDG_CONFIG_HOME") == 0 {
+        jodi xdg_n != 0 - 1 { kharap = kharap + 1; }
+    }
+
+    // Check 13: NO_COLOR / TERM mukh has/mil-er shathe mile;
+    // TERM dumb hole TERM obosshoi ache.
+    jodi envapi_no_color() != envapi_has("NO_COLOR") { kharap = kharap + 1; }
+    jodi envapi_term_dumb() != envapi_maan_mil("TERM", "dumb") { kharap = kharap + 1; }
+    jodi envapi_term_dumb() == 1 {
+        jodi envapi_has("TERM") != 1 { kharap = kharap + 1; }
+        jodi envapi_maan_mil("TERM", "dumb") != 1 { kharap = kharap + 1; }
+    }
+
+    // Check 14: muchhe felle has 0, get -1; dubar muchhle
+    // dwitiyo-bar mittha (age thekei nai), ar muchhar por
+    // abar bosale naam fire ashe (tombstone atke rakhe na).
+    jodi poribesh_muchho("PRG_ENVAPI_SELFTEST") == mittha { kharap = kharap + 1; }
+    jodi envapi_has("PRG_ENVAPI_SELFTEST") != 0 { kharap = kharap + 1; }
+    jodi envapi_get("PRG_ENVAPI_SELFTEST", buf, 4096) != 0 - 1 { kharap = kharap + 1; }
+    jodi poribesh_muchho("PRG_ENVAPI_SELFTEST") { kharap = kharap + 1; }
+    jodi poribesh_bosao("PRG_ENVAPI_SELFTEST", "abar") == mittha { kharap = kharap + 1; }
+    jodi envapi_maan_mil("PRG_ENVAPI_SELFTEST", "abar") != 1 { kharap = kharap + 1; }
+    jodi poribesh_muchho("PRG_ENVAPI_SELFTEST") == mittha { kharap = kharap + 1; }
+    jodi envapi_has("PRG_ENVAPI_SELFTEST") != 0 { kharap = kharap + 1; }
+
+    dhoro m: songkhya = mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}

@@ -1,0 +1,497 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// one_filesystem.prr -- Step 5 seat 47, seat 64 audit:
+// --one-file-system-er dev jachai (Banglish). Shob naam-er
+// prefix onefs_; selftest onefs_selftest.
+//
+// Mane: potaka chalu thakle hanta shudhu mul poth-er
+// filesystem-er (st_dev) bhitorei thakbe. Seat 64-e upstream
+// ignore crate-er walk.rs-er shathe miliye thik kora holo:
+// dev jachai shudhu directory-te namar (descend) belay hoy,
+// entry dekha/pora bondho kore na.
+//
+// Niyomgulo (upstream achoron):
+// - Potaka bondho (chalu 0): dev dekha-i hoy na, kind diyei
+//   siddhanto. File 1 (poro), directory 2 (ghuro), baki 0.
+// - Potaka chalu (chalu 1), shishu file: dev jai hok 1.
+//   Upstream file/symlink entry dev na dekhei visitor-ke
+//   dey; bind mount kora ba onno filesystem theke symlink
+//   follow kore asha file-o pora hoy. Age ekhane file-o
+//   bad jeto, sheta upstream noy bole uthiye deya holo.
+// - Potaka chalu, shishu directory: mul dev-er shoman hole
+//   2 (ghuro, bhitore namo). Alada dev hole 3 (dekho kintu
+//   namo na): entry-ta visitor pabe (--files-e dekhabe),
+//   kintu tar bhitore dhoka hobe na, tai mount-er bhitore
+//   file emnitei ashe na. Dev ojana ba mul dev faka holeo
+//   3, ar ojana_gona bare: upstream-e sheta truti hishebe
+//   visitor-ke janano hoy, entry dekhano hoy, nama hoy na.
+//   Dak-kari ojana_gona bereche kina dekhe truti janabe.
+// - Shuru poth (mul) nije nao, dev jai hok, ar shei poth-er
+//   dev-i notun mul dev. Kintu potaka chalu obosthay mul-er
+//   dev jana na gele upstream mul-tai truti diye bad dey
+//   (root_device na pele shei poth-e hanta-i shuru hoy na):
+//   ekhane ferot 0-1, mul dev faka, ojana_gona bare.
+//   Potaka bondho thakle dev jana na geleo mul nao, karon
+//   upstream tokhon device stat-i kore na.
+// - Ekadhik shuru poth-er prottektar nijer mul dev. State-e
+//   ekbare ekta-i mul dev thake, tai poth-gulo ekta shesh
+//   kore porer-ta dhorle thik ache; majhkhane onno mul-e
+//   gele onefs_mul_dev/onefs_mul_bosha_ki diye ager mul
+//   shongroho kore onefs_mul_firiye diye firiye ante hobe,
+//   nahole ager poth-er shishu bhul dev-e jachai hobe.
+// - Dev ojana chinno shudhu 0-1. st_dev ashole osongkhya
+//   (u64); uchu bit bosano dev songkhya hishebe rinattok
+//   dekhabe, kintu sheta boidho dev-i, tai 0-1 chhara
+//   rinattok dev-o miliye dekha hoy (kacha bit mil).
+//   Shudhu dev hubuhu 2^64-1 hole sheta ojana chinno-r
+//   shathe mishe jabe -- bastobe st_dev kokhono sheta noy.
+// - Dev 0 boidho man hote pare, tai mul dev bosano ache
+//   kina alada word-e rakha; 0-ke faka dhora hoy na.
+// - Symlink (kind 3) ar onno kind (fifo, socket, device)
+//   ekhane 0. Symlink follow korle dak-kari target-er kind
+//   ar target-er dev diye dakbe; tokhon target directory
+//   onno filesystem-e hole 3 (dekho, namo na), target file
+//   hole 1 -- upstream-er same_file_system porikkha-y
+//   symlink entry-ta dekhano hoy, bhitore nama hoy na.
+//   Follow na korle symlink entry dekhano hobe kina sheta
+//   fs_stat/walker-er siddhanto, ei module-er noy.
+// - Shima: dev millei eki filesystem dhora hoy. Ek-i
+//   dev-er bhitore bind mount alada kore dhora jay na,
+//   ar dev man punoray babohar hole purono mone rakha
+//   dev osothik mil dite pare -- dutoi st_dev diye jachai-er
+//   jana shima.
+//
+// State buffer dak-kari boraddo kore, ontoto 72 bait
+// (9 word). poro64/lekho64-er dwitiyo man word suchi,
+// bait offset noy.
+//   0 chalu        1 mul_dev      2 mul_bosha
+//   3 nao_gona     4 bad_gona     5 ojana_gona
+//   6 mul_gona     7 shesh_dev    8 shesh_siddhanto
+// nao_gona: pora file + nama directory. bad_gona: alada
+// dev-e na-nama directory. ojana_gona: dev na-janay
+// na-nama directory ba bad jawa mul. Kind fs_stat.prr-er
+// moto: 1 file, 2 directory, 3 symlink, baki onno/ojana.
+// Siddhanto: 0 bad, 1 poro, 2 ghuro, 3 dekho-namo-na,
+// mul-er belay 0-1 truti. fs_stat-er info buffer theke
+// shoja siddhanto neya jay onefs_info_siddhanto ar
+// onefs_info_mul_siddhanto diye: dev word 0, kind word 7.
+
+// State-er word poro.
+onirapod kaj onefs_pao(st: songkhya, shobdo: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro64(st, shobdo);
+    }
+    ferot man;
+}
+
+// State-er word-e man lekho, man-i ferot.
+onirapod kaj onefs_rakho(st: songkhya, shobdo: songkhya, man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(st, shobdo, man);
+    }
+    ferot man;
+}
+
+// State buffer-er akar bait-e: 9 word, 72 bait.
+onirapod kaj onefs_state_akar() -> songkhya {
+    ferot 72;
+}
+
+// Notun kore shuru: chalu 0 ba 1, shob gona shunno,
+// mul dev faka. Shofol hole 0; st 0 hole ba chalu
+// 0/1 na hole 0-1, ar tokhon state chhoya hoy na.
+onirapod kaj onefs_shuru(st: songkhya, chalu: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    jodi chalu < 0 { ferot 0 - 1; }
+    jodi chalu > 1 { ferot 0 - 1; }
+    dhoro bodlano w: songkhya = 0;
+    jotokkhon w < 9 {
+        dhoro z: songkhya = onefs_rakho(st, w, 0);
+        w = w + 1;
+    }
+    dhoro a: songkhya = onefs_rakho(st, 0, chalu);
+    dhoro b: songkhya = onefs_rakho(st, 1, 0 - 1);
+    dhoro c: songkhya = onefs_rakho(st, 7, 0 - 1);
+    ferot 0;
+}
+
+// Potaka chalu kina: 1/0. st 0 hole 0.
+onirapod kaj onefs_chalu_ki(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    jodi onefs_pao(st, 0) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Bosano mul dev, na bosano thakle ba st 0 hole 0-1.
+onirapod kaj onefs_mul_dev(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    jodi onefs_pao(st, 2) == 0 { ferot 0 - 1; }
+    ferot onefs_pao(st, 1);
+}
+
+// Mul dev bosano ache kina: 1/0. st 0 hole 0. Onno mul-e
+// jawar age mul dev-er shathe eta-o shongroho korte hoy,
+// karon dev 0 boidho ar 0-1 ojana chinno.
+onirapod kaj onefs_mul_bosha_ki(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    jodi onefs_pao(st, 2) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Mul dev bosao: notun shuru poth-er jonno. Gona muche
+// na, mul_gona ek bare. Bosle 1; st 0 ba dev ojana
+// (0-1) hole 0, ager mul dev oporibortito thake.
+// 0-1 chhara rinattok dev boidho (uchu bit bosano u64).
+onirapod kaj onefs_mul_boshao(st: songkhya, dev: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    jodi dev == 0 - 1 { ferot 0; }
+    dhoro a: songkhya = onefs_rakho(st, 1, dev);
+    dhoro b: songkhya = onefs_rakho(st, 2, 1);
+    dhoro c: songkhya = onefs_rakho(st, 6, onefs_pao(st, 6) + 1);
+    ferot 1;
+}
+
+// Shongroho kora mul firiye ano: ekadhik mul poth
+// palakrome hant-te hole. mul_gona bare na, karon eta
+// notun mul noy. bosha 1 hole dev boidho (0-1 noy)
+// hote hobe; bosha 0 hole mul faka hoy, dev upekkha.
+// Shofol hole 1, oboidho hole 0 ar state oporibortito.
+onirapod kaj onefs_mul_firiye(st: songkhya, dev: songkhya, bosha: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    jodi bosha == 1 {
+        jodi dev == 0 - 1 { ferot 0; }
+        dhoro a: songkhya = onefs_rakho(st, 1, dev);
+        dhoro b: songkhya = onefs_rakho(st, 2, 1);
+        ferot 1;
+    }
+    jodi bosha == 0 {
+        dhoro c: songkhya = onefs_rakho(st, 1, 0 - 1);
+        dhoro d: songkhya = onefs_rakho(st, 2, 0);
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Dui dev eki filesystem kina: duitai jana (0-1 noy)
+// ar shoman hole 1. Dui ojana dev (0-1, 0-1) mil noy.
+// Rinattok kintu jana dev-o kacha bit-e mile.
+onirapod kaj onefs_eki_dev(dev_a: songkhya, dev_b: songkhya) -> songkhya {
+    jodi dev_a == 0 - 1 { ferot 0; }
+    jodi dev_b == 0 - 1 { ferot 0; }
+    jodi dev_a == dev_b { ferot 1; }
+    ferot 0;
+}
+
+// Shudhu kind theke siddhanto, dev chara: file 1,
+// directory 2, baki shob 0.
+onirapod kaj onefs_kind_siddhanto(kind: songkhya) -> songkhya {
+    jodi kind == 1 { ferot 1; }
+    jodi kind == 2 { ferot 2; }
+    ferot 0;
+}
+
+// Shishu entry-r siddhanto: 0 bad, 1 poro, 2 ghuro,
+// 3 dekho kintu namo na. Potaka bondho hole kind-i
+// shesh kotha. Chalu hole file dev nirbisheshe 1;
+// directory mul dev-e millei 2, alada dev-e 3 ar
+// bad_gona, ojana dev ba mul dev faka hole 3 ar
+// ojana_gona. Symlink/onno kind dev na dekhei 0,
+// kono gona bare na.
+onirapod kaj onefs_siddhanto(st: songkhya, kind: songkhya, dev: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    dhoro a: songkhya = onefs_rakho(st, 7, dev);
+    dhoro bodlano fol: songkhya = onefs_kind_siddhanto(kind);
+    jodi fol == 0 {
+        dhoro b: songkhya = onefs_rakho(st, 8, 0);
+        ferot 0;
+    }
+    jodi onefs_chalu_ki(st) == 0 {
+        dhoro c: songkhya = onefs_rakho(st, 3, onefs_pao(st, 3) + 1);
+        dhoro d: songkhya = onefs_rakho(st, 8, fol);
+        ferot fol;
+    }
+    jodi fol == 1 {
+        dhoro e: songkhya = onefs_rakho(st, 3, onefs_pao(st, 3) + 1);
+        dhoro f: songkhya = onefs_rakho(st, 8, 1);
+        ferot 1;
+    }
+    jodi onefs_pao(st, 2) == 0 {
+        dhoro g: songkhya = onefs_rakho(st, 5, onefs_pao(st, 5) + 1);
+        dhoro h: songkhya = onefs_rakho(st, 8, 3);
+        ferot 3;
+    }
+    jodi dev == 0 - 1 {
+        dhoro i: songkhya = onefs_rakho(st, 5, onefs_pao(st, 5) + 1);
+        dhoro j: songkhya = onefs_rakho(st, 8, 3);
+        ferot 3;
+    }
+    jodi dev != onefs_pao(st, 1) {
+        dhoro k: songkhya = onefs_rakho(st, 4, onefs_pao(st, 4) + 1);
+        dhoro l: songkhya = onefs_rakho(st, 8, 3);
+        ferot 3;
+    }
+    dhoro m: songkhya = onefs_rakho(st, 3, onefs_pao(st, 3) + 1);
+    dhoro n: songkhya = onefs_rakho(st, 8, 2);
+    ferot 2;
+}
+
+// Shuru poth-er siddhanto: babohar-kari nije diyeche
+// bole dev jai hok nao (kind file/directory hole), ar
+// dev jana thakle shetai notun mul dev. Dev ojana hole
+// mul dev faka kore deya hoy, jate ager mul-er dev diye
+// osothik kore shishu jachai na hoy. Potaka chalu
+// thakle ojana mul truti: ferot 0-1, mul-ta bad,
+// ojana_gona bare, nao_gona bare na (upstream mul-er
+// device na pele shei poth-e hanta shuru-i kore na).
+// Potaka bondho thakle ojana mul-o nao. Symlink/onno
+// kind mul holeo 0, ar tokhon mul dev bodlay na --
+// follow korle dak-kari target-er kind/dev diye abar
+// dakbe.
+onirapod kaj onefs_mul_siddhanto(st: songkhya, kind: songkhya, dev: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    dhoro a: songkhya = onefs_rakho(st, 7, dev);
+    dhoro bodlano fol: songkhya = onefs_kind_siddhanto(kind);
+    jodi fol == 0 {
+        dhoro b: songkhya = onefs_rakho(st, 8, 0);
+        ferot 0;
+    }
+    jodi dev != 0 - 1 {
+        dhoro c: songkhya = onefs_mul_boshao(st, dev);
+    } nahole {
+        dhoro d: songkhya = onefs_rakho(st, 1, 0 - 1);
+        dhoro e: songkhya = onefs_rakho(st, 2, 0);
+        jodi onefs_chalu_ki(st) == 1 {
+            dhoro f: songkhya = onefs_rakho(st, 5, onefs_pao(st, 5) + 1);
+            dhoro g: songkhya = onefs_rakho(st, 8, 0 - 1);
+            ferot 0 - 1;
+        }
+    }
+    dhoro h: songkhya = onefs_rakho(st, 3, onefs_pao(st, 3) + 1);
+    dhoro i: songkhya = onefs_rakho(st, 8, fol);
+    ferot fol;
+}
+
+// Gona pora: nao/bad/ojana/mul. st 0 hole 0-1.
+onirapod kaj onefs_nao_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot onefs_pao(st, 3);
+}
+
+onirapod kaj onefs_bad_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot onefs_pao(st, 4);
+}
+
+onirapod kaj onefs_ojana_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot onefs_pao(st, 5);
+}
+
+onirapod kaj onefs_mul_gona(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot onefs_pao(st, 6);
+}
+
+// Shesh dekha entry-r dev, kichu na dekhle 0-1.
+onirapod kaj onefs_shesh_dev(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot onefs_pao(st, 7);
+}
+
+// Shesh siddhanto: 0/1/2/3, mul truti-te 0-1.
+onirapod kaj onefs_shesh_siddhanto(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 1; }
+    ferot onefs_pao(st, 8);
+}
+
+// fs_stat info buffer theke dev: word 0. info 0 hole 0-1.
+onirapod kaj onefs_info_dev(info: songkhya) -> songkhya {
+    jodi info == 0 { ferot 0 - 1; }
+    ferot onefs_pao(info, 0);
+}
+
+// fs_stat info buffer theke kind: word 7. info 0 hole 0.
+onirapod kaj onefs_info_kind(info: songkhya) -> songkhya {
+    jodi info == 0 { ferot 0; }
+    ferot onefs_pao(info, 7);
+}
+
+// Info buffer diye shishu siddhanto: dev word 0 ar
+// kind word 7 pore onefs_siddhanto-kei daka hoy. info 0
+// hole entry ojana: ferot 0, shesh_dev 0-1, potaka
+// chalu thakle ojana_gona bare jate truti chupchap
+// hariye na jay.
+onirapod kaj onefs_info_siddhanto(st: songkhya, info: songkhya) -> songkhya {
+    jodi info == 0 {
+        jodi st != 0 {
+            dhoro a: songkhya = onefs_rakho(st, 7, 0 - 1);
+            dhoro b: songkhya = onefs_rakho(st, 8, 0);
+            jodi onefs_chalu_ki(st) == 1 {
+                dhoro c: songkhya = onefs_rakho(st, 5, onefs_pao(st, 5) + 1);
+            }
+        }
+        ferot 0;
+    }
+    ferot onefs_siddhanto(st, onefs_info_kind(info), onefs_info_dev(info));
+}
+
+// Info buffer diye mul siddhanto: onefs_mul_siddhanto-r
+// info rup. info 0 hole mul ojana dhora hoy, tai potaka
+// chalu thakle ferot 0-1 (mul truti), bondho thakle 0
+// karon kind-i jana nai.
+onirapod kaj onefs_info_mul_siddhanto(st: songkhya, info: songkhya) -> songkhya {
+    jodi info == 0 {
+        jodi st == 0 { ferot 0; }
+        dhoro a: songkhya = onefs_rakho(st, 7, 0 - 1);
+        jodi onefs_chalu_ki(st) == 1 {
+            dhoro b: songkhya = onefs_rakho(st, 1, 0 - 1);
+            dhoro c: songkhya = onefs_rakho(st, 2, 0);
+            dhoro d: songkhya = onefs_rakho(st, 5, onefs_pao(st, 5) + 1);
+            dhoro e: songkhya = onefs_rakho(st, 8, 0 - 1);
+            ferot 0 - 1;
+        }
+        dhoro f: songkhya = onefs_rakho(st, 8, 0);
+        ferot 0;
+    }
+    ferot onefs_mul_siddhanto(st, onefs_info_kind(info), onefs_info_dev(info));
+}
+
+// Selftest: shob thik thakle 1, nahole 0. Jachai:
+// shuru/oboidho chalu, mul chara shishu directory 3
+// kintu file 1, eki dev nao, alada dev directory 3
+// kintu file 1, ojana dev directory 3 file 1, symlink/
+// onno kind, eki_dev-er pranto (uchu-bit dev shoho),
+// ditiyo mul onno filesystem-e, dev 0 boidho mul,
+// ojana mul chalu-te 0-1 ar bondho-te nao, mul
+// shongroho/firiye, potaka bondho obostha, info buffer
+// poth, shunno thikana.
+onirapod kaj onefs_selftest() -> songkhya {
+    dhoro st: songkhya = boraddo(onefs_state_akar());
+    jodi st == 0 { ferot 0; }
+    dhoro info: songkhya = boraddo(80);
+    jodi info == 0 {
+        dhoro m0: songkhya = mukto(st);
+        ferot 0;
+    }
+    dhoro bodlano ok: songkhya = 1;
+    jodi onefs_state_akar() != 72 { ok = 0; }
+    jodi onefs_shuru(0, 1) != 0 - 1 { ok = 0; }
+    jodi onefs_shuru(st, 2) != 0 - 1 { ok = 0; }
+    jodi onefs_shuru(st, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi onefs_shuru(st, 1) != 0 { ok = 0; }
+    jodi onefs_chalu_ki(st) != 1 { ok = 0; }
+    jodi onefs_mul_dev(st) != 0 - 1 { ok = 0; }
+    jodi onefs_mul_bosha_ki(st) != 0 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 100) != 3 { ok = 0; }
+    jodi onefs_ojana_gona(st) != 1 { ok = 0; }
+    jodi onefs_siddhanto(st, 1, 100) != 1 { ok = 0; }
+    jodi onefs_mul_siddhanto(st, 2, 100) != 2 { ok = 0; }
+    jodi onefs_mul_dev(st) != 100 { ok = 0; }
+    jodi onefs_mul_bosha_ki(st) != 1 { ok = 0; }
+    jodi onefs_mul_gona(st) != 1 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 100) != 2 { ok = 0; }
+    jodi onefs_siddhanto(st, 1, 100) != 1 { ok = 0; }
+    jodi onefs_nao_gona(st) != 4 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 200) != 3 { ok = 0; }
+    jodi onefs_shesh_siddhanto(st) != 3 { ok = 0; }
+    jodi onefs_siddhanto(st, 1, 200) != 1 { ok = 0; }
+    jodi onefs_bad_gona(st) != 1 { ok = 0; }
+    jodi onefs_shesh_dev(st) != 200 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 0 - 1) != 3 { ok = 0; }
+    jodi onefs_ojana_gona(st) != 2 { ok = 0; }
+    jodi onefs_siddhanto(st, 1, 0 - 1) != 1 { ok = 0; }
+    jodi onefs_siddhanto(st, 3, 100) != 0 { ok = 0; }
+    jodi onefs_siddhanto(st, 4, 100) != 0 { ok = 0; }
+    jodi onefs_bad_gona(st) != 1 { ok = 0; }
+    jodi onefs_ojana_gona(st) != 2 { ok = 0; }
+    jodi onefs_eki_dev(100, 100) != 1 { ok = 0; }
+    jodi onefs_eki_dev(100, 200) != 0 { ok = 0; }
+    jodi onefs_eki_dev(0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi onefs_eki_dev(0, 0) != 1 { ok = 0; }
+    jodi onefs_eki_dev(0 - 5, 0 - 5) != 1 { ok = 0; }
+    jodi onefs_eki_dev(0 - 5, 0 - 6) != 0 { ok = 0; }
+    jodi onefs_mul_siddhanto(st, 1, 200) != 1 { ok = 0; }
+    jodi onefs_mul_dev(st) != 200 { ok = 0; }
+    jodi onefs_mul_gona(st) != 2 { ok = 0; }
+    jodi onefs_siddhanto(st, 1, 200) != 1 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 100) != 3 { ok = 0; }
+    jodi onefs_bad_gona(st) != 2 { ok = 0; }
+    jodi onefs_mul_siddhanto(st, 2, 0) != 2 { ok = 0; }
+    jodi onefs_mul_dev(st) != 0 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 0) != 2 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 100) != 3 { ok = 0; }
+    jodi onefs_mul_siddhanto(st, 3, 555) != 0 { ok = 0; }
+    jodi onefs_mul_dev(st) != 0 { ok = 0; }
+    jodi onefs_mul_siddhanto(st, 2, 0 - 5) != 2 { ok = 0; }
+    jodi onefs_mul_dev(st) != 0 - 5 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 0 - 5) != 2 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 0 - 6) != 3 { ok = 0; }
+    jodi onefs_siddhanto(st, 1, 0 - 6) != 1 { ok = 0; }
+    dhoro songroho_dev: songkhya = onefs_mul_dev(st);
+    dhoro songroho_bosha: songkhya = onefs_mul_bosha_ki(st);
+    dhoro mul_gona_age: songkhya = onefs_mul_gona(st);
+    jodi onefs_mul_siddhanto(st, 2, 777) != 2 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 0 - 5) != 3 { ok = 0; }
+    jodi onefs_mul_firiye(st, songroho_dev, songroho_bosha) != 1 { ok = 0; }
+    jodi onefs_mul_dev(st) != 0 - 5 { ok = 0; }
+    jodi onefs_mul_gona(st) != mul_gona_age + 1 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 0 - 5) != 2 { ok = 0; }
+    jodi onefs_mul_firiye(st, 0 - 1, 1) != 0 { ok = 0; }
+    jodi onefs_mul_firiye(st, 42, 2) != 0 { ok = 0; }
+    jodi onefs_mul_dev(st) != 0 - 5 { ok = 0; }
+    jodi onefs_mul_siddhanto(st, 2, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi onefs_shesh_siddhanto(st) != 0 - 1 { ok = 0; }
+    jodi onefs_mul_dev(st) != 0 - 1 { ok = 0; }
+    jodi onefs_mul_bosha_ki(st) != 0 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 100) != 3 { ok = 0; }
+    jodi onefs_siddhanto(st, 1, 100) != 1 { ok = 0; }
+    jodi onefs_shuru(st, 0) != 0 { ok = 0; }
+    jodi onefs_chalu_ki(st) != 0 { ok = 0; }
+    jodi onefs_mul_siddhanto(st, 2, 0 - 1) != 2 { ok = 0; }
+    jodi onefs_siddhanto(st, 2, 999) != 2 { ok = 0; }
+    jodi onefs_siddhanto(st, 1, 0 - 1) != 1 { ok = 0; }
+    jodi onefs_siddhanto(st, 3, 999) != 0 { ok = 0; }
+    jodi onefs_nao_gona(st) != 3 { ok = 0; }
+    jodi onefs_bad_gona(st) != 0 { ok = 0; }
+    jodi onefs_ojana_gona(st) != 0 { ok = 0; }
+    jodi onefs_shuru(st, 1) != 0 { ok = 0; }
+    jodi onefs_mul_siddhanto(st, 2, 42) != 2 { ok = 0; }
+    dhoro w0: songkhya = onefs_rakho(info, 0, 42);
+    dhoro w7: songkhya = onefs_rakho(info, 7, 1);
+    jodi onefs_info_dev(info) != 42 { ok = 0; }
+    jodi onefs_info_kind(info) != 1 { ok = 0; }
+    jodi onefs_info_siddhanto(st, info) != 1 { ok = 0; }
+    dhoro w0b: songkhya = onefs_rakho(info, 0, 43);
+    dhoro w7b: songkhya = onefs_rakho(info, 7, 2);
+    jodi onefs_info_siddhanto(st, info) != 3 { ok = 0; }
+    jodi onefs_bad_gona(st) != 1 { ok = 0; }
+    dhoro w0c: songkhya = onefs_rakho(info, 0, 43);
+    dhoro w7c: songkhya = onefs_rakho(info, 7, 1);
+    jodi onefs_info_siddhanto(st, info) != 1 { ok = 0; }
+    dhoro w0d: songkhya = onefs_rakho(info, 0, 99);
+    dhoro w7d: songkhya = onefs_rakho(info, 7, 2);
+    jodi onefs_info_mul_siddhanto(st, info) != 2 { ok = 0; }
+    jodi onefs_mul_dev(st) != 99 { ok = 0; }
+    jodi onefs_info_dev(0) != 0 - 1 { ok = 0; }
+    jodi onefs_info_kind(0) != 0 { ok = 0; }
+    dhoro ojana_age: songkhya = onefs_ojana_gona(st);
+    jodi onefs_info_siddhanto(st, 0) != 0 { ok = 0; }
+    jodi onefs_ojana_gona(st) != ojana_age + 1 { ok = 0; }
+    jodi onefs_info_mul_siddhanto(st, 0) != 0 - 1 { ok = 0; }
+    jodi onefs_mul_dev(st) != 0 - 1 { ok = 0; }
+    jodi onefs_siddhanto(0, 1, 42) != 0 { ok = 0; }
+    jodi onefs_mul_siddhanto(0, 2, 42) != 0 { ok = 0; }
+    jodi onefs_mul_boshao(0, 42) != 0 { ok = 0; }
+    jodi onefs_mul_boshao(st, 0 - 1) != 0 { ok = 0; }
+    jodi onefs_mul_boshao(st, 0 - 5) != 1 { ok = 0; }
+    jodi onefs_mul_dev(st) != 0 - 5 { ok = 0; }
+    jodi onefs_nao_gona(0) != 0 - 1 { ok = 0; }
+    jodi onefs_shesh_siddhanto(0) != 0 - 1 { ok = 0; }
+    jodi onefs_chalu_ki(0) != 0 { ok = 0; }
+    dhoro m1: songkhya = mukto(info);
+    dhoro m2: songkhya = mukto(st);
+    ferot ok;
+}

@@ -1,0 +1,573 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// capture_replace.prr -- Step 5: nested ar alternation capture
+// diye replace template bistar (Pirbaba Banglish, raw thikana).
+//
+// Capture table word-index diye pora hoy (poro64/lekho64):
+//   word 0            mot dol songkhya, dol 0 shoho
+//   dol g-er bhitti   1 + g * 4
+//   bhitti + 0        shuru obosthan, ordho-khola span [shuru, shesh)
+//   bhitti + 1        shesh obosthan
+//   bhitti + 2        pita dol, dol 0-er jonno -1
+//   bhitti + 3        shakha chinno: alternation-er kon shakha
+//                     theke dol-ta esheche, na thakle -1
+// Unmatched dol-er span (-1, -1). Khali kintu dhora dol-er
+// shuru == shesh. Alternation-e jeta shakha mile nai, tar
+// dol gulo unmatched thake, kintu shakha chinno thakte pare;
+// bistar-e shegulo khali hoye jay. Nested dol-e bhitore-r
+// span bahirer span-er bhitore thake ar pita shringkhol diye
+// bongsho bojha jay, tai $1, $2, $3 tin-tai alada boshe.
+//
+// Template niyom ripgrep-er moto:
+//   $$          ekta akkhorik dollar chinho
+//   $0, ${0}    puro match; $12 mane dol 12, dol 1 er pore
+//               2 noy; ${1}2 mane dol 1 er pore akkhorik 2
+//   $name       naam reference; ei module-e naam table nai,
+//               tai ajana naam khali hoye jay
+//   ajana dol, unmatched dol -- khali, akkhorik hoy na
+//   reference na hole dollar akkhorik: sheshe eka dollar,
+//   ${}, bondho brace chara ${42 -- dollar-tai boshe, baki
+//   ongsho abar pora hoy
+// Span gulo text-er sima-r bhitore thaka caller-er dayitto;
+// bistar aage lomba mape, output-e jayga kom hole kichui
+// lekhe na, -1 ferot dey.
+
+// Ekta bait poro: thikana + i.
+onirapod kaj caprep_byte(thikana: songkhya, i: songkhya) -> songkhya {
+    onirapod {
+        ferot poro8(thikana, i);
+    }
+    ferot 0;
+}
+
+// Ekta bait boshao.
+onirapod kaj caprep_byte_bosao(thikana: songkhya, i: songkhya, maan: songkhya) -> songkhya {
+    onirapod {
+        lekho8(thikana, i, maan);
+    }
+    ferot 1;
+}
+
+// Word poro: poro64 word-index ney, bait index noy.
+onirapod kaj caprep_word(thikana: songkhya, i: songkhya) -> songkhya {
+    onirapod {
+        ferot poro64(thikana, i);
+    }
+    ferot 0;
+}
+
+// Word boshao: lekho64 word-index ney.
+onirapod kaj caprep_word_bosao(thikana: songkhya, i: songkhya, maan: songkhya) -> songkhya {
+    onirapod {
+        lekho64(thikana, i, maan);
+    }
+    ferot 1;
+}
+
+// Selftest-er jonno sthir lekhar raw thikana.
+onirapod kaj caprep_ptr(s: &lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    ferot ptr;
+}
+
+// Mot dol songkhya, dol 0 shoho. Table na thakle 0.
+onirapod kaj caprep_mot(caps: songkhya) -> songkhya {
+    jodi caps == 0 { ferot 0; }
+    ferot caprep_word(caps, 0);
+}
+
+// Dol index table-er bhitore kina.
+onirapod kaj caprep_boidho_dol(caps: songkhya, g: songkhya) -> songkhya {
+    jodi caps == 0 { ferot 0; }
+    jodi g < 0 { ferot 0; }
+    jodi caprep_mot(caps) <= g { ferot 0; }
+    ferot 1;
+}
+
+// Dol g-er slot bhitti word-index.
+onirapod kaj caprep_bhitti(g: songkhya) -> songkhya {
+    ferot 1 + g * 4;
+}
+
+// Capture table banao: shob dol unmatched, pita -1, shakha -1.
+// Oboidho mot ba boraddo na hole 0.
+onirapod kaj caprep_caps_banao(mot: songkhya) -> songkhya {
+    jodi mot < 1 { ferot 0; }
+    jodi mot > 100000 { ferot 0; }
+    dhoro caps: songkhya = boraddo((1 + mot * 4) * 8);
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano t: songkhya = caprep_word_bosao(caps, 0, mot);
+    dhoro bodlano g: songkhya = 0;
+    jotokkhon g < mot {
+        dhoro bhitti: songkhya = caprep_bhitti(g);
+        t = caprep_word_bosao(caps, bhitti, 0 - 1);
+        t = caprep_word_bosao(caps, bhitti + 1, 0 - 1);
+        t = caprep_word_bosao(caps, bhitti + 2, 0 - 1);
+        t = caprep_word_bosao(caps, bhitti + 3, 0 - 1);
+        g = g + 1;
+    }
+    ferot caps;
+}
+
+// Capture table chharo.
+onirapod kaj caprep_caps_mukto(caps: songkhya) -> songkhya {
+    jodi caps != 0 { mukto(caps); }
+    ferot 0;
+}
+
+// Ekta dol-er span, pita ar shakha boshao. Span hoy (-1, -1)
+// unmatched, noy 0 <= shuru <= shesh. Pita -1 ba onno boidho
+// dol, nijer pita nije hote pare na. Shakha -1 ba tar beshi.
+// Oboidho hole 0 ar slot ager motoi thake, thik hole 1.
+onirapod kaj caprep_slot_bosao(caps: songkhya, g: songkhya, shuru: songkhya, shesh: songkhya, pita: songkhya, shakha: songkhya) -> songkhya {
+    jodi caprep_boidho_dol(caps, g) == 0 { ferot 0; }
+    jodi shakha < 0 - 1 { ferot 0; }
+    jodi pita == g { ferot 0; }
+    jodi pita != 0 - 1 {
+        jodi caprep_boidho_dol(caps, pita) == 0 { ferot 0; }
+    }
+    dhoro bodlano span_ok: songkhya = 0;
+    jodi shuru == 0 - 1 {
+        jodi shesh == 0 - 1 { span_ok = 1; }
+    }
+    jodi shuru >= 0 {
+        jodi shuru <= shesh { span_ok = 1; }
+    }
+    jodi span_ok == 0 { ferot 0; }
+    dhoro bhitti: songkhya = caprep_bhitti(g);
+    dhoro bodlano t: songkhya = caprep_word_bosao(caps, bhitti, shuru);
+    t = caprep_word_bosao(caps, bhitti + 1, shesh);
+    t = caprep_word_bosao(caps, bhitti + 2, pita);
+    t = caprep_word_bosao(caps, bhitti + 3, shakha);
+    ferot 1;
+}
+
+// Slot-er ekta cell poro; oboidho dol hole -2, jate unmatched
+// ba pita-na-thakar -1 er shathe na mishe.
+onirapod kaj caprep_cell(caps: songkhya, g: songkhya, cell: songkhya) -> songkhya {
+    jodi caprep_boidho_dol(caps, g) == 0 { ferot 0 - 2; }
+    ferot caprep_word(caps, caprep_bhitti(g) + cell);
+}
+
+onirapod kaj caprep_shuru(caps: songkhya, g: songkhya) -> songkhya {
+    ferot caprep_cell(caps, g, 0);
+}
+
+onirapod kaj caprep_shesh(caps: songkhya, g: songkhya) -> songkhya {
+    ferot caprep_cell(caps, g, 1);
+}
+
+onirapod kaj caprep_pita(caps: songkhya, g: songkhya) -> songkhya {
+    ferot caprep_cell(caps, g, 2);
+}
+
+onirapod kaj caprep_shakha(caps: songkhya, g: songkhya) -> songkhya {
+    ferot caprep_cell(caps, g, 3);
+}
+
+// Dol shotti dhora poreche kina. Khali dhora dol-eo 1.
+onirapod kaj caprep_dhora(caps: songkhya, g: songkhya) -> songkhya {
+    jodi caprep_boidho_dol(caps, g) == 0 { ferot 0; }
+    dhoro shuru: songkhya = caprep_shuru(caps, g);
+    dhoro shesh: songkhya = caprep_shesh(caps, g);
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh < shuru { ferot 0; }
+    ferot 1;
+}
+
+// Reference kototuku jog korbe: dhora dol-e span-er lomba,
+// unmatched ba ajana dol-e 0, noshto span-e -1.
+onirapod kaj caprep_dol_lomba(caps: songkhya, g: songkhya) -> songkhya {
+    jodi caprep_boidho_dol(caps, g) == 0 { ferot 0; }
+    dhoro shuru: songkhya = caprep_shuru(caps, g);
+    dhoro shesh: songkhya = caprep_shesh(caps, g);
+    jodi shuru == 0 - 1 {
+        jodi shesh == 0 - 1 { ferot 0; }
+    }
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi shesh < shuru { ferot 0 - 1; }
+    ferot shesh - shuru;
+}
+
+// Chhoto dol-er span boro dol-er span-er bhitore kina.
+// Dutoi dhora thakte hobe; pranto mile jete pare.
+onirapod kaj caprep_bhitore(caps: songkhya, chhoto: songkhya, boro: songkhya) -> songkhya {
+    jodi caprep_dhora(caps, chhoto) == 0 { ferot 0; }
+    jodi caprep_dhora(caps, boro) == 0 { ferot 0; }
+    jodi caprep_shuru(caps, chhoto) < caprep_shuru(caps, boro) { ferot 0; }
+    jodi caprep_shesh(caps, boro) < caprep_shesh(caps, chhoto) { ferot 0; }
+    ferot 1;
+}
+
+// Dol-ta purbo dol-er bongsho kina, pita shringkhol dhore.
+// 1 hole ha, 0 hole na, oboidho ba chokro thakle -1.
+onirapod kaj caprep_bongsho(caps: songkhya, g: songkhya, purbo: songkhya) -> songkhya {
+    jodi caprep_boidho_dol(caps, g) == 0 { ferot 0 - 1; }
+    jodi caprep_boidho_dol(caps, purbo) == 0 { ferot 0 - 1; }
+    dhoro bodlano bortoman: songkhya = caprep_pita(caps, g);
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon bortoman != 0 - 1 {
+        jodi bortoman == purbo { ferot 1; }
+        jodi caprep_boidho_dol(caps, bortoman) == 0 { ferot 0 - 1; }
+        dhap = dhap + 1;
+        jodi caprep_mot(caps) < dhap { ferot 0 - 1; }
+        bortoman = caprep_pita(caps, bortoman);
+    }
+    ferot 0;
+}
+
+// Pita shringkhol-e govirota: dol 0-er govirota 0, tar
+// shontan-er 1. Oboidho dol ba chokro thakle -1.
+onirapod kaj caprep_govirota(caps: songkhya, g: songkhya) -> songkhya {
+    jodi caprep_boidho_dol(caps, g) == 0 { ferot 0 - 1; }
+    dhoro bodlano bortoman: songkhya = g;
+    dhoro bodlano govirota: songkhya = 0;
+    jotokkhon caprep_pita(caps, bortoman) != 0 - 1 {
+        bortoman = caprep_pita(caps, bortoman);
+        jodi caprep_boidho_dol(caps, bortoman) == 0 { ferot 0 - 1; }
+        govirota = govirota + 1;
+        jodi caprep_mot(caps) < govirota { ferot 0 - 1; }
+    }
+    ferot govirota;
+}
+
+// Dol-ta nirdishto shakha diye dhora poreche kina. Shakha
+// chinno thakleo unmatched dol-e 0 ashe.
+onirapod kaj caprep_shakha_mile(caps: songkhya, g: songkhya, shakha: songkhya) -> songkhya {
+    jodi caprep_dhora(caps, g) == 0 { ferot 0; }
+    jodi caprep_shakha(caps, g) != shakha { ferot 0; }
+    ferot 1;
+}
+
+// Alternation-er duto prarthi dol-er modhye jeta dhora
+// poreche; dutoi dhora hole prothom-ta, ektao na hole -1.
+onirapod kaj caprep_shakha_jeta(caps: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    jodi caprep_dhora(caps, a) == 1 { ferot a; }
+    jodi caprep_dhora(caps, b) == 1 { ferot b; }
+    ferot 0 - 1;
+}
+
+// Alternation-er tin prarthi dol-er modhye prothom dhora-ta.
+onirapod kaj caprep_shakha_jeta3(caps: songkhya, a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    dhoro prothom: songkhya = caprep_shakha_jeta(caps, a, b);
+    jodi prothom != 0 - 1 { ferot prothom; }
+    jodi caprep_dhora(caps, c) == 1 { ferot c; }
+    ferot 0 - 1;
+}
+
+// Onko bait kina: 48 theke 57.
+onirapod kaj caprep_onko(c: songkhya) -> songkhya {
+    jodi c < 48 { ferot 0; }
+    jodi c > 57 { ferot 0; }
+    ferot 1;
+}
+
+// Reference-er naam-akkhor kina: onko, okkhor, underscore.
+onirapod kaj caprep_naam_akkhor(c: songkhya) -> songkhya {
+    jodi caprep_onko(c) == 1 { ferot 1; }
+    jodi c >= 65 {
+        jodi c <= 90 { ferot 1; }
+    }
+    jodi c >= 97 {
+        jodi c <= 122 { ferot 1; }
+    }
+    jodi c == 95 { ferot 1; }
+    ferot 0;
+}
+
+// pos-e dollar reference thakle tar shesh obosthan, na thakle
+// -1. $$ ekhane reference noy; scan sheta aage alada dekhe.
+// Brace thakle naam-akkhor-er porei bondho brace lagbe ar
+// naam khali hote parbe na.
+onirapod kaj caprep_ref_shesh(tmpl: songkhya, tlen: songkhya, pos: songkhya) -> songkhya {
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi tlen <= pos { ferot 0 - 1; }
+    jodi caprep_byte(tmpl, pos) != 36 { ferot 0 - 1; }
+    jodi tlen <= pos + 1 { ferot 0 - 1; }
+    jodi caprep_byte(tmpl, pos + 1) == 123 {
+        dhoro bodlano i: songkhya = pos + 2;
+        jotokkhon i < tlen {
+            jodi caprep_naam_akkhor(caprep_byte(tmpl, i)) == 0 {
+                jodi i == pos + 2 { ferot 0 - 1; }
+                jodi caprep_byte(tmpl, i) == 125 { ferot i + 1; }
+                ferot 0 - 1;
+            }
+            i = i + 1;
+        }
+        ferot 0 - 1;
+    }
+    jodi caprep_naam_akkhor(caprep_byte(tmpl, pos + 1)) == 0 { ferot 0 - 1; }
+    dhoro bodlano j: songkhya = pos + 1;
+    jotokkhon j < tlen {
+        jodi caprep_naam_akkhor(caprep_byte(tmpl, j)) == 0 { ferot j; }
+        j = j + 1;
+    }
+    ferot j;
+}
+
+// Reference-er dol songkhya. Naam reference hole -1, mane
+// ajana, khali hobe. Boro songkhya upche porle mot dol-er
+// cheye boro manei thake, tai shetao khali hoy.
+onirapod kaj caprep_ref_dol(tmpl: songkhya, tlen: songkhya, pos: songkhya) -> songkhya {
+    dhoro shesh: songkhya = caprep_ref_shesh(tmpl, tlen, pos);
+    jodi shesh < 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = pos + 1;
+    dhoro bodlano tham: songkhya = shesh;
+    jodi caprep_byte(tmpl, pos + 1) == 123 {
+        i = pos + 2;
+        tham = shesh - 1;
+    }
+    dhoro bodlano maan: songkhya = 0;
+    jotokkhon i < tham {
+        dhoro c: songkhya = caprep_byte(tmpl, i);
+        jodi caprep_onko(c) == 0 { ferot 0 - 1; }
+        jodi maan <= 100000000 {
+            maan = maan * 10 + c - 48;
+        }
+        i = i + 1;
+    }
+    ferot maan;
+}
+
+// Bistar-er mot lomba aage mapa. Noshto span ba oboidho
+// input hole -1.
+onirapod kaj caprep_bistar_lomba(caps: songkhya, tmpl: songkhya, tlen: songkhya) -> songkhya {
+    jodi caps == 0 { ferot 0 - 1; }
+    jodi tlen < 0 { ferot 0 - 1; }
+    jodi tlen > 0 {
+        jodi tmpl == 0 { ferot 0 - 1; }
+    }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < tlen {
+        jodi caprep_byte(tmpl, i) != 36 {
+            mot = mot + 1;
+            i = i + 1;
+        } nahole jodi i + 1 < tlen {
+            jodi caprep_byte(tmpl, i + 1) == 36 {
+                mot = mot + 1;
+                i = i + 2;
+            } nahole {
+                dhoro ref_shesh: songkhya = caprep_ref_shesh(tmpl, tlen, i);
+                jodi ref_shesh < 0 {
+                    mot = mot + 1;
+                    i = i + 1;
+                } nahole {
+                    dhoro dol: songkhya = caprep_ref_dol(tmpl, tlen, i);
+                    jodi dol >= 0 {
+                        dhoro lomba: songkhya = caprep_dol_lomba(caps, dol);
+                        jodi lomba < 0 { ferot 0 - 1; }
+                        mot = mot + lomba;
+                    }
+                    i = ref_shesh;
+                }
+            }
+        } nahole {
+            mot = mot + 1;
+            i = i + 1;
+        }
+    }
+    ferot mot;
+}
+
+// Text-er span output-e boshao, notun obosthan ferot.
+onirapod kaj caprep_copy(text: songkhya, shuru: songkhya, shesh: songkhya, out: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = shuru;
+    dhoro bodlano p: songkhya = pos;
+    jotokkhon i < shesh {
+        dhoro t: songkhya = caprep_byte_bosao(out, p, caprep_byte(text, i));
+        p = p + 1;
+        i = i + 1;
+    }
+    ferot p;
+}
+
+// Template bistar kore output-e lekho. Jayga kom hole ba
+// noshto span thakle kichui na likhe -1, thik hole bosha
+// bait-er songkhya.
+onirapod kaj caprep_bistar(text: songkhya, caps: songkhya, tmpl: songkhya, tlen: songkhya, out: songkhya, outcap: songkhya) -> songkhya {
+    jodi text == 0 { ferot 0 - 1; }
+    jodi out == 0 { ferot 0 - 1; }
+    jodi outcap < 0 { ferot 0 - 1; }
+    dhoro mapa: songkhya = caprep_bistar_lomba(caps, tmpl, tlen);
+    jodi mapa < 0 { ferot 0 - 1; }
+    jodi outcap < mapa { ferot 0 - 1; }
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < tlen {
+        jodi caprep_byte(tmpl, i) != 36 {
+            dhoro t: songkhya = caprep_byte_bosao(out, p, caprep_byte(tmpl, i));
+            p = p + 1;
+            i = i + 1;
+        } nahole jodi i + 1 < tlen {
+            jodi caprep_byte(tmpl, i + 1) == 36 {
+                dhoro u: songkhya = caprep_byte_bosao(out, p, 36);
+                p = p + 1;
+                i = i + 2;
+            } nahole {
+                dhoro ref_shesh: songkhya = caprep_ref_shesh(tmpl, tlen, i);
+                jodi ref_shesh < 0 {
+                    dhoro v: songkhya = caprep_byte_bosao(out, p, 36);
+                    p = p + 1;
+                    i = i + 1;
+                } nahole {
+                    dhoro dol: songkhya = caprep_ref_dol(tmpl, tlen, i);
+                    jodi dol >= 0 {
+                        jodi caprep_dhora(caps, dol) == 1 {
+                            p = caprep_copy(text, caprep_shuru(caps, dol), caprep_shesh(caps, dol), out, p);
+                        }
+                    }
+                    i = ref_shesh;
+                }
+            }
+        } nahole {
+            dhoro w: songkhya = caprep_byte_bosao(out, p, 36);
+            p = p + 1;
+            i = i + 1;
+        }
+    }
+    ferot p;
+}
+
+// Selftest sahajjo: template bistar kore asha fol-er shathe
+// milano. Mapa lomba, bosha lomba, prottek bait, ar fol-er
+// porer sentinel bait -- shob jachai hoy.
+onirapod kaj caprep_check(text: &lekha, caps: songkhya, tmpl: &lekha, asha: &lekha) -> songkhya {
+    dhoro out: songkhya = boraddo(256);
+    jodi out == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 256 {
+        dhoro t: songkhya = caprep_byte_bosao(out, i, 35);
+        i = i + 1;
+    }
+    dhoro mapa: songkhya = caprep_bistar_lomba(caps, caprep_ptr(tmpl), tmpl.doirgho());
+    dhoro olen: songkhya = caprep_bistar(caprep_ptr(text), caps, caprep_ptr(tmpl), tmpl.doirgho(), out, 256);
+    dhoro bodlano ok: songkhya = 1;
+    jodi mapa != asha.doirgho() { ok = 0; }
+    jodi olen != asha.doirgho() { ok = 0; }
+    jodi ok == 1 {
+        dhoro bodlano k: songkhya = 0;
+        jotokkhon k < olen {
+            jodi caprep_byte(out, k) != caprep_byte(caprep_ptr(asha), k) { ok = 0; }
+            k = k + 1;
+        }
+        jodi olen < 256 {
+            jodi caprep_byte(out, olen) != 35 { ok = 0; }
+        }
+    }
+    mukto(out);
+    ferot ok;
+}
+
+// Selftest: pass kora check-er songkhya ferot, mot 18 check.
+// Fixture text "abc", pattern ((a(b))c)|((x)(y)) shoho khali
+// dol 7: dol 0 [0,3) pita -1 shakha 0, dol 1 [0,3) pita 0
+// shakha 0, dol 2 [0,2) pita 1, dol 3 [1,2) pita 2, dol 4,5,6
+// unmatched shakha 1, dol 7 khali [3,3) pita 1.
+onirapod kaj caprep_selftest() -> songkhya {
+    dhoro caps: songkhya = caprep_caps_banao(8);
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano t: songkhya = caprep_slot_bosao(caps, 0, 0, 3, 0 - 1, 0);
+    t = caprep_slot_bosao(caps, 1, 0, 3, 0, 0);
+    t = caprep_slot_bosao(caps, 2, 0, 2, 1, 0);
+    t = caprep_slot_bosao(caps, 3, 1, 2, 2, 0);
+    t = caprep_slot_bosao(caps, 4, 0 - 1, 0 - 1, 0, 1);
+    t = caprep_slot_bosao(caps, 5, 0 - 1, 0 - 1, 4, 1);
+    t = caprep_slot_bosao(caps, 6, 0 - 1, 0 - 1, 4, 1);
+    t = caprep_slot_bosao(caps, 7, 3, 3, 1, 0);
+    dhoro bodlano pass_gona: songkhya = 0;
+    // 1: nested dol tin-tai alada boshe.
+    pass_gona = pass_gona + caprep_check("abc", caps, "$2/$3/$1", "ab/b/abc");
+    // 2: na-mela shakha-r dol gulo khali.
+    pass_gona = pass_gona + caprep_check("abc", caps, "[$4][$5][$6]", "[][][]");
+    // 3: $$ akkhorik, tarpor $0 puro match.
+    pass_gona = pass_gona + caprep_check("abc", caps, "$$$0", "$abc");
+    // 4: brace diye suffix alada.
+    pass_gona = pass_gona + caprep_check("abc", caps, "${2}3", "ab3");
+    // 5: $23 mane dol 23, ajana bole khali.
+    pass_gona = pass_gona + caprep_check("abc", caps, "$23", "");
+    // 6: ajana naam khali, pasher dol thik thake.
+    pass_gona = pass_gona + caprep_check("abc", caps, "$word-$1", "-abc");
+    // 7: khali dhora ar unmatched, output-e duitai khali.
+    pass_gona = pass_gona + caprep_check("abc", caps, "<$7><$4>", "<><>");
+    // 8: sheshe eka dollar akkhorik.
+    pass_gona = pass_gona + caprep_check("abc", caps, "a$", "a$");
+    // 9: khali brace reference noy, dollar akkhorik.
+    pass_gona = pass_gona + caprep_check("abc", caps, "${}b", "${}b");
+    // 10: nested span bhitore, unmatched ba ulto hole noy.
+    jodi caprep_bhitore(caps, 3, 1) == 1 {
+        jodi caprep_bhitore(caps, 3, 4) == 0 {
+            jodi caprep_bhitore(caps, 1, 2) == 0 { pass_gona = pass_gona + 1; }
+        }
+    }
+    // 11: pita shringkhol-e bongsho.
+    jodi caprep_bongsho(caps, 3, 1) == 1 {
+        jodi caprep_bongsho(caps, 3, 4) == 0 {
+            jodi caprep_bongsho(caps, 1, 3) == 0 { pass_gona = pass_gona + 1; }
+        }
+    }
+    // 12: govirota nested ar unmatched shakha-teo.
+    jodi caprep_govirota(caps, 3) == 3 {
+        jodi caprep_govirota(caps, 0) == 0 {
+            jodi caprep_govirota(caps, 5) == 2 { pass_gona = pass_gona + 1; }
+        }
+    }
+    // 13: shakha bachai ar shakha mile kina.
+    jodi caprep_shakha_jeta3(caps, 4, 1, 5) == 1 {
+        jodi caprep_shakha_jeta(caps, 4, 5) == 0 - 1 {
+            jodi caprep_shakha_mile(caps, 1, 0) == 1 {
+                jodi caprep_shakha_mile(caps, 4, 1) == 0 { pass_gona = pass_gona + 1; }
+            }
+        }
+    }
+    // 14: khali dhora banam unmatched table-e alada.
+    jodi caprep_dhora(caps, 7) == 1 {
+        jodi caprep_dhora(caps, 4) == 0 {
+            jodi caprep_dol_lomba(caps, 2) == 2 {
+                jodi caprep_dol_lomba(caps, 4) == 0 { pass_gona = pass_gona + 1; }
+            }
+        }
+    }
+    // 15: output-e jayga kom hole -1 ar kichui boshe na.
+    dhoro out: songkhya = boraddo(8);
+    jodi out != 0 {
+        dhoro bodlano i: songkhya = 0;
+        jotokkhon i < 8 {
+            t = caprep_byte_bosao(out, i, 35);
+            i = i + 1;
+        }
+        dhoro kom: songkhya = caprep_bistar(caprep_ptr("abc"), caps, caprep_ptr("$1$1"), 4, out, 3);
+        dhoro sentinel: songkhya = caprep_byte(out, 0);
+        dhoro puro_len: songkhya = caprep_bistar(caprep_ptr("abc"), caps, caprep_ptr("$1$1"), 4, out, 6);
+        jodi kom == 0 - 1 {
+            jodi sentinel == 35 {
+                jodi puro_len == 6 { pass_gona = pass_gona + 1; }
+            }
+        }
+        mukto(out);
+    }
+    // 16: oboidho span ba nijer pita boshe na, slot thake.
+    jodi caprep_slot_bosao(caps, 2, 2, 1, 1, 0) == 0 {
+        jodi caprep_slot_bosao(caps, 2, 0, 2, 2, 0) == 0 {
+            jodi caprep_shuru(caps, 2) == 0 { pass_gona = pass_gona + 1; }
+        }
+    }
+    // 17: pita chokro hole govirota -1, pore thik kore deya.
+    t = caprep_slot_bosao(caps, 1, 0, 3, 3, 0);
+    dhoro chokro: songkhya = caprep_govirota(caps, 1);
+    t = caprep_slot_bosao(caps, 1, 0, 3, 0, 0);
+    jodi chokro == 0 - 1 {
+        jodi caprep_govirota(caps, 3) == 3 { pass_gona = pass_gona + 1; }
+    }
+    // 18: oboidho mot-e table hoy na, oboidho dol-e -2.
+    jodi caprep_caps_banao(0) == 0 {
+        jodi caprep_shuru(caps, 99) == 0 - 2 { pass_gona = pass_gona + 1; }
+    }
+    t = caprep_caps_mukto(caps);
+    ferot pass_gona;
+}

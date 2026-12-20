@@ -1,0 +1,402 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar fs;
+
+// mmap_file.prr -- Step 5, seat 8: file map korar poth ekhon
+// std fs-er failmanchitro diye, raw systemcall diye noy
+// (Banglish). Age main.prr nije systemcall6(9, ...) diye map
+// khulto ar systemcall(11, ...) diye bondho korto; ekhon shei
+// jora std-r bhitore lukano, ekhane shudhu nirapod API.
+//
+// Std chukti (~/workspace/pirba/std/fs.prr):
+//   failmanchitro_notun() -> failmanchitro
+//   failmanchitro_kholo(path, &bodlano m)
+//       -> folafol<songkhya, songkhya>   thik(akar) / rinattok bhul-man
+//   failmanchitro_doirgho(&m) -> songkhya
+//   failmanchitro_bait(&m, i) -> bikolpo<songkhya>
+//   failmanchitro_nokol(&m, shuru, lomba, &bodlano out) -> bul
+//   failmanchitro_bondho(&bodlano m) -> songkhya
+// Khali file-e khola sofol hoy, akar 0 ashe, map hoy na --
+// std nijei shei pranto samlay. Bondho korar por akar 0 hoye
+// jay, tai dubar bondho korleo khoti nai. Scope sheshe
+// FeleDao diyeo map chhara hoy, tobu sposhto bondho-i niyom.
+//
+// Ei file-er API shob songkhya ferot dey, jate main-er purono
+// raw pother jaygay soja boshe: sofol hole akar ba bait,
+// byartho hole rinattok man. Shob helper-er prefix mmapf_.
+
+// ---- toiri, khola, bondho ----
+
+// Notun khali map-dhorok: akar 0, kichu khola nai.
+kaj mmapf_notun() -> failmanchitro {
+    ferot failmanchitro_notun();
+}
+
+// File map khola. Sofol hole file-er akar (khali file-e 0),
+// byartho hole rinattok bhul-man. Age khola thakle nijei
+// bondho kore ney, tai purono map leak hoy na; byartho
+// holeo map khali obosthay-i thake.
+kaj mmapf_kholo(path: &lekha, m: &bodlano failmanchitro) -> songkhya {
+    // Age khola thakle bondho kore nao: nahole purono map-er
+    // thikana hariye giye map leak hoto. Khali/bondho obosthay
+    // bondho no-op, tai bina shorte daka nirapod.
+    dhoro ager_bondho: songkhya = failmanchitro_bondho(m);
+    // Shudhu regular file map hobe. Directory/fifo/device/
+    // proc file-er stat akar 0 hote pare, std sheta khali
+    // file bole sofol 0 dito -- khonja chupchap miss hoto.
+    // Rinattok ferot pele dak-kari pora pothe jete parbe.
+    dhoro bodlano tottho: failtottho = failtottho_notun();
+    dhoro sr: folafol<songkhya, songkhya> = fail_tottho(path, &bodlano tottho);
+    milao sr {
+        thik(v) => { }
+        bhul(e) => {
+            jodi e < 0 { ferot e; }
+            ferot 0 - 22;
+        }
+    }
+    jodi failtottho_fail_ki(&tottho) == mittha { ferot 0 - 22; }
+    dhoro fol: folafol<songkhya, songkhya> = failmanchitro_kholo(path, m);
+    milao fol {
+        thik(n) => {
+            // Rinattok akar std chukti bhange; map chhere -1 dao,
+            // nahole sofol akar bole bhul bojha jeto.
+            jodi n < 0 {
+                dhoro porishkar: songkhya = failmanchitro_bondho(m);
+                ferot 0 - 1;
+            }
+            ferot n;
+        }
+        bhul(e) => {
+            // Byartho kholay angshik obostha thakle porishkar
+            // kore dao, jate doirgho 0-i thake (check 10).
+            dhoro porishkar: songkhya = failmanchitro_bondho(m);
+            // Bhul-man rinattok na hole khali file-er sofol
+            // 0-er shathe guliye jeto.
+            jodi e < 0 { ferot e; }
+            ferot 0 - 1;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// Map bondho kora: 0 mane thik ache. Khola na thakleo 0,
+// karon std bondho korar por akar 0 kore dey.
+kaj mmapf_bondho(m: &bodlano failmanchitro) -> songkhya {
+    ferot failmanchitro_bondho(m);
+}
+
+// ---- akar ar bait pora ----
+
+// Map-er akar bait-e; bondho ba khali hole 0. Rinattok
+// akar kokhonoi ferot noy.
+kaj mmapf_doirgho(m: &failmanchitro) -> songkhya {
+    dhoro akar: songkhya = failmanchitro_doirgho(m);
+    jodi akar < 0 { ferot 0; }
+    ferot akar;
+}
+
+// Map khali kina: 1 khali ba bondho, 0 bhitore bait ache.
+kaj mmapf_khali_ki(m: &failmanchitro) -> songkhya {
+    jodi failmanchitro_doirgho(m) <= 0 { ferot 1; }
+    ferot 0;
+}
+
+// Ekta bait pora: sima-r bhitore hole 0..255, baire hole -1.
+// Bondho map-e prottek pora-i -1, tai bondho-r por bhul kore
+// porleo bipod nai.
+kaj mmapf_bait(m: &failmanchitro, i: songkhya) -> songkhya {
+    dhoro fol: bikolpo<songkhya> = failmanchitro_bait(m, i);
+    milao fol {
+        kichu(b) => {
+            jodi b < 0 { ferot 0 - 1; }
+            jodi b > 255 { ferot 0 - 1; }
+            ferot b;
+        }
+        nei => { ferot 0 - 1; }
+    }
+    ferot 0 - 1;
+}
+
+// Map-er tukro nijlekha-te nokol kora: 1 sofol, 0 byartho
+// (shuru ba lomba sima-r baire). Nokol out-er sheshe jog hoy,
+// ager bishoy muchhe na.
+kaj mmapf_nokol(m: &failmanchitro, shuru: songkhya, lomba: songkhya, out: &bodlano nijlekha) -> songkhya {
+    // Age nijey sima jachai: std bhitore shuru + lomba jog
+    // kore, ja i64 simar kache overflow trap korto. Biyog
+    // rup-e jachai overflow-mukto, ar shuru == akar,
+    // lomba == 0 sofol-i thake (check 5).
+    dhoro akar: songkhya = failmanchitro_doirgho(m);
+    jodi shuru < 0 { ferot 0; }
+    jodi lomba < 0 { ferot 0; }
+    jodi shuru > akar { ferot 0; }
+    jodi lomba > akar - shuru { ferot 0; }
+    jodi failmanchitro_nokol(m, shuru, lomba, out) == sotto { ferot 1; }
+    ferot 0;
+}
+
+// ---- khonja ar gona ----
+
+// Ekta bait-er prothom obosthan, theke theke shuru kore.
+// Na pele -1. Theke rinattok hole 0 theke khonja hoy, akar
+// periye gele -1. Bait sima-r baire holeo -1.
+kaj mmapf_khonjo(m: &failmanchitro, bait: songkhya, theke: songkhya) -> songkhya {
+    jodi bait < 0 { ferot 0 - 1; }
+    jodi bait > 255 { ferot 0 - 1; }
+    dhoro akar: songkhya = failmanchitro_doirgho(m);
+    dhoro bodlano i: songkhya = theke;
+    jodi i < 0 { i = 0; }
+    jotokkhon i < akar {
+        jodi mmapf_bait(m, i) == bait { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Ekta bait koybar ache. Bait sima-r baire hole -1,
+// khali map-e 0.
+kaj mmapf_gona_bait(m: &failmanchitro, bait: songkhya) -> songkhya {
+    jodi bait < 0 { ferot 0 - 1; }
+    jodi bait > 255 { ferot 0 - 1; }
+    dhoro akar: songkhya = failmanchitro_doirgho(m);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon i < akar {
+        jodi mmapf_bait(m, i) == bait { gona = gona + 1; }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Rekha gona: notun-rekha bait (10) koyta. Shesh bait notun
+// rekha na hole shesh angshik rekha ekhane gona hoy na,
+// sheta upor-er stor-er siddhanto.
+kaj mmapf_rekha_gona(m: &failmanchitro) -> songkhya {
+    ferot mmapf_gona_bait(m, 10);
+}
+
+// ---- kokhon map, kokhon pora ----
+
+// Map lavjonok howar sima bait-e: main-er purono raw poth-o
+// 1 MiB theke map korto, shei sima-i rakha holo. Er niche
+// puro pora sosta, karon map khola-bondho ar page chhowa-r
+// khoroch chhoto file-e poshay na.
+kaj mmapf_sima() -> songkhya {
+    ferot 1048576;
+}
+
+// Akar dekhe map joggo kina: sima perole 1, niche ba
+// rinattok hole 0. Khali file kokhonoi map noy.
+kaj mmapf_joggo_ki(akar: songkhya) -> songkhya {
+    jodi akar < mmapf_sima() { ferot 0; }
+    ferot 1;
+}
+
+// ---- check: tests/corpus file diye ----
+// hello.txt 279 bait: "hello world" diye shuru, 19-ta rekha,
+// shesh bait notun rekha. empty.txt 0 bait.
+
+// Check 1: khola sofol, akar hubuhu 279.
+kaj mmapf_check_khola() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_khali_ki(&m) != 1 { ok = 0; }
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) != 279 { ok = 0; }
+    jodi mmapf_doirgho(&m) != 279 { ok = 0; }
+    jodi mmapf_khali_ki(&m) != 0 { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: bait pora -- prothom, rekha-shesh, shesh bait.
+kaj mmapf_check_bait() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) < 0 { ok = 0; }
+    jodi mmapf_bait(&m, 0) != 104 { ok = 0; }
+    jodi mmapf_bait(&m, 1) != 101 { ok = 0; }
+    jodi mmapf_bait(&m, 11) != 10 { ok = 0; }
+    jodi mmapf_bait(&m, 12) != 72 { ok = 0; }
+    jodi mmapf_bait(&m, 278) != 10 { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: sima-r baire pora -1, map-er khoti hoy na.
+kaj mmapf_check_bait_baire() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) < 0 { ok = 0; }
+    jodi mmapf_bait(&m, 279) != 0 - 1 { ok = 0; }
+    jodi mmapf_bait(&m, 100000) != 0 - 1 { ok = 0; }
+    jodi mmapf_bait(&m, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi mmapf_bait(&m, 0) != 104 { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: nokol -- shurur tukro ar majher tukro hubuhu.
+kaj mmapf_check_nokol() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) < 0 { ok = 0; }
+    dhoro bodlano tukro: nijlekha = nijlekha_notun();
+    jodi mmapf_nokol(&m, 0, 5, &bodlano tukro) != 1 { ok = 0; }
+    jodi nijlekha_doirgho(&tukro) != 5 { ok = 0; }
+    jodi lekha_mil(&tukro, "hello") == mittha { ok = 0; }
+    dhoro bodlano tukro2: nijlekha = nijlekha_notun();
+    jodi mmapf_nokol(&m, 6, 5, &bodlano tukro2) != 1 { ok = 0; }
+    jodi lekha_mil(&tukro2, "world") == mittha { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: nokol sima-r baire byartho, kichu jog hoy na.
+kaj mmapf_check_nokol_baire() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) < 0 { ok = 0; }
+    dhoro bodlano tukro: nijlekha = nijlekha_notun();
+    jodi mmapf_nokol(&m, 270, 20, &bodlano tukro) != 0 { ok = 0; }
+    jodi mmapf_nokol(&m, 0 - 1, 5, &bodlano tukro) != 0 { ok = 0; }
+    jodi mmapf_nokol(&m, 0, 0 - 1, &bodlano tukro) != 0 { ok = 0; }
+    jodi nijlekha_doirgho(&tukro) != 0 { ok = 0; }
+    jodi mmapf_nokol(&m, 279, 0, &bodlano tukro) != 1 { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: bait gona -- notun rekha 19, chhoto h 13, boro H 9.
+kaj mmapf_check_gona() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) < 0 { ok = 0; }
+    jodi mmapf_gona_bait(&m, 10) != 19 { ok = 0; }
+    jodi mmapf_gona_bait(&m, 104) != 13 { ok = 0; }
+    jodi mmapf_gona_bait(&m, 72) != 9 { ok = 0; }
+    jodi mmapf_gona_bait(&m, 122) != 0 { ok = 0; }
+    jodi mmapf_gona_bait(&m, 256) != 0 - 1 { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: khonja -- prothom obosthan, majh theke, na paowa.
+kaj mmapf_check_khonjo() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) < 0 { ok = 0; }
+    jodi mmapf_khonjo(&m, 104, 0) != 0 { ok = 0; }
+    jodi mmapf_khonjo(&m, 72, 0) != 12 { ok = 0; }
+    jodi mmapf_khonjo(&m, 104, 1) != 36 { ok = 0; }
+    jodi mmapf_khonjo(&m, 10, 0) != 11 { ok = 0; }
+    jodi mmapf_khonjo(&m, 122, 0) != 0 - 1 { ok = 0; }
+    jodi mmapf_khonjo(&m, 104, 279) != 0 - 1 { ok = 0; }
+    jodi mmapf_khonjo(&m, 300, 0) != 0 - 1 { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: rekha gona hello.txt-te 19.
+kaj mmapf_check_rekha() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) < 0 { ok = 0; }
+    jodi mmapf_rekha_gona(&m) != 19 { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: khali file -- khola sofol, akar 0, pora -1.
+kaj mmapf_check_khali() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/empty.txt", &bodlano m) != 0 { ok = 0; }
+    jodi mmapf_doirgho(&m) != 0 { ok = 0; }
+    jodi mmapf_khali_ki(&m) != 1 { ok = 0; }
+    jodi mmapf_bait(&m, 0) != 0 - 1 { ok = 0; }
+    jodi mmapf_rekha_gona(&m) != 0 { ok = 0; }
+    jodi mmapf_khonjo(&m, 104, 0) != 0 - 1 { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: na-thaka file -- rinattok fol, map khali thake.
+// Directory-o regular file noy bole rinattok, khali noy.
+kaj mmapf_check_nai() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/nai_emon_file.txt", &bodlano m) >= 0 { ok = 0; }
+    jodi mmapf_doirgho(&m) != 0 { ok = 0; }
+    jodi mmapf_khali_ki(&m) != 1 { ok = 0; }
+    jodi mmapf_kholo("tests/corpus", &bodlano m) >= 0 { ok = 0; }
+    jodi mmapf_doirgho(&m) != 0 { ok = 0; }
+    jodi mmapf_kholo("", &bodlano m) >= 0 { ok = 0; }
+    dhoro bondho_fol: songkhya = mmapf_bondho(&bodlano m);
+    jodi bondho_fol != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: bondho-r por akar 0, pora -1, dubar bondho nirapod.
+kaj mmapf_check_bondho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) != 279 { ok = 0; }
+    jodi mmapf_bondho(&bodlano m) != 0 { ok = 0; }
+    jodi mmapf_doirgho(&m) != 0 { ok = 0; }
+    jodi mmapf_khali_ki(&m) != 1 { ok = 0; }
+    jodi mmapf_bait(&m, 0) != 0 - 1 { ok = 0; }
+    jodi mmapf_bondho(&bodlano m) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 12: sima-r pranto ar bondho-r por abar khola.
+kaj mmapf_check_sima_abar() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi mmapf_sima() != 1048576 { ok = 0; }
+    jodi mmapf_joggo_ki(0) != 0 { ok = 0; }
+    jodi mmapf_joggo_ki(279) != 0 { ok = 0; }
+    jodi mmapf_joggo_ki(1048575) != 0 { ok = 0; }
+    jodi mmapf_joggo_ki(1048576) != 1 { ok = 0; }
+    jodi mmapf_joggo_ki(0 - 1) != 0 { ok = 0; }
+    dhoro bodlano m: failmanchitro = mmapf_notun();
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) != 279 { ok = 0; }
+    jodi mmapf_bondho(&bodlano m) != 0 { ok = 0; }
+    jodi mmapf_kholo("tests/corpus/hello.txt", &bodlano m) != 279 { ok = 0; }
+    jodi mmapf_bait(&m, 0) != 104 { ok = 0; }
+    jodi mmapf_bondho(&bodlano m) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Koyta check pass korlo: mot 12.
+kaj mmapf_selftest_gona() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + mmapf_check_khola();
+    passed = passed + mmapf_check_bait();
+    passed = passed + mmapf_check_bait_baire();
+    passed = passed + mmapf_check_nokol();
+    passed = passed + mmapf_check_nokol_baire();
+    passed = passed + mmapf_check_gona();
+    passed = passed + mmapf_check_khonjo();
+    passed = passed + mmapf_check_rekha();
+    passed = passed + mmapf_check_khali();
+    passed = passed + mmapf_check_nai();
+    passed = passed + mmapf_check_bondho();
+    passed = passed + mmapf_check_sima_abar();
+    ferot passed;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0. Repo-r baki
+// selftest entry-r motoi chukti.
+kaj mmapf_selftest() -> songkhya {
+    jodi mmapf_selftest_gona() == 12 { ferot 1; }
+    ferot 0;
+}

@@ -1,0 +1,410 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// encoding_detect.prr -- Step 5 seat 53: BOM ar UTF-16
+// shonakto kora (Banglish). Helper naam-er prefix encdet_;
+// mul API encdet_kod, encdet_baad, encdet_unit ar
+// encdet_selftest.
+//
+// Kod: 1 = UTF-8 BOM, 2 = UTF-16LE, 3 = UTF-16BE,
+// 0 = BOM nai / onuman mile ni, 0-1 = oboidho input.
+// Kod 0 ele caller sadharonoto UTF-8 ba ASCII dhore ney,
+// jemon ripgrep-er auto encoding kore: BOM thakle shei
+// encoding theke transcode, BOM baad diye; BOM na thakle
+// bait gulo jemon ache temon-i thake.
+//
+// BOM roop: UTF-8 EF BB BF (239 187 191), UTF-16LE
+// FF FE (255 254), UTF-16BE FE FF (254 255). FF FE 00 00
+// dekhte UTF-32LE BOM-er moto holeo ekhane UTF-16LE-i
+// dhora hoy, ripgrep-er BOM sniff-er moto; UTF-32 ei
+// slice-e nai.
+//
+// BOM na thakleo ASCII-beshi UTF-16 onuman kora jay:
+// LE-te jora ghore chhapano-jay bait ar bijora ghore 0,
+// BE-te ulto. Onuman kebol tokhon-i grohon hoy jokhon
+// kompokkhe 2 jora ache ar prothom 32 jora-r ontoto
+// char bhager tin bhag ek-i dike mile. Bangla ba onno
+// non-ASCII beshi hole onuman mile na, kod 0 ashe; sheta
+// iccha korei rokkhonshil rakha, jate sadharon binary
+// ba UTF-8 osothik bhabe UTF-16 na hoye jay. Onuman-e BOM
+// nai bole baad 0-i thake.
+//
+// Matha-r bait pora: len 8 ba beshi hole poro64(addr, 0)
+// diye ek shobdo-te prothom 8 bait ashe. poro64-er
+// ditiyo maan word-index, bait offset noy, tai matha-r
+// jonno index 0; lane 0 mane prothom bait, lane 1
+// ditiyo, lane 2 tritiyo. Chhoto len-e poro8 diye ekta
+// ekta kore pora hoy, tai len sima periye pora hoy na.
+// Caller-ke nischit korte hobe addr theke len bait shotti
+// pora jay; osothik thikana dile fol onischit.
+
+// Kod dhrubok gulo, jate caller jadu-songkhya na lekhe.
+onirapod kaj encdet_kod_utf8() -> songkhya { ferot 1; }
+onirapod kaj encdet_kod_utf16le() -> songkhya { ferot 2; }
+onirapod kaj encdet_kod_utf16be() -> songkhya { ferot 3; }
+
+// Buffer-er idx ghor theke bait poro. Oboidho hole 0-1.
+onirapod kaj encdet_bait(addr: songkhya, idx: songkhya) -> songkhya {
+    jodi addr <= 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    dhoro bodlano b: songkhya = 0;
+    onirapod { b = poro8(addr, idx); }
+    ferot b & 255;
+}
+
+// Buffer-er idx ghore bait bosao (selftest-er jonno).
+onirapod kaj encdet_bosao(addr: songkhya, idx: songkhya, maan: songkhya) -> songkhya {
+    jodi addr <= 0 { ferot 0; }
+    jodi idx < 0 { ferot 0; }
+    onirapod { dhoro r: songkhya = lekho8(addr, idx, maan & 255); }
+    ferot 1;
+}
+
+// Buffer-er prothom len ghor ek-i bait diye bhor o.
+// Oboidho addr ba rinattok len hole 0-1, majh pothe
+// bosano fail korleo 0-1; age oboidho holeo len ferot
+// asto, jeno bhorano hoyeche.
+onirapod kaj encdet_bhor(addr: songkhya, len: songkhya, maan: songkhya) -> songkhya {
+    jodi addr <= 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        dhoro r: songkhya = encdet_bosao(addr, i, maan);
+        jodi r != 1 { ferot 0 - 1; }
+        i = i + 1;
+    }
+    ferot len;
+}
+
+// Prothom char bait ekbare sajao (selftest-er jonno).
+onirapod kaj encdet_sajao(addr: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, b3: songkhya) -> songkhya {
+    dhoro r0: songkhya = encdet_bosao(addr, 0, b0);
+    dhoro r1: songkhya = encdet_bosao(addr, 1, b1);
+    dhoro r2: songkhya = encdet_bosao(addr, 2, b2);
+    dhoro r3: songkhya = encdet_bosao(addr, 3, b3);
+    ferot r0 + r1 + r2 + r3;
+}
+
+// Shudhu BOM dekhe kod. BOM na thakle ba len chhoto hole
+// 0, oboidho addr ba rinattok len hole 0-1.
+onirapod kaj encdet_bom_kod(addr: songkhya, len: songkhya) -> songkhya {
+    jodi addr <= 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    jodi len < 2 { ferot 0; }
+    dhoro bodlano b0: songkhya = 0;
+    dhoro bodlano b1: songkhya = 0;
+    dhoro bodlano b2: songkhya = 0;
+    jodi len >= 8 {
+        // Ek shobdo-te matha: poro64-er index 0 mane
+        // addr thekei 8 bait; lane dhore bait ber hoy.
+        dhoro bodlano w: songkhya = 0;
+        onirapod { w = poro64(addr, 0); }
+        b0 = w & 255;
+        b1 = (w >> 8) & 255;
+        b2 = (w >> 16) & 255;
+    }
+    jodi len < 8 {
+        b0 = encdet_bait(addr, 0);
+        b1 = encdet_bait(addr, 1);
+        jodi len >= 3 { b2 = encdet_bait(addr, 2); }
+    }
+    jodi b0 == 255 {
+        jodi b1 == 254 { ferot encdet_kod_utf16le(); }
+    }
+    jodi b0 == 254 {
+        jodi b1 == 255 { ferot encdet_kod_utf16be(); }
+    }
+    jodi len < 3 { ferot 0; }
+    jodi b0 == 239 {
+        jodi b1 == 187 {
+            jodi b2 == 191 { ferot encdet_kod_utf8(); }
+        }
+    }
+    ferot 0;
+}
+
+// Ekta kod-er BOM koy bait lomba. Kod 0 hole 0, kod
+// sima perole 0-1.
+onirapod kaj encdet_bom_baad_kod(kod: songkhya) -> songkhya {
+    jodi kod == encdet_kod_utf8() { ferot 3; }
+    jodi kod == encdet_kod_utf16le() { ferot 2; }
+    jodi kod == encdet_kod_utf16be() { ferot 2; }
+    jodi kod == 0 { ferot 0; }
+    ferot 0 - 1;
+}
+
+// Buffer-er BOM baad dite koy bait egote hobe.
+onirapod kaj encdet_bom_baad(addr: songkhya, len: songkhya) -> songkhya {
+    dhoro kod: songkhya = encdet_bom_kod(addr, len);
+    jodi kod < 0 { ferot 0 - 1; }
+    ferot encdet_bom_baad_kod(kod);
+}
+
+// Bait-ta chhapano-jay ASCII kina: tab, newline, CR ba
+// 32 theke 126. Onuman-er jonno ei sima-i byabohar hoy.
+onirapod kaj encdet_chhapano_kina(bait: songkhya) -> songkhya {
+    jodi bait == 9 { ferot 1; }
+    jodi bait == 10 { ferot 1; }
+    jodi bait == 13 { ferot 1; }
+    jodi bait < 32 { ferot 0; }
+    jodi bait > 126 { ferot 0; }
+    ferot 1;
+}
+
+// BOM chara UTF-16 onuman. Prothom 32 jora porjonto
+// dekha hoy; bijora baki bait upekkha kora hoy.
+// Mile gele 2 ba 3, na mile 0, oboidho hole 0-1.
+onirapod kaj encdet_utf16_onuman(addr: songkhya, len: songkhya) -> songkhya {
+    jodi addr <= 0 { ferot 0 - 1; }
+    jodi len < 0 { ferot 0 - 1; }
+    dhoro bodlano jora: songkhya = len / 2;
+    jodi jora > 32 { jora = 32; }
+    jodi jora < 2 { ferot 0; }
+    dhoro bodlano le_mil: songkhya = 0;
+    dhoro bodlano be_mil: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < jora {
+        dhoro jora_bait: songkhya = encdet_bait(addr, i * 2);
+        dhoro bijora_bait: songkhya = encdet_bait(addr, i * 2 + 1);
+        jodi bijora_bait == 0 {
+            jodi encdet_chhapano_kina(jora_bait) == 1 {
+                le_mil = le_mil + 1;
+            }
+        }
+        jodi jora_bait == 0 {
+            jodi encdet_chhapano_kina(bijora_bait) == 1 {
+                be_mil = be_mil + 1;
+            }
+        }
+        i = i + 1;
+    }
+    // Char bhager tin bhag mil lagbe: mil * 4 >= jora * 3.
+    jodi le_mil > be_mil {
+        jodi le_mil * 4 >= jora * 3 { ferot encdet_kod_utf16le(); }
+    }
+    jodi be_mil > le_mil {
+        jodi be_mil * 4 >= jora * 3 { ferot encdet_kod_utf16be(); }
+    }
+    ferot 0;
+}
+
+// Shesh siddhanto: age BOM, BOM na thakle UTF-16
+// onuman, tao na mile 0. Oboidho input-e 0-1.
+onirapod kaj encdet_kod(addr: songkhya, len: songkhya) -> songkhya {
+    dhoro bom: songkhya = encdet_bom_kod(addr, len);
+    jodi bom != 0 { ferot bom; }
+    ferot encdet_utf16_onuman(addr, len);
+}
+
+// Shuru theke koy bait baad jabe: shudhu shotti BOM-i
+// baad jay, onuman-e kichui baad jay na.
+onirapod kaj encdet_baad(addr: songkhya, len: songkhya) -> songkhya {
+    ferot encdet_bom_baad(addr, len);
+}
+
+// Nirdishto bait obosthan theke ekta UTF-16 unit poro.
+// LE-te prothom bait nichu ongsho, BE-te uchu ongsho.
+// Sima perole ba kod UTF-16 na hole 0-1.
+onirapod kaj encdet_unit(addr: songkhya, len: songkhya, obosthan: songkhya, kod: songkhya) -> songkhya {
+    jodi addr <= 0 { ferot 0 - 1; }
+    jodi len < 2 { ferot 0 - 1; }
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi obosthan >= len - 1 { ferot 0 - 1; }
+    jodi kod != encdet_kod_utf16le() {
+        jodi kod != encdet_kod_utf16be() { ferot 0 - 1; }
+    }
+    dhoro b0: songkhya = encdet_bait(addr, obosthan);
+    dhoro b1: songkhya = encdet_bait(addr, obosthan + 1);
+    jodi kod == encdet_kod_utf16le() { ferot b0 + b1 * 256; }
+    ferot b0 * 256 + b1;
+}
+
+// BOM baad diye prothom UTF-16 unit. Buffer-e onno
+// kod-er BOM thakle sheta baad jay na, unit hishebei
+// pora hoy; mile-jawa BOM-i kebol baad jay.
+onirapod kaj encdet_prothom_unit(addr: songkhya, len: songkhya, kod: songkhya) -> songkhya {
+    jodi kod != encdet_kod_utf16le() {
+        jodi kod != encdet_kod_utf16be() { ferot 0 - 1; }
+    }
+    dhoro bom: songkhya = encdet_bom_kod(addr, len);
+    jodi bom < 0 { ferot 0 - 1; }
+    dhoro bodlano shuru: songkhya = 0;
+    jodi bom == kod { shuru = encdet_bom_baad_kod(bom); }
+    ferot encdet_unit(addr, len, shuru, kod);
+}
+
+// Pawa maan asha-r soman hole 0 truti, nahole 1 truti.
+onirapod kaj encdet_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+// Mot 19 dol check, 8-er onek beshi: tin rokom BOM,
+// BOM chara, kata BOM, oboidho input, LE/BE onuman,
+// mishro binary, ek jora, unit pora, sima, poro64
+// matha-poth, non-ASCII mishro onuman, UTF-32 dekhte
+// matha, oboidho bhor ar chhapano sima. Step 5 seat 67
+// audit: bhor oboidho hole 0-1, unit kod age jachai.
+onirapod kaj encdet_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano truti: songkhya = 0;
+    dhoro bodlano saj: songkhya = 0;
+    dhoro bodlano bhor: songkhya = 0;
+
+    // 1: UTF-8 BOM, baad 3.
+    bhor = encdet_bhor(buf, 64, 97);
+    saj = encdet_sajao(buf, 239, 187, 191, 97);
+    truti = truti + encdet_asha(encdet_bom_kod(buf, 4), 1);
+    truti = truti + encdet_asha(encdet_kod(buf, 4), 1);
+    truti = truti + encdet_asha(encdet_baad(buf, 4), 3);
+
+    // 2: UTF-16LE BOM, baad 2.
+    saj = encdet_sajao(buf, 255, 254, 65, 0);
+    truti = truti + encdet_asha(encdet_bom_kod(buf, 4), 2);
+    truti = truti + encdet_asha(encdet_kod(buf, 4), 2);
+    truti = truti + encdet_asha(encdet_baad(buf, 4), 2);
+
+    // 3: UTF-16BE BOM, baad 2.
+    saj = encdet_sajao(buf, 254, 255, 0, 65);
+    truti = truti + encdet_asha(encdet_bom_kod(buf, 4), 3);
+    truti = truti + encdet_asha(encdet_kod(buf, 4), 3);
+    truti = truti + encdet_asha(encdet_baad(buf, 4), 2);
+
+    // 4: BOM chara ASCII, kod 0, baad 0.
+    saj = encdet_sajao(buf, 97, 98, 99, 10);
+    truti = truti + encdet_asha(encdet_bom_kod(buf, 4), 0);
+    truti = truti + encdet_asha(encdet_kod(buf, 4), 0);
+    truti = truti + encdet_asha(encdet_baad(buf, 4), 0);
+
+    // 5: kata BOM mile na: EF BB ekla, FF ekla, khali.
+    saj = encdet_sajao(buf, 239, 187, 191, 97);
+    truti = truti + encdet_asha(encdet_bom_kod(buf, 2), 0);
+    saj = encdet_sajao(buf, 255, 254, 65, 0);
+    truti = truti + encdet_asha(encdet_bom_kod(buf, 1), 0);
+    truti = truti + encdet_asha(encdet_kod(buf, 0), 0);
+    truti = truti + encdet_asha(encdet_baad(buf, 0), 0);
+
+    // 6: oboidho input-e 0-1.
+    truti = truti + encdet_asha(encdet_bom_kod(0, 4), 0 - 1);
+    truti = truti + encdet_asha(encdet_kod(buf, 0 - 1), 0 - 1);
+    truti = truti + encdet_asha(encdet_baad(0, 4), 0 - 1);
+    truti = truti + encdet_asha(encdet_utf16_onuman(0, 4), 0 - 1);
+
+    // 7: onno tritiyo bait hole UTF-8 BOM noy.
+    saj = encdet_sajao(buf, 239, 187, 65, 66);
+    truti = truti + encdet_asha(encdet_bom_kod(buf, 4), 0);
+    truti = truti + encdet_asha(encdet_kod(buf, 4), 0);
+
+    // 8: BOM chara UTF-16LE onuman: A, B, newline.
+    saj = encdet_sajao(buf, 65, 0, 66, 0);
+    saj = encdet_bosao(buf, 4, 10);
+    saj = encdet_bosao(buf, 5, 0);
+    truti = truti + encdet_asha(encdet_bom_kod(buf, 6), 0);
+    truti = truti + encdet_asha(encdet_utf16_onuman(buf, 6), 2);
+    truti = truti + encdet_asha(encdet_kod(buf, 6), 2);
+    truti = truti + encdet_asha(encdet_baad(buf, 6), 0);
+
+    // 9: BOM chara UTF-16BE onuman: A, B, newline.
+    saj = encdet_sajao(buf, 0, 65, 0, 66);
+    saj = encdet_bosao(buf, 4, 0);
+    saj = encdet_bosao(buf, 5, 10);
+    truti = truti + encdet_asha(encdet_utf16_onuman(buf, 6), 3);
+    truti = truti + encdet_asha(encdet_kod(buf, 6), 3);
+    truti = truti + encdet_asha(encdet_baad(buf, 6), 0);
+
+    // 10: mishro binary onuman mile na, ek jorao noy.
+    saj = encdet_sajao(buf, 65, 0, 0, 66);
+    truti = truti + encdet_asha(encdet_utf16_onuman(buf, 4), 0);
+    truti = truti + encdet_asha(encdet_kod(buf, 4), 0);
+    saj = encdet_sajao(buf, 65, 0, 66, 0);
+    truti = truti + encdet_asha(encdet_utf16_onuman(buf, 2), 0);
+
+    // 11: LE unit pora: BOM-er por A, tarpor euro chinno
+    // U+20AC mane 8364, LE bait 172, 32.
+    saj = encdet_sajao(buf, 255, 254, 65, 0);
+    saj = encdet_bosao(buf, 4, 172);
+    saj = encdet_bosao(buf, 5, 32);
+    truti = truti + encdet_asha(encdet_prothom_unit(buf, 6, 2), 65);
+    truti = truti + encdet_asha(encdet_unit(buf, 6, 4, 2), 8364);
+
+    // 12: BE unit pora: BOM-er por A, tarpor euro chinno,
+    // BE bait 32, 172.
+    saj = encdet_sajao(buf, 254, 255, 0, 65);
+    saj = encdet_bosao(buf, 4, 32);
+    saj = encdet_bosao(buf, 5, 172);
+    truti = truti + encdet_asha(encdet_prothom_unit(buf, 6, 3), 65);
+    truti = truti + encdet_asha(encdet_unit(buf, 6, 4, 3), 8364);
+
+    // 13: unit sima: shesh bait theke shuru, sima perono,
+    // rinattok obosthan, UTF-8 kod-e unit nai.
+    truti = truti + encdet_asha(encdet_unit(buf, 6, 5, 3), 0 - 1);
+    truti = truti + encdet_asha(encdet_unit(buf, 6, 6, 3), 0 - 1);
+    truti = truti + encdet_asha(encdet_unit(buf, 6, 0 - 2, 3), 0 - 1);
+    truti = truti + encdet_asha(encdet_unit(buf, 6, 0, 1), 0 - 1);
+    truti = truti + encdet_asha(encdet_prothom_unit(buf, 2, 3), 0 - 1);
+
+    // 14: kod theke baad: 3, 2, 2, 0, sima perole 0-1.
+    truti = truti + encdet_asha(encdet_bom_baad_kod(1), 3);
+    truti = truti + encdet_asha(encdet_bom_baad_kod(2), 2);
+    truti = truti + encdet_asha(encdet_bom_baad_kod(3), 2);
+    truti = truti + encdet_asha(encdet_bom_baad_kod(0), 0);
+    truti = truti + encdet_asha(encdet_bom_baad_kod(9), 0 - 1);
+    truti = truti + encdet_asha(encdet_bom_baad_kod(0 - 1), 0 - 1);
+
+    // 15: poro64 matha-poth, len 8: UTF-8 BOM jog panch
+    // ASCII, ar UTF-16LE BOM jog tin unit.
+    bhor = encdet_bhor(buf, 64, 97);
+    saj = encdet_sajao(buf, 239, 187, 191, 104);
+    truti = truti + encdet_asha(encdet_kod(buf, 8), 1);
+    truti = truti + encdet_asha(encdet_baad(buf, 8), 3);
+    saj = encdet_sajao(buf, 255, 254, 65, 0);
+    saj = encdet_bosao(buf, 4, 66);
+    saj = encdet_bosao(buf, 5, 0);
+    saj = encdet_bosao(buf, 6, 67);
+    saj = encdet_bosao(buf, 7, 0);
+    truti = truti + encdet_asha(encdet_kod(buf, 8), 2);
+    truti = truti + encdet_asha(encdet_prothom_unit(buf, 8, 2), 65);
+
+    // 16: onuman-e char jora-r tin jora ASCII hole mile,
+    // majhe ekta Bangla unit (U+0985, LE bait 133, 9)
+    // thakleo: A, B, Bangla, C.
+    saj = encdet_sajao(buf, 65, 0, 66, 0);
+    saj = encdet_bosao(buf, 4, 133);
+    saj = encdet_bosao(buf, 5, 9);
+    saj = encdet_bosao(buf, 6, 67);
+    saj = encdet_bosao(buf, 7, 0);
+    truti = truti + encdet_asha(encdet_utf16_onuman(buf, 8), 2);
+
+    // 17: lomba sadharon ASCII onuman-e UTF-16 hoy na.
+    bhor = encdet_bhor(buf, 64, 97);
+    truti = truti + encdet_asha(encdet_kod(buf, 32), 0);
+    truti = truti + encdet_asha(encdet_utf16_onuman(buf, 32), 0);
+
+    // 18: FF FE 00 00 UTF-16LE-i, baad 2, prothom unit 0.
+    saj = encdet_sajao(buf, 255, 254, 0, 0);
+    truti = truti + encdet_asha(encdet_kod(buf, 4), 2);
+    truti = truti + encdet_asha(encdet_baad(buf, 4), 2);
+    truti = truti + encdet_asha(encdet_prothom_unit(buf, 4, 2), 0);
+
+    // 19: oboidho bhor 0-1, chhapano sima, mile-na BOM
+    // unit hishebe pora, UTF-8 kod-e prothom unit nai.
+    truti = truti + encdet_asha(encdet_bhor(0, 4, 97), 0 - 1);
+    truti = truti + encdet_asha(encdet_bhor(buf, 0 - 1, 97), 0 - 1);
+    truti = truti + encdet_asha(encdet_bhor(buf, 0, 97), 0);
+    truti = truti + encdet_asha(encdet_chhapano_kina(31), 0);
+    truti = truti + encdet_asha(encdet_chhapano_kina(32), 1);
+    truti = truti + encdet_asha(encdet_chhapano_kina(126), 1);
+    truti = truti + encdet_asha(encdet_chhapano_kina(127), 0);
+    truti = truti + encdet_asha(encdet_chhapano_kina(9), 1);
+    saj = encdet_sajao(buf, 254, 255, 0, 65);
+    truti = truti + encdet_asha(encdet_prothom_unit(buf, 4, 2), 65534);
+    truti = truti + encdet_asha(encdet_prothom_unit(buf, 4, 1), 0 - 1);
+    truti = truti + encdet_asha(encdet_prothom_unit(buf, 4, 9), 0 - 1);
+
+    dhoro muk: songkhya = mukto(buf);
+    jodi truti == 0 { ferot 1; }
+    ferot 0;
+}

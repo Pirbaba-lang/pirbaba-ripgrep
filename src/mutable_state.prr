@@ -1,0 +1,309 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// mutable_state.prr -- Step 5 seat 18: bodlano jay emon
+// bishwo-man (mutable global) asol byabohar (Banglish).
+//
+// Probe fol (Pirbaba 0.11): mutable global ACHE. Proaman:
+// ~/workspace/pirba/LANGUAGE.md 8b ongsho ar
+// pirba/tests/cases/static_banglish.prr. Tai state-buffer
+// workaround laglo na; ekhane asol sthayi bodlano-i byabohar
+// hoyeche.
+//
+// Niyom (LANGUAGE.md 8b theke):
+//   sthayi bodlano NAM: songkhya|bul = sthir-man;
+// - Shudhu uporer store (top-level), shorboccho 64-ta puro
+//   program-e; ei file 4-ta ney, pcre2_dl.prr-e aro 2-ta
+//   ache, tai src/ miliye mot 6-ta.
+// - Prathomik man shudhu sthir (const) hote pare.
+// - Pora ar bosano shudhu onirapod-er bhitore; onirapod
+//   kaj-er shorir-o onirapod prosongo (pirba-r
+//   logic_and_or_banglish porikkha-y promanito), tai ekhane
+//   alada onirapod block lage na. Baire theke chhule
+//   compile bhul. Nam chhaya (shadow) kora jay na,
+//   &NAM neya jay na, khettro ba poddhoti (field/method)
+//   nai, songkhya/bul chara onno prokar nai.
+// - Suta (thread) theke bhag korle daud (race) hote pare,
+//   Rust static mut-er motoi; milon (join) ba paromanobik
+//   (atomic) diye shajate hoy. Ei API ek-suta ba baire theke
+//   milano byabohar-er jonno; paromanobik daabi nai.
+// - Target subset, Miri subset ar prebuilt package-e nai.
+//
+// API: gona (counter), potaka (bit flag, 0..62 ghor),
+// chalu (bul potaka), shesh man (last value). Potaka hisab
+// jog-biyog-bhag diye, native bit operator chara (R7 itihash
+// mone rekhe). Shob helper-er prefix mutstate_; sthayi nam
+// MUTSTATE_ diye shuru, karon jora deya (spliced) name
+// bishwo-jora, tai ononno nam dorkar.
+
+sthayi bodlano MUTSTATE_GONA: songkhya = 0;
+sthayi bodlano MUTSTATE_POTAKA: songkhya = 0;
+sthayi bodlano MUTSTATE_CHALU: bul = mittha;
+sthayi bodlano MUTSTATE_SHESH: songkhya = 0;
+
+// 2-er ghat: ghor 0..62 hole man, na hole 0 chinno.
+onirapod kaj mutstate_pow2(ghor: songkhya) -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    jodi ghor < 0 { ferot 0; }
+    jodi ghor > 62 { ferot 0; }
+    jotokkhon i < ghor {
+        fol = fol * 2;
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// Shob obostha prathomik man-e ferot. Ferot: ager gona.
+onirapod kaj mutstate_reset() -> songkhya {
+    dhoro purono: songkhya = MUTSTATE_GONA;
+    MUTSTATE_GONA = 0;
+    MUTSTATE_POTAKA = 0;
+    MUTSTATE_CHALU = mittha;
+    MUTSTATE_SHESH = 0;
+    ferot purono;
+}
+
+// Gona poriman diye barano ba komano. Ferot: notun gona.
+onirapod kaj mutstate_baro(poriman: songkhya) -> songkhya {
+    MUTSTATE_GONA = MUTSTATE_GONA + poriman;
+    ferot MUTSTATE_GONA;
+}
+
+// Bortoman gona pora.
+onirapod kaj mutstate_gona() -> songkhya {
+    ferot MUTSTATE_GONA;
+}
+
+// Gona bodlabodli: notun man boshe, purono ferot ashe.
+onirapod kaj mutstate_bodlabodli(notun: songkhya) -> songkhya {
+    dhoro purono: songkhya = MUTSTATE_GONA;
+    MUTSTATE_GONA = notun;
+    ferot purono;
+}
+
+// Asha mille-i bosano (ek-suta tulona-bodol, paromanobik
+// noy). Ferot 1 bosle, 0 na mille (gona oporibortito).
+onirapod kaj mutstate_jodi_boshau(asha: songkhya, notun: songkhya) -> songkhya {
+    jodi MUTSTATE_GONA != asha { ferot 0; }
+    MUTSTATE_GONA = notun;
+    ferot 1;
+}
+
+// Potaka ghor ache kina: 1 ache, 0 nai, rinattok ek
+// oboidho ghor.
+onirapod kaj mutstate_potaka_ache(ghor: songkhya) -> songkhya {
+    dhoro ojon: songkhya = mutstate_pow2(ghor);
+    jodi ojon == 0 { ferot 0 - 1; }
+    ferot (MUTSTATE_POTAKA / ojon) % 2;
+}
+
+// Potaka ghor bosano. Ferot: bosar pore puro potaka man,
+// oboidho ghor-e rinattok ek (potaka oporibortito).
+onirapod kaj mutstate_potaka_boshau(ghor: songkhya) -> songkhya {
+    dhoro ojon: songkhya = mutstate_pow2(ghor);
+    jodi ojon == 0 { ferot 0 - 1; }
+    jodi mutstate_potaka_ache(ghor) == 0 {
+        MUTSTATE_POTAKA = MUTSTATE_POTAKA + ojon;
+    }
+    ferot MUTSTATE_POTAKA;
+}
+
+// Potaka ghor mocha. Ferot: mochar pore puro potaka man,
+// oboidho ghor-e rinattok ek (potaka oporibortito).
+onirapod kaj mutstate_potaka_mocho(ghor: songkhya) -> songkhya {
+    dhoro ojon: songkhya = mutstate_pow2(ghor);
+    jodi ojon == 0 { ferot 0 - 1; }
+    jodi mutstate_potaka_ache(ghor) == 1 {
+        MUTSTATE_POTAKA = MUTSTATE_POTAKA - ojon;
+    }
+    ferot MUTSTATE_POTAKA;
+}
+
+// Puro potaka man pora.
+onirapod kaj mutstate_potaka() -> songkhya {
+    ferot MUTSTATE_POTAKA;
+}
+
+// Chalu potaka bosano: shunno chara jekono man sotto.
+// Ferot: bosar pore 1 ba 0.
+onirapod kaj mutstate_chalu_boshau(man: songkhya) -> songkhya {
+    jodi man == 0 {
+        MUTSTATE_CHALU = mittha;
+        ferot 0;
+    }
+    MUTSTATE_CHALU = sotto;
+    ferot 1;
+}
+
+// Chalu potaka pora: 1 sotto, 0 mittha.
+onirapod kaj mutstate_chalu() -> songkhya {
+    jodi MUTSTATE_CHALU { ferot 1; }
+    ferot 0;
+}
+
+// Shesh man bosano. Ferot: ager shesh man.
+onirapod kaj mutstate_shesh_boshau(man: songkhya) -> songkhya {
+    dhoro purono: songkhya = MUTSTATE_SHESH;
+    MUTSTATE_SHESH = man;
+    ferot purono;
+}
+
+// Shesh man pora.
+onirapod kaj mutstate_shesh() -> songkhya {
+    ferot MUTSTATE_SHESH;
+}
+
+// Check ek: reset-er pore shob prathomik man, ar reset
+// ager gona ferot dey.
+onirapod kaj mutstate_check_reset() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano fele: songkhya = mutstate_reset();
+    fele = mutstate_baro(9);
+    jodi mutstate_reset() != 9 { ok = 0; }
+    jodi mutstate_gona() != 0 { ok = 0; }
+    jodi mutstate_potaka() != 0 { ok = 0; }
+    jodi mutstate_chalu() != 0 { ok = 0; }
+    jodi mutstate_shesh() != 0 { ok = 0; }
+    jodi mutstate_reset() != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check dui: baro jog-biyog, dake dake obostha theke jay.
+onirapod kaj mutstate_check_baro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano fele: songkhya = mutstate_reset();
+    jodi mutstate_baro(1) != 1 { ok = 0; }
+    jodi mutstate_baro(1) != 2 { ok = 0; }
+    jodi mutstate_baro(5) != 7 { ok = 0; }
+    jodi mutstate_baro(0 - 2) != 5 { ok = 0; }
+    jodi mutstate_baro(0) != 5 { ok = 0; }
+    jodi mutstate_gona() != 5 { ok = 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 100 {
+        fele = mutstate_baro(1);
+        i = i + 1;
+    }
+    jodi mutstate_gona() != 105 { ok = 0; }
+    ferot ok;
+}
+
+// Check tin: bodlabodli purono ferot dey, notun boshe.
+onirapod kaj mutstate_check_bodlabodli() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano fele: songkhya = mutstate_reset();
+    fele = mutstate_baro(42);
+    jodi mutstate_bodlabodli(7) != 42 { ok = 0; }
+    jodi mutstate_gona() != 7 { ok = 0; }
+    jodi mutstate_bodlabodli(0 - 3) != 7 { ok = 0; }
+    jodi mutstate_gona() != 0 - 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check char: asha mille boshe, na mille oporibortito.
+onirapod kaj mutstate_check_jodi() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano fele: songkhya = mutstate_reset();
+    fele = mutstate_baro(10);
+    jodi mutstate_jodi_boshau(9, 20) != 0 { ok = 0; }
+    jodi mutstate_gona() != 10 { ok = 0; }
+    jodi mutstate_jodi_boshau(10, 20) != 1 { ok = 0; }
+    jodi mutstate_gona() != 20 { ok = 0; }
+    jodi mutstate_jodi_boshau(20, 20) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check panch: potaka bosano, pora, mocha, oboidho ghor.
+onirapod kaj mutstate_check_potaka() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano fele: songkhya = mutstate_reset();
+    jodi mutstate_potaka_ache(0) != 0 { ok = 0; }
+    jodi mutstate_potaka_boshau(0) != 1 { ok = 0; }
+    jodi mutstate_potaka_boshau(3) != 9 { ok = 0; }
+    jodi mutstate_potaka_boshau(3) != 9 { ok = 0; }
+    jodi mutstate_potaka_ache(0) != 1 { ok = 0; }
+    jodi mutstate_potaka_ache(1) != 0 { ok = 0; }
+    jodi mutstate_potaka_ache(3) != 1 { ok = 0; }
+    fele = mutstate_potaka_boshau(62);
+    jodi mutstate_potaka_ache(62) != 1 { ok = 0; }
+    jodi mutstate_potaka_mocho(0) != mutstate_potaka() { ok = 0; }
+    jodi mutstate_potaka_ache(0) != 0 { ok = 0; }
+    jodi mutstate_potaka_mocho(0) != mutstate_potaka() { ok = 0; }
+    jodi mutstate_potaka_ache(3) != 1 { ok = 0; }
+    dhoro age: songkhya = mutstate_potaka();
+    jodi mutstate_potaka_boshau(63) != 0 - 1 { ok = 0; }
+    jodi mutstate_potaka_boshau(0 - 1) != 0 - 1 { ok = 0; }
+    jodi mutstate_potaka_mocho(63) != 0 - 1 { ok = 0; }
+    jodi mutstate_potaka_ache(63) != 0 - 1 { ok = 0; }
+    jodi mutstate_potaka() != age { ok = 0; }
+    ferot ok;
+}
+
+// Check chhoy: bul chalu potaka, shunno chara man sotto.
+onirapod kaj mutstate_check_chalu() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano fele: songkhya = mutstate_reset();
+    jodi mutstate_chalu() != 0 { ok = 0; }
+    jodi mutstate_chalu_boshau(1) != 1 { ok = 0; }
+    jodi mutstate_chalu() != 1 { ok = 0; }
+    jodi mutstate_chalu_boshau(7) != 1 { ok = 0; }
+    jodi mutstate_chalu_boshau(0 - 5) != 1 { ok = 0; }
+    jodi mutstate_chalu_boshau(0) != 0 { ok = 0; }
+    jodi mutstate_chalu() != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check shat: shesh man ager-ta ferot dey, rinattok-o thake.
+onirapod kaj mutstate_check_shesh() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano fele: songkhya = mutstate_reset();
+    jodi mutstate_shesh() != 0 { ok = 0; }
+    jodi mutstate_shesh_boshau(123) != 0 { ok = 0; }
+    jodi mutstate_shesh() != 123 { ok = 0; }
+    jodi mutstate_shesh_boshau(0 - 99) != 123 { ok = 0; }
+    jodi mutstate_shesh() != 0 - 99 { ok = 0; }
+    ferot ok;
+}
+
+// Check aat: khettro-gulo alada, ekta bodlale onno-ta
+// bodlay na; sheshe reset shob muchhe dey.
+onirapod kaj mutstate_check_alada() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano fele: songkhya = mutstate_reset();
+    fele = mutstate_baro(5);
+    fele = mutstate_potaka_boshau(2);
+    fele = mutstate_chalu_boshau(1);
+    fele = mutstate_shesh_boshau(77);
+    fele = mutstate_baro(1);
+    jodi mutstate_potaka() != 4 { ok = 0; }
+    jodi mutstate_chalu() != 1 { ok = 0; }
+    jodi mutstate_shesh() != 77 { ok = 0; }
+    fele = mutstate_potaka_mocho(2);
+    jodi mutstate_gona() != 6 { ok = 0; }
+    fele = mutstate_reset();
+    jodi mutstate_gona() != 0 { ok = 0; }
+    jodi mutstate_potaka() != 0 { ok = 0; }
+    jodi mutstate_chalu() != 0 { ok = 0; }
+    jodi mutstate_shesh() != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+// Prottek check reset diye shuru, tai barbar daka jay.
+onirapod kaj mutstate_selftest() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + mutstate_check_reset();
+    pass_gona = pass_gona + mutstate_check_baro();
+    pass_gona = pass_gona + mutstate_check_bodlabodli();
+    pass_gona = pass_gona + mutstate_check_jodi();
+    pass_gona = pass_gona + mutstate_check_potaka();
+    pass_gona = pass_gona + mutstate_check_chalu();
+    pass_gona = pass_gona + mutstate_check_shesh();
+    pass_gona = pass_gona + mutstate_check_alada();
+    dhoro bodlano fele: songkhya = mutstate_reset();
+    jodi pass_gona == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

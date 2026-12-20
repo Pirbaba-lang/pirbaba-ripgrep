@@ -1,0 +1,969 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// engine_select.prr -- Step 5 seat 57: --engine auto /
+// default / pcre2 ar hybrid bachai-er siddhanto (Banglish).
+// Eta siddhanto logic: pattern compile kora ba PCRE2
+// library khola ekhane hoy na. Caller tin-ta tothyo sajiye
+// dey -- PCRE2 paowa jay kina, shob pattern default
+// engine-e compile hoy kina, shob pattern PCRE2-te compile
+// hoy kina -- ar ei module bole dey kon engine diye khonja
+// hobe, na hole truti exit 2 hobe kina, ar truti-r karon
+// ki. PCRE2 paowa-r tothyo pcre2_dl theke ashte pare,
+// compile tothyo regex compiler theke. Module ekhono
+// main-e jora noy; jora-r somoy niche-r code-gulo-i
+// byabohar hobe.
+//
+// Mode code, main-er slot 936-e bosha man-er shathe mile:
+//   0 = auto    (--engine auto)
+//   1 = default (--engine default, --no-pcre2,
+//                --no-auto-hybrid-regex, kono flag na dileo)
+//   2 = pcre2   (--engine pcre2, -P, --pcre2)
+//   3 = hybrid  (--auto-hybrid-regex)
+// Hybrid alada engine noy: purono deprecated flag-er naam,
+// siddhanto-te auto-r shathe hubehu ek. Kintu "hybrid"
+// --engine-er man noy: --engine hybrid oboidho, exit 2.
+// --engine-er boidho man kebol tin-ta, hubehu chhoto
+// hater: "auto", "default", "pcre2". Man khali hole, boro
+// hater hole, faka jayga thakle ba onno kichu hole
+// oboidho. Kono flag na dile shuru mode default (1);
+// main-er slot shunno diye shuru hole sheta auto noy,
+// jora-r somoy shuru man 1 bosha-te hobe.
+//
+// Ekta-i slot, shob flag shei slot-e boshe, tai shesh
+// flag-i jite (last wins). Config file-er flag age ar
+// command line-er flag pore ashe bole command line jite:
+//   -P --engine default     -> default
+//   --engine default -P     -> pcre2
+//   -P --auto-hybrid-regex  -> hybrid (auto-r moto)
+//   --auto-hybrid-regex -P  -> pcre2
+//   --engine auto --no-pcre2 -> default
+// Negation-o slot boshe, ager obostha muche dey. Onno
+// axis-er flag engine slot chhoye na. Oboidho --engine
+// man ele slot truti obostha 9-e jay ar latch hoy: pore
+// boidho flag eleo 9-i thake, karon parse shekhanei theme
+// geche, khonja shuru-i hoy na, exit 2.
+//
+// Shesh siddhanto (fol code: 0 default diye khonja,
+// 1 pcre2 diye khonja, 2 truti exit 2, -1 oboidho input):
+//   default: default compile hole shetai; na hole truti.
+//     PCRE2 thakleo chupchap onno engine-e jawa noy.
+//   pcre2: PCRE2 na paowa gele truti, pattern shohoj
+//     holeo. Paowa gele PCRE2 compile hote hobe; na hole
+//     truti, default-e fera noy.
+//   auto / hybrid: default compile hole default-i, PCRE2
+//     na thakleo khoti nai, probe-i lage na. Default
+//     compile na hole ar PCRE2 paowa gele PCRE2 diye
+//     khonja -- etai hybrid fallback, ekbar-i, default
+//     theke PCRE2-r dike. PCRE2 na paowa gele auto-r
+//     alada upay nai: default compile truti-tai exit 2.
+//     Dui engine-i compile na holeo exit 2.
+// Fallback kebol compile na hole hoy. Default engine-e
+// mil na paowa (no match) fallback-er karon noy: pattern
+// compile holei default-er uttor-i shesh uttor.
+// Bachai shob pattern-e ekshathe lage: -e / -f diye joto
+// pattern ashe, ekta pattern-o ek engine-e compile na
+// hole shei engine-er ok 0, pattern dhore dhore alada
+// engine noy. -F (fixed strings) hole pattern literal,
+// engine bachai lage na, caller ei siddhanto dake na.
+//
+// Truti-r karon code: 0 karon nai, 1 PCRE2 paowa jay ni
+// (explicit pcre2 chaowa hoyechilo), 2 default compile
+// truti, 3 pcre2 compile truti, 4 dui engine-i compile
+// truti (auto / hybrid). Oboidho --engine man-er karon
+// slot obostha 9 diyei bojha jay, karon code-e noy.
+//
+// Flag chinno (boshao-r token): 1 = -P / --pcre2,
+// 2 = --no-pcre2, 3 = --auto-hybrid-regex,
+// 4 = --no-auto-hybrid-regex, 5 = --engine man shoho
+// (man 0, 1 ba 2; oboidho ba na thakle -1),
+// 6 = onno axis-er flag (slot chhoye na).
+//
+// Record buffer: chhoy word, poro64 / lekho64 word
+// number ney, byte obosthan noy. Word 0 mode, 1 PCRE2
+// ache kina, 2 default ok, 3 pcre2 ok, 4 fol, 5 karon.
+// Caller record mukto kore.
+//
+// Seat 69 audit (rg 14.1.0 diye jachai): negation slot
+// default-e firiye ney eta thik ache -- --engine auto
+// --no-pcre2, -P --no-auto-hybrid-regex, --engine auto
+// --no-auto-hybrid-regex shob-i default achoron kore,
+// lookaround pattern-e exit 2. -F holeo oboidho --engine
+// man exit 2-i (parse age), kintu boidho mode-e pattern
+// literal bole siddhanto / probe lage na: -F -P diye
+// lookaround lekha hubehu mile. --engine= khali man ba
+// man na thakle caller man_parse-e -1 pathay, latch 9.
+// Main-er slot 528 (pcre2 chinno) diye lookaround truti
+// gate kora jabe na: hybrid-e 528 boshe bole main ekhon
+// hybrid lookaround-e bhul exit 2 dey, auto-te 528 boshe
+// na. Gate hobe engsel_truti_gate_kina diye, mane shesh
+// siddhanto 2 hole-i kebol truti.
+//
+// Shob helper-er prefix engsel_. Selftest pass gona ferot
+// dey, mot 12 check: 12 hole shob pass, kom hole toto-ta
+// check fail. Eta 1 / 0 noy, jora-r somoy kheyal rakhte
+// hobe.
+
+// ---- mode code ----
+
+onirapod kaj engsel_mode_auto() -> songkhya { ferot 0; }
+onirapod kaj engsel_mode_default() -> songkhya { ferot 1; }
+onirapod kaj engsel_mode_pcre2() -> songkhya { ferot 2; }
+onirapod kaj engsel_mode_hybrid() -> songkhya { ferot 3; }
+
+// Truti obostha: oboidho --engine man latch hole 9.
+onirapod kaj engsel_mode_truti() -> songkhya { ferot 9; }
+
+// Kono flag na dile default engine.
+onirapod kaj engsel_shuru_mode() -> songkhya {
+    ferot engsel_mode_default();
+}
+
+// Truti-r exit code. Mil / mil-nai (0 / 1) ekhan theke
+// ashe na, sheta khonja-r fol diye hoy.
+onirapod kaj engsel_truti_exit() -> songkhya { ferot 2; }
+
+// Mode code boidho kina: 0, 1, 2 ba 3. Truti obostha 9
+// mode noy.
+onirapod kaj engsel_mode_boidho_kina(mode: songkhya) -> songkhya {
+    jodi mode < 0 { ferot 0; }
+    jodi mode > 3 { ferot 0; }
+    ferot 1;
+}
+
+// Auto achoron kina: auto (0) ar hybrid (3) du-toi 1,
+// bakira 0. Oboidho mode-eo 0; boidho kina alada check.
+onirapod kaj engsel_auto_kina(mode: songkhya) -> songkhya {
+    jodi mode == engsel_mode_auto() { ferot 1; }
+    jodi mode == engsel_mode_hybrid() { ferot 1; }
+    ferot 0;
+}
+
+// 0 / 1 man boidho kina.
+onirapod kaj engsel_hya_na_boidho_kina(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 1; }
+    jodi man == 1 { ferot 1; }
+    ferot 0;
+}
+
+// ---- --engine man parse ----
+
+// Ekta byte, onirapod bhitore pora hoy.
+onirapod kaj engsel_byte_pao(p: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod { man = poro8(p, idx); }
+    ferot man;
+}
+
+// Man hubuhu naam kina: lomba ar prottek byte milte hobe.
+// Naam byte code hishebe ashe, tai lomba 7 porjonto.
+// Mil hole 1, nahole 0.
+onirapod kaj engsel_naam_mil(p: songkhya, lomba: songkhya, naam_lomba: songkhya, c0: songkhya, c1: songkhya, c2: songkhya) -> songkhya {
+    jodi lomba != naam_lomba { ferot 0; }
+    jodi engsel_byte_pao(p, 0) != c0 { ferot 0; }
+    jodi engsel_byte_pao(p, 1) != c1 { ferot 0; }
+    jodi engsel_byte_pao(p, 2) != c2 { ferot 0; }
+    ferot 1;
+}
+
+// --engine-er man parse: p thikana, lomba byte gona.
+// Boidho hole mode code (auto 0, default 1, pcre2 2),
+// nahole -1. "hybrid" ekhane oboidho, upore karon ache.
+// P shunno ba lomba sima-r baire holeo -1, pora hoy na.
+onirapod kaj engsel_man_parse(p: songkhya, lomba: songkhya) -> songkhya {
+    jodi p == 0 { ferot 0 - 1; }
+    jodi lomba < 1 { ferot 0 - 1; }
+    jodi lomba > 7 { ferot 0 - 1; }
+    // auto: 97 117 116 111
+    jodi engsel_naam_mil(p, lomba, 4, 97, 117, 116) == 1 {
+        jodi engsel_byte_pao(p, 3) == 111 {
+            ferot engsel_mode_auto();
+        }
+    }
+    // pcre2: 112 99 114 101 50
+    jodi engsel_naam_mil(p, lomba, 5, 112, 99, 114) == 1 {
+        jodi engsel_byte_pao(p, 3) == 101 {
+            jodi engsel_byte_pao(p, 4) == 50 {
+                ferot engsel_mode_pcre2();
+            }
+        }
+    }
+    // default: 100 101 102 97 117 108 116
+    jodi engsel_naam_mil(p, lomba, 7, 100, 101, 102) == 1 {
+        jodi engsel_byte_pao(p, 3) == 97 {
+            jodi engsel_byte_pao(p, 4) == 117 {
+                jodi engsel_byte_pao(p, 5) == 108 {
+                    jodi engsel_byte_pao(p, 6) == 116 {
+                        ferot engsel_mode_default();
+                    }
+                }
+            }
+        }
+    }
+    ferot 0 - 1;
+}
+
+// ---- slot-e flag boshao ----
+
+// Shesh lekhok-i jite. Oboidho --engine man (man 0, 1, 2
+// noy; hybrid 3-o --engine-er man noy bole oboidho) slot
+// truti obostha 9-e ney, ar 9 latch: pore jai ashuk 9-i
+// thake. Chinno 5 chara onno chinno-y man orthohin.
+// Oboidho obostha ba oboidho chinno hole -1, eta caller
+// input-er truti, user-er truti noy.
+onirapod kaj engsel_flag_boshao(obostha: songkhya, chinno: songkhya, man: songkhya) -> songkhya {
+    jodi obostha == engsel_mode_truti() {
+        ferot engsel_mode_truti();
+    }
+    jodi engsel_mode_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    jodi chinno == 1 { ferot engsel_mode_pcre2(); }
+    jodi chinno == 2 { ferot engsel_mode_default(); }
+    jodi chinno == 3 { ferot engsel_mode_hybrid(); }
+    jodi chinno == 4 { ferot engsel_mode_default(); }
+    jodi chinno == 5 {
+        jodi man == engsel_mode_auto() { ferot man; }
+        jodi man == engsel_mode_default() { ferot man; }
+        jodi man == engsel_mode_pcre2() { ferot man; }
+        ferot engsel_mode_truti();
+    }
+    jodi chinno == 6 { ferot obostha; }
+    ferot 0 - 1;
+}
+
+// Slot obostha theke exit code: truti obostha ba oboidho
+// obostha hole 2. Boidho obosthay exit ekhane thik hoy
+// na, tai -1 chinno: shesh code tokhon compile, mil ar
+// mil-nai diye hobe.
+onirapod kaj engsel_slot_exit(obostha: songkhya) -> songkhya {
+    jodi engsel_mode_boidho_kina(obostha) == 1 { ferot 0 - 1; }
+    ferot engsel_truti_exit();
+}
+
+// Khonja shuru hote pare kina: kebol boidho obosthay.
+onirapod kaj engsel_khonja_shuru_kina(obostha: songkhya) -> songkhya {
+    jodi engsel_mode_boidho_kina(obostha) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// ---- mul siddhanto ----
+
+// PCRE2 probe lagbe kina: explicit pcre2 hole shobshomoy,
+// auto / hybrid hole kebol default compile na hole,
+// default mode-e kokhonoi noy. Oboidho input hole -1.
+onirapod kaj engsel_probe_dorkar_kina(mode: songkhya, default_ok: songkhya) -> songkhya {
+    jodi engsel_mode_boidho_kina(mode) == 0 { ferot 0 - 1; }
+    jodi engsel_hya_na_boidho_kina(default_ok) == 0 {
+        ferot 0 - 1;
+    }
+    jodi mode == engsel_mode_pcre2() { ferot 1; }
+    jodi engsel_auto_kina(mode) == 1 {
+        jodi default_ok == 0 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Mul siddhanto: 0 default diye khonja, 1 pcre2 diye
+// khonja, 2 truti exit 2, -1 oboidho input. Input: mode,
+// PCRE2 paowa jay kina, shob pattern default-e compile
+// hoy kina, shob pattern PCRE2-te compile hoy kina.
+onirapod kaj engsel_siddhanto(mode: songkhya, pcre2_ache: songkhya, default_ok: songkhya, pcre2_ok: songkhya) -> songkhya {
+    jodi engsel_mode_boidho_kina(mode) == 0 { ferot 0 - 1; }
+    jodi engsel_hya_na_boidho_kina(pcre2_ache) == 0 {
+        ferot 0 - 1;
+    }
+    jodi engsel_hya_na_boidho_kina(default_ok) == 0 {
+        ferot 0 - 1;
+    }
+    jodi engsel_hya_na_boidho_kina(pcre2_ok) == 0 {
+        ferot 0 - 1;
+    }
+    jodi mode == engsel_mode_default() {
+        jodi default_ok == 1 { ferot 0; }
+        ferot 2;
+    }
+    jodi mode == engsel_mode_pcre2() {
+        jodi pcre2_ache == 0 { ferot 2; }
+        jodi pcre2_ok == 1 { ferot 1; }
+        ferot 2;
+    }
+    // Baki roilo auto / hybrid: default prothome.
+    jodi default_ok == 1 { ferot 0; }
+    jodi pcre2_ache == 0 { ferot 2; }
+    jodi pcre2_ok == 1 { ferot 1; }
+    ferot 2;
+}
+
+// Truti-r karon: 0 karon nai, 1 PCRE2 paowa jay ni,
+// 2 default compile truti, 3 pcre2 compile truti,
+// 4 dui engine-i compile truti. Auto / hybrid-e PCRE2 na
+// thakle karon 2, karon default truti-tai ber hoy;
+// explicit pcre2-te PCRE2 na thakle karon 1, pattern
+// compile hoto kina orthohin. Oboidho input hole -1.
+onirapod kaj engsel_karon(mode: songkhya, pcre2_ache: songkhya, default_ok: songkhya, pcre2_ok: songkhya) -> songkhya {
+    dhoro fol: songkhya = engsel_siddhanto(mode, pcre2_ache, default_ok, pcre2_ok);
+    jodi fol < 0 { ferot 0 - 1; }
+    jodi fol < 2 { ferot 0; }
+    jodi mode == engsel_mode_default() { ferot 2; }
+    jodi mode == engsel_mode_pcre2() {
+        jodi pcre2_ache == 0 { ferot 1; }
+        ferot 3;
+    }
+    jodi pcre2_ache == 0 { ferot 2; }
+    ferot 4;
+}
+
+// Fallback holo kina: kebol auto / hybrid-e default
+// compile na hoye PCRE2-te jawa-tai fallback. Explicit
+// mode-e engine bodlano kokhonoi hoy na. Oboidho input
+// hole -1.
+onirapod kaj engsel_fallback_kina(mode: songkhya, pcre2_ache: songkhya, default_ok: songkhya, pcre2_ok: songkhya) -> songkhya {
+    dhoro fol: songkhya = engsel_siddhanto(mode, pcre2_ache, default_ok, pcre2_ok);
+    jodi fol < 0 { ferot 0 - 1; }
+    jodi engsel_auto_kina(mode) == 1 {
+        jodi default_ok == 0 {
+            jodi fol == 1 { ferot 1; }
+        }
+    }
+    ferot 0;
+}
+
+// Bachai dorkar kina: -F fixed string hole 0 (pattern
+// literal, engine lage na; tobe --engine man parse tokhon-o
+// age hoy, oboidho man latch 9-i thake). Fixed na hole 1,
+// oboidho input hole -1.
+onirapod kaj engsel_bachai_dorkar_kina(fixed_kina: songkhya) -> songkhya {
+    jodi fixed_kina == 1 { ferot 0; }
+    jodi fixed_kina == 0 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Truti gate: shesh siddhanto 2 hole-i 1, mane khonja
+// na chaliye exit 2. Lookaround / backref pattern thaklei
+// truti noy: auto / hybrid-e PCRE2 compile hole gate 0,
+// PCRE2 na paowa gele ba compile na hole gate 1.
+// Oboidho input hole -1.
+onirapod kaj engsel_truti_gate_kina(mode: songkhya, pcre2_ache: songkhya, default_ok: songkhya, pcre2_ok: songkhya) -> songkhya {
+    dhoro fol: songkhya = engsel_siddhanto(mode, pcre2_ache, default_ok, pcre2_ok);
+    jodi fol < 0 { ferot 0 - 1; }
+    jodi fol == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Shob pattern compile hoyeche kina: ok gona mot gona-r
+// shoman holei 1. Mot kompokkhe 1 hote hobe, gona sima-r
+// baire hole -1.
+onirapod kaj engsel_shob_ok(mot: songkhya, ok_gona: songkhya) -> songkhya {
+    jodi mot < 1 { ferot 0 - 1; }
+    jodi ok_gona < 0 { ferot 0 - 1; }
+    jodi mot < ok_gona { ferot 0 - 1; }
+    jodi ok_gona == mot { ferot 1; }
+    ferot 0;
+}
+
+// Onek pattern-er siddhanto: bachai shob pattern-e
+// ekshathe, tai ekta pattern-o ek engine-e compile na
+// hole shei engine-er ok 0. Gona oboidho hole -1.
+onirapod kaj engsel_onnek_pattern(mode: songkhya, pcre2_ache: songkhya, mot: songkhya, default_ok_gona: songkhya, pcre2_ok_gona: songkhya) -> songkhya {
+    ferot engsel_siddhanto(mode, pcre2_ache, engsel_shob_ok(mot, default_ok_gona), engsel_shob_ok(mot, pcre2_ok_gona));
+}
+
+// ---- mode naam ----
+
+// Naam lomba: auto 4, default 7, pcre2 5, hybrid 6.
+// Oboidho mode hole -1.
+onirapod kaj engsel_mode_naam_lomba(mode: songkhya) -> songkhya {
+    jodi mode == engsel_mode_auto() { ferot 4; }
+    jodi mode == engsel_mode_default() { ferot 7; }
+    jodi mode == engsel_mode_pcre2() { ferot 5; }
+    jodi mode == engsel_mode_hybrid() { ferot 6; }
+    ferot 0 - 1;
+}
+
+// Naam-er idx-tomo byte code, barta chhapa-r jonno.
+// Mode oboidho ba idx sima-r baire hole -1.
+onirapod kaj engsel_mode_naam_byte(mode: songkhya, idx: songkhya) -> songkhya {
+    dhoro lomba: songkhya = engsel_mode_naam_lomba(mode);
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx >= lomba { ferot 0 - 1; }
+    jodi mode == engsel_mode_auto() {
+        jodi idx == 0 { ferot 97; }
+        jodi idx == 1 { ferot 117; }
+        jodi idx == 2 { ferot 116; }
+        ferot 111;
+    }
+    jodi mode == engsel_mode_default() {
+        jodi idx == 0 { ferot 100; }
+        jodi idx == 1 { ferot 101; }
+        jodi idx == 2 { ferot 102; }
+        jodi idx == 3 { ferot 97; }
+        jodi idx == 4 { ferot 117; }
+        jodi idx == 5 { ferot 108; }
+        ferot 116;
+    }
+    jodi mode == engsel_mode_pcre2() {
+        jodi idx == 0 { ferot 112; }
+        jodi idx == 1 { ferot 99; }
+        jodi idx == 2 { ferot 114; }
+        jodi idx == 3 { ferot 101; }
+        ferot 50;
+    }
+    // Baki roilo hybrid: 104 121 98 114 105 100
+    jodi idx == 0 { ferot 104; }
+    jodi idx == 1 { ferot 121; }
+    jodi idx == 2 { ferot 98; }
+    jodi idx == 3 { ferot 114; }
+    jodi idx == 4 { ferot 105; }
+    ferot 100;
+}
+
+// ---- record buffer ----
+
+// Record word gona: mode, ache, default ok, pcre2 ok,
+// fol, karon.
+onirapod kaj engsel_record_word_gona() -> songkhya { ferot 6; }
+
+// Siddhanto record banano: chhoy word buffer, fol ar
+// karon shoho. Boraddo na paowa gele 0. Oboidho input-eo
+// record hoy, fol ar karon -1 thake. Caller mukto kore.
+onirapod kaj engsel_record_banao(mode: songkhya, pcre2_ache: songkhya, default_ok: songkhya, pcre2_ok: songkhya) -> songkhya {
+    dhoro buf: songkhya = boraddo(48);
+    jodi buf == 0 { ferot 0; }
+    dhoro fol: songkhya = engsel_siddhanto(mode, pcre2_ache, default_ok, pcre2_ok);
+    dhoro karon: songkhya = engsel_karon(mode, pcre2_ache, default_ok, pcre2_ok);
+    onirapod {
+        dhoro w0: songkhya = lekho64(buf, 0, mode);
+        dhoro w1: songkhya = lekho64(buf, 1, pcre2_ache);
+        dhoro w2: songkhya = lekho64(buf, 2, default_ok);
+        dhoro w3: songkhya = lekho64(buf, 3, pcre2_ok);
+        dhoro w4: songkhya = lekho64(buf, 4, fol);
+        dhoro w5: songkhya = lekho64(buf, 5, karon);
+    }
+    ferot buf;
+}
+
+// Record word pora: poro64 word number ney. Buf shunno
+// ba word sima-r baire hole -999, jeta boidho man noy
+// bole alada bojha jay.
+onirapod kaj engsel_record_pao(buf: songkhya, word: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 999; }
+    jodi word < 0 { ferot 0 - 999; }
+    jodi word >= engsel_record_word_gona() { ferot 0 - 999; }
+    dhoro bodlano man: songkhya = 0;
+    onirapod { man = poro64(buf, word); }
+    ferot man;
+}
+
+// Record mukto: buf shunno hole -1, nahole mukto-r fol.
+onirapod kaj engsel_record_mukto(buf: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    ferot mukto(buf);
+}
+
+// ---- check ----
+
+// Check-e byabohar byte buffer: chhoy byte code bosha-no
+// 16 byte buffer. Boraddo na paowa gele 0.
+onirapod kaj engsel_check_buf(c0: songkhya, c1: songkhya, c2: songkhya, c3: songkhya, c4: songkhya, c5: songkhya) -> songkhya {
+    dhoro buf: songkhya = boraddo(16);
+    jodi buf == 0 { ferot 0; }
+    onirapod {
+        dhoro b0: songkhya = lekho8(buf, 0, c0);
+        dhoro b1: songkhya = lekho8(buf, 1, c1);
+        dhoro b2: songkhya = lekho8(buf, 2, c2);
+        dhoro b3: songkhya = lekho8(buf, 3, c3);
+        dhoro b4: songkhya = lekho8(buf, 4, c4);
+        dhoro b5: songkhya = lekho8(buf, 5, c5);
+        dhoro b6: songkhya = lekho8(buf, 6, 0);
+    }
+    ferot buf;
+}
+
+// Buffer-e man parse kore mukto: parse fol-i ferot.
+onirapod kaj engsel_check_parse_buf(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 999; }
+    dhoro fol: songkhya = engsel_man_parse(buf, lomba);
+    dhoro m: songkhya = mukto(buf);
+    ferot fol;
+}
+
+// Check 1: man parse -- tin boidho naam, bakigulo
+// oboidho, "hybrid" shoho.
+onirapod kaj engsel_check_parse() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi engsel_check_parse_buf(engsel_check_buf(97, 117, 116, 111, 0, 0), 4) != 0 { ok = 0; }
+    jodi engsel_check_parse_buf(engsel_check_buf(112, 99, 114, 101, 50, 0), 5) != 2 { ok = 0; }
+    dhoro bodlano dbuf: songkhya = engsel_check_buf(100, 101, 102, 97, 117, 108);
+    jodi dbuf == 0 { ok = 0; }
+    jodi dbuf != 0 {
+        onirapod { dhoro b6: songkhya = lekho8(dbuf, 6, 116); }
+        jodi engsel_check_parse_buf(dbuf, 7) != 1 { ok = 0; }
+    }
+    // hybrid --engine-er man noy.
+    jodi engsel_check_parse_buf(engsel_check_buf(104, 121, 98, 114, 105, 100), 6) != 0 - 1 { ok = 0; }
+    // Boro hater, khali, faka jayga shoho: shob oboidho.
+    jodi engsel_check_parse_buf(engsel_check_buf(65, 85, 84, 79, 0, 0), 4) != 0 - 1 { ok = 0; }
+    jodi engsel_check_parse_buf(engsel_check_buf(80, 67, 82, 69, 50, 0), 5) != 0 - 1 { ok = 0; }
+    jodi engsel_check_parse_buf(engsel_check_buf(0, 0, 0, 0, 0, 0), 0) != 0 - 1 { ok = 0; }
+    jodi engsel_check_parse_buf(engsel_check_buf(97, 117, 116, 111, 32, 0), 5) != 0 - 1 { ok = 0; }
+    jodi engsel_check_parse_buf(engsel_check_buf(32, 97, 117, 116, 111, 0), 5) != 0 - 1 { ok = 0; }
+    // Kom, beshi, banan truti, onno engine-er naam.
+    jodi engsel_check_parse_buf(engsel_check_buf(112, 99, 114, 101, 0, 0), 4) != 0 - 1 { ok = 0; }
+    jodi engsel_check_parse_buf(engsel_check_buf(112, 99, 114, 101, 51, 0), 5) != 0 - 1 { ok = 0; }
+    jodi engsel_check_parse_buf(engsel_check_buf(97, 117, 116, 48, 0, 0), 4) != 0 - 1 { ok = 0; }
+    jodi engsel_check_parse_buf(engsel_check_buf(114, 117, 115, 116, 0, 0), 4) != 0 - 1 { ok = 0; }
+    jodi engsel_check_parse_buf(engsel_check_buf(97, 117, 116, 111, 0, 0), 8) != 0 - 1 { ok = 0; }
+    jodi engsel_man_parse(0, 4) != 0 - 1 { ok = 0; }
+    jodi engsel_man_parse(0, 0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: last wins bastob krom-e -- -P, --engine,
+// hybrid, negation, config bonam command line, onno axis.
+onirapod kaj engsel_check_shesh_jite() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano obostha: songkhya = engsel_shuru_mode();
+    jodi obostha != 1 { ok = 0; }
+    // -P tarpor --engine default: default.
+    obostha = engsel_flag_boshao(obostha, 1, 0);
+    jodi obostha != 2 { ok = 0; }
+    obostha = engsel_flag_boshao(obostha, 5, 1);
+    jodi obostha != 1 { ok = 0; }
+    // --engine default tarpor -P: pcre2.
+    obostha = engsel_flag_boshao(obostha, 1, 0);
+    jodi obostha != 2 { ok = 0; }
+    // -P --engine auto: auto. --engine auto -P: pcre2.
+    obostha = engsel_flag_boshao(obostha, 5, 0);
+    jodi obostha != 0 { ok = 0; }
+    obostha = engsel_flag_boshao(obostha, 1, 0);
+    jodi obostha != 2 { ok = 0; }
+    // Hybrid slot-e 3; -P hybrid-ke haray, hybrid -P-ke.
+    obostha = engsel_flag_boshao(obostha, 3, 0);
+    jodi obostha != 3 { ok = 0; }
+    obostha = engsel_flag_boshao(obostha, 1, 0);
+    jodi obostha != 2 { ok = 0; }
+    obostha = engsel_flag_boshao(obostha, 3, 0);
+    jodi obostha != 3 { ok = 0; }
+    // Negation slot boshe: du-toi default-e firiye ney.
+    jodi engsel_flag_boshao(2, 2, 0) != 1 { ok = 0; }
+    jodi engsel_flag_boshao(0, 2, 0) != 1 { ok = 0; }
+    jodi engsel_flag_boshao(3, 4, 0) != 1 { ok = 0; }
+    jodi engsel_flag_boshao(2, 4, 0) != 1 { ok = 0; }
+    jodi engsel_flag_boshao(engsel_flag_boshao(1, 2, 0), 1, 0) != 2 { ok = 0; }
+    jodi engsel_flag_boshao(engsel_flag_boshao(1, 4, 0), 3, 0) != 3 { ok = 0; }
+    // Config-e -P, command line-e --engine auto: auto jite.
+    dhoro bodlano config_obostha: songkhya = engsel_flag_boshao(1, 1, 0);
+    config_obostha = engsel_flag_boshao(config_obostha, 5, 0);
+    jodi config_obostha != 0 { ok = 0; }
+    // Config-e hybrid, command line-e --no-pcre2: default.
+    config_obostha = engsel_flag_boshao(engsel_flag_boshao(1, 3, 0), 2, 0);
+    jodi config_obostha != 1 { ok = 0; }
+    // Onno axis-er flag kono obostha-i bodlay na.
+    jodi engsel_flag_boshao(1, 6, 0) != 1 { ok = 0; }
+    jodi engsel_flag_boshao(0, 6, 0) != 0 { ok = 0; }
+    jodi engsel_flag_boshao(3, 6, 0) != 3 { ok = 0; }
+    // Chinno 5 chara man orthohin.
+    jodi engsel_flag_boshao(1, 1, 99) != 2 { ok = 0; }
+    jodi engsel_flag_boshao(1, 3, 0 - 1) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: oboidho man latch 9, exit 2, khonja shuru noy;
+// pore boidho flag eleo truti muche na.
+onirapod kaj engsel_check_latch() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi engsel_flag_boshao(1, 5, 0 - 1) != 9 { ok = 0; }
+    jodi engsel_flag_boshao(2, 5, 0 - 1) != 9 { ok = 0; }
+    // Hybrid 3 --engine-er man noy, tai shetao latch.
+    jodi engsel_flag_boshao(0, 5, 3) != 9 { ok = 0; }
+    jodi engsel_flag_boshao(3, 5, 99) != 9 { ok = 0; }
+    // Parse theke asha oboidho man-o eki poth-e jay.
+    dhoro truti_man: songkhya = engsel_check_parse_buf(engsel_check_buf(104, 121, 98, 114, 105, 100), 6);
+    jodi engsel_flag_boshao(2, 5, truti_man) != 9 { ok = 0; }
+    // Latch: shob chinno, boidho --engine shoho, 9-i rakhe.
+    dhoro bodlano chinno: songkhya = 1;
+    jotokkhon chinno <= 6 {
+        jodi engsel_flag_boshao(9, chinno, 0) != 9 { ok = 0; }
+        chinno = chinno + 1;
+    }
+    jodi engsel_flag_boshao(9, 5, 1) != 9 { ok = 0; }
+    jodi engsel_flag_boshao(engsel_flag_boshao(engsel_flag_boshao(1, 1, 0), 5, 0 - 1), 5, 0) != 9 { ok = 0; }
+    // Truti obostha: exit 2, khonja shuru noy.
+    jodi engsel_slot_exit(9) != 2 { ok = 0; }
+    jodi engsel_truti_exit() != 2 { ok = 0; }
+    jodi engsel_khonja_shuru_kina(9) != 0 { ok = 0; }
+    // Boidho obostha: exit ekhane thik noy, khonja chole.
+    dhoro bodlano mode: songkhya = 0;
+    jotokkhon mode <= 3 {
+        jodi engsel_slot_exit(mode) != 0 - 1 { ok = 0; }
+        jodi engsel_khonja_shuru_kina(mode) != 1 { ok = 0; }
+        mode = mode + 1;
+    }
+    // Caller input-er truti alada: -1, user-er 9 noy.
+    jodi engsel_flag_boshao(4, 1, 0) != 0 - 1 { ok = 0; }
+    jodi engsel_flag_boshao(0 - 1, 1, 0) != 0 - 1 { ok = 0; }
+    jodi engsel_flag_boshao(1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi engsel_flag_boshao(1, 7, 0) != 0 - 1 { ok = 0; }
+    jodi engsel_slot_exit(4) != 2 { ok = 0; }
+    jodi engsel_khonja_shuru_kina(4) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: default mode -- compile hole default, na hole
+// truti, PCRE2 diye cholto holeo fallback noy.
+onirapod kaj engsel_check_default() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi engsel_siddhanto(1, 1, 1, 1) != 0 { ok = 0; }
+    jodi engsel_siddhanto(1, 0, 1, 0) != 0 { ok = 0; }
+    jodi engsel_siddhanto(1, 1, 0, 1) != 2 { ok = 0; }
+    jodi engsel_siddhanto(1, 0, 0, 0) != 2 { ok = 0; }
+    jodi engsel_karon(1, 1, 0, 1) != 2 { ok = 0; }
+    jodi engsel_fallback_kina(1, 1, 0, 1) != 0 { ok = 0; }
+    jodi engsel_probe_dorkar_kina(1, 1) != 0 { ok = 0; }
+    jodi engsel_probe_dorkar_kina(1, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: pcre2 mode -- paowa gele ar compile hole
+// pcre2, na paowa gele ba compile na hole truti.
+onirapod kaj engsel_check_pcre2() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi engsel_siddhanto(2, 1, 1, 1) != 1 { ok = 0; }
+    jodi engsel_siddhanto(2, 1, 0, 1) != 1 { ok = 0; }
+    // Na paowa gele truti, pattern shohoj holeo.
+    jodi engsel_siddhanto(2, 0, 1, 1) != 2 { ok = 0; }
+    jodi engsel_siddhanto(2, 0, 1, 0) != 2 { ok = 0; }
+    jodi engsel_karon(2, 0, 1, 1) != 1 { ok = 0; }
+    // Compile na hole truti, default-e fera noy.
+    jodi engsel_siddhanto(2, 1, 1, 0) != 2 { ok = 0; }
+    jodi engsel_siddhanto(2, 1, 0, 0) != 2 { ok = 0; }
+    jodi engsel_karon(2, 1, 1, 0) != 3 { ok = 0; }
+    jodi engsel_fallback_kina(2, 1, 1, 0) != 0 { ok = 0; }
+    jodi engsel_probe_dorkar_kina(2, 1) != 1 { ok = 0; }
+    jodi engsel_probe_dorkar_kina(2, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: auto / hybrid -- default prothome, compile na
+// hole PCRE2 fallback, hybrid auto-r shathe hubehu ek.
+onirapod kaj engsel_check_auto_hybrid() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Default compile hole default, PCRE2 na thakleo.
+    jodi engsel_siddhanto(0, 1, 1, 1) != 0 { ok = 0; }
+    jodi engsel_siddhanto(0, 0, 1, 0) != 0 { ok = 0; }
+    jodi engsel_siddhanto(0, 1, 1, 0) != 0 { ok = 0; }
+    // Default na hole PCRE2, jemon lookaround pattern-e.
+    jodi engsel_siddhanto(0, 1, 0, 1) != 1 { ok = 0; }
+    jodi engsel_fallback_kina(0, 1, 0, 1) != 1 { ok = 0; }
+    // Default na hole ar PCRE2 na thakle truti, karon 2.
+    jodi engsel_siddhanto(0, 0, 0, 1) != 2 { ok = 0; }
+    jodi engsel_karon(0, 0, 0, 1) != 2 { ok = 0; }
+    // Dui engine-i compile na hole truti, karon 4.
+    jodi engsel_siddhanto(0, 1, 0, 0) != 2 { ok = 0; }
+    jodi engsel_karon(0, 1, 0, 0) != 4 { ok = 0; }
+    // Probe kebol default compile na hole lage.
+    jodi engsel_probe_dorkar_kina(0, 1) != 0 { ok = 0; }
+    jodi engsel_probe_dorkar_kina(0, 0) != 1 { ok = 0; }
+    jodi engsel_probe_dorkar_kina(3, 1) != 0 { ok = 0; }
+    jodi engsel_probe_dorkar_kina(3, 0) != 1 { ok = 0; }
+    // Hybrid prottek jora-y auto-r motoi fol, karon, fallback.
+    dhoro bodlano ache: songkhya = 0;
+    jotokkhon ache <= 1 {
+        dhoro bodlano default_ok: songkhya = 0;
+        jotokkhon default_ok <= 1 {
+            dhoro bodlano pcre2_ok: songkhya = 0;
+            jotokkhon pcre2_ok <= 1 {
+                jodi engsel_siddhanto(3, ache, default_ok, pcre2_ok) != engsel_siddhanto(0, ache, default_ok, pcre2_ok) { ok = 0; }
+                jodi engsel_karon(3, ache, default_ok, pcre2_ok) != engsel_karon(0, ache, default_ok, pcre2_ok) { ok = 0; }
+                jodi engsel_fallback_kina(3, ache, default_ok, pcre2_ok) != engsel_fallback_kina(0, ache, default_ok, pcre2_ok) { ok = 0; }
+                pcre2_ok = pcre2_ok + 1;
+            }
+            default_ok = default_ok + 1;
+        }
+        ache = ache + 1;
+    }
+    ferot ok;
+}
+
+// Check 7: shob 32 jora ghure -- mode 4, ache 2, default
+// ok 2, pcre2 ok 2. Mot fol: default 12, pcre2 4,
+// truti 16. Prottek jora-y niyom-gulo-o jachai hoy.
+onirapod kaj engsel_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano default_gona: songkhya = 0;
+    dhoro bodlano pcre2_gona: songkhya = 0;
+    dhoro bodlano truti_gona: songkhya = 0;
+    dhoro bodlano mode: songkhya = 0;
+    jotokkhon mode <= 3 {
+        dhoro bodlano ache: songkhya = 0;
+        jotokkhon ache <= 1 {
+            dhoro bodlano default_ok: songkhya = 0;
+            jotokkhon default_ok <= 1 {
+                dhoro bodlano pcre2_ok: songkhya = 0;
+                jotokkhon pcre2_ok <= 1 {
+                    dhoro fol: songkhya = engsel_siddhanto(mode, ache, default_ok, pcre2_ok);
+                    jora = jora + 1;
+                    jodi fol == 0 { default_gona = default_gona + 1; }
+                    jodi fol == 1 { pcre2_gona = pcre2_gona + 1; }
+                    jodi fol == 2 { truti_gona = truti_gona + 1; }
+                    jodi fol < 0 { ok = 0; }
+                    jodi fol > 2 { ok = 0; }
+                    // Pcre2 diye khonja kebol PCRE2 thakle
+                    // ar compile holei.
+                    jodi fol == 1 {
+                        jodi ache != 1 { ok = 0; }
+                        jodi pcre2_ok != 1 { ok = 0; }
+                    }
+                    // Default diye khonja kebol compile
+                    // holei, explicit pcre2-te kokhonoi noy.
+                    jodi fol == 0 {
+                        jodi default_ok != 1 { ok = 0; }
+                        jodi mode == 2 { ok = 0; }
+                    }
+                    // Explicit default pcre2-te jay na.
+                    jodi mode == 1 {
+                        jodi fol == 1 { ok = 0; }
+                    }
+                    // Auto / hybrid-e default compile hole
+                    // default-i.
+                    jodi engsel_auto_kina(mode) == 1 {
+                        jodi default_ok == 1 {
+                            jodi fol != 0 { ok = 0; }
+                        }
+                    }
+                    // Karon: fol bhalo hole 0, truti hole
+                    // 1 theke 4.
+                    dhoro karon: songkhya = engsel_karon(mode, ache, default_ok, pcre2_ok);
+                    jodi fol < 2 {
+                        jodi karon != 0 { ok = 0; }
+                    }
+                    jodi fol == 2 {
+                        jodi karon < 1 { ok = 0; }
+                        jodi karon > 4 { ok = 0; }
+                    }
+                    // Fallback kebol auto / hybrid-e,
+                    // default compile na hole.
+                    dhoro fallback: songkhya = engsel_fallback_kina(mode, ache, default_ok, pcre2_ok);
+                    jodi fallback == 1 {
+                        jodi engsel_auto_kina(mode) != 1 { ok = 0; }
+                        jodi default_ok != 0 { ok = 0; }
+                        jodi fol != 1 { ok = 0; }
+                    }
+                    pcre2_ok = pcre2_ok + 1;
+                }
+                default_ok = default_ok + 1;
+            }
+            ache = ache + 1;
+        }
+        mode = mode + 1;
+    }
+    jodi jora != 32 { ok = 0; }
+    jodi default_gona != 12 { ok = 0; }
+    jodi pcre2_gona != 4 { ok = 0; }
+    jodi truti_gona != 16 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: karon ar fallback chinno alada mamla-y.
+onirapod kaj engsel_check_karon() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi engsel_karon(2, 0, 0, 0) != 1 { ok = 0; }
+    jodi engsel_karon(1, 0, 0, 1) != 2 { ok = 0; }
+    jodi engsel_karon(2, 1, 0, 0) != 3 { ok = 0; }
+    jodi engsel_karon(3, 1, 0, 0) != 4 { ok = 0; }
+    jodi engsel_karon(3, 0, 0, 1) != 2 { ok = 0; }
+    // Bhalo fol-e karon nai.
+    jodi engsel_karon(1, 0, 1, 0) != 0 { ok = 0; }
+    jodi engsel_karon(2, 1, 0, 1) != 0 { ok = 0; }
+    jodi engsel_karon(0, 1, 0, 1) != 0 { ok = 0; }
+    jodi engsel_karon(3, 0, 1, 0) != 0 { ok = 0; }
+    // Fallback kebol auto / hybrid-er default-theke-pcre2.
+    jodi engsel_fallback_kina(3, 1, 0, 1) != 1 { ok = 0; }
+    jodi engsel_fallback_kina(0, 1, 1, 1) != 0 { ok = 0; }
+    jodi engsel_fallback_kina(0, 0, 0, 1) != 0 { ok = 0; }
+    jodi engsel_fallback_kina(0, 1, 0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: onek pattern -- bachai ekshathe, ekta pattern-i
+// puro bachai bodle dite pare.
+onirapod kaj engsel_check_onnek_pattern() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi engsel_shob_ok(1, 1) != 1 { ok = 0; }
+    jodi engsel_shob_ok(1, 0) != 0 { ok = 0; }
+    jodi engsel_shob_ok(3, 3) != 1 { ok = 0; }
+    jodi engsel_shob_ok(3, 2) != 0 { ok = 0; }
+    jodi engsel_shob_ok(100, 99) != 0 { ok = 0; }
+    jodi engsel_shob_ok(0, 0) != 0 - 1 { ok = 0; }
+    jodi engsel_shob_ok(3, 4) != 0 - 1 { ok = 0; }
+    jodi engsel_shob_ok(3, 0 - 1) != 0 - 1 { ok = 0; }
+    // Tin pattern-i default-e chole: auto default.
+    jodi engsel_onnek_pattern(0, 0, 3, 3, 0) != 0 { ok = 0; }
+    // Ekta default-e chole na, shob PCRE2-te chole: pcre2.
+    jodi engsel_onnek_pattern(3, 1, 3, 2, 3) != 1 { ok = 0; }
+    // Ekta kono engine-ei chole na: auto-teo truti.
+    jodi engsel_onnek_pattern(0, 1, 3, 2, 2) != 2 { ok = 0; }
+    // Explicit mode-e ekta na chollei truti.
+    jodi engsel_onnek_pattern(1, 1, 3, 2, 3) != 2 { ok = 0; }
+    jodi engsel_onnek_pattern(2, 1, 3, 3, 2) != 2 { ok = 0; }
+    jodi engsel_onnek_pattern(2, 0, 3, 3, 3) != 2 { ok = 0; }
+    // Eksho pattern-er ekta default-e na cholle fallback.
+    jodi engsel_onnek_pattern(0, 1, 100, 99, 100) != 1 { ok = 0; }
+    // Gona oboidho hole -1.
+    jodi engsel_onnek_pattern(0, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi engsel_onnek_pattern(0, 1, 3, 4, 3) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: record buffer word diye pora, sima, mukto.
+onirapod kaj engsel_check_record() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi engsel_record_word_gona() != 6 { ok = 0; }
+    dhoro bodlano buf: songkhya = engsel_record_banao(0, 1, 0, 1);
+    jodi buf == 0 { ok = 0; }
+    jodi buf != 0 {
+        jodi engsel_record_pao(buf, 0) != 0 { ok = 0; }
+        jodi engsel_record_pao(buf, 1) != 1 { ok = 0; }
+        jodi engsel_record_pao(buf, 2) != 0 { ok = 0; }
+        jodi engsel_record_pao(buf, 3) != 1 { ok = 0; }
+        jodi engsel_record_pao(buf, 4) != 1 { ok = 0; }
+        jodi engsel_record_pao(buf, 5) != 0 { ok = 0; }
+        jodi engsel_record_pao(buf, 6) != 0 - 999 { ok = 0; }
+        jodi engsel_record_pao(buf, 0 - 1) != 0 - 999 { ok = 0; }
+        dhoro m: songkhya = engsel_record_mukto(buf);
+    }
+    // Truti mamla-y fol 2 ar karon record-e thake.
+    dhoro bodlano buf2: songkhya = engsel_record_banao(2, 0, 1, 1);
+    jodi buf2 == 0 { ok = 0; }
+    jodi buf2 != 0 {
+        jodi engsel_record_pao(buf2, 4) != 2 { ok = 0; }
+        jodi engsel_record_pao(buf2, 5) != 1 { ok = 0; }
+        dhoro m2: songkhya = engsel_record_mukto(buf2);
+    }
+    // Oboidho input-e fol ar karon -1.
+    dhoro bodlano buf3: songkhya = engsel_record_banao(9, 1, 1, 1);
+    jodi buf3 == 0 { ok = 0; }
+    jodi buf3 != 0 {
+        jodi engsel_record_pao(buf3, 0) != 9 { ok = 0; }
+        jodi engsel_record_pao(buf3, 4) != 0 - 1 { ok = 0; }
+        jodi engsel_record_pao(buf3, 5) != 0 - 1 { ok = 0; }
+        dhoro m3: songkhya = engsel_record_mukto(buf3);
+    }
+    jodi engsel_record_pao(0, 0) != 0 - 999 { ok = 0; }
+    jodi engsel_record_mukto(0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: mode naam lomba ar byte, parse-er shathe mile.
+onirapod kaj engsel_check_naam() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi engsel_mode_naam_lomba(0) != 4 { ok = 0; }
+    jodi engsel_mode_naam_lomba(1) != 7 { ok = 0; }
+    jodi engsel_mode_naam_lomba(2) != 5 { ok = 0; }
+    jodi engsel_mode_naam_lomba(3) != 6 { ok = 0; }
+    jodi engsel_mode_naam_lomba(9) != 0 - 1 { ok = 0; }
+    jodi engsel_mode_naam_lomba(0 - 1) != 0 - 1 { ok = 0; }
+    jodi engsel_mode_naam_byte(0, 0) != 97 { ok = 0; }
+    jodi engsel_mode_naam_byte(0, 3) != 111 { ok = 0; }
+    jodi engsel_mode_naam_byte(1, 0) != 100 { ok = 0; }
+    jodi engsel_mode_naam_byte(1, 6) != 116 { ok = 0; }
+    jodi engsel_mode_naam_byte(2, 4) != 50 { ok = 0; }
+    jodi engsel_mode_naam_byte(3, 0) != 104 { ok = 0; }
+    jodi engsel_mode_naam_byte(3, 5) != 100 { ok = 0; }
+    jodi engsel_mode_naam_byte(0, 4) != 0 - 1 { ok = 0; }
+    jodi engsel_mode_naam_byte(1, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi engsel_mode_naam_byte(9, 0) != 0 - 1 { ok = 0; }
+    // Naam byte diye buffer banale parse shei mode-i dey,
+    // hybrid chara: sheta --engine-er man noy.
+    dhoro bodlano mode: songkhya = 0;
+    jotokkhon mode <= 3 {
+        // Naam-er baire idx-te byte 0 boshe, -1 noy:
+        // lekho8 diye -1 likhle 255 hoye jeto.
+        dhoro bodlano n4: songkhya = engsel_mode_naam_byte(mode, 4);
+        jodi n4 < 0 { n4 = 0; }
+        dhoro bodlano n5: songkhya = engsel_mode_naam_byte(mode, 5);
+        jodi n5 < 0 { n5 = 0; }
+        dhoro bodlano buf: songkhya = engsel_check_buf(engsel_mode_naam_byte(mode, 0), engsel_mode_naam_byte(mode, 1), engsel_mode_naam_byte(mode, 2), engsel_mode_naam_byte(mode, 3), n4, n5);
+        jodi buf == 0 { ok = 0; }
+        jodi buf != 0 {
+            jodi mode == 1 {
+                onirapod { dhoro b6: songkhya = lekho8(buf, 6, engsel_mode_naam_byte(mode, 6)); }
+            }
+            dhoro parsed: songkhya = engsel_check_parse_buf(buf, engsel_mode_naam_lomba(mode));
+            jodi mode == 3 {
+                jodi parsed != 0 - 1 { ok = 0; }
+            } nahole {
+                jodi parsed != mode { ok = 0; }
+            }
+        }
+        mode = mode + 1;
+    }
+    ferot ok;
+}
+
+// Check 12: mode chinno ar oboidho input-e -1.
+onirapod kaj engsel_check_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi engsel_mode_auto() != 0 { ok = 0; }
+    jodi engsel_mode_default() != 1 { ok = 0; }
+    jodi engsel_mode_pcre2() != 2 { ok = 0; }
+    jodi engsel_mode_hybrid() != 3 { ok = 0; }
+    jodi engsel_shuru_mode() != 1 { ok = 0; }
+    jodi engsel_auto_kina(0) != 1 { ok = 0; }
+    jodi engsel_auto_kina(3) != 1 { ok = 0; }
+    jodi engsel_auto_kina(1) != 0 { ok = 0; }
+    jodi engsel_auto_kina(2) != 0 { ok = 0; }
+    jodi engsel_auto_kina(9) != 0 { ok = 0; }
+    dhoro bodlano mode: songkhya = 0;
+    jotokkhon mode <= 3 {
+        jodi engsel_mode_boidho_kina(mode) != 1 { ok = 0; }
+        mode = mode + 1;
+    }
+    jodi engsel_mode_boidho_kina(4) != 0 { ok = 0; }
+    jodi engsel_mode_boidho_kina(9) != 0 { ok = 0; }
+    jodi engsel_mode_boidho_kina(0 - 1) != 0 { ok = 0; }
+    // Oboidho mode ba 0 / 1 noy emon man: shob -1.
+    jodi engsel_siddhanto(4, 1, 1, 1) != 0 - 1 { ok = 0; }
+    jodi engsel_siddhanto(9, 1, 1, 1) != 0 - 1 { ok = 0; }
+    jodi engsel_siddhanto(0, 2, 1, 1) != 0 - 1 { ok = 0; }
+    jodi engsel_siddhanto(1, 1, 0 - 1, 1) != 0 - 1 { ok = 0; }
+    jodi engsel_siddhanto(3, 1, 1, 5) != 0 - 1 { ok = 0; }
+    jodi engsel_karon(9, 1, 1, 1) != 0 - 1 { ok = 0; }
+    jodi engsel_fallback_kina(4, 1, 0, 1) != 0 - 1 { ok = 0; }
+    jodi engsel_probe_dorkar_kina(9, 1) != 0 - 1 { ok = 0; }
+    jodi engsel_probe_dorkar_kina(2, 2) != 0 - 1 { ok = 0; }
+    // Seat 69: -F hole bachai lage na, nahole lage.
+    jodi engsel_bachai_dorkar_kina(1) != 0 { ok = 0; }
+    jodi engsel_bachai_dorkar_kina(0) != 1 { ok = 0; }
+    jodi engsel_bachai_dorkar_kina(2) != 0 - 1 { ok = 0; }
+    // Truti gate kebol siddhanto 2 hole: auto / hybrid
+    // lookaround PCRE2-te cholle gate bondho.
+    jodi engsel_truti_gate_kina(0, 1, 0, 1) != 0 { ok = 0; }
+    jodi engsel_truti_gate_kina(3, 1, 0, 1) != 0 { ok = 0; }
+    jodi engsel_truti_gate_kina(0, 0, 0, 1) != 1 { ok = 0; }
+    jodi engsel_truti_gate_kina(1, 1, 0, 1) != 1 { ok = 0; }
+    jodi engsel_truti_gate_kina(2, 0, 1, 1) != 1 { ok = 0; }
+    jodi engsel_truti_gate_kina(1, 0, 1, 0) != 0 { ok = 0; }
+    jodi engsel_truti_gate_kina(9, 1, 1, 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Mot 12 check, pass gona ferot: 12 hole shob pass.
+onirapod kaj engsel_selftest() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + engsel_check_parse();
+    passed = passed + engsel_check_shesh_jite();
+    passed = passed + engsel_check_latch();
+    passed = passed + engsel_check_default();
+    passed = passed + engsel_check_pcre2();
+    passed = passed + engsel_check_auto_hybrid();
+    passed = passed + engsel_check_ghure();
+    passed = passed + engsel_check_karon();
+    passed = passed + engsel_check_onnek_pattern();
+    passed = passed + engsel_check_record();
+    passed = passed + engsel_check_naam();
+    passed = passed + engsel_check_oboidho();
+    ferot passed;
+}

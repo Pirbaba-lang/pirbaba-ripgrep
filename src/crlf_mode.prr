@@ -1,0 +1,472 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// crlf_mode.prr -- Step 5 seat 70: --crlf mode-er asol-buffer
+// model (Banglish). Shob naam-er prefix crlfmode_; selftest
+// crlfmode_selftest. Buffer holo kacha bait thikana ar
+// doirgho; obosthan bait-er majher jayga, 0 theke doirgho
+// (EOF) porjonto.
+//
+// rg-r asol niyom (rg --help --crlf, seat 70-te jachai kora):
+// CRLF mode-e ^ ar $ CRLF, eka CR ar eka LF -- tin-kei shari-
+// shesh dhore, kintu CR ar LF-er majhkhane kokhono mile na;
+// CRLF jora ekta-i shesh chinno. Shadharon mode-e shudhu LF.
+// Dui mode-ei $ EOF-e mile, ^ shurute mile. Bindu (.) shadharon
+// mode-e LF chara shob khay (CR-o), CRLF mode-e CR ar LF
+// konotai khay noy. (?R) pattern-er bhitore mode chalu kore,
+// (?-R) bondho kore; bhitore-r nirdesh --crlf potaka-r upor
+// jite.
+//
+// Shabdhan: st3_crlf_mode.prr-er purono model-e CRLF mode-e
+// shudhu jora-tai shesh chinno chhilo, eka CR/LF noy -- sheta
+// rg-r sathe mile na (rg --crlf 'c$' eka-LF shari-teo mile,
+// 'd$' eka-CR-er ageo mile). Ei module shei bhul shudhre dey;
+// st3 file seat 70-r scope-e noy bole chhoya hoy ni.
+//
+// Chhapa shari bhag kintu bodlay na: --crlf thakleo output
+// shari LF diyei bhag hoy, eka CR shari bhag kore na, ar
+// shari-r CR chhapa-y theke jay (rg 'b$' --crlf dile "ab\r\n"
+// chhape). Tai anchor-er bishoy-shesh ar chhapa shari-r doirgho
+// alada function-e rakha.
+//
+// --crlf ar --null-data porospor-ke batil kore: shesh-e je
+// potaka ashe shetai jite (--crlf --null-data hole NUL mode,
+// ulta krome CRLF mode). --no-crlf CRLF mode bondho kore
+// shadharon LF mode-e fire jay. Mode man: 0 = LF, 1 = CRLF,
+// 2 = NUL. Potaka kod: 1 = --crlf, 2 = --no-crlf,
+// 3 = --null-data.
+//
+// Oboidho buffer, obosthan ba mode hole fol 0 ba 0 - 1,
+// function onujayi niche bola ache. Shob function-e 6 ba tar
+// kom param.
+
+// CR bait-er man.
+onirapod kaj crlfmode_cr() -> songkhya { ferot 13; }
+
+// LF bait-er man.
+onirapod kaj crlfmode_lf() -> songkhya { ferot 10; }
+
+// Mode man boidho kina: 0, 1 ba 2 hole 1, nahole 0.
+onirapod kaj crlfmode_mode_boidho(mode: songkhya) -> songkhya {
+    jodi mode == 0 { ferot 1; }
+    jodi mode == 1 { ferot 1; }
+    jodi mode == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Chalu man boidho kina: 0 = shadharon, 1 = CRLF.
+onirapod kaj crlfmode_chalu_boidho(chalu: songkhya) -> songkhya {
+    jodi chalu == 0 { ferot 1; }
+    jodi chalu == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Buffer boidho kina: thikana shunno noy, doirgho rinattok noy.
+onirapod kaj crlfmode_boidho(buf: songkhya, len: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Obosthan boidho kina: 0 <= pos <= len. EOF (len) boidho.
+onirapod kaj crlfmode_pos_boidho(len: songkhya, pos: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0; }
+    jodi pos < 0 { ferot 0; }
+    jodi len < pos { ferot 0; }
+    ferot 1;
+}
+
+// Buffer-er pos-tomo bait; baire ba oboidho hole 0 - 1.
+onirapod kaj crlfmode_bait(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0 - 1;
+    jodi crlfmode_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi len <= pos { ferot 0 - 1; }
+    onirapod {
+        v = poro8(buf, pos);
+    }
+    ferot v;
+}
+
+// Pos theke CRLF jora shuru kina: bait[pos] CR ar bait[pos+1]
+// LF hole 1, nahole 0.
+onirapod kaj crlfmode_jora_kina(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi crlfmode_bait(buf, len, pos) != crlfmode_cr() { ferot 0; }
+    jodi crlfmode_bait(buf, len, pos + 1) != crlfmode_lf() { ferot 0; }
+    ferot 1;
+}
+
+// Pos-e shesh chinno-r lomba: CRLF mode-e jora hole 2, eka
+// CR ba eka LF hole 1; shadharon mode-e LF hole 1. Chinno na
+// thakle 0, oboidho hole 0 - 1.
+onirapod kaj crlfmode_term_lomba(buf: songkhya, len: songkhya, pos: songkhya, chalu: songkhya) -> songkhya {
+    dhoro bodlano c: songkhya = 0;
+    jodi crlfmode_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi crlfmode_chalu_boidho(chalu) == 0 { ferot 0 - 1; }
+    jodi crlfmode_pos_boidho(len, pos) == 0 { ferot 0 - 1; }
+    jodi pos == len { ferot 0; }
+    c = crlfmode_bait(buf, len, pos);
+    jodi chalu == 1 {
+        jodi crlfmode_jora_kina(buf, len, pos) == 1 { ferot 2; }
+        jodi c == crlfmode_cr() { ferot 1; }
+        jodi c == crlfmode_lf() { ferot 1; }
+        ferot 0;
+    }
+    jodi c == crlfmode_lf() { ferot 1; }
+    ferot 0;
+}
+
+// Pos-e $ mile kina. EOF-e dui mode-ei 1. CRLF mode-e CR ba
+// LF-er age 1, kintu CRLF jora-r majhkhane (LF-er age, ager
+// bait CR hole) 0. Shadharon mode-e shudhu LF-er age 1.
+onirapod kaj crlfmode_dollar_kina(buf: songkhya, len: songkhya, pos: songkhya, chalu: songkhya) -> songkhya {
+    dhoro bodlano c: songkhya = 0;
+    jodi crlfmode_boidho(buf, len) == 0 { ferot 0; }
+    jodi crlfmode_chalu_boidho(chalu) == 0 { ferot 0; }
+    jodi crlfmode_pos_boidho(len, pos) == 0 { ferot 0; }
+    jodi pos == len { ferot 1; }
+    c = crlfmode_bait(buf, len, pos);
+    jodi chalu == 0 {
+        jodi c == crlfmode_lf() { ferot 1; }
+        ferot 0;
+    }
+    jodi c == crlfmode_cr() { ferot 1; }
+    jodi c == crlfmode_lf() {
+        jodi pos > 0 {
+            jodi crlfmode_bait(buf, len, pos - 1) == crlfmode_cr() { ferot 0; }
+        }
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Pos-e ^ mile kina. Shurute dui mode-ei 1. CRLF mode-e ager
+// bait LF hole 1 (jora-r poreo), ager bait CR ar ekhonkar
+// bait LF na hole 1 (eka CR-er pore, EOF shoho); jora-r
+// majhkhane 0. Shadharon mode-e shudhu LF-er pore 1.
+onirapod kaj crlfmode_caret_kina(buf: songkhya, len: songkhya, pos: songkhya, chalu: songkhya) -> songkhya {
+    dhoro bodlano ager: songkhya = 0;
+    jodi crlfmode_boidho(buf, len) == 0 { ferot 0; }
+    jodi crlfmode_chalu_boidho(chalu) == 0 { ferot 0; }
+    jodi crlfmode_pos_boidho(len, pos) == 0 { ferot 0; }
+    jodi pos == 0 { ferot 1; }
+    ager = crlfmode_bait(buf, len, pos - 1);
+    jodi ager == crlfmode_lf() { ferot 1; }
+    jodi chalu == 1 {
+        jodi ager == crlfmode_cr() {
+            jodi pos < len {
+                jodi crlfmode_bait(buf, len, pos) == crlfmode_lf() { ferot 0; }
+            }
+            ferot 1;
+        }
+    }
+    ferot 0;
+}
+
+// Bindu (.) bait khay kina: shadharon-e LF chara shob,
+// CRLF mode-e CR ar LF konotai noy. Oboidho hole 0.
+onirapod kaj crlfmode_bindu_kina(bait_man: songkhya, chalu: songkhya) -> songkhya {
+    jodi bait_man < 0 { ferot 0; }
+    jodi bait_man > 255 { ferot 0; }
+    jodi crlfmode_chalu_boidho(chalu) == 0 { ferot 0; }
+    jodi bait_man == crlfmode_lf() { ferot 0; }
+    jodi chalu == 1 {
+        jodi bait_man == crlfmode_cr() { ferot 0; }
+    }
+    ferot 1;
+}
+
+// $ pos periye porer shari-r shuru: pos + shesh chinno-r
+// lomba (EOF-e pos nijei). $ na mille ba oboidho hole 0 - 1.
+onirapod kaj crlfmode_porer_shuru(buf: songkhya, len: songkhya, pos: songkhya, chalu: songkhya) -> songkhya {
+    jodi crlfmode_dollar_kina(buf, len, pos, chalu) == 0 { ferot 0 - 1; }
+    ferot pos + crlfmode_term_lomba(buf, len, pos, chalu);
+}
+
+// Pos theke prothom $ obosthan (bishoy-shesh); oboidho hole
+// 0 - 1. EOF-e $ mile bole boidho pos-e uttor shobshomoy ache.
+onirapod kaj crlfmode_bishoy_shesh(buf: songkhya, len: songkhya, pos: songkhya, chalu: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pos;
+    dhoro bodlano uttor: songkhya = 0 - 1;
+    jodi crlfmode_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi crlfmode_chalu_boidho(chalu) == 0 { ferot 0 - 1; }
+    jodi crlfmode_pos_boidho(len, pos) == 0 { ferot 0 - 1; }
+    jotokkhon i <= len {
+        jodi uttor < 0 {
+            jodi crlfmode_dollar_kina(buf, len, i, chalu) == 1 {
+                uttor = i;
+            }
+        }
+        i = i + 1;
+    }
+    ferot uttor;
+}
+
+// Chhapa shari-r doirgho pos theke: LF porjonto, LF shoho.
+// --crlf thakleo bhag LF diyei hoy, eka CR bhag kore na.
+// Shesh shari-te LF na thakle baki tuku. Oboidho hole 0 - 1.
+onirapod kaj crlfmode_chhapa_len(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pos;
+    jodi crlfmode_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi crlfmode_pos_boidho(len, pos) == 0 { ferot 0 - 1; }
+    jotokkhon i < len {
+        jodi crlfmode_bait(buf, len, i) == crlfmode_lf() {
+            ferot i - pos + 1;
+        }
+        i = i + 1;
+    }
+    ferot len - pos;
+}
+
+// Karjokor chalu: potaka --crlf (0/1), r_kod pattern-er
+// nirdesh: 0 = nai, 1 = (?R), 2 = (?-R). Nirdesh potaka-r
+// upor jite; oboidho hole 0 - 1.
+onirapod kaj crlfmode_karjokor(potaka: songkhya, r_kod: songkhya) -> songkhya {
+    jodi crlfmode_chalu_boidho(potaka) == 0 { ferot 0 - 1; }
+    jodi r_kod == 0 { ferot potaka; }
+    jodi r_kod == 1 { ferot 1; }
+    jodi r_kod == 2 { ferot 0; }
+    ferot 0 - 1;
+}
+
+// Potaka proyog: ager mode-e potaka kod boshao, notun mode
+// ferot dao. Shesh potaka-i jite bole --crlf ar --null-data
+// porospor-ke batil kore. Oboidho hole 0 - 1.
+onirapod kaj crlfmode_potaka_proyog(mode: songkhya, kod: songkhya) -> songkhya {
+    jodi crlfmode_mode_boidho(mode) == 0 { ferot 0 - 1; }
+    jodi kod == 1 { ferot 1; }
+    jodi kod == 2 { ferot 0; }
+    jodi kod == 3 { ferot 2; }
+    ferot 0 - 1;
+}
+
+// Mode theke chalu man: CRLF mode hole 1, LF ba NUL hole 0,
+// oboidho hole 0 - 1.
+onirapod kaj crlfmode_mode_chalu(mode: songkhya) -> songkhya {
+    jodi crlfmode_mode_boidho(mode) == 0 { ferot 0 - 1; }
+    jodi mode == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Puro buffer-e koyta $ obosthan; oboidho hole 0 - 1.
+onirapod kaj crlfmode_gona_dollar(buf: songkhya, len: songkhya, chalu: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jodi crlfmode_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi crlfmode_chalu_boidho(chalu) == 0 { ferot 0 - 1; }
+    jotokkhon i <= len {
+        gona = gona + crlfmode_dollar_kina(buf, len, i, chalu);
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Puro buffer-e koyta ^ obosthan; oboidho hole 0 - 1.
+onirapod kaj crlfmode_gona_caret(buf: songkhya, len: songkhya, chalu: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jodi crlfmode_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi crlfmode_chalu_boidho(chalu) == 0 { ferot 0 - 1; }
+    jotokkhon i <= len {
+        gona = gona + crlfmode_caret_kina(buf, len, i, chalu);
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Fixture buffer banao: "ab" CRLF "c" LF "d" CR "e" CRLF
+// CRLF "f", mot 14 bait. Thikana ferot, na parle 0.
+onirapod kaj crlfmode_fixture() -> songkhya {
+    dhoro bodlano buf: songkhya = boraddo(16);
+    dhoro bodlano r: songkhya = 0;
+    jodi buf == 0 { ferot 0; }
+    onirapod {
+        r = lekho8(buf, 0, 97);
+        r = lekho8(buf, 1, 98);
+        r = lekho8(buf, 2, 13);
+        r = lekho8(buf, 3, 10);
+        r = lekho8(buf, 4, 99);
+        r = lekho8(buf, 5, 10);
+        r = lekho8(buf, 6, 100);
+        r = lekho8(buf, 7, 13);
+        r = lekho8(buf, 8, 101);
+        r = lekho8(buf, 9, 13);
+        r = lekho8(buf, 10, 10);
+        r = lekho8(buf, 11, 13);
+        r = lekho8(buf, 12, 10);
+        r = lekho8(buf, 13, 102);
+    }
+    ferot buf;
+}
+
+// Ekta jachai: pawa asha-r shoman hole 1, nahole 0.
+onirapod kaj crlfmode_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 1; }
+    ferot 0;
+}
+
+// Check 1: $ -- CRLF mode-e jora-r age (2, 9, 11), eka LF-er
+// age (5), eka CR-er age (7), EOF (14); jora-r majhe (3, 10,
+// 12) noy. Shadharon-e shudhu LF-er age ar EOF.
+onirapod kaj crlfmode_check_dollar(buf: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 2, 1), 1);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 5, 1), 1);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 7, 1), 1);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 9, 1), 1);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 11, 1), 1);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 14, 1), 1);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 3, 1), 0);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 10, 1), 0);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 12, 1), 0);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 0, 1), 0);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 2, 0), 0);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 3, 0), 1);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 5, 0), 1);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 7, 0), 0);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 14, 0), 1);
+    p = p + crlfmode_asha(crlfmode_gona_dollar(buf, 14, 1), 6);
+    p = p + crlfmode_asha(crlfmode_gona_dollar(buf, 14, 0), 5);
+    jodi p == 17 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: ^ -- CRLF mode-e shuru (0), jora-r pore (4, 11,
+// 13), eka LF-er pore (6), eka CR-er pore (8); majhe (3, 10,
+// 12) noy. Shadharon-e shudhu LF-er pore ar shuru.
+onirapod kaj crlfmode_check_caret(buf: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 0, 1), 1);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 4, 1), 1);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 6, 1), 1);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 8, 1), 1);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 11, 1), 1);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 13, 1), 1);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 3, 1), 0);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 10, 1), 0);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 14, 1), 0);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 0, 0), 1);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 4, 0), 1);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 6, 0), 1);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 8, 0), 0);
+    p = p + crlfmode_asha(crlfmode_gona_caret(buf, 14, 1), 6);
+    p = p + crlfmode_asha(crlfmode_gona_caret(buf, 14, 0), 5);
+    jodi p == 15 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: shesh chinno-r lomba, porer shuru, bishoy-shesh.
+onirapod kaj crlfmode_check_porer(buf: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + crlfmode_asha(crlfmode_term_lomba(buf, 14, 2, 1), 2);
+    p = p + crlfmode_asha(crlfmode_term_lomba(buf, 14, 5, 1), 1);
+    p = p + crlfmode_asha(crlfmode_term_lomba(buf, 14, 7, 1), 1);
+    p = p + crlfmode_asha(crlfmode_term_lomba(buf, 14, 0, 1), 0);
+    p = p + crlfmode_asha(crlfmode_term_lomba(buf, 14, 2, 0), 0);
+    p = p + crlfmode_asha(crlfmode_term_lomba(buf, 14, 3, 0), 1);
+    p = p + crlfmode_asha(crlfmode_porer_shuru(buf, 14, 2, 1), 4);
+    p = p + crlfmode_asha(crlfmode_porer_shuru(buf, 14, 7, 1), 8);
+    p = p + crlfmode_asha(crlfmode_porer_shuru(buf, 14, 14, 1), 14);
+    p = p + crlfmode_asha(crlfmode_porer_shuru(buf, 14, 3, 1), 0 - 1);
+    p = p + crlfmode_asha(crlfmode_bishoy_shesh(buf, 14, 0, 1), 2);
+    p = p + crlfmode_asha(crlfmode_bishoy_shesh(buf, 14, 4, 1), 5);
+    p = p + crlfmode_asha(crlfmode_bishoy_shesh(buf, 14, 6, 1), 7);
+    p = p + crlfmode_asha(crlfmode_bishoy_shesh(buf, 14, 0, 0), 3);
+    p = p + crlfmode_asha(crlfmode_jora_kina(buf, 14, 2), 1);
+    p = p + crlfmode_asha(crlfmode_jora_kina(buf, 14, 7), 0);
+    jodi p == 16 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4: chhapa shari LF diye bhag -- "ab\r\n" 4, "c\n" 2,
+// "d\re\r\n" 5 (eka CR bhag kore na), "\r\n" 2, "f" 1.
+onirapod kaj crlfmode_check_chhapa(buf: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + crlfmode_asha(crlfmode_chhapa_len(buf, 14, 0), 4);
+    p = p + crlfmode_asha(crlfmode_chhapa_len(buf, 14, 4), 2);
+    p = p + crlfmode_asha(crlfmode_chhapa_len(buf, 14, 6), 5);
+    p = p + crlfmode_asha(crlfmode_chhapa_len(buf, 14, 11), 2);
+    p = p + crlfmode_asha(crlfmode_chhapa_len(buf, 14, 13), 1);
+    p = p + crlfmode_asha(crlfmode_chhapa_len(buf, 14, 14), 0);
+    jodi p == 6 { ferot 1; }
+    ferot 0;
+}
+
+// Check 5: bindu (.) ar (?R)/(?-R) karjokor mode.
+onirapod kaj crlfmode_check_bindu() -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + crlfmode_asha(crlfmode_bindu_kina(97, 0), 1);
+    p = p + crlfmode_asha(crlfmode_bindu_kina(97, 1), 1);
+    p = p + crlfmode_asha(crlfmode_bindu_kina(13, 0), 1);
+    p = p + crlfmode_asha(crlfmode_bindu_kina(13, 1), 0);
+    p = p + crlfmode_asha(crlfmode_bindu_kina(10, 0), 0);
+    p = p + crlfmode_asha(crlfmode_bindu_kina(10, 1), 0);
+    p = p + crlfmode_asha(crlfmode_karjokor(0, 1), 1);
+    p = p + crlfmode_asha(crlfmode_karjokor(1, 2), 0);
+    p = p + crlfmode_asha(crlfmode_karjokor(1, 0), 1);
+    p = p + crlfmode_asha(crlfmode_karjokor(0, 0), 0);
+    p = p + crlfmode_asha(crlfmode_karjokor(2, 1), 0 - 1);
+    p = p + crlfmode_asha(crlfmode_karjokor(0, 3), 0 - 1);
+    jodi p == 12 { ferot 1; }
+    ferot 0;
+}
+
+// Check 6: potaka krom -- shesh potaka jite, --crlf ar
+// --null-data porospor-ke batil kore, --no-crlf LF-e fere.
+onirapod kaj crlfmode_check_potaka() -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano mode: songkhya = 0;
+    mode = crlfmode_potaka_proyog(mode, 1);
+    p = p + crlfmode_asha(mode, 1);
+    mode = crlfmode_potaka_proyog(mode, 3);
+    p = p + crlfmode_asha(mode, 2);
+    mode = crlfmode_potaka_proyog(mode, 1);
+    p = p + crlfmode_asha(mode, 1);
+    mode = crlfmode_potaka_proyog(mode, 2);
+    p = p + crlfmode_asha(mode, 0);
+    p = p + crlfmode_asha(crlfmode_mode_chalu(1), 1);
+    p = p + crlfmode_asha(crlfmode_mode_chalu(2), 0);
+    p = p + crlfmode_asha(crlfmode_mode_chalu(0), 0);
+    p = p + crlfmode_asha(crlfmode_potaka_proyog(0, 9), 0 - 1);
+    p = p + crlfmode_asha(crlfmode_potaka_proyog(9, 1), 0 - 1);
+    jodi p == 9 { ferot 1; }
+    ferot 0;
+}
+
+// Check 7: oboidho buffer, obosthan, mode -- nirapod fol.
+onirapod kaj crlfmode_check_oboidho(buf: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    p = p + crlfmode_asha(crlfmode_bait(buf, 14, 2), 13);
+    p = p + crlfmode_asha(crlfmode_bait(buf, 14, 14), 0 - 1);
+    p = p + crlfmode_asha(crlfmode_bait(0, 14, 0), 0 - 1);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 15, 1), 0);
+    p = p + crlfmode_asha(crlfmode_dollar_kina(buf, 14, 2, 2), 0);
+    p = p + crlfmode_asha(crlfmode_caret_kina(buf, 14, 0 - 1, 1), 0);
+    p = p + crlfmode_asha(crlfmode_term_lomba(buf, 14, 2, 2), 0 - 1);
+    p = p + crlfmode_asha(crlfmode_bishoy_shesh(buf, 14, 15, 1), 0 - 1);
+    p = p + crlfmode_asha(crlfmode_chhapa_len(buf, 0 - 1, 0), 0 - 1);
+    p = p + crlfmode_asha(crlfmode_gona_dollar(buf, 14, 2), 0 - 1);
+    p = p + crlfmode_asha(crlfmode_bindu_kina(256, 1), 0);
+    jodi p == 11 { ferot 1; }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj crlfmode_selftest() -> songkhya {
+    dhoro bodlano buf: songkhya = crlfmode_fixture();
+    dhoro bodlano passed: songkhya = 0;
+    jodi buf == 0 { ferot 0; }
+    passed = passed + crlfmode_check_dollar(buf);
+    passed = passed + crlfmode_check_caret(buf);
+    passed = passed + crlfmode_check_porer(buf);
+    passed = passed + crlfmode_check_chhapa(buf);
+    passed = passed + crlfmode_check_bindu();
+    passed = passed + crlfmode_check_potaka();
+    passed = passed + crlfmode_check_oboidho(buf);
+    mukto(buf);
+    jodi passed == 7 {
+        ferot 1;
+    }
+    ferot 0;
+}

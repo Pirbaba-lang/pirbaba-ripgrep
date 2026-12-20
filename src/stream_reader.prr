@@ -1,0 +1,958 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar fs;
+
+// stream_reader.prr -- Step 5: tukro tukro (chunked) streaming
+// pathok, rekha simana periye gele bohon (carry) dhore rakhe.
+// Puro file sriti-te ana hoy na: ekbare ek tukro pora hoy, joma
+// buffer-e ager angshik rekha-r pore notun tukro boshe. Sompurno
+// rekha (newline shoho) ekta ekta kore deya hoy; shesh newline-er
+// porer angshik ongsho bohon hoye porer tukro-r jonno theke jay,
+// tai simana perono rekha hariye-o jay na, dubar-o ashe na.
+// File sheshe bohon-e kichu thakle sheta newline chara shesh
+// rekha, ekbar-i deya hoy; file newline diye shesh hole barti
+// khali rekha banano hoy na. Rekha tukro-r cheye lomba hole
+// buffer dugun kore bare, bohon joto boro-i hok.
+//
+// Dui stor:
+// 1) Khanti buffer obostha-jontro, kacha thikana (raw addr) diye.
+//    Obostha block-e 12 shobdo (poro64/lekho64 shobdo-krom diye):
+//    0 buffer thikana, 1 joma lomba, 2 buffer dharon,
+//    3 tukro akar, 4 shesh chinno (EOF 0/1), 5 mot jog howa bait,
+//    6 poroborti rekha number (1 theke), 7 buffer shuru-r file
+//    obosthan, 8 shesh truti code, 9 jadu chinno,
+//    10 matha offset (rekha buffer-er jekhan theke shuru),
+//    11 jachai lomba (matha theke joto bait-e newline nai jana).
+//    Bait thake buffer+matha theke buffer+matha+joma porjonto.
+//    Baad dile bait sorano hoy na, matha egoy; jayga komle
+//    bohon ekbare shamne ene (compact) ba buffer barano hoy.
+//    Age prottek baad-e baki shob bait sorano hoto ar prottek
+//    ache-dak-e rekha abar shuru theke khonja hoto: boro tukro
+//    chhoto rekha-y bhora hole O(n^2). Matha+jachai sheta mare.
+//    Shob somoy: shuru obosthan + joma lomba = mot jog howa bait.
+//    Ei stor-e file nai; bait jekhan thekei ashuk stream_jog diye
+//    dhokano jay, tai selftest kritrim tukro diye chalate pare.
+// 2) File stor: std fs-er failpathok diye ashol file theke tukro
+//    pora. Caller failpathok ar obostha thikana dui-i dhore rakhe.
+//
+// Byaboharer dharabahikota:
+//   st = stream_obostha_notun(0);            // 0 = default tukro
+//   stream_fail_kholo(path, &bodlano pathok, st);
+//   jotokkhon stream_rekha_ana(&bodlano pathok, st) == 1 {
+//       ptr = stream_rekha_ptr(st);          // baad deyar age poro
+//       lomba = stream_rekha_lomba(st);      // newline shoho
+//       number = stream_rekha_number(st);
+//       shuru = stream_rekha_shuru(st);      // file obosthan
+//       stream_rekha_baad(st);               // bohon shamne ashe
+//   }
+//   stream_fail_bondho(&bodlano pathok, st);
+//   stream_obostha_mukto(st);
+// Rekha-r bait buffer-er bhetorei thake, alada copy hoy na;
+// stream_rekha_baad ba poroborti stream_jog/ana dakle ager ptr
+// ar boidho noy. CRLF rekha-te 13 bait rekha-r ongsho hishebei
+// thake, baad deya caller-er siddhanto.
+//
+// Fol code: sofol hole 0 ba bait gona, byartho hole rinattok
+// errno dhacher code (-22 oboidho, -12 sriti nai, file theke
+// asha rinattok errno hubuhu). stream_rekha_ana: 1 rekha prostut,
+// 0 shesh ar rekha nai, rinattok truti.
+
+// Tukro akar nirbachon: chaowa na thakle (0 ba rinattok) default
+// 65536, sorbochcho 1048576, nahole chaowa-tai. Chhoto tukro
+// onumodito, simana perono rekha-r porikkhay shetai lage.
+onirapod kaj stream_tukro_akar(chaowa: songkhya) -> songkhya {
+    jodi chaowa <= 0 { ferot 65536; }
+    jodi chaowa > 1048576 { ferot 1048576; }
+    ferot chaowa;
+}
+
+// Obostha thikana boidho kina: shunno noy, jadu chinno mile,
+// buffer-o ache. Bairer ajana thikana dile pora nirapod noy,
+// eta kebol nijer banano obostha-r jachai.
+onirapod kaj stream_thik_kina(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    dhoro bodlano jadu: songkhya = 0;
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        jadu = poro64(st, 9);
+        buf = poro64(st, 0);
+    }
+    jodi jadu != 987654321 { ferot 0; }
+    jodi buf == 0 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj stream_shobdo(st: songkhya, krom: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod { man = poro64(st, krom); }
+    ferot man;
+}
+
+onirapod kaj stream_shobdo_boshao(st: songkhya, krom: songkhya, man: songkhya) -> songkhya {
+    onirapod { dhoro r: songkhya = lekho64(st, krom, man); }
+    ferot man;
+}
+
+// Notun obostha: block ar buffer boraddo hoy. Buffer dharon
+// tukro akar ba 16, jeta boro. Sriti na pele 0.
+onirapod kaj stream_obostha_notun(chaowa: songkhya) -> songkhya {
+    dhoro akar: songkhya = stream_tukro_akar(chaowa);
+    dhoro st: songkhya = boraddo(96);
+    jodi st == 0 { ferot 0; }
+    dhoro bodlano dharon: songkhya = akar;
+    jodi dharon < 16 { dharon = 16; }
+    dhoro buf: songkhya = boraddo(dharon);
+    jodi buf == 0 {
+        dhoro m: songkhya = mukto(st);
+        ferot 0;
+    }
+    dhoro a: songkhya = stream_shobdo_boshao(st, 0, buf);
+    dhoro b: songkhya = stream_shobdo_boshao(st, 1, 0);
+    dhoro c: songkhya = stream_shobdo_boshao(st, 2, dharon);
+    dhoro d: songkhya = stream_shobdo_boshao(st, 3, akar);
+    dhoro e: songkhya = stream_shobdo_boshao(st, 4, 0);
+    dhoro f: songkhya = stream_shobdo_boshao(st, 5, 0);
+    dhoro g: songkhya = stream_shobdo_boshao(st, 6, 1);
+    dhoro h: songkhya = stream_shobdo_boshao(st, 7, 0);
+    dhoro i: songkhya = stream_shobdo_boshao(st, 8, 0);
+    dhoro j: songkhya = stream_shobdo_boshao(st, 9, 987654321);
+    dhoro k: songkhya = stream_shobdo_boshao(st, 10, 0);
+    dhoro l: songkhya = stream_shobdo_boshao(st, 11, 0);
+    ferot st;
+}
+
+// Obostha mukto: buffer ar block dui-i chhara hoy, jadu chinno
+// age muche deya hoy. Oboidho thikana hole -1. Mukto-r por
+// thikana ar byabohar kora jabe na.
+onirapod kaj stream_obostha_mukto(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    dhoro buf: songkhya = stream_shobdo(st, 0);
+    dhoro a: songkhya = stream_shobdo_boshao(st, 9, 0);
+    dhoro b: songkhya = stream_shobdo_boshao(st, 0, 0);
+    dhoro m1: songkhya = mukto(buf);
+    dhoro m2: songkhya = mukto(st);
+    ferot 0;
+}
+
+// Punoray shuru: joma, shesh chinno, mot, number, shuru obosthan
+// ar truti muche jay; buffer, dharon ar tukro akar theke jay,
+// tai ek-i obostha porer file-e abar cholbe.
+onirapod kaj stream_punoray(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    dhoro a: songkhya = stream_shobdo_boshao(st, 1, 0);
+    dhoro b: songkhya = stream_shobdo_boshao(st, 4, 0);
+    dhoro c: songkhya = stream_shobdo_boshao(st, 5, 0);
+    dhoro d: songkhya = stream_shobdo_boshao(st, 6, 1);
+    dhoro e: songkhya = stream_shobdo_boshao(st, 7, 0);
+    dhoro f: songkhya = stream_shobdo_boshao(st, 8, 0);
+    dhoro g2: songkhya = stream_shobdo_boshao(st, 10, 0);
+    dhoro h2: songkhya = stream_shobdo_boshao(st, 11, 0);
+    ferot 0;
+}
+
+onirapod kaj stream_joma_lomba(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    ferot stream_shobdo(st, 1);
+}
+
+onirapod kaj stream_buffer_dharon(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    ferot stream_shobdo(st, 2);
+}
+
+onirapod kaj stream_tukro_deya(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    ferot stream_shobdo(st, 3);
+}
+
+onirapod kaj stream_shesh_kina(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    ferot stream_shobdo(st, 4);
+}
+
+onirapod kaj stream_mot_jog(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    ferot stream_shobdo(st, 5);
+}
+
+onirapod kaj stream_rekha_number(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    ferot stream_shobdo(st, 6);
+}
+
+onirapod kaj stream_rekha_shuru(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    ferot stream_shobdo(st, 7);
+}
+
+onirapod kaj stream_truti(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    ferot stream_shobdo(st, 8);
+}
+
+onirapod kaj stream_truti_boshao(st: songkhya, code: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    dhoro a: songkhya = stream_shobdo_boshao(st, 8, code);
+    ferot code;
+}
+
+// Buffer-e jayga barano: dharon dugun kore dorkar porjonto,
+// purono joma bait notun buffer-e copy hoy. Sofol hole 1,
+// sriti na pele 0 ar purono buffer okkhoto thake.
+onirapod kaj stream_jayga_barao(st: songkhya, dorkar: songkhya) -> songkhya {
+    jodi dorkar < 0 { ferot 0; }
+    dhoro dharon: songkhya = stream_shobdo(st, 2);
+    jodi dorkar <= dharon { ferot 1; }
+    dhoro bodlano notun_dharon: songkhya = dharon;
+    jodi notun_dharon < 16 { notun_dharon = 16; }
+    jotokkhon notun_dharon < dorkar {
+        // Dugun korte korte upche porle loop ghurei thakbe;
+        // 2^61 perole sriti nai dhore ferot.
+        jodi notun_dharon > 1152921504606846976 { ferot 0; }
+        notun_dharon = notun_dharon * 2;
+    }
+    dhoro notun_buf: songkhya = boraddo(notun_dharon);
+    jodi notun_buf == 0 { ferot 0; }
+    dhoro joma: songkhya = stream_shobdo(st, 1);
+    jodi joma > 0 {
+        onirapod { dhoro cp: songkhya = memkopi(notun_buf, stream_shobdo(st, 0) + stream_shobdo(st, 10), joma); }
+    }
+    dhoro m: songkhya = mukto(stream_shobdo(st, 0));
+    dhoro a: songkhya = stream_shobdo_boshao(st, 0, notun_buf);
+    dhoro b: songkhya = stream_shobdo_boshao(st, 2, notun_dharon);
+    dhoro c2: songkhya = stream_shobdo_boshao(st, 10, 0);
+    ferot 1;
+}
+
+// Notun tukro-r bait joma-r pore jog: bohon-er thik pore boshe
+// bole simana perono rekha ekhane jora lage. Sofol hole jog
+// howa bait gona, shesh chinno-r por jog chaile ba oboidho
+// man-e -22, sriti na pele -12 (joma tokhon bodlay na).
+onirapod kaj stream_jog(st: songkhya, src: songkhya, lomba: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 22; }
+    jodi lomba < 0 { ferot 0 - 22; }
+    jodi lomba > 0 {
+        jodi src == 0 { ferot 0 - 22; }
+    }
+    jodi stream_shobdo(st, 4) == 1 { ferot 0 - 22; }
+    jodi lomba == 0 { ferot 0; }
+    dhoro joma: songkhya = stream_shobdo(st, 1);
+    // joma + lomba upche gele jayga hisab bhul hobe.
+    jodi lomba > 2305843009213693952 - joma { ferot 0 - 12; }
+    // Nijer buffer-er shathe overlap kore jog nishedh: jayga
+    // barate gele purono buffer mukto hoye src jhule thakbe,
+    // ar memkopi-r overlap achoron-o thik kora nai. Age kebol
+    // src buffer-er bhetore thakle dhora porto; src buffer-er
+    // age theke shuru kore bhetore dhukleo ek-i khoti.
+    jodi src > 4611686018427387904 { ferot 0 - 22; }
+    jodi src < stream_shobdo(st, 0) + stream_shobdo(st, 2) {
+        jodi src + lomba > stream_shobdo(st, 0) {
+            ferot 0 - 22;
+        }
+    }
+    // Matha egiye thakay sheshe jayga na thakleo majhe jayga
+    // thakte pare: bohon shamne ene compact korlei hoy,
+    // buffer barano lagbe na.
+    jodi stream_shobdo(st, 10) + joma + lomba > stream_shobdo(st, 2) {
+        jodi joma + lomba <= stream_shobdo(st, 2) {
+            // Compact-e dst < src, overlap hote pare: memkopi
+            // (memcpy) overlap-e nirapod noy, shamne bait loop
+            // nirapod. Compact chunk proti ekbar-i hoy.
+            dhoro bodlano ci: songkhya = 0;
+            jotokkhon ci < joma {
+                onirapod { dhoro cw: songkhya = lekho8(stream_shobdo(st, 0), ci, poro8(stream_shobdo(st, 0) + stream_shobdo(st, 10), ci)); }
+                ci = ci + 1;
+            }
+            dhoro h0: songkhya = stream_shobdo_boshao(st, 10, 0);
+        }
+    }
+    jodi stream_jayga_barao(st, joma + lomba) != 1 {
+        dhoro t: songkhya = stream_truti_boshao(st, 0 - 12);
+        ferot 0 - 12;
+    }
+    onirapod { dhoro cp: songkhya = memkopi(stream_shobdo(st, 0) + stream_shobdo(st, 10) + joma, src, lomba); }
+    dhoro a: songkhya = stream_shobdo_boshao(st, 1, joma + lomba);
+    dhoro b: songkhya = stream_shobdo_boshao(st, 5, stream_shobdo(st, 5) + lomba);
+    ferot lomba;
+}
+
+// Shesh chinno boshao: ar bait ashbe na. Bohon-e kichu thakle
+// sheta shesh angshik rekha hishebe prostut hoye jay. Dubar
+// bosaleo khoti nai.
+onirapod kaj stream_shesh_chinno(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    dhoro a: songkhya = stream_shobdo_boshao(st, 4, 1);
+    ferot 1;
+}
+
+// Joma-te sompurno ongsho kototuku: shesh newline porjonto,
+// newline shoho. Newline na thakle 0, puro-tai angshik.
+onirapod kaj stream_sompurno_lomba(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    dhoro buf: songkhya = stream_shobdo(st, 0) + stream_shobdo(st, 10);
+    dhoro bodlano i: songkhya = stream_shobdo(st, 1);
+    jotokkhon i > 0 {
+        dhoro bodlano bait: songkhya = 0;
+        onirapod { bait = poro8(buf, i - 1); }
+        jodi bait == 10 { ferot i; }
+        i = i - 1;
+    }
+    ferot 0;
+}
+
+// Bohon lomba: shesh newline-er porer angshik ongsho, porer
+// tukro-r jonno theke jay. Newline-e shesh hole 0.
+onirapod kaj stream_bohon_lomba(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    ferot stream_shobdo(st, 1) - stream_sompurno_lomba(st);
+}
+
+// Poroborti rekha-r lomba, newline shoho: prothom newline
+// porjonto. Newline na thakle shesh chinno thaklei bohon-i
+// shesh rekha, nahole 0 (rekha ekhono sompurno noy).
+onirapod kaj stream_rekha_lomba(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    dhoro buf: songkhya = stream_shobdo(st, 0) + stream_shobdo(st, 10);
+    dhoro joma: songkhya = stream_shobdo(st, 1);
+    // Jachai lomba porjonto newline nai jana ache, shekhan
+    // thekei khonjo: lomba rekha tukro tukro ele prottek
+    // tukro-te puro bohon abar pora hoy na.
+    dhoro bodlano i: songkhya = stream_shobdo(st, 11);
+    jodi i > joma { i = joma; }
+    jodi i < 0 { i = 0; }
+    jotokkhon i < joma {
+        dhoro bodlano bait: songkhya = 0;
+        onirapod { bait = poro8(buf, i); }
+        jodi bait == 10 {
+            dhoro j1: songkhya = stream_shobdo_boshao(st, 11, i);
+            ferot i + 1;
+        }
+        i = i + 1;
+    }
+    dhoro j2: songkhya = stream_shobdo_boshao(st, 11, joma);
+    jodi stream_shobdo(st, 4) == 1 { ferot joma; }
+    ferot 0;
+}
+
+// Rekha prostut kina: lomba shunno-r beshi holei 1. Khali
+// rekha-r lomba 1 (kebol newline), tai shetao prostut.
+onirapod kaj stream_rekha_ache(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    jodi stream_rekha_lomba(st) > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Poroborti rekha-r bait kothay: buffer + matha offset. Rekha
+// na thakleo shei thikana-i ferot ashe, lomba diye jachai
+// korte hobe.
+onirapod kaj stream_rekha_ptr(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0; }
+    ferot stream_shobdo(st, 0) + stream_shobdo(st, 10);
+}
+
+// Poroborti rekha baad: bait sorano hoy na, matha offset rekha
+// lomba poriman egoy (age baki shob bait shamne sorano hoto,
+// chhoto rekha-y bhora tukro-te O(n^2)). Rekha number ek bare,
+// shuru obosthan egoy. Baad howa bait gona ferot; rekha
+// prostut na thakle 0, oboidho obostha hole -1.
+onirapod kaj stream_rekha_baad(st: songkhya) -> songkhya {
+    jodi stream_thik_kina(st) != 1 { ferot 0 - 1; }
+    dhoro lomba: songkhya = stream_rekha_lomba(st);
+    jodi lomba <= 0 { ferot 0; }
+    dhoro joma: songkhya = stream_shobdo(st, 1);
+    dhoro baki: songkhya = joma - lomba;
+    dhoro bodlano notun_matha: songkhya = stream_shobdo(st, 10) + lomba;
+    dhoro bodlano notun_jachai: songkhya = stream_shobdo(st, 11) - lomba;
+    jodi notun_jachai < 0 { notun_jachai = 0; }
+    jodi baki == 0 { notun_matha = 0; notun_jachai = 0; }
+    dhoro a: songkhya = stream_shobdo_boshao(st, 1, baki);
+    dhoro b: songkhya = stream_shobdo_boshao(st, 6, stream_shobdo(st, 6) + 1);
+    dhoro c: songkhya = stream_shobdo_boshao(st, 7, stream_shobdo(st, 7) + lomba);
+    dhoro d2: songkhya = stream_shobdo_boshao(st, 10, notun_matha);
+    dhoro e2: songkhya = stream_shobdo_boshao(st, 11, notun_jachai);
+    ferot lomba;
+}
+
+// ---- File stor: std fs failpathok diye ----
+
+// File khola ar obostha punoray shuru. Sofol hole 0, byartho
+// hole rinattok errno, obostha oboidho hole -22. Pathok age
+// khola thakle caller-ke age stream_fail_bondho korte hobe:
+// std khola purono fd-r upor likhe dey, sheta hariye jabe.
+// Khola byartho holeo obostha punoray shuru hoye thake.
+kaj stream_fail_kholo(path: &lekha, pathok: &bodlano failpathok, st: songkhya) -> songkhya {
+    dhoro bodlano thik_ache: songkhya = 0;
+    onirapod { thik_ache = stream_thik_kina(st); }
+    jodi thik_ache != 1 { ferot 0 - 22; }
+    onirapod { dhoro r: songkhya = stream_punoray(st); }
+    dhoro fol: folafol<songkhya, songkhya> = failpathok_kholo(path, pathok);
+    dhoro bodlano rc: songkhya = 0;
+    milao fol { thik(v) => { rc = 0; } bhul(e) => { rc = e; } }
+    jodi rc < 0 {
+        onirapod { dhoro t: songkhya = stream_truti_boshao(st, rc); }
+    }
+    ferot rc;
+}
+
+// Poroborti tukro pora: failpathok theke tukro akar poriman
+// bait ene stream_jog diye bohon-er pore bosano hoy. Pora bait
+// gona ferot; 0 mane file shesh, shesh chinno boshe geche;
+// rinattok mane truti, code obostha-teo rakha hoy. Shesh
+// chinno-r por dakle 0-i ferot, abar pora hoy na.
+kaj stream_fail_poroborti(pathok: &bodlano failpathok, st: songkhya) -> songkhya {
+    dhoro bodlano thik_ache: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano akar: songkhya = 0;
+    onirapod {
+        thik_ache = stream_thik_kina(st);
+        shesh = stream_shesh_kina(st);
+        akar = stream_tukro_deya(st);
+    }
+    jodi thik_ache != 1 { ferot 0 - 22; }
+    jodi shesh == 1 { ferot 0; }
+    dhoro bodlano tukro: nijlekha = nijlekha_notun();
+    dhoro fol: folafol<songkhya, songkhya> = failpathok_poro(pathok, &bodlano tukro, akar);
+    dhoro bodlano got: songkhya = 0;
+    dhoro bodlano rc: songkhya = 0;
+    milao fol { thik(v) => { got = v; } bhul(e) => { rc = e; } }
+    jodi rc < 0 {
+        onirapod { dhoro t: songkhya = stream_truti_boshao(st, rc); }
+        dhoro m: songkhya = nijlekha_mukto(&bodlano tukro);
+        ferot rc;
+    }
+    jodi got == 0 {
+        onirapod { dhoro s: songkhya = stream_shesh_chinno(st); }
+        dhoro m2: songkhya = nijlekha_mukto(&bodlano tukro);
+        ferot 0;
+    }
+    dhoro bodlano jog_rc: songkhya = 0;
+    onirapod {
+        dhoro src: songkhya = nijlekha_tottho_thikana(&tukro);
+        jodi got > akar { jog_rc = 0 - 22; }
+        jodi got > 0 {
+            jodi src == 0 { jog_rc = 0 - 22; }
+        }
+        jodi jog_rc == 0 { jog_rc = stream_jog(st, src, got); }
+    }
+    dhoro m3: songkhya = nijlekha_mukto(&bodlano tukro);
+    jodi jog_rc < 0 {
+        // Tukro file theke pora hoye geche kintu buffer-e othe
+        // ni: abar porle majher bait chupchap hariye jabe.
+        // Tai shesh chinno bosiye stream ekhanei thamano hoy;
+        // bohon-e thaka shesh rekha tokhono neya jabe.
+        onirapod {
+            dhoro t2: songkhya = stream_truti_boshao(st, jog_rc);
+            dhoro s2: songkhya = stream_shesh_chinno(st);
+        }
+        ferot jog_rc;
+    }
+    ferot got;
+}
+
+// Rekha ana: rekha prostut na howa porjonto tukro pore jay.
+// 1 rekha prostut (ptr/lomba/number/shuru diye poro, tarpor
+// stream_rekha_baad), 0 file shesh ar rekha baki nai, rinattok
+// truti. Lomba rekha onek tukro peroleo loop cholte thake,
+// buffer bare, rekha ekbarei prostut hoy.
+kaj stream_rekha_ana(pathok: &bodlano failpathok, st: songkhya) -> songkhya {
+    dhoro bodlano thik_ache: songkhya = 0;
+    onirapod { thik_ache = stream_thik_kina(st); }
+    jodi thik_ache != 1 { ferot 0 - 22; }
+    jotokkhon sotto {
+        dhoro bodlano ache: songkhya = 0;
+        dhoro bodlano shesh: songkhya = 0;
+        onirapod {
+            ache = stream_rekha_ache(st);
+            shesh = stream_shesh_kina(st);
+        }
+        jodi ache == 1 { ferot 1; }
+        jodi shesh == 1 { ferot 0; }
+        dhoro rc: songkhya = stream_fail_poroborti(pathok, st);
+        jodi rc < 0 { ferot rc; }
+    }
+    ferot 0;
+}
+
+// File bondho: failpathok bondho hoy, shesh chinno boshe jay
+// bole bohon-e thaka shesh rekha stream_rekha_ache diye tokhono
+// neya jay. failpathok_bondho-r fol-i ferot.
+kaj stream_fail_bondho(pathok: &bodlano failpathok, st: songkhya) -> songkhya {
+    dhoro rc: songkhya = failpathok_bondho(pathok);
+    onirapod { dhoro s: songkhya = stream_shesh_chinno(st); }
+    ferot rc;
+}
+
+// ---- Selftest sahajjokari ----
+
+// Deoya ongsho tukro hishebe jog kora.
+onirapod kaj stream_check_jog_deya(st: songkhya, s: &lekha) -> songkhya {
+    dhoro bodlano src: songkhya = 0;
+    onirapod { src = lekha_thikana(s); }
+    ferot stream_jog(st, src, s.doirgho());
+}
+
+// Poroborti rekha deoya ongsho-r hubuhu kina, lomba shoho.
+onirapod kaj stream_check_rekha_mil(st: songkhya, s: &lekha) -> songkhya {
+    jodi stream_rekha_lomba(st) != s.doirgho() { ferot 0; }
+    dhoro ptr: songkhya = stream_rekha_ptr(st);
+    dhoro bodlano src: songkhya = 0;
+    onirapod { src = lekha_thikana(s); }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < s.doirgho() {
+        dhoro bodlano a: songkhya = 0;
+        dhoro bodlano b: songkhya = 0;
+        onirapod {
+            a = poro8(ptr, i);
+            b = poro8(src, i);
+        }
+        jodi a != b { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Check 1: tukro akar nirbachon ar notun obostha-r prathomik man.
+onirapod kaj stream_check_akar() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi stream_tukro_akar(0) != 65536 { thik_man = 0; }
+    jodi stream_tukro_akar(0 - 5) != 65536 { thik_man = 0; }
+    jodi stream_tukro_akar(4) != 4 { thik_man = 0; }
+    jodi stream_tukro_akar(8192) != 8192 { thik_man = 0; }
+    jodi stream_tukro_akar(99999999) != 1048576 { thik_man = 0; }
+    dhoro st: songkhya = stream_obostha_notun(4);
+    jodi st == 0 { thik_man = 0; }
+    jodi stream_thik_kina(st) != 1 { thik_man = 0; }
+    jodi stream_tukro_deya(st) != 4 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_bohon_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_shesh_kina(st) != 0 { thik_man = 0; }
+    jodi stream_mot_jog(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 1 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+    jodi stream_buffer_dharon(st) < 16 { thik_man = 0; }
+    jodi stream_obostha_mukto(st) != 0 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 2: ek tukro-te ek sompurno rekha, baad-er por khali.
+onirapod kaj stream_check_ek_rekha() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(64);
+    jodi stream_check_jog_deya(st, "abc\n") != 4 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 4 { thik_man = 0; }
+    jodi stream_sompurno_lomba(st) != 4 { thik_man = 0; }
+    jodi stream_bohon_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 1 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "abc\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 1 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 4 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 2 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 4 { thik_man = 0; }
+    jodi stream_mot_jog(st) != 4 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 3: rekha tukro simana peroy -- angshik ongsho bohon-e
+// theke porer tukro-te jora lage, porer rekha-o thik thake.
+onirapod kaj stream_check_simana() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(4);
+    jodi stream_check_jog_deya(st, "ab") != 2 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_bohon_lomba(st) != 2 { thik_man = 0; }
+    jodi stream_sompurno_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_check_jog_deya(st, "c\nde") != 4 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 6 { thik_man = 0; }
+    jodi stream_sompurno_lomba(st) != 4 { thik_man = 0; }
+    jodi stream_bohon_lomba(st) != 2 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "abc\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 4 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 2 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 4 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 2 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+    jodi stream_check_jog_deya(st, "f\n") != 2 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "def\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 4 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 8 { thik_man = 0; }
+    jodi stream_mot_jog(st) != 8 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 4: ek tukro-te onek rekha, number ar shuru obosthan
+// prottek rekha-te thik egoy, kono bait baad ba dubar noy.
+onirapod kaj stream_check_onek_rekha() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(64);
+    jodi stream_check_jog_deya(st, "a\nbb\nccc\n") != 9 { thik_man = 0; }
+    jodi stream_sompurno_lomba(st) != 9 { thik_man = 0; }
+    jodi stream_bohon_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "a\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 1 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 2 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "bb\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 2 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 2 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 3 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "ccc\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 3 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 5 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 4 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 4 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 9 { thik_man = 0; }
+    jodi stream_mot_jog(st) != 9 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 5: khali rekha -- kebol newline, lomba 1, prostut.
+onirapod kaj stream_check_khali_rekha() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(8);
+    jodi stream_check_jog_deya(st, "\n\nx\n") != 4 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 1 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 1 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "x\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 2 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 4 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 4 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 6: shesh-e newline chara angshik rekha -- shesh chinno-r
+// age prostut noy, pore ekbar-i prostut, tarpor jog nishedh.
+onirapod kaj stream_check_shesh_angshik() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(8);
+    jodi stream_check_jog_deya(st, "abc") != 3 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+    jodi stream_shesh_chinno(st) != 1 { thik_man = 0; }
+    jodi stream_shesh_kina(st) != 1 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 1 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "abc") != 1 { thik_man = 0; }
+    jodi stream_check_jog_deya(st, "d") != 0 - 22 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 3 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 3 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 2 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 3 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 7: shesh pranto -- newline diye shesh hole barti rekha
+// nai, khali stream-e shesh chinno dileo rekha nai.
+onirapod kaj stream_check_shesh_pranto() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(8);
+    jodi stream_check_jog_deya(st, "ab\n") != 3 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 3 { thik_man = 0; }
+    jodi stream_shesh_chinno(st) != 1 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+    jodi stream_bohon_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 0 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    dhoro st2: songkhya = stream_obostha_notun(8);
+    jodi stream_shesh_chinno(st2) != 1 { thik_man = 0; }
+    jodi stream_rekha_ache(st2) != 0 { thik_man = 0; }
+    jodi stream_rekha_lomba(st2) != 0 { thik_man = 0; }
+    jodi stream_mot_jog(st2) != 0 { thik_man = 0; }
+    dhoro m2: songkhya = stream_obostha_mukto(st2);
+    ferot thik_man;
+}
+
+// Check 8: rekha tukro-r cheye onek lomba -- bohon bare, buffer
+// dugun hoy, newline na asha porjonto rekha prostut noy.
+onirapod kaj stream_check_lomba_rekha() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(4);
+    jodi st == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 10 {
+        jodi stream_check_jog_deya(st, "aaaa") != 4 { thik_man = 0; }
+        jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+        i = i + 1;
+    }
+    jodi stream_joma_lomba(st) != 40 { thik_man = 0; }
+    jodi stream_bohon_lomba(st) != 40 { thik_man = 0; }
+    jodi stream_sompurno_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_buffer_dharon(st) < 40 { thik_man = 0; }
+    jodi stream_check_jog_deya(st, "\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 1 { thik_man = 0; }
+    jodi stream_rekha_lomba(st) != 41 { thik_man = 0; }
+    jodi stream_bohon_lomba(st) != 0 { thik_man = 0; }
+    dhoro bodlano b0: songkhya = 0;
+    dhoro bodlano b39: songkhya = 0;
+    dhoro bodlano b40: songkhya = 0;
+    onirapod {
+        b0 = poro8(stream_rekha_ptr(st), 0);
+        b39 = poro8(stream_rekha_ptr(st), 39);
+        b40 = poro8(stream_rekha_ptr(st), 40);
+    }
+    jodi b0 != 97 { thik_man = 0; }
+    jodi b39 != 97 { thik_man = 0; }
+    jodi b40 != 10 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 41 { thik_man = 0; }
+    jodi stream_mot_jog(st) != 41 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 41 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 9: CRLF dhacher bait -- 13 bait rekha-r bhetorei thake,
+// simana 13 ar 10-r majhe porleo rekha thik jora lage.
+onirapod kaj stream_check_crlf() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(4);
+    dhoro buf: songkhya = boraddo(16);
+    jodi buf == 0 { thik_man = 0; }
+    jodi st == 0 { thik_man = 0; }
+    // Boraddo na pele shunno thikana-y lekha jabe na.
+    jodi thik_man == 1 {
+        onirapod {
+            dhoro w0: songkhya = lekho8(buf, 0, 97);
+            dhoro w1: songkhya = lekho8(buf, 1, 98);
+            dhoro w2: songkhya = lekho8(buf, 2, 13);
+            dhoro w3: songkhya = lekho8(buf, 3, 10);
+            dhoro w4: songkhya = lekho8(buf, 4, 99);
+            dhoro w5: songkhya = lekho8(buf, 5, 100);
+            dhoro w6: songkhya = lekho8(buf, 6, 13);
+            dhoro w7: songkhya = lekho8(buf, 7, 10);
+        }
+        jodi stream_jog(st, buf, 3) != 3 { thik_man = 0; }
+        jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+        jodi stream_bohon_lomba(st) != 3 { thik_man = 0; }
+        jodi stream_jog(st, buf + 3, 5) != 5 { thik_man = 0; }
+        jodi stream_rekha_lomba(st) != 4 { thik_man = 0; }
+        dhoro bodlano c2: songkhya = 0;
+        dhoro bodlano c3: songkhya = 0;
+        onirapod {
+            c2 = poro8(stream_rekha_ptr(st), 2);
+            c3 = poro8(stream_rekha_ptr(st), 3);
+        }
+        jodi c2 != 13 { thik_man = 0; }
+        jodi c3 != 10 { thik_man = 0; }
+        jodi stream_rekha_baad(st) != 4 { thik_man = 0; }
+        jodi stream_rekha_lomba(st) != 4 { thik_man = 0; }
+        dhoro bodlano c0: songkhya = 0;
+        onirapod { c0 = poro8(stream_rekha_ptr(st), 0); }
+        jodi c0 != 99 { thik_man = 0; }
+        jodi stream_rekha_baad(st) != 4 { thik_man = 0; }
+        jodi stream_mot_jog(st) != 8 { thik_man = 0; }
+    }
+    dhoro mf: songkhya = mukto(buf);
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 10: punoray shuru -- purono hisab muche ek-i obostha
+// notun kore cholbe, buffer dharon theke jay.
+onirapod kaj stream_check_punoray() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(4);
+    jodi stream_check_jog_deya(st, "purono\nrekha") != 12 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 7 { thik_man = 0; }
+    dhoro dharon_age: songkhya = stream_buffer_dharon(st);
+    jodi stream_punoray(st) != 0 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_shesh_kina(st) != 0 { thik_man = 0; }
+    jodi stream_mot_jog(st) != 0 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 1 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 0 { thik_man = 0; }
+    jodi stream_truti(st) != 0 { thik_man = 0; }
+    jodi stream_buffer_dharon(st) != dharon_age { thik_man = 0; }
+    jodi stream_check_jog_deya(st, "z\n") != 2 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "z\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 2 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 11: oboidho man -- shunno obostha, shunno src, rinattok
+// lomba; kichui bhenge pore na, code diye jana jay.
+onirapod kaj stream_check_oboidho() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi stream_thik_kina(0) != 0 { thik_man = 0; }
+    jodi stream_joma_lomba(0) != 0 - 1 { thik_man = 0; }
+    jodi stream_rekha_lomba(0) != 0 - 1 { thik_man = 0; }
+    jodi stream_rekha_ache(0) != 0 - 1 { thik_man = 0; }
+    jodi stream_rekha_ptr(0) != 0 { thik_man = 0; }
+    jodi stream_rekha_baad(0) != 0 - 1 { thik_man = 0; }
+    jodi stream_shesh_chinno(0) != 0 - 1 { thik_man = 0; }
+    jodi stream_obostha_mukto(0) != 0 - 1 { thik_man = 0; }
+    jodi stream_punoray(0) != 0 - 1 { thik_man = 0; }
+    dhoro st: songkhya = stream_obostha_notun(8);
+    jodi stream_jog(st, 0, 5) != 0 - 22 { thik_man = 0; }
+    jodi stream_jog(0, 12345, 5) != 0 - 22 { thik_man = 0; }
+    dhoro buf: songkhya = boraddo(8);
+    jodi stream_jog(st, buf, 0 - 1) != 0 - 22 { thik_man = 0; }
+    jodi stream_jog(st, buf, 0) != 0 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_mot_jog(st) != 0 { thik_man = 0; }
+    dhoro mf: songkhya = mukto(buf);
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 12: ghure chalano -- 3 bait kore tukro diye puro ongsho,
+// prottek tukro-r por prostut rekha khali kora. Shesh rekha
+// newline chara. Mot baad mot jog-er soman, rekha 4-ta.
+onirapod kaj stream_check_ghure() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(3);
+    dhoro mot: songkhya = 18;
+    dhoro bodlano src: songkhya = 0;
+    onirapod { src = lekha_thikana("one\ntwo\nthree\nfour"); }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano rekha_gona: songkhya = 0;
+    dhoro bodlano baad_mot: songkhya = 0;
+    jotokkhon pos < mot {
+        dhoro bodlano tukro: songkhya = 3;
+        jodi mot - pos < tukro { tukro = mot - pos; }
+        jodi stream_jog(st, src + pos, tukro) != tukro { thik_man = 0; }
+        pos = pos + tukro;
+        jotokkhon stream_rekha_ache(st) == 1 {
+            dhoro baad: songkhya = stream_rekha_baad(st);
+            jodi baad <= 0 { thik_man = 0; }
+            baad_mot = baad_mot + baad;
+            rekha_gona = rekha_gona + 1;
+        }
+        jodi stream_rekha_shuru(st) + stream_joma_lomba(st) != stream_mot_jog(st) {
+            thik_man = 0;
+        }
+    }
+    jodi rekha_gona != 3 { thik_man = 0; }
+    jodi stream_bohon_lomba(st) != 4 { thik_man = 0; }
+    jodi stream_shesh_chinno(st) != 1 { thik_man = 0; }
+    jotokkhon stream_rekha_ache(st) == 1 {
+        dhoro baad2: songkhya = stream_rekha_baad(st);
+        baad_mot = baad_mot + baad2;
+        rekha_gona = rekha_gona + 1;
+    }
+    jodi rekha_gona != 4 { thik_man = 0; }
+    jodi baad_mot != 18 { thik_man = 0; }
+    jodi stream_mot_jog(st) != 18 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 18 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 5 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 0 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Check 13: file stor -- khali utso theke ana shesh janay,
+// nai emon path khulte gele rinattok code ar truti mone thake,
+// na-khola pathok theke ana-o truti dey.
+onirapod kaj stream_check_fail_stor() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(4);
+    dhoro bodlano pathok: failpathok = failpathok_notun();
+    jodi stream_fail_kholo("/dev/null", &bodlano pathok, st) != 0 { thik_man = 0; }
+    jodi stream_rekha_ana(&bodlano pathok, st) != 0 { thik_man = 0; }
+    jodi stream_shesh_kina(st) != 1 { thik_man = 0; }
+    jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+    jodi stream_fail_poroborti(&bodlano pathok, st) != 0 { thik_man = 0; }
+    jodi stream_fail_bondho(&bodlano pathok, st) != 0 { thik_man = 0; }
+    dhoro st2: songkhya = stream_obostha_notun(4);
+    dhoro bodlano pathok2: failpathok = failpathok_notun();
+    jodi stream_fail_kholo("/prg-stream-nai-xyz-123", &bodlano pathok2, st2) >= 0 {
+        thik_man = 0;
+    }
+    jodi stream_truti(st2) >= 0 { thik_man = 0; }
+    jodi stream_fail_kholo("/dev/null", &bodlano pathok2, 0) != 0 - 22 { thik_man = 0; }
+    dhoro st3: songkhya = stream_obostha_notun(4);
+    dhoro bodlano pathok3: failpathok = failpathok_notun();
+    jodi stream_rekha_ana(&bodlano pathok3, st3) >= 0 { thik_man = 0; }
+    jodi stream_truti(st3) >= 0 { thik_man = 0; }
+    jodi stream_rekha_ana(&bodlano pathok3, 0) != 0 - 22 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    dhoro m2: songkhya = stream_obostha_mukto(st2);
+    dhoro m3: songkhya = stream_obostha_mukto(st3);
+    ferot thik_man;
+}
+
+// Check 14: matha offset -- baad dile ptr egoy, bait sore na;
+// matha egono obostha-y jog compact kore; buffer-er age theke
+// overlap kora src aswikar; lomba angshik rekha jachai shoho.
+onirapod kaj stream_check_matha() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro st: songkhya = stream_obostha_notun(4);
+    jodi st == 0 { ferot 0; }
+    dhoro ptr0: songkhya = stream_rekha_ptr(st);
+    jodi stream_jog(st, ptr0 - 2, 4) != 0 - 22 { thik_man = 0; }
+    jodi stream_joma_lomba(st) != 0 { thik_man = 0; }
+    jodi stream_check_jog_deya(st, "a\nbb\nccc\ndddd\n") != 14 { thik_man = 0; }
+    jodi stream_rekha_ptr(st) != ptr0 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 2 { thik_man = 0; }
+    jodi stream_rekha_ptr(st) != ptr0 + 2 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "bb\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 3 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 4 { thik_man = 0; }
+    jodi stream_rekha_ptr(st) != ptr0 + 9 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "dddd\n") != 1 { thik_man = 0; }
+    // Matha 9, joma 5, dharon 16: aro 9 jog compact chara
+    // sheshe jayga nai, compact-e dharon barbe na.
+    dhoro dharon_age: songkhya = stream_buffer_dharon(st);
+    jodi stream_check_jog_deya(st, "eeeeeeee\n") != 9 { thik_man = 0; }
+    jodi stream_buffer_dharon(st) != dharon_age { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "dddd\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 5 { thik_man = 0; }
+    jodi stream_check_rekha_mil(st, "eeeeeeee\n") != 1 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 9 { thik_man = 0; }
+    jodi stream_mot_jog(st) != 23 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 23 { thik_man = 0; }
+    jodi stream_rekha_number(st) != 6 { thik_man = 0; }
+    // Lomba angshik: tukro tukro jog, prottekbar ache 0,
+    // newline ele puro rekha ekbare.
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 8 {
+        jodi stream_check_jog_deya(st, "ffff") != 4 { thik_man = 0; }
+        jodi stream_rekha_ache(st) != 0 { thik_man = 0; }
+        i = i + 1;
+    }
+    jodi stream_check_jog_deya(st, "g\n") != 2 { thik_man = 0; }
+    jodi stream_rekha_lomba(st) != 34 { thik_man = 0; }
+    jodi stream_rekha_baad(st) != 34 { thik_man = 0; }
+    jodi stream_rekha_shuru(st) != 57 { thik_man = 0; }
+    dhoro m: songkhya = stream_obostha_mukto(st);
+    ferot thik_man;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0. Mot 14 check.
+kaj stream_selftest() -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    onirapod {
+        gona = gona + stream_check_akar();
+        gona = gona + stream_check_ek_rekha();
+        gona = gona + stream_check_simana();
+        gona = gona + stream_check_onek_rekha();
+        gona = gona + stream_check_khali_rekha();
+        gona = gona + stream_check_shesh_angshik();
+        gona = gona + stream_check_shesh_pranto();
+        gona = gona + stream_check_lomba_rekha();
+        gona = gona + stream_check_crlf();
+        gona = gona + stream_check_punoray();
+        gona = gona + stream_check_oboidho();
+        gona = gona + stream_check_ghure();
+        gona = gona + stream_check_fail_stor();
+        gona = gona + stream_check_matha();
+    }
+    jodi gona == 14 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,635 @@
+// fs_walk.prr -- Step 5: directory listing std fs diye
+// (pirbaba-ripgrep, Banglish). Purono walk.prr-er raw
+// getdents64 record parse ekhane nai: entry ana hoy std
+// dir_kholo/dir_poroborti diye, ar shudhu gona lage emon
+// jaygay dir_talika diye. Bindu entry ("." / "..") std nijei
+// bad dey, entry krom filesystem-er ichha (sajano noy).
+//
+// Caller dik raw-address friendly: poth holo ptr+len
+// (NUL-terminated hote hobe na), fol rakha hoy caller-er
+// state buffer-e. State kompokkhe 64 bait (8 shobdo);
+// prothom baboharer age walk_list_state_shuru diye shunno
+// korte hobe, tarpor ek-i state barbar babohar kora jay
+// (bhitore buffer dharon khomota theke jay). Shobdo suchok:
+//   0 gona        entry songkhya
+//   1 bhul_code   0 thik ache, nahole rinattok errno
+//   2 nam_buf     packed nam buffer-er thikana (state-er nijer)
+//   3 nam_dharon  nam_buf-er dharon khomota (bait)
+//   4 nam_len     nam_buf-e babohrito bait
+//   5 meta_buf    proti entry 3 shobdo: nam_off, kind, inode
+//   6 meta_dharon meta_buf-e koy entry dhore
+//   7 songrokkhito (0)
+// Nam gulo nam_buf-e porpor NUL-terminated kore rakha;
+// walk_list_nam diye thikana, walk_list_nam_len diye lomba.
+// Kind purono walk.prr-er motoi: 1 file, 2 dir, 3 onno
+// (symlink/fifo/socket/device sob 3, std dir_prokar-er raw
+// d_type 8/4 theke map kora). Kintu d_type 0 (DT_UNKNOWN,
+// kichhu filesystem-e hoy) mane ajana, onno noy: tokhon
+// lstat diye ashol kind ana hoy, nahole file/dir chupchap
+// "onno" hoye hariye jeto. Inode std dir_inode theke, sheta
+// 0 holeo lstat thekei puron hoy.
+//
+// Sima: poth_len 0 mane "." (walk.prr-er niyom rakha);
+// poth_len 4096-er beshi ba bhitore NUL bait thakle -22.
+// Poth nijlekha-te copy kore sheshe NUL bosiye dir_kholo /
+// dir_talika-ke deya hoy, karon std poth NUL-terminated
+// chay. Std poth &lekha chay, &nijlekha theke &lekha
+// bananor std kaj nai (coercion-o nai), tai fsw_lekha_dhar
+// onirapod-e fat dhar-er (ptr, lomba) shobdo jora bosiye
+// dhar banay -- std-e _nijlekha rup ele ei helper uthbe. Majhpother truti-e
+// rinattok errno ferot ashe ar age paoa entry gulo state-e
+// thekei jay; shesh ar truti alada, purono pother moto
+// chupchap hariye jay na.
+
+byabohar fs;
+byabohar vec;
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// ---- state shobdo pora-lekha (poro64/lekho64 shobdo suchok) ----
+
+onirapod kaj fsw_pao(st: songkhya, shobdo: songkhya) -> songkhya {
+    onirapod { ferot poro64(st, shobdo); }
+}
+
+onirapod kaj fsw_rakho(st: songkhya, shobdo: songkhya, man: songkhya) -> songkhya {
+    onirapod { lekho64(st, shobdo, man); }
+    ferot 0;
+}
+
+// State buffer-er dorkari akar (bait).
+onirapod kaj walk_list_state_akar() -> songkhya {
+    ferot 64;
+}
+
+// Notun state shunno kore. Ferot 0, st 0 hole -22.
+onirapod kaj walk_list_state_shuru(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 22; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 8 {
+        dhoro a: songkhya = fsw_rakho(st, i, 0);
+        i = i + 1;
+    }
+    ferot 0;
+}
+
+// Raw d_type theke kind: 8 file -> 1, 4 dir -> 2, baki 3.
+onirapod kaj fsw_kind_map(raw_dtype: songkhya) -> songkhya {
+    jodi raw_dtype == 8 { ferot 1; }
+    jodi raw_dtype == 4 { ferot 2; }
+    ferot 3;
+}
+
+// Poth ptr+len theke NUL-terminated nijlekha banao.
+// poth khali nijlekha_notun hote hobe. Ferot 0, oboidho
+// hole -22, boraddo na hole -12.
+onirapod kaj fsw_poth_banao(poth_ptr: songkhya, poth_len: songkhya, poth: &bodlano nijlekha) -> songkhya {
+    jodi poth_len < 0 { ferot 0 - 22; }
+    jodi poth_len > 4096 { ferot 0 - 22; }
+    jodi poth_len > 0 {
+        jodi poth_ptr == 0 { ferot 0 - 22; }
+    }
+    jodi poth_len == 0 {
+        jodi bait_jog(poth, 46) == mittha { ferot 0 - 12; }
+    }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < poth_len {
+        dhoro bodlano b: songkhya = 0;
+        onirapod { b = poro8(poth_ptr, i); }
+        jodi b == 0 { ferot 0 - 22; }
+        jodi bait_jog(poth, b) == mittha { ferot 0 - 12; }
+        i = i + 1;
+    }
+    jodi bait_jog(poth, 0) == mittha { ferot 0 - 12; }
+    ferot 0;
+}
+
+// nam_buf-e aro bait jayga nischit koro (dorkar hole dwigun
+// boro notun buffer, purono tottho copy). Ferot 1 / 0.
+onirapod kaj fsw_nam_jayga(st: songkhya, aro: songkhya) -> songkhya {
+    dhoro babohrito: songkhya = fsw_pao(st, 4);
+    dhoro dharon: songkhya = fsw_pao(st, 3);
+    // Rinattok ba osombhob boro dabi boraddo noy: jogfol
+    // upche gele dwigun-loop ghurei thakto. Nam buffer
+    // 1 GiB-er beshi lagle seta truti, entry noy.
+    jodi aro < 0 { ferot 0; }
+    jodi babohrito < 0 { ferot 0; }
+    jodi dharon < 0 { ferot 0; }
+    jodi aro > 1073741824 { ferot 0; }
+    jodi babohrito > 1073741824 { ferot 0; }
+    jodi babohrito + aro <= dharon { ferot 1; }
+    dhoro bodlano notun_dharon: songkhya = dharon * 2;
+    jodi notun_dharon < 256 { notun_dharon = 256; }
+    jotokkhon notun_dharon < babohrito + aro {
+        notun_dharon = notun_dharon * 2;
+    }
+    dhoro notun_buf: songkhya = boraddo(notun_dharon);
+    jodi notun_buf == 0 { ferot 0; }
+    dhoro purono_buf: songkhya = fsw_pao(st, 2);
+    jodi purono_buf != 0 {
+        jodi babohrito > 0 {
+            onirapod { dhoro c: songkhya = memkopi(notun_buf, purono_buf, babohrito); }
+        }
+        dhoro fr: songkhya = mukto(purono_buf);
+    }
+    dhoro a: songkhya = fsw_rakho(st, 2, notun_buf);
+    dhoro b: songkhya = fsw_rakho(st, 3, notun_dharon);
+    ferot 1;
+}
+
+// meta_buf-e aro ekta entry-r jayga nischit koro. Ferot 1 / 0.
+onirapod kaj fsw_meta_jayga(st: songkhya) -> songkhya {
+    dhoro gona: songkhya = fsw_pao(st, 0);
+    dhoro dharon: songkhya = fsw_pao(st, 6);
+    jodi gona < 0 { ferot 0; }
+    jodi dharon < 0 { ferot 0; }
+    // notun_dharon * 24 upchano rodh: 2^28 entry-r beshi
+    // ek directory-te hobe na, hole seta truti.
+    jodi dharon > 268435456 { ferot 0; }
+    jodi gona < dharon { ferot 1; }
+    dhoro bodlano notun_dharon: songkhya = dharon * 2;
+    jodi notun_dharon < 16 { notun_dharon = 16; }
+    dhoro notun_buf: songkhya = boraddo(notun_dharon * 24);
+    jodi notun_buf == 0 { ferot 0; }
+    dhoro purono_buf: songkhya = fsw_pao(st, 5);
+    jodi purono_buf != 0 {
+        jodi gona > 0 {
+            onirapod { dhoro c: songkhya = memkopi(notun_buf, purono_buf, gona * 24); }
+        }
+        dhoro fr: songkhya = mukto(purono_buf);
+    }
+    dhoro a: songkhya = fsw_rakho(st, 5, notun_buf);
+    dhoro b: songkhya = fsw_rakho(st, 6, notun_dharon);
+    ferot 1;
+}
+
+// Ekta entry state-e jog koro: nam packed buffer-e, meta-te
+// nam_off/kind/inode. Ferot 1, boraddo na hole 0.
+onirapod kaj fsw_entry_jog(st: songkhya, nam_ptr: songkhya, nam_len: songkhya, kind: songkhya, inode: songkhya) -> songkhya {
+    jodi nam_len < 0 { ferot 0; }
+    jodi nam_len > 0 {
+        jodi nam_ptr == 0 { ferot 0; }
+    }
+    jodi fsw_nam_jayga(st, nam_len + 1) == 0 { ferot 0; }
+    jodi fsw_meta_jayga(st) == 0 { ferot 0; }
+    dhoro nam_off: songkhya = fsw_pao(st, 4);
+    dhoro nam_buf: songkhya = fsw_pao(st, 2);
+    jodi nam_len > 0 {
+        onirapod { dhoro c: songkhya = memkopi(nam_buf + nam_off, nam_ptr, nam_len); }
+    }
+    onirapod { lekho8(nam_buf + nam_off, nam_len, 0); }
+    dhoro a: songkhya = fsw_rakho(st, 4, nam_off + nam_len + 1);
+    dhoro gona: songkhya = fsw_pao(st, 0);
+    dhoro meta_buf: songkhya = fsw_pao(st, 5);
+    onirapod {
+        lekho64(meta_buf, gona * 3, nam_off);
+        lekho64(meta_buf, gona * 3 + 1, kind);
+        lekho64(meta_buf, gona * 3 + 2, inode);
+    }
+    dhoro b: songkhya = fsw_rakho(st, 0, gona + 1);
+    ferot 1;
+}
+
+// &nijlekha theke &lekha dhar: std-e coercion/variant nai
+// bole onirapod-e fat dhar-er shobdo jora (ptr, lomba)
+// bosano hoy (std vec-er shobdo-forge pattern). Dhar
+// poth benche thaka porjonto-i boidho; poth-e NUL agei
+// bosano thakte hobe, karon std poth NUL-terminated pore.
+onirapod kaj fsw_lekha_dhar(poth: &nijlekha) -> &lekha {
+    dhoro bodlano jora: (&lekha, songkhya) = ("", 0);
+    onirapod {
+        lekho64(dhar_thikana(&jora), 0, nijlekha_tottho_thikana(poth));
+        lekho64(dhar_thikana(&jora), 1, nijlekha_doirgho(poth));
+    }
+    ferot jora.0;
+}
+
+// d_type ajana (0) ba inode 0 hole lstat diye kind/inode
+// puron: poth + "/" + nam jure fail_tottho_link. Out 2
+// shobdo: 0 kind, 1 inode. Ferot 1 paoa geche, 0 jay ni
+// (tokhon kind 3 / inode 0-i thake, suchi theme na).
+// Poth/nam-er sheshe NUL thakle seta lomba theke bad jay.
+onirapod kaj fsw_stat_fallback(poth: &nijlekha, nam: &nijlekha, out: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0; }
+    dhoro z0: songkhya = fsw_rakho(out, 0, 3);
+    dhoro z1: songkhya = fsw_rakho(out, 1, 0);
+    dhoro bodlano poth_len: songkhya = nijlekha_doirgho(poth);
+    jodi poth_len > 0 {
+        dhoro bodlano shesh: songkhya = 0;
+        onirapod { shesh = poro8(nijlekha_tottho_thikana(poth), poth_len - 1); }
+        jodi shesh == 0 { poth_len = poth_len - 1; }
+    }
+    dhoro bodlano nam_len: songkhya = nijlekha_doirgho(nam);
+    jodi nam_len > 0 {
+        dhoro bodlano nshesh: songkhya = 0;
+        onirapod { nshesh = poro8(nijlekha_tottho_thikana(nam), nam_len - 1); }
+        jodi nshesh == 0 { nam_len = nam_len - 1; }
+    }
+    jodi poth_len <= 0 { ferot 0; }
+    jodi nam_len <= 0 { ferot 0; }
+    dhoro bodlano puro: nijlekha = nijlekha_notun();
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < poth_len {
+        jodi ok == 1 {
+            dhoro bodlano b: songkhya = 0;
+            onirapod { b = poro8(nijlekha_tottho_thikana(poth), i); }
+            jodi bait_jog(&bodlano puro, b) == mittha { ok = 0; }
+        }
+        i = i + 1;
+    }
+    jodi ok == 1 {
+        dhoro bodlano shesh2: songkhya = 0;
+        onirapod { shesh2 = poro8(nijlekha_tottho_thikana(poth), poth_len - 1); }
+        jodi shesh2 != 47 {
+            jodi bait_jog(&bodlano puro, 47) == mittha { ok = 0; }
+        }
+    }
+    dhoro bodlano j: songkhya = 0;
+    jotokkhon j < nam_len {
+        jodi ok == 1 {
+            dhoro bodlano b2: songkhya = 0;
+            onirapod { b2 = poro8(nijlekha_tottho_thikana(nam), j); }
+            jodi bait_jog(&bodlano puro, b2) == mittha { ok = 0; }
+        }
+        j = j + 1;
+    }
+    jodi ok == 1 {
+        jodi bait_jog(&bodlano puro, 0) == mittha { ok = 0; }
+    }
+    jodi ok == 0 {
+        dhoro pm0: songkhya = nijlekha_mukto(&bodlano puro);
+        ferot 0;
+    }
+    dhoro bodlano info: failtottho = failtottho_notun();
+    dhoro fol: folafol<songkhya, songkhya> = fail_tottho_link(fsw_lekha_dhar(&puro), &bodlano info);
+    dhoro bodlano paoa: songkhya = 0;
+    milao fol {
+        thik(v) => { paoa = 1; }
+        bhul(e) => { }
+    }
+    dhoro pm: songkhya = nijlekha_mukto(&bodlano puro);
+    jodi paoa == 0 { ferot 0; }
+    dhoro bodlano kind: songkhya = 3;
+    jodi failtottho_fail_ki(&info) { kind = 1; }
+    jodi failtottho_dir_ki(&info) { kind = 2; }
+    dhoro k0: songkhya = fsw_rakho(out, 0, kind);
+    dhoro k1: songkhya = fsw_rakho(out, 1, failtottho_inode(&info));
+    ferot 1;
+}
+
+// ---- mul API ----
+
+// Directory-r entry gulo state-e bharo (dir_kholo poth).
+// Ferot entry gona (>= 0), nahole rinattok errno / -22 / -12;
+// shei man-i state-er bhul_code shobde-o thake.
+onirapod kaj walk_list_dir(poth_ptr: songkhya, poth_len: songkhya, st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 22; }
+    dhoro a: songkhya = fsw_rakho(st, 0, 0);
+    dhoro b: songkhya = fsw_rakho(st, 1, 0);
+    dhoro c: songkhya = fsw_rakho(st, 4, 0);
+    dhoro bodlano poth: nijlekha = nijlekha_notun();
+    dhoro banano: songkhya = fsw_poth_banao(poth_ptr, poth_len, &bodlano poth);
+    jodi banano != 0 {
+        dhoro d: songkhya = fsw_rakho(st, 1, banano);
+        dhoro e: songkhya = nijlekha_mukto(&bodlano poth);
+        ferot banano;
+    }
+    dhoro bodlano dpathok: dirpathok = dirpathok_notun();
+    dhoro khola: folafol<songkhya, songkhya> = dir_kholo(fsw_lekha_dhar(&poth), &bodlano dpathok);
+    dhoro bodlano fol: songkhya = 0;
+    dhoro bodlano thamaw: songkhya = 0;
+    milao khola {
+        thik(v) => { }
+        bhul(e) => { fol = e; thamaw = 1; }
+    }
+    jotokkhon thamaw == 0 {
+        dhoro bodlano nam: nijlekha = nijlekha_notun();
+        dhoro dhap: folafol<bul, songkhya> = dir_poroborti(&bodlano dpathok, &bodlano nam);
+        dhoro bodlano aro_ache: songkhya = 0;
+        milao dhap {
+            thik(v) => { jodi v { aro_ache = 1; } }
+            bhul(e) => { fol = e; thamaw = 1; }
+        }
+        jodi aro_ache == 0 { thamaw = 1; }
+        jodi aro_ache == 1 {
+            dhoro raw_dtype: songkhya = dir_prokar(&dpathok);
+            dhoro bodlano kind: songkhya = fsw_kind_map(raw_dtype);
+            dhoro bodlano inode: songkhya = dir_inode(&dpathok);
+            // DT_UNKNOWN (0) ba inode 0: lstat diye puron,
+            // nahole file/dir "onno" hoye hariye jeto.
+            dhoro bodlano lagbe: songkhya = 0;
+            jodi raw_dtype == 0 { lagbe = 1; }
+            jodi inode == 0 { lagbe = 1; }
+            jodi lagbe == 1 {
+                dhoro out: songkhya = boraddo(16);
+                jodi out != 0 {
+                    jodi fsw_stat_fallback(&poth, &nam, out) == 1 {
+                        jodi raw_dtype == 0 { kind = fsw_pao(out, 0); }
+                        jodi inode == 0 { inode = fsw_pao(out, 1); }
+                    }
+                    dhoro of: songkhya = mukto(out);
+                }
+            }
+            dhoro jog: songkhya = fsw_entry_jog(st, nijlekha_tottho_thikana(&nam), nijlekha_doirgho(&nam), kind, inode);
+            jodi jog == 0 { fol = 0 - 12; thamaw = 1; }
+        }
+        dhoro nm: songkhya = nijlekha_mukto(&bodlano nam);
+    }
+    dhoro bondho: songkhya = dir_bondho(&bodlano dpathok);
+    dhoro pm: songkhya = nijlekha_mukto(&bodlano poth);
+    jodi fol != 0 {
+        dhoro f: songkhya = fsw_rakho(st, 1, fol);
+        ferot fol;
+    }
+    ferot fsw_pao(st, 0);
+}
+
+// Shudhu entry gona, nam rakha noy (dir_talika poth).
+// Ferot gona (>= 0), nahole rinattok errno / -22 / -12.
+onirapod kaj walk_count_dir(poth_ptr: songkhya, poth_len: songkhya) -> songkhya {
+    dhoro bodlano poth: nijlekha = nijlekha_notun();
+    dhoro banano: songkhya = fsw_poth_banao(poth_ptr, poth_len, &bodlano poth);
+    jodi banano != 0 {
+        dhoro e: songkhya = nijlekha_mukto(&bodlano poth);
+        ferot banano;
+    }
+    dhoro bodlano namgulo: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro folafol_gona: folafol<songkhya, songkhya> = dir_talika(fsw_lekha_dhar(&poth), &bodlano namgulo);
+    dhoro bodlano fol: songkhya = 0;
+    milao folafol_gona {
+        thik(n) => { fol = n; }
+        bhul(e) => { fol = e; }
+    }
+    // vektor-er bhitore nijlekha gulo nije mukto korte hoy,
+    // std vektor mukto shudhu array-ta chhare.
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < vektor_doirgho(&namgulo) {
+        dhoro bodlano ekta: nijlekha = nijlekha_notun();
+        dhoro paoa: bul = vektor_nao_dhar(&namgulo, i, &bodlano ekta);
+        dhoro em: songkhya = nijlekha_mukto(&bodlano ekta);
+        i = i + 1;
+    }
+    dhoro vm: songkhya = vektor_mukto(&bodlano namgulo);
+    dhoro pm: songkhya = nijlekha_mukto(&bodlano poth);
+    ferot fol;
+}
+
+// State-e koy entry ache. st 0 hole 0.
+onirapod kaj walk_list_count(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    ferot fsw_pao(st, 0);
+}
+
+// Shesh bhul_code: 0 thik ache, nahole rinattok errno.
+onirapod kaj walk_list_bhul_code(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 22; }
+    ferot fsw_pao(st, 1);
+}
+
+// i-tomo entry-r nam-er thikana (NUL-terminated, state-er
+// buffer-e; poroborti walk_list_dir / mukto porjonto thik).
+// Suchok baire hole 0.
+onirapod kaj walk_list_nam(st: songkhya, i: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    jodi i < 0 { ferot 0; }
+    jodi i >= fsw_pao(st, 0) { ferot 0; }
+    dhoro meta_buf: songkhya = fsw_pao(st, 5);
+    dhoro nam_buf: songkhya = fsw_pao(st, 2);
+    jodi meta_buf == 0 { ferot 0; }
+    jodi nam_buf == 0 { ferot 0; }
+    dhoro bodlano nam_off: songkhya = 0;
+    onirapod { nam_off = poro64(meta_buf, i * 3); }
+    jodi nam_off < 0 { ferot 0; }
+    jodi nam_off >= fsw_pao(st, 4) { ferot 0; }
+    ferot nam_buf + nam_off;
+}
+
+// i-tomo entry-r namer lomba (NUL bade). Suchok baire hole
+// -1. Khonja nam buffer-er babohrito ongsher moddhei simito:
+// NUL na pele buffer periye pora hobe na, -1 ferot.
+onirapod kaj walk_list_nam_len(st: songkhya, i: songkhya) -> songkhya {
+    dhoro nam_ptr: songkhya = walk_list_nam(st, i);
+    jodi nam_ptr == 0 { ferot 0 - 1; }
+    dhoro meta_buf: songkhya = fsw_pao(st, 5);
+    dhoro bodlano nam_off: songkhya = 0;
+    onirapod { nam_off = poro64(meta_buf, i * 3); }
+    dhoro sima: songkhya = fsw_pao(st, 4) - nam_off;
+    dhoro bodlano n: songkhya = 0;
+    jotokkhon n < sima {
+        dhoro bodlano b: songkhya = 0;
+        onirapod { b = poro8(nam_ptr, n); }
+        jodi b == 0 { ferot n; }
+        n = n + 1;
+    }
+    ferot 0 - 1;
+}
+
+// i-tomo entry-r kind: 1 file, 2 dir, 3 onno. Baire hole 0.
+onirapod kaj walk_list_kind(st: songkhya, i: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    jodi i < 0 { ferot 0; }
+    jodi i >= fsw_pao(st, 0) { ferot 0; }
+    dhoro meta_buf: songkhya = fsw_pao(st, 5);
+    jodi meta_buf == 0 { ferot 0; }
+    onirapod { ferot poro64(meta_buf, i * 3 + 1); }
+}
+
+// i-tomo entry-r inode (std na dile 0). Baire hole 0.
+onirapod kaj walk_list_inode(st: songkhya, i: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0; }
+    jodi i < 0 { ferot 0; }
+    jodi i >= fsw_pao(st, 0) { ferot 0; }
+    dhoro meta_buf: songkhya = fsw_pao(st, 5);
+    jodi meta_buf == 0 { ferot 0; }
+    onirapod { ferot poro64(meta_buf, i * 3 + 2); }
+}
+
+// State-er nijer buffer gulo mukto kore state shunno kore.
+// Dubar dakleo nirapod. Ferot 0, st 0 hole -22.
+onirapod kaj walk_list_mukto(st: songkhya) -> songkhya {
+    jodi st == 0 { ferot 0 - 22; }
+    dhoro nam_buf: songkhya = fsw_pao(st, 2);
+    jodi nam_buf != 0 { dhoro a: songkhya = mukto(nam_buf); }
+    dhoro meta_buf: songkhya = fsw_pao(st, 5);
+    jodi meta_buf != 0 { dhoro b: songkhya = mukto(meta_buf); }
+    ferot walk_list_state_shuru(st);
+}
+
+// ---- selftest ----
+
+// Nam diye entry khonja: suchok, na pele -1.
+onirapod kaj fsw_nam_khonjo(st: songkhya, nam: &lekha) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < walk_list_count(st) {
+        jodi walk_list_nam_len(st, i) == nam.doirgho() {
+            dhoro nam_ptr: songkhya = walk_list_nam(st, i);
+            dhoro bodlano mile: songkhya = 1;
+            dhoro bodlano j: songkhya = 0;
+            jotokkhon j < nam.doirgho() {
+                dhoro bodlano b1: songkhya = 0;
+                dhoro bodlano b2: songkhya = 0;
+                onirapod {
+                    b1 = poro8(nam_ptr, j);
+                    b2 = poro8(lekha_thikana(nam), j);
+                }
+                jodi b1 != b2 { mile = 0; }
+                jodi mile == 0 { j = nam.doirgho(); }
+                jodi mile == 1 { j = j + 1; }
+            }
+            jodi mile == 1 { ferot i; }
+        }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Check 15-er alada kaj (selftest local-gona simito rakhte).
+onirapod kaj fsw_check_stat_fallback() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano corpus_ptr: songkhya = 0;
+    onirapod { corpus_ptr = lekha_thikana("tests/corpus"); }
+    dhoro fb_out: songkhya = boraddo(16);
+    jodi fb_out == 0 { ferot 0; }
+    dhoro bodlano fb_poth: nijlekha = nijlekha_notun();
+    dhoro bodlano fb_nam: nijlekha = nijlekha_notun();
+    dhoro fb_b1: songkhya = fsw_poth_banao(corpus_ptr, 12, &bodlano fb_poth);
+    dhoro bodlano fb_hello_ptr: songkhya = 0;
+    onirapod { fb_hello_ptr = lekha_thikana("hello.txt"); }
+    dhoro fb_b2: songkhya = fsw_poth_banao(fb_hello_ptr, 9, &bodlano fb_nam);
+    jodi fb_b1 != 0 { ok = 0; }
+    jodi fb_b2 != 0 { ok = 0; }
+    jodi fsw_stat_fallback(&fb_poth, &fb_nam, fb_out) != 1 { ok = 0; }
+    jodi fsw_pao(fb_out, 0) != 1 { ok = 0; }
+    jodi fsw_pao(fb_out, 1) == 0 { ok = 0; }
+    dhoro fb_m1: songkhya = nijlekha_mukto(&bodlano fb_nam);
+    dhoro bodlano fb_sub_ptr: songkhya = 0;
+    onirapod { fb_sub_ptr = lekha_thikana("sub"); }
+    dhoro fb_b3: songkhya = fsw_poth_banao(fb_sub_ptr, 3, &bodlano fb_nam);
+    jodi fb_b3 != 0 { ok = 0; }
+    jodi fsw_stat_fallback(&fb_poth, &fb_nam, fb_out) != 1 { ok = 0; }
+    jodi fsw_pao(fb_out, 0) != 2 { ok = 0; }
+    dhoro fb_m2: songkhya = nijlekha_mukto(&bodlano fb_nam);
+    dhoro bodlano fb_nai_ptr: songkhya = 0;
+    onirapod { fb_nai_ptr = lekha_thikana("no_such_entry_xyz"); }
+    dhoro fb_b4: songkhya = fsw_poth_banao(fb_nai_ptr, 17, &bodlano fb_nam);
+    jodi fb_b4 != 0 { ok = 0; }
+    jodi fsw_stat_fallback(&fb_poth, &fb_nam, fb_out) != 0 { ok = 0; }
+    jodi fsw_stat_fallback(&fb_poth, &fb_nam, 0) != 0 { ok = 0; }
+    dhoro fb_m3: songkhya = nijlekha_mukto(&bodlano fb_nam);
+    dhoro fb_m4: songkhya = nijlekha_mukto(&bodlano fb_poth);
+    dhoro bodlano fb_slash_ptr: songkhya = 0;
+    onirapod { fb_slash_ptr = lekha_thikana("tests/corpus/"); }
+    dhoro fb_b5: songkhya = fsw_poth_banao(fb_slash_ptr, 13, &bodlano fb_poth);
+    dhoro fb_b6: songkhya = fsw_poth_banao(fb_hello_ptr, 9, &bodlano fb_nam);
+    jodi fb_b5 != 0 { ok = 0; }
+    jodi fb_b6 != 0 { ok = 0; }
+    jodi fsw_stat_fallback(&fb_poth, &fb_nam, fb_out) != 1 { ok = 0; }
+    jodi fsw_pao(fb_out, 0) != 1 { ok = 0; }
+    dhoro fb_m5: songkhya = nijlekha_mukto(&bodlano fb_nam);
+    dhoro fb_m6: songkhya = nijlekha_mukto(&bodlano fb_poth);
+    dhoro fb_f: songkhya = mukto(fb_out);
+    ferot ok;
+}
+
+// tests/corpus diye jachai (repo mul theke chalate hobe).
+// Ferot 1 pass, 0 fail. Jachai:
+//  1 corpus suchi gona >= 10
+//  2 hello.txt ache, kind 1, nam_len 9
+//  3 sub ache, kind 2
+//  4 hello.txt inode shunno noy
+//  5 walk_count_dir corpus gona suchi gonar soman
+//  6 sub suchi gona 3, inner.txt ache, deep kind 2
+//  7 nai emon directory rinattok, bhul_code-o rinattok
+//  8 file poth directory hisebe khulle rinattok
+//  9 st 0 hole -22, pothe NUL bait thakle -22
+// 10 ek-i state-e abar corpus suchi, gona ek-i
+// 11 khali poth (len 0) mane "." gona >= 1
+// 12 mukto-r por gona 0, nam thikana 0, dubar mukto 0
+// 13 suchok baire nam/kind/inode 0, nam_len -1
+// 14 oboidho entry-jog / osombhob jayga-dabi 0, gona bodlay na
+// 15 stat fallback: hello kind 1 inode ache, sub kind 2,
+//    nai entry 0, sheshe slash thaka potheo mile
+onirapod kaj fswalk_selftest() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro st: songkhya = boraddo(walk_list_state_akar());
+    jodi st == 0 { ferot 0; }
+    dhoro shuru: songkhya = walk_list_state_shuru(st);
+    dhoro bodlano corpus_ptr: songkhya = 0;
+    dhoro bodlano sub_ptr: songkhya = 0;
+    dhoro bodlano nai_ptr: songkhya = 0;
+    dhoro bodlano file_ptr: songkhya = 0;
+    onirapod {
+        corpus_ptr = lekha_thikana("tests/corpus");
+        sub_ptr = lekha_thikana("tests/corpus/sub");
+        nai_ptr = lekha_thikana("tests/corpus/no_such_dir_xyz");
+        file_ptr = lekha_thikana("tests/corpus/hello.txt");
+    }
+    dhoro gona: songkhya = walk_list_dir(corpus_ptr, 12, st);
+    jodi gona < 10 { ok = 0; }
+    jodi walk_list_count(st) != gona { ok = 0; }
+    jodi walk_list_bhul_code(st) != 0 { ok = 0; }
+    dhoro hello_i: songkhya = fsw_nam_khonjo(st, "hello.txt");
+    jodi hello_i < 0 { ok = 0; }
+    jodi hello_i >= 0 {
+        jodi walk_list_kind(st, hello_i) != 1 { ok = 0; }
+        jodi walk_list_nam_len(st, hello_i) != 9 { ok = 0; }
+        jodi walk_list_inode(st, hello_i) == 0 { ok = 0; }
+    }
+    dhoro sub_i: songkhya = fsw_nam_khonjo(st, "sub");
+    jodi sub_i < 0 { ok = 0; }
+    jodi sub_i >= 0 {
+        jodi walk_list_kind(st, sub_i) != 2 { ok = 0; }
+    }
+    jodi fsw_nam_khonjo(st, "no_such_entry_xyz") != 0 - 1 { ok = 0; }
+    jodi walk_count_dir(corpus_ptr, 12) != gona { ok = 0; }
+    dhoro sub_gona: songkhya = walk_list_dir(sub_ptr, 16, st);
+    jodi sub_gona != 3 { ok = 0; }
+    jodi fsw_nam_khonjo(st, "inner.txt") < 0 { ok = 0; }
+    dhoro deep_i: songkhya = fsw_nam_khonjo(st, "deep");
+    jodi deep_i < 0 { ok = 0; }
+    jodi deep_i >= 0 {
+        jodi walk_list_kind(st, deep_i) != 2 { ok = 0; }
+    }
+    dhoro nai_gona: songkhya = walk_list_dir(nai_ptr, 28, st);
+    jodi nai_gona >= 0 { ok = 0; }
+    jodi walk_list_bhul_code(st) >= 0 { ok = 0; }
+    jodi walk_count_dir(nai_ptr, 28) >= 0 { ok = 0; }
+    jodi walk_list_dir(file_ptr, 22, st) >= 0 { ok = 0; }
+    jodi walk_list_dir(corpus_ptr, 12, 0) != 0 - 22 { ok = 0; }
+    dhoro nul_buf: songkhya = boraddo(8);
+    jodi nul_buf == 0 { ok = 0; }
+    jodi nul_buf != 0 {
+        onirapod {
+            lekho8(nul_buf, 0, 97);
+            lekho8(nul_buf, 1, 0);
+            lekho8(nul_buf, 2, 98);
+        }
+        jodi walk_list_dir(nul_buf, 3, st) != 0 - 22 { ok = 0; }
+        dhoro nf: songkhya = mukto(nul_buf);
+    }
+    jodi walk_list_dir(corpus_ptr, 12, st) != gona { ok = 0; }
+    jodi walk_list_dir(0, 0, st) < 1 { ok = 0; }
+    jodi walk_list_nam(st, 0 - 1) != 0 { ok = 0; }
+    jodi walk_list_nam(st, 99999) != 0 { ok = 0; }
+    jodi walk_list_nam_len(st, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi walk_list_nam_len(st, 99999) != 0 - 1 { ok = 0; }
+    jodi walk_list_kind(st, 0 - 1) != 0 { ok = 0; }
+    jodi walk_list_kind(st, 99999) != 0 { ok = 0; }
+    jodi walk_list_inode(st, 99999) != 0 { ok = 0; }
+    dhoro age_gona: songkhya = walk_list_count(st);
+    jodi fsw_entry_jog(st, 0, 5, 1, 1) != 0 { ok = 0; }
+    jodi fsw_entry_jog(st, corpus_ptr, 0 - 1, 1, 1) != 0 { ok = 0; }
+    jodi fsw_nam_jayga(st, 0 - 1) != 0 { ok = 0; }
+    jodi fsw_nam_jayga(st, 2000000000) != 0 { ok = 0; }
+    jodi walk_list_count(st) != age_gona { ok = 0; }
+    jodi fsw_check_stat_fallback() != 1 { ok = 0; }
+    dhoro m1: songkhya = walk_list_mukto(st);
+    jodi m1 != 0 { ok = 0; }
+    jodi walk_list_count(st) != 0 { ok = 0; }
+    jodi walk_list_nam(st, 0) != 0 { ok = 0; }
+    jodi walk_list_mukto(st) != 0 { ok = 0; }
+    dhoro sf: songkhya = mukto(st);
+    ferot ok;
+}

@@ -1,0 +1,328 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar fs;
+
+// buffered_out.prr -- Step 5 seat 49: --line-buffered ar
+// --block-buffered niyom (Banglish). Shob naam-er prefix
+// bufout_; selftest bufout_selftest.
+//
+// Eta shudhu siddhanto-neya ongsho: kokhon joma output khali
+// (flush) hobe ta bole dey, nije kichu chhapay na. Main-er
+// buffer (64 KiB) ek-i thake; bodlay shudhu khali korar somoy.
+//
+// Obostha code flag_surface slot 5-er shathe miliye:
+//   0 auto, 1 line, 2 block.
+// Auto mane: stdout tty hole line, nahole block -- upstream
+// rg-er default thik emon-i. --line-buffered ele 1,
+// --block-buffered ele 2, ar --no-line-buffered ba
+// --no-block-buffered ele abar 0 (auto): ulto rup onno
+// obostha dhore rakhe na, soja auto-te ferot jay. Porpor
+// adesh ele shesh-tai jete, tai --line-buffered-er por
+// --block-buffered dile block, ulto krome line.
+// Seat 65 oracle-pin (rg 14.1.0, pipe + pty probe):
+// --line-buffered --no-block-buffered pipe-e block, tty-te
+// line; --block-buffered --no-line-buffered-o tai. Mane
+// jekono bondho adesh-i auto, cross-bondho-o.
+//
+// Khali korar niyom:
+//   line: notun ongsho-te notun-line (10) thaklei khali, jate
+//     pipeline-er porer dhap line pawar shathe shathe pay
+//     (tail -f | rg --line-buffered | rg ...).
+//   block: buffer bhore gele-i kebol khali; notun-line thakleo
+//     dhore rakhe, tai write kom hoy, goti beshi.
+//   duita-tei: notun ongsho dharonkhomota-r soman ba boro hole
+//     soja poth -- age joma khali kore ongsho-ta buffer-e na
+//     rekhe ekbare pathano. Shesh-e joma thakle obosshoi khali.
+//   joma + notun dharonkhomota periye gele (kintu notun
+//     ekla chhoto): age joma khali, tarpor ongsho joma;
+//     line obostha-y ongsho-te notun-line thakle abar khali.
+//     Eta chara "jog kore khali" (1) buffer upche felto,
+//     jemon joma 65530 ar ongsho 10 bait.
+//
+// Siddhanto code (bufout_siddhanto ferot):
+//   0 rekhe dao (jog koro), 1 jog kore ekhon khali koro,
+//   2 soja poth, 3 age khali kore jog koro (upore dekho),
+//   0-1 oboidho input.
+//
+// Notun-line khonja: poro64-er ditiyo jukti word-index, bait
+// obosthan noy, tai i bait obosthan hole poro64(ptr, i / 8).
+// i sobsomoy 8-er dhap-e bare bole bhag-e kichu haray na.
+// Shesh 0 theke 7 bait poro8 diye dekha hoy, tai doirgho-r
+// baire kokhono pora hoy na.
+
+// Obostha code: auto (tty dekhe siddhanto).
+onirapod kaj bufout_auto() -> songkhya { ferot 0; }
+
+// Obostha code: line (notun-line elei khali).
+onirapod kaj bufout_line() -> songkhya { ferot 1; }
+
+// Obostha code: block (buffer bhorle khali).
+onirapod kaj bufout_block() -> songkhya { ferot 2; }
+
+// Adesh code: --line-buffered.
+onirapod kaj bufout_adesh_line() -> songkhya { ferot 1; }
+
+// Adesh code: --block-buffered.
+onirapod kaj bufout_adesh_block() -> songkhya { ferot 2; }
+
+// Adesh code: --no-line-buffered.
+onirapod kaj bufout_adesh_line_bondho() -> songkhya { ferot 3; }
+
+// Adesh code: --no-block-buffered.
+onirapod kaj bufout_adesh_block_bondho() -> songkhya { ferot 4; }
+
+// Buffer-er dharonkhomota bait-e: main-er 64 KiB ek-i.
+// Line ar block-e soman; parthokko shudhu khali korar somoye.
+onirapod kaj bufout_dharonkhomota() -> songkhya { ferot 65536; }
+
+// Obostha code boidho kina: 0, 1 ba 2 hole 1, nahole 0.
+onirapod kaj bufout_boidho(obostha: songkhya) -> songkhya {
+    jodi obostha < 0 { ferot 0; }
+    jodi obostha > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Ekta adesh proyog kore notun obostha: shesh adesh jete.
+// Chalu adesh nijer obostha bosay, bondho adesh auto-te
+// ferot ney -- age jai thakuk na keno. Oboidho obostha ba
+// adesh ele 0-1, caller ager man rekhe sotorko korbe.
+onirapod kaj bufout_proyog(bortoman: songkhya, adesh: songkhya) -> songkhya {
+    jodi bufout_boidho(bortoman) == 0 { ferot 0 - 1; }
+    jodi adesh == bufout_adesh_line() { ferot bufout_line(); }
+    jodi adesh == bufout_adesh_block() { ferot bufout_block(); }
+    jodi adesh == bufout_adesh_line_bondho() { ferot bufout_auto(); }
+    jodi adesh == bufout_adesh_block_bondho() { ferot bufout_auto(); }
+    ferot 0 - 1;
+}
+
+// Karjokor obostha: auto tty hole line, nahole block.
+// tty thik 1 hole-i tty dhora hoy; 0 ba rinattok probe-fol
+// ele block, karon pipe/file-er motoi acharon nirapod.
+// Jor-kora line/block tty diye bodlay na. Oboidho ele 0-1.
+onirapod kaj bufout_karjokor(obostha: songkhya, tty: songkhya) -> songkhya {
+    jodi bufout_boidho(obostha) == 0 { ferot 0 - 1; }
+    jodi obostha == bufout_line() { ferot bufout_line(); }
+    jodi obostha == bufout_block() { ferot bufout_block(); }
+    jodi tty == 1 { ferot bufout_line(); }
+    ferot bufout_block();
+}
+
+// Ongsho-te notun-line (10) ache kina: thakle 1, nahole 0.
+// ptr 0 ba doirgho 0 ba rinattok hole 0. Caller-ke nischit
+// korte hobe ptr theke doirgho bait shotti pora jay.
+onirapod kaj bufout_notun_line_ache(ptr: songkhya, doirgho: songkhya) -> songkhya {
+    jodi ptr <= 0 { ferot 0; }
+    jodi doirgho <= 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    // i + 8 noy: doirgho simar kache hole jog overflow korto.
+    jotokkhon i <= doirgho - 8 {
+        dhoro bodlano w: songkhya = 0;
+        onirapod { w = poro64(ptr, i / 8); }
+        dhoro bodlano k: songkhya = 0;
+        jotokkhon k < 8 {
+            jodi ((w >> (k * 8)) & 255) == 10 { ferot 1; }
+            k = k + 1;
+        }
+        i = i + 8;
+    }
+    // Tail: shesh angshik word, bait dhore dhore.
+    jotokkhon i < doirgho {
+        dhoro bodlano c: songkhya = 0;
+        onirapod { c = poro8(ptr, i); }
+        jodi c == 10 { ferot 1; }
+        i = i + 1;
+    }
+    ferot 0;
+}
+
+// Notun ongsho jog korar por ekhon-i khali korte hobe kina.
+// karjokor 1 ba 2 hote hobe, joma ar notun doirgho rinattok
+// noy, notun_line shudhu 0 ba 1. Buffer bhore gele (joma +
+// notun dharonkhomota chhule) duita obostha-tei 1. Line-e
+// notun-line thakleo 1. Nahole 0. Oboidho input-e 0-1. Jog
+// na kore biyog diye tulona, tai boro man-e overflow hoy na.
+// Sotorko: eta shudhu khali-kina bole, jog-ta buffer-e
+// atbe kina bole na; nirapod krom bufout_siddhanto dey.
+onirapod kaj bufout_khali_kina(karjokor: songkhya, joma: songkhya, notun: songkhya, notun_line: songkhya) -> songkhya {
+    jodi karjokor != bufout_line() {
+        jodi karjokor != bufout_block() { ferot 0 - 1; }
+    }
+    jodi joma < 0 { ferot 0 - 1; }
+    jodi notun < 0 { ferot 0 - 1; }
+    jodi notun_line < 0 { ferot 0 - 1; }
+    jodi notun_line > 1 { ferot 0 - 1; }
+    jodi joma >= bufout_dharonkhomota() { ferot 1; }
+    jodi notun >= bufout_dharonkhomota() - joma { ferot 1; }
+    jodi karjokor == bufout_line() {
+        jodi notun_line == 1 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Ongsho soja pathate hobe kina: doirgho dharonkhomota-r
+// soman ba boro hole 1 -- caller age joma khali kore ongsho
+// buffer-e na rekhe ekbare pathabe. Rinattok ele 0-1.
+onirapod kaj bufout_soja_kina(notun: songkhya) -> songkhya {
+    jodi notun < 0 { ferot 0 - 1; }
+    jodi notun >= bufout_dharonkhomota() { ferot 1; }
+    ferot 0;
+}
+
+// Kaj shesh-e khali korte hobe kina: joma thaklei 1, obostha
+// jai hok. Joma 0 hole 0, rinattok hole 0-1.
+onirapod kaj bufout_shesh_khali(joma: songkhya) -> songkhya {
+    jodi joma < 0 { ferot 0 - 1; }
+    jodi joma > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Mul siddhanto: ekta ongsho jog korar age caller eta dake.
+// Ferot 0 jog kore rekhe dao, 1 jog kore ekhon khali koro,
+// 2 soja poth (age joma khali, tarpor ongsho ekbare),
+// 3 age joma khali kore ongsho jog koro, tarpor line
+// obostha-y ongsho-te notun-line thakle abar khali koro
+// (block-e jog kora ongsho theke jay), 0-1 oboidho.
+// 3 tokhon-i ashe jokhon joma ache ar joma + doirgho
+// dharonkhomota peroy, kintu doirgho ekla dharonkhomota-r
+// chhoto; 1 diye jog korle buffer upche jeto.
+// Faka ongsho-te kichu bodlay na, tobe joma age thekei bhora
+// thakle 1 ashe. ptr 0 kintu doirgho ache emon hole oboidho.
+onirapod kaj bufout_siddhanto(obostha: songkhya, tty: songkhya, joma: songkhya, ptr: songkhya, doirgho: songkhya) -> songkhya {
+    dhoro karjokor: songkhya = bufout_karjokor(obostha, tty);
+    jodi karjokor < 0 { ferot 0 - 1; }
+    jodi joma < 0 { ferot 0 - 1; }
+    jodi doirgho < 0 { ferot 0 - 1; }
+    jodi doirgho > 0 {
+        jodi ptr <= 0 { ferot 0 - 1; }
+    }
+    jodi bufout_soja_kina(doirgho) == 1 { ferot 2; }
+    jodi joma > 0 {
+        // Biyog diye tulona: joma boro holeo overflow noy.
+        // joma dharonkhomota chhule dan pas 0 ba rinattok,
+        // tai jekono faka-noy ongsho-tei 3 ashe.
+        jodi doirgho > bufout_dharonkhomota() - joma { ferot 3; }
+    }
+    dhoro notun_line: songkhya = bufout_notun_line_ache(ptr, doirgho);
+    ferot bufout_khali_kina(karjokor, joma, doirgho, notun_line);
+}
+
+// Selftest-er jonno buffer-er idx ghore bait bosao.
+// Oboidho ptr ba rinattok idx ele 0-1, kichu lekha hoy na.
+onirapod kaj bufout_bosao(ptr: songkhya, idx: songkhya, maan: songkhya) -> songkhya {
+    jodi ptr <= 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    onirapod { dhoro r: songkhya = lekho8(ptr, idx, maan & 255); }
+    ferot 1;
+}
+
+// Buffer-er prothom doirgho ghor ek-i bait diye bhoro.
+// Oboidho ptr ba rinattok doirgho ele 0-1.
+onirapod kaj bufout_bhoro(ptr: songkhya, doirgho: songkhya, maan: songkhya) -> songkhya {
+    jodi ptr <= 0 { ferot 0 - 1; }
+    jodi doirgho < 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < doirgho {
+        dhoro r: songkhya = bufout_bosao(ptr, i, maan);
+        i = i + 1;
+    }
+    ferot doirgho;
+}
+
+// Selftest: shob thik thakle 1, nahole 0. Mot 30-er beshi
+// jachai: code, adesh krom, auto siddhanto, khali korar
+// sima, soja poth, shesh khali, notun-line khonja (word
+// pranto, tail, sima-r baire), mul siddhanto.
+onirapod kaj bufout_selftest() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Code-gulo flag_surface slot 5-er shathe mile kina.
+    jodi bufout_auto() != 0 { ok = 0; }
+    jodi bufout_line() != 1 { ok = 0; }
+    jodi bufout_block() != 2 { ok = 0; }
+    jodi bufout_dharonkhomota() != 65536 { ok = 0; }
+    jodi bufout_boidho(0) != 1 { ok = 0; }
+    jodi bufout_boidho(2) != 1 { ok = 0; }
+    jodi bufout_boidho(3) != 0 { ok = 0; }
+    jodi bufout_boidho(0 - 1) != 0 { ok = 0; }
+    // Adesh: chalu bosay, bondho auto-te ney, shesh jete.
+    jodi bufout_proyog(0, bufout_adesh_line()) != 1 { ok = 0; }
+    jodi bufout_proyog(0, bufout_adesh_block()) != 2 { ok = 0; }
+    jodi bufout_proyog(1, bufout_adesh_block()) != 2 { ok = 0; }
+    jodi bufout_proyog(2, bufout_adesh_line()) != 1 { ok = 0; }
+    jodi bufout_proyog(1, bufout_adesh_line_bondho()) != 0 { ok = 0; }
+    jodi bufout_proyog(2, bufout_adesh_block_bondho()) != 0 { ok = 0; }
+    jodi bufout_proyog(1, bufout_adesh_block_bondho()) != 0 { ok = 0; }
+    jodi bufout_proyog(0, 9) != 0 - 1 { ok = 0; }
+    jodi bufout_proyog(7, bufout_adesh_line()) != 0 - 1 { ok = 0; }
+    // Karjokor: auto tty-te line, pipe-e block; jor bodlay na.
+    jodi bufout_karjokor(0, 1) != 1 { ok = 0; }
+    jodi bufout_karjokor(0, 0) != 2 { ok = 0; }
+    jodi bufout_karjokor(0, 0 - 1) != 2 { ok = 0; }
+    jodi bufout_karjokor(1, 0) != 1 { ok = 0; }
+    jodi bufout_karjokor(2, 1) != 2 { ok = 0; }
+    jodi bufout_karjokor(3, 1) != 0 - 1 { ok = 0; }
+    // Khali kina: line notun-line-e, block shudhu bhorle.
+    jodi bufout_khali_kina(1, 0, 5, 1) != 1 { ok = 0; }
+    jodi bufout_khali_kina(1, 0, 5, 0) != 0 { ok = 0; }
+    jodi bufout_khali_kina(2, 0, 5, 1) != 0 { ok = 0; }
+    jodi bufout_khali_kina(2, 65530, 6, 0) != 1 { ok = 0; }
+    jodi bufout_khali_kina(2, 65530, 5, 0) != 0 { ok = 0; }
+    jodi bufout_khali_kina(1, 65536, 0, 0) != 1 { ok = 0; }
+    jodi bufout_khali_kina(0, 0, 5, 1) != 0 - 1 { ok = 0; }
+    jodi bufout_khali_kina(1, 0 - 1, 5, 1) != 0 - 1 { ok = 0; }
+    jodi bufout_khali_kina(1, 0, 5, 2) != 0 - 1 { ok = 0; }
+    jodi bufout_khali_kina(1, 0, 5, 0 - 1) != 0 - 1 { ok = 0; }
+    // Soja poth ar shesh khali.
+    jodi bufout_soja_kina(65536) != 1 { ok = 0; }
+    jodi bufout_soja_kina(65535) != 0 { ok = 0; }
+    jodi bufout_soja_kina(0 - 1) != 0 - 1 { ok = 0; }
+    jodi bufout_shesh_khali(1) != 1 { ok = 0; }
+    jodi bufout_shesh_khali(0) != 0 { ok = 0; }
+    jodi bufout_shesh_khali(0 - 1) != 0 - 1 { ok = 0; }
+    // Notun-line khonja kacha buffer-e.
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf == 0 { ferot 0; }
+    dhoro b1: songkhya = bufout_bhoro(buf, 64, 97);
+    jodi bufout_notun_line_ache(buf, 64) != 0 { ok = 0; }
+    jodi bufout_notun_line_ache(buf, 0) != 0 { ok = 0; }
+    jodi bufout_notun_line_ache(0, 8) != 0 { ok = 0; }
+    dhoro s1: songkhya = bufout_bosao(buf, 7, 10);
+    jodi bufout_notun_line_ache(buf, 8) != 1 { ok = 0; }
+    jodi bufout_notun_line_ache(buf, 7) != 0 { ok = 0; }
+    dhoro b2: songkhya = bufout_bhoro(buf, 64, 97);
+    dhoro s2: songkhya = bufout_bosao(buf, 8, 10);
+    jodi bufout_notun_line_ache(buf, 9) != 1 { ok = 0; }
+    jodi bufout_notun_line_ache(buf, 8) != 0 { ok = 0; }
+    dhoro b3: songkhya = bufout_bhoro(buf, 64, 97);
+    dhoro s3: songkhya = bufout_bosao(buf, 13, 10);
+    jodi bufout_notun_line_ache(buf, 14) != 1 { ok = 0; }
+    jodi bufout_notun_line_ache(buf, 13) != 0 { ok = 0; }
+    // Mul siddhanto: auto pipe-e rekhe, auto tty-te khali,
+    // jor-line pipe-e khali, jor-block tty-te rekhe, boro
+    // ongsho soja, oboidho rinattok.
+    dhoro b4: songkhya = bufout_bhoro(buf, 64, 97);
+    dhoro s4: songkhya = bufout_bosao(buf, 4, 10);
+    jodi bufout_siddhanto(0, 0, 0, buf, 5) != 0 { ok = 0; }
+    jodi bufout_siddhanto(0, 1, 0, buf, 5) != 1 { ok = 0; }
+    jodi bufout_siddhanto(1, 0, 0, buf, 5) != 1 { ok = 0; }
+    jodi bufout_siddhanto(2, 1, 0, buf, 5) != 0 { ok = 0; }
+    jodi bufout_siddhanto(2, 0, 65530, buf, 6) != 1 { ok = 0; }
+    jodi bufout_siddhanto(2, 0, 0, buf, 65536) != 2 { ok = 0; }
+    jodi bufout_siddhanto(1, 0, 0, buf, 0) != 0 { ok = 0; }
+    jodi bufout_siddhanto(9, 0, 0, buf, 5) != 0 - 1 { ok = 0; }
+    jodi bufout_siddhanto(1, 0, 0, 0, 5) != 0 - 1 { ok = 0; }
+    // Dharonkhomota perono: jog kore khali (1) noy, age
+    // khali kore jog (3); thik bhore gele 1-i thake.
+    jodi bufout_siddhanto(2, 0, 65530, buf, 10) != 3 { ok = 0; }
+    jodi bufout_siddhanto(1, 0, 65535, buf, 5) != 3 { ok = 0; }
+    jodi bufout_siddhanto(2, 0, 65536, buf, 5) != 3 { ok = 0; }
+    jodi bufout_siddhanto(2, 0, 65536, buf, 0) != 1 { ok = 0; }
+    jodi bufout_siddhanto(2, 0, 0, buf, 10) != 0 { ok = 0; }
+    // Helper guard: oboidho ptr/idx/doirgho-te 0-1.
+    jodi bufout_bosao(0, 0, 97) != 0 - 1 { ok = 0; }
+    jodi bufout_bosao(buf, 0 - 1, 97) != 0 - 1 { ok = 0; }
+    jodi bufout_bhoro(0, 4, 97) != 0 - 1 { ok = 0; }
+    jodi bufout_bhoro(buf, 0 - 1, 97) != 0 - 1 { ok = 0; }
+    dhoro m: songkhya = mukto(buf);
+    ferot ok;
+}

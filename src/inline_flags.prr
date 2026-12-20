@@ -1,0 +1,717 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// inline_flags.prr -- Step 5 seat 42: scoped inline flag
+// directive parser (Banglish), literal.prr-er dhache.
+// Pattern kacha bait thikana (songkhya) ar bait lomba diye
+// ashe; ekhane shudhu directive pora ar scope-er mask
+// rakha hoy, mil khonja engine-er dayitto.
+//
+// Flag ar ozon (mask holo ozon-er jogfol, tai mask 0..7):
+//   i = 1  boro-chhoto horof upekkha
+//   s = 2  dot newline-er shatheo mile
+//   x = 4  pattern-er faka jayga ar montobbo upekkha
+// Onno horof (m, u, U, R, z, boro I, ...) ekhane oboidho.
+//
+// Dui rokom directive:
+//   (?i) (?isx) (?-i) (?i-s)      bare: ghir-e thaka group-er
+//                                  baki ongsho jure chole
+//   (?i:...) (?ix-s:...)          scoped: shudhu ei group-er
+//                                  bhitore chole, bondho hole
+//                                  hubhu ager mask fire ashe
+// Ek-i flag dubar, chalu ar bondho duto dik-e ek-i flag,
+// ditiyo '-', khali directive, '-' er pore flag na thaka,
+// shesh chinho na thaka -- shob oboidho, fol 0-1.
+//
+// inflag_parse(pat, patlen, pos, mask, out):
+//   pos-e directive thakle 1, out-er 5 word ghore fol bose:
+//     ghor 0  dhoron: 1 bare, 2 scoped
+//     ghor 1  notun mask (mask-e chalu jog, bondho biyog)
+//     ghor 2  porer pos (directive-er thik pore)
+//     ghor 3  chalu guchho mask
+//     ghor 4  bondho guchho mask
+//   pos-e directive na thakle 0, out-e haat pore na. Plain
+//   group, (?:...), (?P<name>...), (?<name>...), (?=...),
+//   (?!...), (?#...) ei rokom-e 0 ashe, shegulo engine-er.
+//   Directive-er moto shuru hoye oboidho hole 0-1, out-e
+//   haat pore na. Oboidho input-eo 0-1.
+//
+// Scope obostha caller-er word buffer-e thake, cap holo
+// mot word gona (kompokkhe 3, prottek group-e 2 word,
+// tai govirota sorbochcho (cap-3)/2):
+//   ghor 0  bortoman mask
+//   ghor 1  govirota (khola group gona)
+//   ghor 2  shuru mask
+//   ghor 3.. prottek khola group-er jonno jora ghor:
+//           prothom-ta joma mask (bondho hole fire ashe),
+//           ditiyo-ta shakha mask (group-er bhitore
+//           alternation-er prottek shakha jekhan theke
+//           shuru hoy; scoped group-e notun mask-i,
+//           plain group-e dhokar somoy-er mask-i)
+// Niyom: plain/capture/non-capture group khulle engine
+// inflag_group_kholo dakbe, scoped directive ele
+// inflag_proyog nijei joma rekhe notun mask bosay, bare
+// directive-e joma pore na, group bondho hole
+// inflag_group_bondho joma mask fire ane -- tai bare
+// directive group-er baire chhoray na. Alternation-er
+// prottek shakha shurute inflag_shakha_reset dakle mask
+// shakha mask-e fire jay, tai ((?i)a|b)-te shudhu a-i
+// horof upekkha pay, kintu (?i:a|b)-te duto shakha-i pay.
+// poro64/lekho64-er ditiyo man word suchok, bait offset
+// noy; out ar obostha-r ghor shei hishebei pora hoy.
+// Shob naam-er prefix inflag_; selftest inflag_selftest.
+
+// Ekta bait poro: pat thikana-r i-tomo bait.
+onirapod kaj inflag_byte(pat: songkhya, i: songkhya) -> songkhya {
+    jodi pat == 0 { ferot 0 - 1; }
+    jodi i < 0 { ferot 0 - 1; }
+    onirapod {
+        ferot poro8(pat, i);
+    }
+    ferot 0 - 1;
+}
+
+// Word ghor poro: idx word suchok, bait offset noy.
+onirapod kaj inflag_poro(addr: songkhya, idx: songkhya) -> songkhya {
+    jodi addr == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    onirapod {
+        ferot poro64(addr, idx);
+    }
+    ferot 0 - 1;
+}
+
+// Word ghore man rakho: idx word suchok.
+onirapod kaj inflag_rakho(addr: songkhya, idx: songkhya, maan: songkhya) -> songkhya {
+    jodi addr == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    onirapod {
+        dhoro r: songkhya = lekho64(addr, idx, maan);
+    }
+    ferot 1;
+}
+
+// Buffer-er idx ghore bait bosao (selftest-er jonno).
+onirapod kaj inflag_bosao(buf: songkhya, idx: songkhya, code: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    onirapod {
+        dhoro r: songkhya = lekho8(buf, idx, code & 255);
+    }
+    ferot 1;
+}
+
+// Mask boidho kina: 0 theke 7.
+onirapod kaj inflag_mask_boidho(mask: songkhya) -> songkhya {
+    jodi mask < 0 { ferot 0; }
+    jodi mask > 7 { ferot 0; }
+    ferot 1;
+}
+
+// Flag horof-er ozon: i 105 -> 1, s 115 -> 2, x 120 -> 4.
+// Onno bait hole 0.
+onirapod kaj inflag_ozon(c: songkhya) -> songkhya {
+    jodi c == 105 { ferot 1; }
+    jodi c == 115 { ferot 2; }
+    jodi c == 120 { ferot 4; }
+    ferot 0;
+}
+
+// Ozon boidho kina: 1, 2 ba 4.
+onirapod kaj inflag_ozon_boidho(ozon: songkhya) -> songkhya {
+    jodi ozon == 1 { ferot 1; }
+    jodi ozon == 2 { ferot 1; }
+    jodi ozon == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Mask-e oi ozon-er flag chalu ache kina. Oboidho hole 0-1.
+onirapod kaj inflag_ache(mask: songkhya, ozon: songkhya) -> songkhya {
+    jodi inflag_mask_boidho(mask) == 0 { ferot 0 - 1; }
+    jodi inflag_ozon_boidho(ozon) == 0 { ferot 0 - 1; }
+    ferot (mask / ozon) % 2;
+}
+
+// i chalu kina: boro-chhoto horof upekkha hobe kina.
+onirapod kaj inflag_i_kina(mask: songkhya) -> songkhya {
+    ferot inflag_ache(mask, 1);
+}
+
+// s chalu kina: dot newline-er shathe mile kina.
+onirapod kaj inflag_s_kina(mask: songkhya) -> songkhya {
+    ferot inflag_ache(mask, 2);
+}
+
+// x chalu kina: faka jayga upekkha hobe kina.
+onirapod kaj inflag_x_kina(mask: songkhya) -> songkhya {
+    ferot inflag_ache(mask, 4);
+}
+
+// Mask-e flag chalu kora; age thekei chalu thakle eki mask.
+onirapod kaj inflag_chalu(mask: songkhya, ozon: songkhya) -> songkhya {
+    jodi inflag_ache(mask, ozon) == 0 - 1 { ferot 0 - 1; }
+    jodi inflag_ache(mask, ozon) == 1 { ferot mask; }
+    ferot mask + ozon;
+}
+
+// Mask-e flag bondho kora; age thekei bondho thakle eki mask.
+onirapod kaj inflag_bondho(mask: songkhya, ozon: songkhya) -> songkhya {
+    jodi inflag_ache(mask, ozon) == 0 - 1 { ferot 0 - 1; }
+    jodi inflag_ache(mask, ozon) == 0 { ferot mask; }
+    ferot mask - ozon;
+}
+
+// Chalu ar bondho guchho mask-e proyog. Duto guchho-te
+// ek-i flag thakle ba kono mask oboidho hole 0-1.
+// Na-chhoya flag ager motoi thake.
+onirapod kaj inflag_proyog_mask(mask: songkhya, chalu_guchho: songkhya, bondho_guchho: songkhya) -> songkhya {
+    jodi inflag_mask_boidho(mask) == 0 { ferot 0 - 1; }
+    jodi inflag_mask_boidho(chalu_guchho) == 0 { ferot 0 - 1; }
+    jodi inflag_mask_boidho(bondho_guchho) == 0 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = mask;
+    dhoro bodlano ozon: songkhya = 1;
+    jotokkhon ozon <= 4 {
+        jodi inflag_ache(chalu_guchho, ozon) == 1 {
+            jodi inflag_ache(bondho_guchho, ozon) == 1 { ferot 0 - 1; }
+            fol = inflag_chalu(fol, ozon);
+        }
+        jodi inflag_ache(bondho_guchho, ozon) == 1 {
+            fol = inflag_bondho(fol, ozon);
+        }
+        ozon = ozon * 2;
+    }
+    ferot fol;
+}
+
+// pos theke directive poro. Fol ar out-er ghor upore bola:
+// 1 directive, 0 directive noy, 0-1 oboidho.
+onirapod kaj inflag_parse(pat: songkhya, patlen: songkhya, pos: songkhya, mask: songkhya, out: songkhya) -> songkhya {
+    jodi pat == 0 { ferot 0 - 1; }
+    jodi out == 0 { ferot 0 - 1; }
+    jodi patlen < 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi patlen < pos { ferot 0 - 1; }
+    jodi inflag_mask_boidho(mask) == 0 { ferot 0 - 1; }
+    // '(' na hole, ba '(' er pore '?' na thakle directive noy.
+    jodi patlen <= pos { ferot 0; }
+    jodi inflag_byte(pat, pos) != 40 { ferot 0; }
+    jodi patlen <= pos + 1 { ferot 0; }
+    jodi inflag_byte(pat, pos + 1) != 63 { ferot 0; }
+    // "(?" diyei pattern shesh hole oboidho.
+    jodi patlen <= pos + 2 { ferot 0 - 1; }
+    dhoro prothom: songkhya = inflag_byte(pat, pos + 2);
+    // Onno (?...) rokom engine-er: (?: (?P< (?< (?= (?! (?#
+    jodi prothom == 58 { ferot 0; }
+    jodi prothom == 80 { ferot 0; }
+    jodi prothom == 60 { ferot 0; }
+    jodi prothom == 61 { ferot 0; }
+    jodi prothom == 33 { ferot 0; }
+    jodi prothom == 35 { ferot 0; }
+    dhoro bodlano i: songkhya = pos + 2;
+    dhoro bodlano bondho_dhap: songkhya = 0;
+    dhoro bodlano chalu_guchho: songkhya = 0;
+    dhoro bodlano bondho_guchho: songkhya = 0;
+    dhoro bodlano dekha: songkhya = 0;
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        jodi patlen <= i {
+            cholbe = 0;
+        } nahole {
+            dhoro c: songkhya = inflag_byte(pat, i);
+            dhoro ozon: songkhya = inflag_ozon(c);
+            jodi ozon > 0 {
+                // Ek-i flag dubar, jekono dik-ei hok, oboidho.
+                jodi inflag_ache(chalu_guchho + bondho_guchho, ozon) == 1 { ferot 0 - 1; }
+                jodi bondho_dhap == 0 {
+                    chalu_guchho = chalu_guchho + ozon;
+                } nahole {
+                    bondho_guchho = bondho_guchho + ozon;
+                }
+                dekha = dekha + 1;
+                i = i + 1;
+            } nahole {
+                jodi c == 45 {
+                    jodi bondho_dhap == 1 { ferot 0 - 1; }
+                    bondho_dhap = 1;
+                    i = i + 1;
+                } nahole {
+                    cholbe = 0;
+                }
+            }
+        }
+    }
+    // Shesh chinho ')' ba ':' na hole oboidho: ajana horof,
+    // faka jayga, ba pattern shesh hoye jawa ekhane dhora pore.
+    jodi patlen <= i { ferot 0 - 1; }
+    dhoro shesh: songkhya = inflag_byte(pat, i);
+    dhoro bodlano dhoron: songkhya = 0;
+    jodi shesh == 41 { dhoron = 1; }
+    jodi shesh == 58 { dhoron = 2; }
+    jodi dhoron == 0 { ferot 0 - 1; }
+    // Kompokkhe ekta flag lagbe; '-' thakle tar poreo lagbe.
+    jodi dekha == 0 { ferot 0 - 1; }
+    jodi bondho_dhap == 1 {
+        jodi bondho_guchho == 0 { ferot 0 - 1; }
+    }
+    dhoro notun_mask: songkhya = inflag_proyog_mask(mask, chalu_guchho, bondho_guchho);
+    jodi notun_mask == 0 - 1 { ferot 0 - 1; }
+    dhoro bodlano r: songkhya = 0;
+    r = inflag_rakho(out, 0, dhoron);
+    r = inflag_rakho(out, 1, notun_mask);
+    r = inflag_rakho(out, 2, i + 1);
+    r = inflag_rakho(out, 3, chalu_guchho);
+    r = inflag_rakho(out, 4, bondho_guchho);
+    ferot 1;
+}
+
+// Obostha shuru: bortoman ar shuru mask boshe, govirota 0.
+onirapod kaj inflag_obostha_shuru(state: songkhya, mask: songkhya) -> songkhya {
+    jodi state == 0 { ferot 0 - 1; }
+    jodi inflag_mask_boidho(mask) == 0 { ferot 0 - 1; }
+    dhoro bodlano r: songkhya = 0;
+    r = inflag_rakho(state, 0, mask);
+    r = inflag_rakho(state, 1, 0);
+    r = inflag_rakho(state, 2, mask);
+    ferot 1;
+}
+
+// Obostha-r bortoman mask. Oboidho obostha hole 0-1.
+onirapod kaj inflag_bortoman(state: songkhya) -> songkhya {
+    jodi state == 0 { ferot 0 - 1; }
+    dhoro mask: songkhya = inflag_poro(state, 0);
+    jodi inflag_mask_boidho(mask) == 0 { ferot 0 - 1; }
+    ferot mask;
+}
+
+// Khola group gona. Oboidho obostha hole 0-1.
+onirapod kaj inflag_govirota(state: songkhya) -> songkhya {
+    jodi state == 0 { ferot 0 - 1; }
+    dhoro govirota: songkhya = inflag_poro(state, 1);
+    jodi govirota < 0 { ferot 0 - 1; }
+    ferot govirota;
+}
+
+// Shobcheye uporer group-er jora ghor theke ekta poro:
+// dhap 0 joma mask, dhap 1 shakha mask. Khola group na
+// thakle dutoi shuru mask. Oboidho hole 0-1.
+onirapod kaj inflag_top_poro(state: songkhya, dhap: songkhya) -> songkhya {
+    jodi state == 0 { ferot 0 - 1; }
+    jodi dhap < 0 { ferot 0 - 1; }
+    jodi dhap > 1 { ferot 0 - 1; }
+    dhoro govirota: songkhya = inflag_govirota(state);
+    jodi govirota == 0 - 1 { ferot 0 - 1; }
+    dhoro bodlano mask: songkhya = 0;
+    jodi govirota == 0 {
+        mask = inflag_poro(state, 2);
+    } nahole {
+        mask = inflag_poro(state, 1 + govirota * 2 + dhap);
+    }
+    jodi inflag_mask_boidho(mask) == 0 { ferot 0 - 1; }
+    ferot mask;
+}
+
+// Group bondho hole je mask fire ashbe: shobcheye uporer
+// joma, khola group na thakle shuru mask.
+onirapod kaj inflag_joma_top(state: songkhya) -> songkhya {
+    ferot inflag_top_poro(state, 0);
+}
+
+// Alternation-er shakha je mask theke shuru hoy: scoped
+// group-e notun mask, plain group-e dhokar somoy-er mask,
+// khola group na thakle shuru mask.
+onirapod kaj inflag_shakha_base(state: songkhya) -> songkhya {
+    ferot inflag_top_poro(state, 1);
+}
+
+// Group khola: bortoman mask joma-o pore, shakha mask-o
+// hoy, bortoman mask bodlay na. Plain, capture ar
+// non-capture group-e engine eta dakbe. Jayga na thakle
+// (govirota (cap-3)/2 perole) 0-1, obostha bodlay na.
+onirapod kaj inflag_group_kholo(state: songkhya, cap: songkhya) -> songkhya {
+    jodi cap < 5 { ferot 0 - 1; }
+    dhoro mask: songkhya = inflag_bortoman(state);
+    jodi mask == 0 - 1 { ferot 0 - 1; }
+    dhoro govirota: songkhya = inflag_govirota(state);
+    jodi govirota == 0 - 1 { ferot 0 - 1; }
+    jodi (cap - 3) / 2 <= govirota { ferot 0 - 1; }
+    dhoro bodlano r: songkhya = 0;
+    r = inflag_rakho(state, 3 + govirota * 2, mask);
+    r = inflag_rakho(state, 4 + govirota * 2, mask);
+    r = inflag_rakho(state, 1, govirota + 1);
+    ferot 1;
+}
+
+// Bare directive bosano: joma pore na, shudhu bortoman
+// mask bodlay. Group bondho hole joma mask eke muche dey.
+onirapod kaj inflag_bare_bosao(state: songkhya, notun_mask: songkhya) -> songkhya {
+    jodi inflag_bortoman(state) == 0 - 1 { ferot 0 - 1; }
+    jodi inflag_mask_boidho(notun_mask) == 0 { ferot 0 - 1; }
+    dhoro r: songkhya = inflag_rakho(state, 0, notun_mask);
+    ferot 1;
+}
+
+// Scoped group khola: ager mask joma thake, notun mask
+// bortoman-o hoy, shakha mask-o hoy -- tai (?i:a|b)-te
+// duto shakha-i notun mask pay, bondho hole ager-ta fire.
+// Jayga na thakle 0-1, obostha bodlay na.
+onirapod kaj inflag_scoped_kholo(state: songkhya, cap: songkhya, notun_mask: songkhya) -> songkhya {
+    jodi inflag_mask_boidho(notun_mask) == 0 { ferot 0 - 1; }
+    jodi inflag_group_kholo(state, cap) == 0 - 1 { ferot 0 - 1; }
+    dhoro govirota: songkhya = inflag_govirota(state);
+    dhoro r: songkhya = inflag_rakho(state, 2 + govirota * 2, notun_mask);
+    ferot inflag_bare_bosao(state, notun_mask);
+}
+
+// Group bondho: joma mask hubhu fire ashe, govirota kome.
+// Khola group na thakle 0-1, obostha bodlay na.
+onirapod kaj inflag_group_bondho(state: songkhya) -> songkhya {
+    dhoro govirota: songkhya = inflag_govirota(state);
+    jodi govirota == 0 - 1 { ferot 0 - 1; }
+    jodi govirota == 0 { ferot 0 - 1; }
+    dhoro mask: songkhya = inflag_joma_top(state);
+    jodi mask == 0 - 1 { ferot 0 - 1; }
+    dhoro bodlano r: songkhya = 0;
+    r = inflag_rakho(state, 0, mask);
+    r = inflag_rakho(state, 1, govirota - 1);
+    ferot 1;
+}
+
+// Alternation-er notun shakha shuru: mask shakha mask-e
+// fire jay, govirota bodlay na. Tai bare directive porer
+// shakha-te chhoray na, scoped flag kintu thakei.
+onirapod kaj inflag_shakha_reset(state: songkhya) -> songkhya {
+    dhoro mask: songkhya = inflag_shakha_base(state);
+    jodi mask == 0 - 1 { ferot 0 - 1; }
+    dhoro r: songkhya = inflag_rakho(state, 0, mask);
+    ferot 1;
+}
+
+// inflag_parse-er fol obosthay proyog: dhoron 1 bare
+// boshe, dhoron 2 scoped group khole. Oboidho fol ba
+// jayga na thakle 0-1.
+onirapod kaj inflag_proyog(state: songkhya, cap: songkhya, out: songkhya) -> songkhya {
+    jodi cap < 3 { ferot 0 - 1; }
+    jodi out == 0 { ferot 0 - 1; }
+    dhoro dhoron: songkhya = inflag_poro(out, 0);
+    dhoro notun_mask: songkhya = inflag_poro(out, 1);
+    jodi inflag_mask_boidho(notun_mask) == 0 { ferot 0 - 1; }
+    jodi dhoron == 1 { ferot inflag_bare_bosao(state, notun_mask); }
+    jodi dhoron == 2 { ferot inflag_scoped_kholo(state, cap, notun_mask); }
+    ferot 0 - 1;
+}
+
+// Pawa man asha-r soman hole 1, nahole 0 (selftest).
+onirapod kaj inflag_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 1; }
+    ferot 0;
+}
+
+// Buffer-er prothom 5 ghore bait sajao (selftest).
+onirapod kaj inflag_sajao5(buf: songkhya, a: songkhya, b: songkhya, c: songkhya, d: songkhya, e: songkhya) -> songkhya {
+    dhoro bodlano r: songkhya = 0;
+    r = inflag_bosao(buf, 0, a);
+    r = inflag_bosao(buf, 1, b);
+    r = inflag_bosao(buf, 2, c);
+    r = inflag_bosao(buf, 3, d);
+    r = inflag_bosao(buf, 4, e);
+    ferot 5;
+}
+
+// Selftest: 18 dol jachai, shob pass korle ferot 18,
+// ekta fail korlei 0. Bait code: '(' 40, '?' 63, ')' 41,
+// ':' 58, '-' 45, i 105, s 115, x 120, a 97, b 98,
+// z 122, I 73, m 109, faka 32.
+onirapod kaj inflag_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf == 0 { ferot 0; }
+    dhoro out: songkhya = boraddo(40);
+    jodi out == 0 { mukto(buf); ferot 0; }
+    dhoro state: songkhya = boraddo(128);
+    jodi state == 0 { mukto(buf); mukto(out); ferot 0; }
+    dhoro bodlano truti: songkhya = 0;
+    dhoro bodlano passed: songkhya = 0;
+    dhoro bodlano saj: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0;
+
+    // 1: (?i) bare, mask 1, porer pos 4, guchho thik.
+    saj = inflag_sajao5(buf, 40, 63, 105, 41, 97);
+    fol = inflag_parse(buf, 5, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 0), 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 2), 4);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 3), 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 4), 0);
+    passed = passed + 1;
+
+    // 2: (?s) mask 2, (?x) mask 4.
+    saj = inflag_sajao5(buf, 40, 63, 115, 41, 97);
+    fol = inflag_parse(buf, 4, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 2);
+    saj = inflag_sajao5(buf, 40, 63, 120, 41, 97);
+    fol = inflag_parse(buf, 4, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 4);
+    passed = passed + 1;
+
+    // 3: (?isx) mask 7, porer pos 6.
+    saj = inflag_sajao5(buf, 40, 63, 105, 115, 120);
+    saj = inflag_bosao(buf, 5, 41);
+    fol = inflag_parse(buf, 6, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 7);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 2), 6);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 3), 7);
+    passed = passed + 1;
+
+    // 4: (?-i) mask 7 theke 6; (?i-s) mask 2 theke 1.
+    saj = inflag_sajao5(buf, 40, 63, 45, 105, 41);
+    fol = inflag_parse(buf, 5, 0, 7, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 6);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 3), 0);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 4), 1);
+    saj = inflag_sajao5(buf, 40, 63, 105, 45, 115);
+    saj = inflag_bosao(buf, 5, 41);
+    fol = inflag_parse(buf, 6, 0, 2, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 1);
+    passed = passed + 1;
+
+    // 5: (?is: scoped dhoron 2, mask 3, porer pos 5.
+    saj = inflag_sajao5(buf, 40, 63, 105, 115, 58);
+    fol = inflag_parse(buf, 5, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 0), 2);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 3);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 2), 5);
+    passed = passed + 1;
+
+    // 6: (?-x: mask 7 theke 3; (?ix-s: mask 2 theke 5.
+    saj = inflag_sajao5(buf, 40, 63, 45, 120, 58);
+    fol = inflag_parse(buf, 5, 0, 7, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 0), 2);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 3);
+    saj = inflag_sajao5(buf, 40, 63, 105, 120, 45);
+    saj = inflag_bosao(buf, 5, 115);
+    saj = inflag_bosao(buf, 6, 58);
+    fol = inflag_parse(buf, 7, 0, 2, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 5);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 2), 7);
+    passed = passed + 1;
+
+    // 7: majhkhane a(?i)b, pos 1 theke porer pos 5.
+    saj = inflag_sajao5(buf, 97, 40, 63, 105, 41);
+    saj = inflag_bosao(buf, 5, 98);
+    fol = inflag_parse(buf, 6, 1, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 1), 1);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 2), 5);
+    passed = passed + 1;
+
+    // 8: directive noy: a, (a, (?:a -- fol 0, out bodlay na.
+    saj = inflag_sajao5(buf, 97, 40, 63, 105, 41);
+    fol = inflag_parse(buf, 5, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0);
+    saj = inflag_sajao5(buf, 40, 97, 41, 97, 97);
+    fol = inflag_parse(buf, 3, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0);
+    saj = inflag_sajao5(buf, 40, 63, 58, 97, 41);
+    fol = inflag_parse(buf, 5, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0);
+    truti = truti + 1 - inflag_asha(inflag_poro(out, 2), 5);
+    passed = passed + 1;
+
+    // 9: khali ar bondho-charha '-': (?), (?-), (?i-), (?-:
+    saj = inflag_sajao5(buf, 40, 63, 41, 97, 97);
+    fol = inflag_parse(buf, 3, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 45, 41, 97);
+    fol = inflag_parse(buf, 4, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 105, 45, 41);
+    fol = inflag_parse(buf, 5, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 45, 58, 97);
+    fol = inflag_parse(buf, 4, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    passed = passed + 1;
+
+    // 10: ajana flag: (?z), (?I), (?m), (?i ) -- shob 0-1.
+    saj = inflag_sajao5(buf, 40, 63, 122, 41, 97);
+    fol = inflag_parse(buf, 4, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 73, 41, 97);
+    fol = inflag_parse(buf, 4, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 109, 41, 97);
+    fol = inflag_parse(buf, 4, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 105, 32, 41);
+    fol = inflag_parse(buf, 5, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    passed = passed + 1;
+
+    // 11: dubar flag: (?ii), (?i-i), (?-i-i) -- shob 0-1.
+    saj = inflag_sajao5(buf, 40, 63, 105, 105, 41);
+    fol = inflag_parse(buf, 5, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 105, 45, 105);
+    saj = inflag_bosao(buf, 5, 41);
+    fol = inflag_parse(buf, 6, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 45, 105, 45);
+    saj = inflag_bosao(buf, 5, 105);
+    saj = inflag_bosao(buf, 6, 41);
+    fol = inflag_parse(buf, 7, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    passed = passed + 1;
+
+    // 12: shesh nai: (? , (?i , (?is- -- shob 0-1.
+    saj = inflag_sajao5(buf, 40, 63, 97, 97, 97);
+    fol = inflag_parse(buf, 2, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 105, 97, 97);
+    fol = inflag_parse(buf, 3, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    saj = inflag_sajao5(buf, 40, 63, 105, 115, 45);
+    fol = inflag_parse(buf, 5, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    passed = passed + 1;
+
+    // 13: oboidho input: mask 8, pos simar baire, out 0.
+    saj = inflag_sajao5(buf, 40, 63, 105, 41, 97);
+    fol = inflag_parse(buf, 4, 0, 8, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    fol = inflag_parse(buf, 4, 5, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    fol = inflag_parse(buf, 4, 0 - 1, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    fol = inflag_parse(buf, 4, 0, 0, 0);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    fol = inflag_parse(0, 4, 0, 0, out);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    passed = passed + 1;
+
+    // 14: ozon ar i/s/x pora, chalu-bondho idempotent.
+    truti = truti + 1 - inflag_asha(inflag_ozon(105), 1);
+    truti = truti + 1 - inflag_asha(inflag_ozon(115), 2);
+    truti = truti + 1 - inflag_asha(inflag_ozon(120), 4);
+    truti = truti + 1 - inflag_asha(inflag_ozon(109), 0);
+    truti = truti + 1 - inflag_asha(inflag_i_kina(5), 1);
+    truti = truti + 1 - inflag_asha(inflag_s_kina(5), 0);
+    truti = truti + 1 - inflag_asha(inflag_x_kina(5), 1);
+    truti = truti + 1 - inflag_asha(inflag_i_kina(8), 0 - 1);
+    truti = truti + 1 - inflag_asha(inflag_chalu(5, 1), 5);
+    truti = truti + 1 - inflag_asha(inflag_chalu(5, 2), 7);
+    truti = truti + 1 - inflag_asha(inflag_bondho(5, 2), 5);
+    truti = truti + 1 - inflag_asha(inflag_bondho(5, 4), 1);
+    truti = truti + 1 - inflag_asha(inflag_proyog_mask(5, 2, 1), 6);
+    truti = truti + 1 - inflag_asha(inflag_proyog_mask(5, 1, 1), 0 - 1);
+    passed = passed + 1;
+
+    // 15: scoped scope: (?i: bhitore 1, shakha reset-eo
+    // 1-i thake, bondhe 0 fire.
+    fol = inflag_obostha_shuru(state, 0);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 0);
+    saj = inflag_sajao5(buf, 40, 63, 105, 58, 97);
+    fol = inflag_parse(buf, 4, 0, inflag_bortoman(state), out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    fol = inflag_proyog(state, 16, out);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 1);
+    truti = truti + 1 - inflag_asha(inflag_govirota(state), 1);
+    truti = truti + 1 - inflag_asha(inflag_joma_top(state), 0);
+    truti = truti + 1 - inflag_asha(inflag_shakha_base(state), 1);
+    fol = inflag_shakha_reset(state);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 1);
+    fol = inflag_group_bondho(state);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 0);
+    truti = truti + 1 - inflag_asha(inflag_govirota(state), 0);
+    passed = passed + 1;
+
+    // 16: plain group-er bhitore bare (?s) atke thake:
+    // bhitore 2, shakha reset-e 0, bondhe 0; baire bare
+    // (?x) shesh obdi 4.
+    fol = inflag_group_kholo(state, 16);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    saj = inflag_sajao5(buf, 40, 63, 115, 41, 97);
+    fol = inflag_parse(buf, 4, 0, inflag_bortoman(state), out);
+    fol = inflag_proyog(state, 16, out);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 2);
+    truti = truti + 1 - inflag_asha(inflag_govirota(state), 1);
+    truti = truti + 1 - inflag_asha(inflag_shakha_base(state), 0);
+    fol = inflag_shakha_reset(state);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 0);
+    fol = inflag_group_bondho(state);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 0);
+    saj = inflag_sajao5(buf, 40, 63, 120, 41, 97);
+    fol = inflag_parse(buf, 4, 0, inflag_bortoman(state), out);
+    fol = inflag_proyog(state, 16, out);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 4);
+    truti = truti + 1 - inflag_asha(inflag_govirota(state), 0);
+    passed = passed + 1;
+
+    // 17: nested scoped hubhu restore ar shakha reset.
+    // Shuru 5 (i+x): (?-i: -> 4, (?s: -> 6, bondhe 4,
+    // bondhe 5. Majhe bare (?i) 7 kore, reset-e shakha
+    // mask 6 fire, joma 4 noy.
+    fol = inflag_obostha_shuru(state, 5);
+    saj = inflag_sajao5(buf, 40, 63, 45, 105, 58);
+    fol = inflag_parse(buf, 5, 0, inflag_bortoman(state), out);
+    fol = inflag_proyog(state, 16, out);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 4);
+    saj = inflag_sajao5(buf, 40, 63, 115, 58, 97);
+    fol = inflag_parse(buf, 4, 0, inflag_bortoman(state), out);
+    fol = inflag_proyog(state, 16, out);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 6);
+    saj = inflag_sajao5(buf, 40, 63, 105, 41, 97);
+    fol = inflag_parse(buf, 4, 0, inflag_bortoman(state), out);
+    fol = inflag_proyog(state, 16, out);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 7);
+    fol = inflag_shakha_reset(state);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 6);
+    truti = truti + 1 - inflag_asha(inflag_joma_top(state), 4);
+    truti = truti + 1 - inflag_asha(inflag_govirota(state), 2);
+    fol = inflag_group_bondho(state);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 4);
+    fol = inflag_group_bondho(state);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 5);
+    passed = passed + 1;
+
+    // 18: mela-na bondho, govirota sima, oboidho obostha.
+    // cap 5 hole govirota sorbochcho 1.
+    fol = inflag_group_bondho(state);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 5);
+    fol = inflag_group_kholo(state, 5);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    fol = inflag_group_kholo(state, 5);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    truti = truti + 1 - inflag_asha(inflag_govirota(state), 1);
+    fol = inflag_scoped_kholo(state, 5, 1);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(state), 5);
+    fol = inflag_group_bondho(state);
+    truti = truti + 1 - inflag_asha(fol, 1);
+    fol = inflag_obostha_shuru(state, 8);
+    truti = truti + 1 - inflag_asha(fol, 0 - 1);
+    truti = truti + 1 - inflag_asha(inflag_bortoman(0), 0 - 1);
+    truti = truti + 1 - inflag_asha(inflag_govirota(0), 0 - 1);
+    passed = passed + 1;
+
+    mukto(buf);
+    mukto(out);
+    mukto(state);
+    jodi truti == 0 { ferot passed; }
+    ferot 0;
+}

@@ -1,0 +1,1294 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// hyperlink_fmt2.prr -- Step 5 seat 56: hyperlink template
+// jachai, ripgrep-er asol niyom onujayi (Banglish).
+//
+// Input byte buffer (buf, mot). Mot sorbochcho 4096; mot 0 hole
+// buf 0 cholbe. Shob naam-er prefix hyper2_.
+//
+// Prothome hubehu alias kina dekha hoy. Alias gulo:
+//   cursor, default, file, grep+, kitty, macvim, none,
+//   textmate, vscode, vscode-insiders, vscodium, zed
+// Khali template ar none alias mane hyperlink bondho, truti noy.
+// Baki alias chaalu. Default ekhane Unix rup: file://{host}{path}.
+//
+// Custom template-e placeholder panchta:
+//   {path} abosshok, {line} oichchhik, {column} oichchhik kintu
+//   {line} thaktei hobe, {host} oichchhik, {wslprefix} oichchhik.
+// Naam hubehu chhoto hater hote hobe. Placeholder ekadhikbar
+// cholbe, krom mukto. Dui khola bondhoni pasapashi mane ekta
+// shadharon khola bondhoni, dui bondho bondhoni pasapashi mane
+// ekta shadharon bondho bondhoni. Eka bondho bondhoni oboidho.
+// Placeholder-er naam-er bhitore khola bondhoni thakle shetao
+// naam-er ongsho, tai naam ajana hoye jay.
+//
+// Custom template scheme diye shuru hote hobe: prothom
+// shadharon ongsho-te colon thakte hobe, colon-er age kompokkhe
+// ekta chinho, ar prottek chinho onko, okkhor, jog, biyog ba
+// bindu. Tai 42:, +: ar f-+. boidho scheme, kintu colon diye
+// shuru, nimnorekha ba tara chinho oboidho. Placeholder diye
+// shuru hole scheme nai bole oboidho.
+//
+// hyper2_jachai fol code:
+//   0 boidho custom, hyperlink chaalu
+//   1 khali ba none alias, hyperlink bondho
+//   2 boidho alias, hyperlink chaalu
+//   3 kono placeholder nai (ajana alias-er moto dekhte holeo)
+//   4 {path} nai
+//   5 {column} ache kintu {line} nai
+//   6 ajana placeholder naam, khali naam shoho
+//   7 oboidho scheme
+//   8 eka bondho bondhoni
+//   9 placeholder bondho hoy ni
+//  10 oboidho buffer
+// Krom ripgrep-er moto: alias prothome, tarpor scan-er truti
+// (6, 8, 9) jekhane ghote shekhanei, tarpor 3, 4, 5, sheshe 7.
+//
+// Scan ar sar fol 8 shobdo-r buffer-e boshe. poro64 ar lekho64-r
+// ditiyo man word-index, byte durotto noy: index 1 mane ditiyo
+// 64-bit shobdo. hyper2_word_poro diye porte hoy.
+//
+// Shadharon ongsho-te faka jayga ba control byte (ESC shoho)
+// rg-te cholbe, ekhaneo chole -- template hubuhu URI-te jay.
+// Sheta rg-r-i achoron, ekhane alada kore atkai na.
+//
+// hyper2_sajano_kopi alias-ke prosarito template-e bodle dey,
+// custom boidho template hubuhu kopi kore ({{ }} palano jora
+// shekhane thekei jay, render-er somoy ek chinho hobe), khali
+// ba none hole lomba 0. Wired binary-r main ekhon default/file
+// te {host} chhara purono template dhore rekheche ar baki
+// alias chene na; boshanor somoy ei mukh-i byabohar hobe.
+//
+// hyper2_selftest 12-ta check dol chaliye koyta dol pass korlo
+// sheta ferot dey; shob thik thakle 12.
+
+// ---- moulik byte ar buffer ----
+
+// Buffer-er i-tomo byte. Caller sima jachai kore ashe.
+onirapod kaj hyper2_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Template-er sorbochcho lomba.
+onirapod kaj hyper2_max_lomba() -> songkhya {
+    ferot 4096;
+}
+
+// Buffer jora byabohar-joggo kina.
+onirapod kaj hyper2_buffer_ok_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi mot > hyper2_max_lomba() { ferot 0; }
+    jodi mot == 0 { ferot 1; }
+    jodi buf == 0 { ferot 0; }
+    ferot 1;
+}
+
+// 8 shobdo-r fol buffer-e idx-tomo shobdo bosao. idx word-index.
+onirapod kaj hyper2_word_bosao(out: songkhya, idx: songkhya, man: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0; }
+    jodi idx < 0 { ferot 0; }
+    jodi idx > 7 { ferot 0; }
+    onirapod {
+        lekho64(out, idx, man);
+    }
+    ferot 1;
+}
+
+// Fol buffer theke idx-tomo shobdo poro. idx word-index, tai
+// poro64(out, 1) ditiyo shobdo dey, ditiyo byte noy.
+onirapod kaj hyper2_word_poro(out: songkhya, idx: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx > 7 { ferot 0 - 1; }
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro64(out, idx);
+    }
+    ferot man;
+}
+
+// buf[shuru..shesh) ongsho deya shobdo-r shathe hubehu mile kina.
+onirapod kaj hyper2_eq(buf: songkhya, shuru: songkhya, shesh: songkhya, s: &lekha) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh - shuru != s.doirgho() { ferot 0; }
+    dhoro bodlano q: songkhya = 0;
+    onirapod {
+        q = lekha_thikana(s);
+    }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon i < s.doirgho() {
+        jodi hyper2_byte(buf, shuru + i) != hyper2_byte(q, i) { ok = 0; }
+        i = i + 1;
+    }
+    ferot ok;
+}
+
+// ---- placeholder naam ----
+
+// Placeholder id: 1 path, 2 line, 3 column, 4 host,
+// 5 wslprefix. Ajana naam hole 0.
+onirapod kaj hyper2_naam_id(buf: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi hyper2_eq(buf, shuru, shesh, "path") == 1 { ferot 1; }
+    jodi hyper2_eq(buf, shuru, shesh, "line") == 1 { ferot 2; }
+    jodi hyper2_eq(buf, shuru, shesh, "column") == 1 { ferot 3; }
+    jodi hyper2_eq(buf, shuru, shesh, "host") == 1 { ferot 4; }
+    jodi hyper2_eq(buf, shuru, shesh, "wslprefix") == 1 { ferot 5; }
+    ferot 0;
+}
+
+// Id theke naam-er lomba; ajana id hole 0.
+onirapod kaj hyper2_naam_lomba_id(id: songkhya) -> songkhya {
+    jodi id == 1 { ferot 4; }
+    jodi id == 2 { ferot 4; }
+    jodi id == 3 { ferot 6; }
+    jodi id == 4 { ferot 4; }
+    jodi id == 5 { ferot 9; }
+    ferot 0;
+}
+
+// Id theke puro placeholder lomba, bondhoni shoho.
+onirapod kaj hyper2_token_lomba_id(id: songkhya) -> songkhya {
+    jodi hyper2_naam_lomba_id(id) == 0 { ferot 0; }
+    ferot hyper2_naam_lomba_id(id) + 2;
+}
+
+// Placeholder id boidho kina: 1 theke 5.
+onirapod kaj hyper2_id_boidho_kina(id: songkhya) -> songkhya {
+    jodi id < 1 { ferot 0; }
+    jodi id > 5 { ferot 0; }
+    ferot 1;
+}
+
+// ---- alias ----
+
+// Alias id: 0 cursor, 1 default, 2 file, 3 grep+, 4 kitty,
+// 5 macvim, 6 none, 7 textmate, 8 vscode, 9 vscode-insiders,
+// 10 vscodium, 11 zed. Alias na hole 0 - 1.
+onirapod kaj hyper2_alias_id(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi hyper2_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 1; }
+    jodi hyper2_eq(buf, 0, mot, "cursor") == 1 { ferot 0; }
+    jodi hyper2_eq(buf, 0, mot, "default") == 1 { ferot 1; }
+    jodi hyper2_eq(buf, 0, mot, "file") == 1 { ferot 2; }
+    jodi hyper2_eq(buf, 0, mot, "grep+") == 1 { ferot 3; }
+    jodi hyper2_eq(buf, 0, mot, "kitty") == 1 { ferot 4; }
+    jodi hyper2_eq(buf, 0, mot, "macvim") == 1 { ferot 5; }
+    jodi hyper2_eq(buf, 0, mot, "none") == 1 { ferot 6; }
+    jodi hyper2_eq(buf, 0, mot, "textmate") == 1 { ferot 7; }
+    jodi hyper2_eq(buf, 0, mot, "vscode") == 1 { ferot 8; }
+    jodi hyper2_eq(buf, 0, mot, "vscode-insiders") == 1 { ferot 9; }
+    jodi hyper2_eq(buf, 0, mot, "vscodium") == 1 { ferot 10; }
+    jodi hyper2_eq(buf, 0, mot, "zed") == 1 { ferot 11; }
+    ferot 0 - 1;
+}
+
+// Alias id boidho kina: 0 theke 11.
+onirapod kaj hyper2_alias_boidho_kina(alias: songkhya) -> songkhya {
+    jodi alias < 0 { ferot 0; }
+    jodi alias > 11 { ferot 0; }
+    ferot 1;
+}
+
+// Alias prosarito template-er lomba. Default Unix rup dhora.
+onirapod kaj hyper2_alias_template_lomba(alias: songkhya) -> songkhya {
+    jodi alias == 0 { ferot 35; }
+    jodi alias == 1 { ferot 19; }
+    jodi alias == 2 { ferot 19; }
+    jodi alias == 3 { ferot 21; }
+    jodi alias == 4 { ferot 26; }
+    jodi alias == 5 { ferot 57; }
+    jodi alias == 6 { ferot 0; }
+    jodi alias == 7 { ferot 57; }
+    jodi alias == 8 { ferot 35; }
+    jodi alias == 9 { ferot 44; }
+    jodi alias == 10 { ferot 37; }
+    jodi alias == 11 { ferot 32; }
+    ferot 0 - 1;
+}
+
+// Alias prosarito template-e scheme-er lomba.
+onirapod kaj hyper2_alias_scheme_lomba(alias: songkhya) -> songkhya {
+    jodi alias == 0 { ferot 6; }
+    jodi alias == 1 { ferot 4; }
+    jodi alias == 2 { ferot 4; }
+    jodi alias == 3 { ferot 5; }
+    jodi alias == 4 { ferot 4; }
+    jodi alias == 5 { ferot 4; }
+    jodi alias == 6 { ferot 0; }
+    jodi alias == 7 { ferot 4; }
+    jodi alias == 8 { ferot 6; }
+    jodi alias == 9 { ferot 15; }
+    jodi alias == 10 { ferot 8; }
+    jodi alias == 11 { ferot 3; }
+    ferot 0 - 1;
+}
+
+// Alias prosarito template-e ek id-r placeholder koyta.
+// Kono alias-ei wslprefix nai.
+onirapod kaj hyper2_alias_gona(alias: songkhya, id: songkhya) -> songkhya {
+    jodi hyper2_alias_boidho_kina(alias) == 0 { ferot 0 - 1; }
+    jodi hyper2_id_boidho_kina(id) == 0 { ferot 0 - 1; }
+    jodi alias == 6 { ferot 0; }
+    jodi id == 5 { ferot 0; }
+    jodi id == 1 { ferot 1; }
+    jodi id == 2 {
+        jodi alias == 1 { ferot 0; }
+        jodi alias == 2 { ferot 0; }
+        ferot 1;
+    }
+    jodi id == 3 {
+        jodi alias == 0 { ferot 1; }
+        jodi alias == 5 { ferot 1; }
+        jodi alias == 7 { ferot 1; }
+        jodi alias == 8 { ferot 1; }
+        jodi alias == 9 { ferot 1; }
+        jodi alias == 10 { ferot 1; }
+        jodi alias == 11 { ferot 1; }
+        ferot 0;
+    }
+    jodi alias == 1 { ferot 1; }
+    jodi alias == 2 { ferot 1; }
+    jodi alias == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Lekha out-e kopi, sheshe NUL. Ferot lomba; out 0 hole ba
+// cap lomba+1-er kom hole 0 - 1, tokhon kichu lekha hoy na.
+onirapod kaj hyper2_lekha_kopi(s: &lekha, out: songkhya, cap: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    jodi cap < s.doirgho() + 1 { ferot 0 - 1; }
+    dhoro bodlano q: songkhya = 0;
+    onirapod {
+        q = lekha_thikana(s);
+    }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < s.doirgho() {
+        onirapod {
+            lekho8(out, i, hyper2_byte(q, i));
+        }
+        i = i + 1;
+    }
+    onirapod {
+        lekho8(out, s.doirgho(), 0);
+    }
+    ferot s.doirgho();
+}
+
+// Alias-er prosarito template out-e kopi, sheshe NUL. Ferot
+// lomba (none hole 0); ajana alias, out 0 ba cap chhoto hole
+// 0 - 1. Template gulo hyper2_alias_template_lomba /
+// hyper2_alias_gona-r hisheb-er shathe mile, dol 11-te jachai.
+onirapod kaj hyper2_alias_template_kopi(alias: songkhya, out: songkhya, cap: songkhya) -> songkhya {
+    jodi alias == 0 { ferot hyper2_lekha_kopi("cursor://file{path}:{line}:{column}", out, cap); }
+    jodi alias == 1 { ferot hyper2_lekha_kopi("file://{host}{path}", out, cap); }
+    jodi alias == 2 { ferot hyper2_lekha_kopi("file://{host}{path}", out, cap); }
+    jodi alias == 3 { ferot hyper2_lekha_kopi("grep+://{path}:{line}", out, cap); }
+    jodi alias == 4 { ferot hyper2_lekha_kopi("file://{host}{path}#{line}", out, cap); }
+    jodi alias == 5 { ferot hyper2_lekha_kopi("mvim://open?url=file://{path}&line={line}&column={column}", out, cap); }
+    jodi alias == 6 { ferot hyper2_lekha_kopi("", out, cap); }
+    jodi alias == 7 { ferot hyper2_lekha_kopi("txmt://open?url=file://{path}&line={line}&column={column}", out, cap); }
+    jodi alias == 8 { ferot hyper2_lekha_kopi("vscode://file{path}:{line}:{column}", out, cap); }
+    jodi alias == 9 { ferot hyper2_lekha_kopi("vscode-insiders://file{path}:{line}:{column}", out, cap); }
+    jodi alias == 10 { ferot hyper2_lekha_kopi("vscodium://file{path}:{line}:{column}", out, cap); }
+    jodi alias == 11 { ferot hyper2_lekha_kopi("zed://file{path}:{line}:{column}", out, cap); }
+    ferot 0 - 1;
+}
+
+// ---- scheme ----
+
+// Scheme-e cholbe emon byte kina: onko, okkhor, jog, biyog,
+// bindu. Nimnorekha chole na.
+onirapod kaj hyper2_scheme_byte_kina(b: songkhya) -> songkhya {
+    jodi b >= 48 {
+        jodi b <= 57 { ferot 1; }
+    }
+    jodi b >= 65 {
+        jodi b <= 90 { ferot 1; }
+    }
+    jodi b >= 97 {
+        jodi b <= 122 { ferot 1; }
+    }
+    jodi b == 43 { ferot 1; }
+    jodi b == 45 { ferot 1; }
+    jodi b == 46 { ferot 1; }
+    ferot 0;
+}
+
+// Custom template-e scheme-er lomba; oboidho hole 0 - 1.
+// Prothom shadharon ongsho-i shudhu dekha hoy: placeholder
+// ele ongsho shesh. Palano bondhoni jora ekta shadharon
+// chinho hishebe gona hoy, tai scheme-e sheta oboidho chinho.
+onirapod kaj hyper2_scheme_custom(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi hyper2_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano colon: songkhya = 0 - 1;
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        jodi mot <= i {
+            cholbe = 0;
+        } nahole {
+            dhoro b: songkhya = hyper2_byte(buf, i);
+            jodi b == 123 {
+                jodi i + 1 < mot {
+                    jodi hyper2_byte(buf, i + 1) == 123 {
+                        jodi colon < 0 { kharap = 1; }
+                        obosthan = obosthan + 1;
+                        i = i + 2;
+                    } nahole {
+                        cholbe = 0;
+                    }
+                } nahole {
+                    cholbe = 0;
+                }
+            } nahole {
+                jodi b == 125 {
+                    jodi i + 1 < mot {
+                        jodi hyper2_byte(buf, i + 1) == 125 {
+                            jodi colon < 0 { kharap = 1; }
+                            obosthan = obosthan + 1;
+                            i = i + 2;
+                        } nahole {
+                            cholbe = 0;
+                        }
+                    } nahole {
+                        cholbe = 0;
+                    }
+                } nahole {
+                    jodi colon < 0 {
+                        jodi b == 58 {
+                            colon = obosthan;
+                        } nahole {
+                            jodi hyper2_scheme_byte_kina(b) == 0 { kharap = 1; }
+                        }
+                    }
+                    obosthan = obosthan + 1;
+                    i = i + 1;
+                }
+            }
+        }
+    }
+    jodi kharap == 1 { ferot 0 - 1; }
+    jodi colon <= 0 { ferot 0 - 1; }
+    ferot colon;
+}
+
+// Scheme-er lomba: khali template-e 0, alias-e prosarito
+// template-er scheme, custom-e hyper2_scheme_custom.
+onirapod kaj hyper2_scheme_lomba(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi hyper2_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 1; }
+    jodi mot == 0 { ferot 0; }
+    dhoro alias: songkhya = hyper2_alias_id(buf, mot);
+    jodi alias >= 0 { ferot hyper2_alias_scheme_lomba(alias); }
+    ferot hyper2_scheme_custom(buf, mot);
+}
+
+// ---- scan ----
+
+// Custom template scan kore fol out-e bosao. Shobdo gulo:
+// 0 scan truti (0, 6, 8, 9 ba 10), 1 path gona, 2 line gona,
+// 3 column gona, 4 host gona, 5 wslprefix gona, 6 shadharon
+// lomba (palano jora ek chinho), 7 scheme lomba ba 0 - 1.
+// Scan truti hole gona ar shadharon lomba 0 - 1 boshe, karon
+// angshik gona diye siddhanto neya jabe na. Alias ekhane
+// prosarito hoy na; alias-er gona hyper2_alias_gona-te ache.
+// Ferot scan truti code, out oboidho hole 0 - 1.
+onirapod kaj hyper2_scan_bosao(buf: songkhya, mot: songkhya, out: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    dhoro bodlano truti: songkhya = 0;
+    dhoro bodlano path_gona: songkhya = 0;
+    dhoro bodlano line_gona: songkhya = 0;
+    dhoro bodlano column_gona: songkhya = 0;
+    dhoro bodlano host_gona: songkhya = 0;
+    dhoro bodlano wsl_gona: songkhya = 0;
+    dhoro bodlano shadharon: songkhya = 0;
+    jodi hyper2_buffer_ok_kina(buf, mot) == 0 {
+        truti = 10;
+    } nahole {
+        dhoro bodlano i: songkhya = 0;
+        jotokkhon i < mot {
+            dhoro b: songkhya = hyper2_byte(buf, i);
+            jodi b == 123 {
+                jodi i + 1 >= mot {
+                    truti = 9;
+                    i = mot;
+                } nahole {
+                    jodi hyper2_byte(buf, i + 1) == 123 {
+                        shadharon = shadharon + 1;
+                        i = i + 2;
+                    } nahole {
+                        dhoro bodlano bondho: songkhya = 0 - 1;
+                        dhoro bodlano k: songkhya = i + 1;
+                        jotokkhon k < mot {
+                            jodi hyper2_byte(buf, k) == 125 {
+                                bondho = k;
+                                k = mot;
+                            } nahole {
+                                k = k + 1;
+                            }
+                        }
+                        jodi bondho < 0 {
+                            truti = 9;
+                            i = mot;
+                        } nahole {
+                            dhoro id: songkhya = hyper2_naam_id(buf, i + 1, bondho);
+                            jodi id == 0 {
+                                truti = 6;
+                                i = mot;
+                            } nahole {
+                                jodi id == 1 { path_gona = path_gona + 1; }
+                                jodi id == 2 { line_gona = line_gona + 1; }
+                                jodi id == 3 { column_gona = column_gona + 1; }
+                                jodi id == 4 { host_gona = host_gona + 1; }
+                                jodi id == 5 { wsl_gona = wsl_gona + 1; }
+                                i = bondho + 1;
+                            }
+                        }
+                    }
+                }
+            } nahole {
+                jodi b == 125 {
+                    jodi i + 1 < mot {
+                        jodi hyper2_byte(buf, i + 1) == 125 {
+                            shadharon = shadharon + 1;
+                            i = i + 2;
+                        } nahole {
+                            truti = 8;
+                            i = mot;
+                        }
+                    } nahole {
+                        truti = 8;
+                        i = mot;
+                    }
+                } nahole {
+                    shadharon = shadharon + 1;
+                    i = i + 1;
+                }
+            }
+        }
+    }
+    dhoro bodlano w: songkhya = 0;
+    w = hyper2_word_bosao(out, 0, truti);
+    jodi truti != 0 {
+        w = hyper2_word_bosao(out, 1, 0 - 1);
+        w = hyper2_word_bosao(out, 2, 0 - 1);
+        w = hyper2_word_bosao(out, 3, 0 - 1);
+        w = hyper2_word_bosao(out, 4, 0 - 1);
+        w = hyper2_word_bosao(out, 5, 0 - 1);
+        w = hyper2_word_bosao(out, 6, 0 - 1);
+        w = hyper2_word_bosao(out, 7, 0 - 1);
+    } nahole {
+        w = hyper2_word_bosao(out, 1, path_gona);
+        w = hyper2_word_bosao(out, 2, line_gona);
+        w = hyper2_word_bosao(out, 3, column_gona);
+        w = hyper2_word_bosao(out, 4, host_gona);
+        w = hyper2_word_bosao(out, 5, wsl_gona);
+        w = hyper2_word_bosao(out, 6, shadharon);
+        w = hyper2_word_bosao(out, 7, hyper2_scheme_custom(buf, mot));
+    }
+    jodi w != 1 { ferot 0 - 1; }
+    ferot truti;
+}
+
+// Shudhu scan truti code: 0, 6, 8, 9 ba 10.
+onirapod kaj hyper2_scan_truti(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro out: songkhya = boraddo(64);
+    jodi out == 0 { ferot 10; }
+    dhoro code: songkhya = hyper2_scan_bosao(buf, mot, out);
+    mukto(out);
+    ferot code;
+}
+
+// ---- jachai ----
+
+// Mul jachai: header-e deya code gulo.
+onirapod kaj hyper2_jachai(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi hyper2_buffer_ok_kina(buf, mot) == 0 { ferot 10; }
+    jodi mot == 0 { ferot 1; }
+    dhoro alias: songkhya = hyper2_alias_id(buf, mot);
+    jodi alias == 6 { ferot 1; }
+    jodi alias >= 0 { ferot 2; }
+    dhoro out: songkhya = boraddo(64);
+    jodi out == 0 { ferot 10; }
+    dhoro truti: songkhya = hyper2_scan_bosao(buf, mot, out);
+    jodi truti != 0 {
+        mukto(out);
+        ferot truti;
+    }
+    dhoro path_gona: songkhya = hyper2_word_poro(out, 1);
+    dhoro line_gona: songkhya = hyper2_word_poro(out, 2);
+    dhoro column_gona: songkhya = hyper2_word_poro(out, 3);
+    dhoro host_gona: songkhya = hyper2_word_poro(out, 4);
+    dhoro wsl_gona: songkhya = hyper2_word_poro(out, 5);
+    dhoro scheme: songkhya = hyper2_word_poro(out, 7);
+    mukto(out);
+    dhoro mot_placeholder: songkhya = path_gona + line_gona + column_gona + host_gona + wsl_gona;
+    jodi mot_placeholder == 0 { ferot 3; }
+    jodi path_gona == 0 { ferot 4; }
+    jodi column_gona > 0 {
+        jodi line_gona == 0 { ferot 5; }
+    }
+    jodi scheme < 0 { ferot 7; }
+    ferot 0;
+}
+
+// Boidho kina: code 0, 1 ba 2.
+onirapod kaj hyper2_boidho_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro code: songkhya = hyper2_jachai(buf, mot);
+    jodi code <= 2 { ferot 1; }
+    ferot 0;
+}
+
+// Hyperlink chaalu hobe kina: code 0 ba 2.
+onirapod kaj hyper2_chaalu_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro code: songkhya = hyper2_jachai(buf, mot);
+    jodi code == 0 { ferot 1; }
+    jodi code == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Hyperlink bondho kina: code 1.
+onirapod kaj hyper2_bondho_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi hyper2_jachai(buf, mot) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Jachai code theke process exit code: boidho hole 0, truti
+// hole 2, ajana code hole 0 - 1.
+onirapod kaj hyper2_exit_code(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    jodi code > 10 { ferot 0 - 1; }
+    jodi code <= 2 { ferot 0; }
+    ferot 2;
+}
+
+// Sajano template out-e kopi, sheshe NUL: alias hole prosarito
+// template, khali ba none hole lomba 0, boidho custom hole
+// hubuhu kopi ({{ }} shoho). Ferot lomba; oboidho template
+// hole 0 - code (code 3 theke 10, tai ferot -3 theke -10),
+// out 0 ba cap chhoto hole 0 - 11. Bhul hole out-e kichu
+// lekha hoy na.
+onirapod kaj hyper2_sajano_kopi(buf: songkhya, mot: songkhya, out: songkhya, cap: songkhya) -> songkhya {
+    dhoro code: songkhya = hyper2_jachai(buf, mot);
+    jodi code >= 3 { ferot 0 - code; }
+    jodi out == 0 { ferot 0 - 11; }
+    jodi code == 1 {
+        jodi cap < 1 { ferot 0 - 11; }
+        onirapod {
+            lekho8(out, 0, 0);
+        }
+        ferot 0;
+    }
+    dhoro alias: songkhya = hyper2_alias_id(buf, mot);
+    jodi alias >= 0 {
+        dhoro lomba: songkhya = hyper2_alias_template_kopi(alias, out, cap);
+        jodi lomba < 0 { ferot 0 - 11; }
+        ferot lomba;
+    }
+    jodi cap < mot + 1 { ferot 0 - 11; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < mot {
+        onirapod {
+            lekho8(out, i, hyper2_byte(buf, i));
+        }
+        i = i + 1;
+    }
+    onirapod {
+        lekho8(out, mot, 0);
+    }
+    ferot mot;
+}
+
+// ---- gona, uposthiti, obosthan ----
+
+// Ek id-r placeholder koyta. Alias-e prosarito template-er
+// gona, custom-e scan-er gona. Scan truti, oboidho buffer ba
+// ajana id hole 0 - 1. Khali template-e 0.
+onirapod kaj hyper2_gona(buf: songkhya, mot: songkhya, id: songkhya) -> songkhya {
+    jodi hyper2_id_boidho_kina(id) == 0 { ferot 0 - 1; }
+    jodi hyper2_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 1; }
+    jodi mot == 0 { ferot 0; }
+    dhoro alias: songkhya = hyper2_alias_id(buf, mot);
+    jodi alias >= 0 { ferot hyper2_alias_gona(alias, id); }
+    dhoro out: songkhya = boraddo(64);
+    jodi out == 0 { ferot 0 - 1; }
+    dhoro truti: songkhya = hyper2_scan_bosao(buf, mot, out);
+    dhoro gona: songkhya = hyper2_word_poro(out, id);
+    mukto(out);
+    jodi truti != 0 { ferot 0 - 1; }
+    ferot gona;
+}
+
+// Mot placeholder koyta; scan truti hole 0 - 1.
+onirapod kaj hyper2_mot_placeholder(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro path_gona: songkhya = hyper2_gona(buf, mot, 1);
+    jodi path_gona < 0 { ferot 0 - 1; }
+    dhoro line_gona: songkhya = hyper2_gona(buf, mot, 2);
+    dhoro column_gona: songkhya = hyper2_gona(buf, mot, 3);
+    dhoro host_gona: songkhya = hyper2_gona(buf, mot, 4);
+    dhoro wsl_gona: songkhya = hyper2_gona(buf, mot, 5);
+    ferot path_gona + line_gona + column_gona + host_gona + wsl_gona;
+}
+
+// Id-r placeholder ache kina; jana na gele 0 - 1.
+onirapod kaj hyper2_ache_kina(buf: songkhya, mot: songkhya, id: songkhya) -> songkhya {
+    dhoro gona: songkhya = hyper2_gona(buf, mot, id);
+    jodi gona < 0 { ferot 0 - 1; }
+    jodi gona > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Line-er upor nirbhor kina: {line} thaklei. Jana na gele
+// 0 - 1.
+onirapod kaj hyper2_line_nirbhor_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    ferot hyper2_ache_kina(buf, mot, 2);
+}
+
+// Shadharon ongsho-r lomba, palano jora ek chinho dhore.
+// Alias-e prosarito template-er shadharon ongsho. Scan truti
+// hole 0 - 1, khali template-e 0.
+onirapod kaj hyper2_shadharon_lomba(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi hyper2_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 1; }
+    jodi mot == 0 { ferot 0; }
+    dhoro alias: songkhya = hyper2_alias_id(buf, mot);
+    jodi alias >= 0 {
+        dhoro bodlano lomba: songkhya = hyper2_alias_template_lomba(alias);
+        dhoro bodlano id: songkhya = 1;
+        jotokkhon id <= 5 {
+            lomba = lomba - hyper2_alias_gona(alias, id) * hyper2_token_lomba_id(id);
+            id = id + 1;
+        }
+        ferot lomba;
+    }
+    dhoro out: songkhya = boraddo(64);
+    jodi out == 0 { ferot 0 - 1; }
+    dhoro truti: songkhya = hyper2_scan_bosao(buf, mot, out);
+    dhoro lomba: songkhya = hyper2_word_poro(out, 6);
+    mukto(out);
+    jodi truti != 0 { ferot 0 - 1; }
+    ferot lomba;
+}
+
+// Custom template-e id-r prothom placeholder kothay. Na thakle
+// 0 - 1, alias hole 0 - 2 (prosarito obosthan ekhane nai),
+// scan truti, oboidho buffer ba ajana id hole 0 - 3.
+onirapod kaj hyper2_prothom_pos(buf: songkhya, mot: songkhya, id: songkhya) -> songkhya {
+    jodi hyper2_id_boidho_kina(id) == 0 { ferot 0 - 3; }
+    jodi hyper2_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 3; }
+    jodi mot == 0 { ferot 0 - 1; }
+    jodi hyper2_alias_id(buf, mot) >= 0 { ferot 0 - 2; }
+    jodi hyper2_scan_truti(buf, mot) != 0 { ferot 0 - 3; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < mot {
+        dhoro b: songkhya = hyper2_byte(buf, i);
+        jodi b == 123 {
+            jodi hyper2_byte(buf, i + 1) == 123 {
+                i = i + 2;
+            } nahole {
+                dhoro bodlano bondho: songkhya = i + 1;
+                jotokkhon hyper2_byte(buf, bondho) != 125 {
+                    bondho = bondho + 1;
+                }
+                jodi hyper2_naam_id(buf, i + 1, bondho) == id { ferot i; }
+                i = bondho + 1;
+            }
+        } nahole {
+            jodi b == 125 {
+                i = i + 2;
+            } nahole {
+                i = i + 1;
+            }
+        }
+    }
+    ferot 0 - 1;
+}
+
+// ---- sar fol ----
+
+// Puro sar out-e bosao. Shobdo gulo: 0 jachai code, 1 alias id
+// ba 0 - 1, 2 path gona, 3 line gona, 4 column gona, 5 host
+// gona, 6 wslprefix gona, 7 scheme lomba ba 0 - 1. Alias-e
+// gona prosarito template-er. Scan truti hole gona 0 - 1.
+// Orther truti (3, 4, 5, 7) hole gona jana thake. Ferot
+// jachai code, out oboidho hole 0 - 1. Porte hyper2_word_poro,
+// idx word-index.
+onirapod kaj hyper2_sar_bosao(buf: songkhya, mot: songkhya, out: songkhya) -> songkhya {
+    jodi out == 0 { ferot 0 - 1; }
+    dhoro code: songkhya = hyper2_jachai(buf, mot);
+    dhoro alias: songkhya = hyper2_alias_id(buf, mot);
+    dhoro bodlano w: songkhya = 0;
+    w = hyper2_word_bosao(out, 0, code);
+    w = hyper2_word_bosao(out, 1, alias);
+    jodi alias >= 0 {
+        dhoro bodlano id: songkhya = 1;
+        jotokkhon id <= 5 {
+            w = hyper2_word_bosao(out, id + 1, hyper2_alias_gona(alias, id));
+            id = id + 1;
+        }
+        w = hyper2_word_bosao(out, 7, hyper2_alias_scheme_lomba(alias));
+    } nahole {
+        jodi mot == 0 {
+            dhoro bodlano id: songkhya = 1;
+            jotokkhon id <= 5 {
+                w = hyper2_word_bosao(out, id + 1, 0);
+                id = id + 1;
+            }
+            w = hyper2_word_bosao(out, 7, 0);
+        } nahole {
+            dhoro scan_out: songkhya = boraddo(64);
+            jodi scan_out == 0 { ferot 0 - 1; }
+            dhoro truti: songkhya = hyper2_scan_bosao(buf, mot, scan_out);
+            dhoro bodlano id: songkhya = 1;
+            jotokkhon id <= 5 {
+                w = hyper2_word_bosao(out, id + 1, hyper2_word_poro(scan_out, id));
+                id = id + 1;
+            }
+            w = hyper2_word_bosao(out, 7, hyper2_word_poro(scan_out, 7));
+            mukto(scan_out);
+            jodi truti < 0 { ferot 0 - 1; }
+        }
+    }
+    jodi w != 1 { ferot 0 - 1; }
+    ferot code;
+}
+
+// ---- prosarito lomba ----
+
+// Dhonnattok songkhya-y koy onko; 1-er kom hole 0 - 1.
+onirapod kaj hyper2_anka_lomba(n: songkhya) -> songkhya {
+    jodi n < 1 { ferot 0 - 1; }
+    dhoro bodlano baki: songkhya = n;
+    dhoro bodlano gona: songkhya = 1;
+    jotokkhon baki >= 10 {
+        baki = baki / 10;
+        gona = gona + 1;
+    }
+    ferot gona;
+}
+
+// Line ba column man-er onko lomba. Man na thakle (ache 0)
+// ripgrep 1 bosay, tai lomba 1. Man thakle 1 ba beshi hote
+// hobe. Ache 0 ba 1 chara hole 0 - 1.
+onirapod kaj hyper2_maan_lomba(maan: songkhya, ache: songkhya) -> songkhya {
+    jodi ache == 0 { ferot 1; }
+    jodi ache != 1 { ferot 0 - 1; }
+    ferot hyper2_anka_lomba(maan);
+}
+
+// Placeholder boshanor por mot lomba. Man buffer-e 5 shobdo:
+// 0 path lomba, 1 line lomba, 2 column lomba, 3 host lomba,
+// 4 wslprefix lomba; poro64 word-index diye pora hoy. Prottek
+// lomba 0 theke 65536. Bondho template-e 0, oboidho template
+// ba oboidho lomba hole 0 - 1.
+onirapod kaj hyper2_prosarito_lomba(buf: songkhya, mot: songkhya, man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 0 - 1; }
+    dhoro bodlano jog: songkhya = 0;
+    dhoro bodlano id: songkhya = 1;
+    jotokkhon id <= 5 {
+        dhoro bodlano lomba: songkhya = 0;
+        onirapod {
+            lomba = poro64(man, id - 1);
+        }
+        jodi lomba < 0 { ferot 0 - 1; }
+        jodi lomba > 65536 { ferot 0 - 1; }
+        dhoro gona: songkhya = hyper2_gona(buf, mot, id);
+        jodi gona < 0 { ferot 0 - 1; }
+        jog = jog + gona * lomba;
+        id = id + 1;
+    }
+    dhoro code: songkhya = hyper2_jachai(buf, mot);
+    jodi code == 1 { ferot 0; }
+    jodi code >= 3 { ferot 0 - 1; }
+    dhoro shadharon: songkhya = hyper2_shadharon_lomba(buf, mot);
+    jodi shadharon < 0 { ferot 0 - 1; }
+    ferot shadharon + jog;
+}
+
+// ---- check sahajjo ----
+
+// Deoya template-er jachai code asha moto kina.
+onirapod kaj hyper2_asha_code(s: &lekha, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_jachai(buf, s.doirgho()) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Alias id ar jachai code jachai.
+onirapod kaj hyper2_asha_alias(s: &lekha, alias: songkhya, code: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_alias_id(buf, s.doirgho()) != alias { ferot 0; }
+    jodi hyper2_jachai(buf, s.doirgho()) != code { ferot 0; }
+    ferot 1;
+}
+
+// Ek id-r gona jachai.
+onirapod kaj hyper2_asha_gona(s: &lekha, id: songkhya, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_gona(buf, s.doirgho(), id) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Scheme lomba jachai.
+onirapod kaj hyper2_asha_scheme(s: &lekha, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_scheme_lomba(buf, s.doirgho()) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Prothom obosthan jachai.
+onirapod kaj hyper2_asha_pos(s: &lekha, id: songkhya, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_prothom_pos(buf, s.doirgho(), id) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Mot placeholder gona jachai.
+onirapod kaj hyper2_asha_mot_ph(s: &lekha, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_mot_placeholder(buf, s.doirgho()) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Shadharon lomba jachai.
+onirapod kaj hyper2_asha_shadharon(s: &lekha, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_shadharon_lomba(buf, s.doirgho()) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Uposthiti jachai.
+onirapod kaj hyper2_asha_ache(s: &lekha, id: songkhya, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_ache_kina(buf, s.doirgho(), id) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Line nirbhor kina jachai.
+onirapod kaj hyper2_asha_line_nirbhor(s: &lekha, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_line_nirbhor_kina(buf, s.doirgho()) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Sar fol-er ek shobdo jachai. Sar abar bosano hoy, fol eki
+// thake. idx word-index.
+onirapod kaj hyper2_asha_sar_word(s: &lekha, out: songkhya, idx: songkhya, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    dhoro code: songkhya = hyper2_sar_bosao(buf, s.doirgho(), out);
+    jodi code < 0 { ferot 0; }
+    jodi hyper2_word_poro(out, idx) == asha { ferot 1; }
+    ferot 0;
+}
+
+// Prosarito lomba jachai.
+onirapod kaj hyper2_asha_prosarito(s: &lekha, man: songkhya, asha: songkhya) -> songkhya {
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi hyper2_prosarito_lomba(buf, s.doirgho(), man) == asha { ferot 1; }
+    ferot 0;
+}
+
+// ---- check dol ----
+
+// Dol 1: shob alias chinhe, none bondho, baki chaalu.
+onirapod kaj hyper2_check_alias() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_alias("cursor", 0, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("default", 1, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("file", 2, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("grep+", 3, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("kitty", 4, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("macvim", 5, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("none", 6, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("textmate", 7, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("vscode", 8, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("vscode-insiders", 9, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("vscodium", 10, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("zed", 11, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("VSCode", 0 - 1, 3) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("vscode ", 0 - 1, 3) == 0 { ok = 0; }
+    jodi hyper2_asha_alias("grep", 0 - 1, 3) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 2: khali ar none bondho, boidho/chaalu/exit code.
+onirapod kaj hyper2_check_bondho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_code("", 1) == 0 { ok = 0; }
+    jodi hyper2_asha_code("none", 1) == 0 { ok = 0; }
+    jodi hyper2_jachai(0, 0) != 1 { ok = 0; }
+    jodi hyper2_bondho_kina(0, 0) != 1 { ok = 0; }
+    jodi hyper2_chaalu_kina(0, 0) != 0 { ok = 0; }
+    jodi hyper2_boidho_kina(0, 0) != 1 { ok = 0; }
+    jodi hyper2_exit_code(0) != 0 { ok = 0; }
+    jodi hyper2_exit_code(1) != 0 { ok = 0; }
+    jodi hyper2_exit_code(2) != 0 { ok = 0; }
+    dhoro bodlano code: songkhya = 3;
+    jotokkhon code <= 10 {
+        jodi hyper2_exit_code(code) != 2 { ok = 0; }
+        code = code + 1;
+    }
+    jodi hyper2_exit_code(0 - 1) != 0 - 1 { ok = 0; }
+    jodi hyper2_exit_code(11) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 3: boidho custom template, scheme-er bichitro rup shoho.
+onirapod kaj hyper2_check_boidho_custom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_code("file://{host}{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("vscode://file{path}:{line}:{column}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{host}/bar/{path}:{line}:{column}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f://{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f-+.:{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f42:{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("42:{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("+:{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("F42:{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("F42://foo{{bar}}{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("grep+://{path}:{line}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("editor://open?file={path};line={line};column={column}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{column}:{line}:{path}", 0) == 0 { ok = 0; }
+    // Shadharon ongsho-te faka jayga rg-te chole, ekhaneo chole.
+    jodi hyper2_asha_code("f://{path} x", 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 4: host ar wslprefix placeholder, naam lomba.
+onirapod kaj hyper2_check_host_wsl() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_code("file://{host}{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("vscode://{wslprefix}{path}:{line}:{column}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f://{host}{wslprefix}{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("f://{host}{wslprefix}{path}", 4, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("f://{host}{wslprefix}{path}", 5, 1) == 0 { ok = 0; }
+    jodi hyper2_naam_lomba_id(1) != 4 { ok = 0; }
+    jodi hyper2_naam_lomba_id(2) != 4 { ok = 0; }
+    jodi hyper2_naam_lomba_id(3) != 6 { ok = 0; }
+    jodi hyper2_naam_lomba_id(4) != 4 { ok = 0; }
+    jodi hyper2_naam_lomba_id(5) != 9 { ok = 0; }
+    jodi hyper2_naam_lomba_id(0) != 0 { ok = 0; }
+    jodi hyper2_token_lomba_id(1) != 6 { ok = 0; }
+    jodi hyper2_token_lomba_id(3) != 8 { ok = 0; }
+    jodi hyper2_token_lomba_id(5) != 11 { ok = 0; }
+    jodi hyper2_token_lomba_id(9) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 5: placeholder nai, path nai, column thakleo line nai,
+// ar orther truti-r krom.
+onirapod kaj hyper2_check_ortho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_code("foo://bar", 3) == 0 { ok = 0; }
+    jodi hyper2_asha_code("file://heythere", 3) == 0 { ok = 0; }
+    jodi hyper2_asha_code("ajanaalias", 3) == 0 { ok = 0; }
+    jodi hyper2_asha_code(":", 3) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{line}", 4) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{host}{line}:{column}", 4) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{column}", 4) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{path}:{column}", 5) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{column}{path}", 5) == 0 { ok = 0; }
+    jodi hyper2_asha_code(":{line}", 4) == 0 { ok = 0; }
+    jodi hyper2_asha_code("{column}{bar}", 6) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 6: ajana placeholder naam.
+onirapod kaj hyper2_check_ajana_naam() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_code("foo://{bar}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{}}bar}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{b}}ar}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{bar}}}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{Path}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{paths}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{ path}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{path }", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{wsl}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{host1}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{{{bar}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{b{{ar}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{bar{{}", 6) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 7: bondhoni truti ar palano jora.
+onirapod kaj hyper2_check_bondhoni() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_code("foo://{path", 9) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{", 9) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{path}{line", 9) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo://{{bar}", 8) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:}", 8) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:{path}}", 8) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f:bar}{path}", 8) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f://{{x}}{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f://{path}}}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f://}}{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f://{{{path}}}", 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 8: oboidho scheme ar scheme lomba.
+onirapod kaj hyper2_check_scheme() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_code("{path}", 7) == 0 { ok = 0; }
+    jodi hyper2_asha_code(":{path}", 7) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f*:{path}", 7) == 0 { ok = 0; }
+    jodi hyper2_asha_code("://{path}", 7) == 0 { ok = 0; }
+    jodi hyper2_asha_code("_f:{path}", 7) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f_:{path}", 7) == 0 { ok = 0; }
+    jodi hyper2_asha_code("foo{path}:x", 7) == 0 { ok = 0; }
+    jodi hyper2_asha_code("{{f:{path}", 7) == 0 { ok = 0; }
+    jodi hyper2_asha_scheme("vscode://file{path}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_scheme("42:{path}", 2) == 0 { ok = 0; }
+    jodi hyper2_asha_scheme("+:{path}", 1) == 0 { ok = 0; }
+    jodi hyper2_asha_scheme("f-+.:{path}", 4) == 0 { ok = 0; }
+    jodi hyper2_asha_scheme("{path}", 0 - 1) == 0 { ok = 0; }
+    jodi hyper2_asha_scheme("vscode", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_scheme("none", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_scheme("", 0) == 0 { ok = 0; }
+    jodi hyper2_scheme_byte_kina(43) != 1 { ok = 0; }
+    jodi hyper2_scheme_byte_kina(45) != 1 { ok = 0; }
+    jodi hyper2_scheme_byte_kina(46) != 1 { ok = 0; }
+    jodi hyper2_scheme_byte_kina(95) != 0 { ok = 0; }
+    jodi hyper2_scheme_byte_kina(42) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 9: gona, mot placeholder, uposthiti, shadharon lomba.
+onirapod kaj hyper2_check_gona() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_gona("foo://{host}/bar/{path}:{line}:{column}", 1, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("foo://{host}/bar/{path}:{line}:{column}", 2, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("foo://{host}/bar/{path}:{line}:{column}", 3, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("foo://{host}/bar/{path}:{line}:{column}", 4, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("foo://{host}/bar/{path}:{line}:{column}", 5, 0) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("f:{path}{path}:{line}:{line}", 1, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("f:{path}{path}:{line}:{line}", 2, 2) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("f:{bar}", 1, 0 - 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("f:{path}", 9, 0 - 1) == 0 { ok = 0; }
+    jodi hyper2_asha_mot_ph("foo://{host}/bar/{path}:{line}:{column}", 4) == 0 { ok = 0; }
+    jodi hyper2_asha_shadharon("foo://{host}/bar/{path}:{line}:{column}", 13) == 0 { ok = 0; }
+    jodi hyper2_asha_ache("foo://{host}/bar/{path}:{line}:{column}", 4, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_ache("foo://{host}/bar/{path}:{line}:{column}", 5, 0) == 0 { ok = 0; }
+    jodi hyper2_asha_line_nirbhor("foo://{host}/bar/{path}:{line}:{column}", 1) == 0 { ok = 0; }
+    jodi hyper2_asha_line_nirbhor("file://{host}{path}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_shadharon("file://{host}{path}", 7) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 10: prothom obosthan.
+onirapod kaj hyper2_check_pos() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_asha_pos("vscode://file{path}:{line}:{column}", 1, 13) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("vscode://file{path}:{line}:{column}", 2, 20) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("vscode://file{path}:{line}:{column}", 3, 27) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("vscode://file{path}:{line}:{column}", 4, 0 - 1) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("foo://{host}/bar/{path}:{line}:{column}", 4, 6) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("foo://{host}/bar/{path}:{line}:{column}", 1, 17) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("foo://{host}/bar/{path}:{line}:{column}", 2, 24) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("foo://{host}/bar/{path}:{line}:{column}", 3, 31) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("vscode", 1, 0 - 2) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("f:{bar}", 1, 0 - 3) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("f:{path}", 9, 0 - 3) == 0 { ok = 0; }
+    jodi hyper2_asha_pos("", 1, 0 - 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Dol 11: alias template lomba, scheme, gona, shadharon ongsho.
+onirapod kaj hyper2_check_alias_tothyo() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi hyper2_alias_template_lomba(0) != 35 { ok = 0; }
+    jodi hyper2_alias_template_lomba(1) != 19 { ok = 0; }
+    jodi hyper2_alias_template_lomba(3) != 21 { ok = 0; }
+    jodi hyper2_alias_template_lomba(4) != 26 { ok = 0; }
+    jodi hyper2_alias_template_lomba(5) != 57 { ok = 0; }
+    jodi hyper2_alias_template_lomba(6) != 0 { ok = 0; }
+    jodi hyper2_alias_template_lomba(7) != 57 { ok = 0; }
+    jodi hyper2_alias_template_lomba(8) != 35 { ok = 0; }
+    jodi hyper2_alias_template_lomba(9) != 44 { ok = 0; }
+    jodi hyper2_alias_template_lomba(10) != 37 { ok = 0; }
+    jodi hyper2_alias_template_lomba(11) != 32 { ok = 0; }
+    jodi hyper2_alias_template_lomba(12) != 0 - 1 { ok = 0; }
+    jodi hyper2_alias_scheme_lomba(9) != 15 { ok = 0; }
+    jodi hyper2_alias_scheme_lomba(11) != 3 { ok = 0; }
+    jodi hyper2_asha_gona("vscode", 1, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("vscode", 2, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("vscode", 3, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("vscode", 4, 0) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("default", 4, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("default", 2, 0) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("grep+", 2, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("grep+", 3, 0) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("kitty", 4, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("kitty", 2, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_gona("none", 1, 0) == 0 { ok = 0; }
+    jodi hyper2_asha_shadharon("vscode", 15) == 0 { ok = 0; }
+    jodi hyper2_asha_mot_ph("vscode", 3) == 0 { ok = 0; }
+    jodi hyper2_asha_line_nirbhor("vscode", 1) == 0 { ok = 0; }
+    // Prosarito template kopi: prottek alias-er lomba tothyo-r
+    // shathe mile, NUL boshe, default/file-te {host} thake.
+    dhoro out: songkhya = boraddo(128);
+    jodi out == 0 { ferot 0; }
+    dhoro bodlano alias: songkhya = 0;
+    jotokkhon alias <= 11 {
+        dhoro lomba: songkhya = hyper2_alias_template_kopi(alias, out, 128);
+        jodi lomba != hyper2_alias_template_lomba(alias) { ok = 0; }
+        jodi hyper2_byte(out, lomba) != 0 { ok = 0; }
+        alias = alias + 1;
+    }
+    jodi hyper2_alias_template_kopi(12, out, 128) != 0 - 1 { ok = 0; }
+    dhoro d_lomba: songkhya = hyper2_alias_template_kopi(1, out, 128);
+    jodi d_lomba != 19 { ok = 0; }
+    jodi hyper2_naam_id(out, 8, 12) != 4 { ok = 0; }
+    jodi hyper2_alias_template_kopi(8, out, 10) != 0 - 1 { ok = 0; }
+    // Sajano kopi: alias prosarito, none khali, custom hubuhu,
+    // oboidho hole 0 - code, cap chhoto hole -11 ar out okkhoto.
+    dhoro bodlano sbuf: songkhya = 0;
+    onirapod {
+        sbuf = lekha_thikana("vscode");
+    }
+    jodi hyper2_sajano_kopi(sbuf, 6, out, 128) != 35 { ok = 0; }
+    onirapod {
+        sbuf = lekha_thikana("none");
+    }
+    jodi hyper2_sajano_kopi(sbuf, 4, out, 128) != 0 { ok = 0; }
+    jodi hyper2_byte(out, 0) != 0 { ok = 0; }
+    onirapod {
+        sbuf = lekha_thikana("f://{{x}}{path}");
+    }
+    jodi hyper2_sajano_kopi(sbuf, 15, out, 128) != 15 { ok = 0; }
+    onirapod {
+        sbuf = lekha_thikana("f://{bar}");
+    }
+    jodi hyper2_sajano_kopi(sbuf, 9, out, 128) != 0 - 6 { ok = 0; }
+    onirapod {
+        lekho8(out, 0, 65);
+        sbuf = lekha_thikana("vscode");
+    }
+    jodi hyper2_sajano_kopi(sbuf, 6, out, 10) != 0 - 11 { ok = 0; }
+    jodi hyper2_byte(out, 0) != 65 { ok = 0; }
+    mukto(out);
+    ferot ok;
+}
+
+// Dol 12: sar fol, prosarito lomba, buffer sima, onko lomba.
+onirapod kaj hyper2_check_sar_prosarito() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro out: songkhya = boraddo(64);
+    jodi out == 0 { ferot 0; }
+    jodi hyper2_asha_code("foo://{host}/bar/{path}:{line}:{column}", 0) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("foo://{host}/bar/{path}:{line}:{column}", out, 0, 0) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("foo://{host}/bar/{path}:{line}:{column}", out, 1, 0 - 1) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("foo://{host}/bar/{path}:{line}:{column}", out, 2, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("foo://{host}/bar/{path}:{line}:{column}", out, 3, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("foo://{host}/bar/{path}:{line}:{column}", out, 4, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("foo://{host}/bar/{path}:{line}:{column}", out, 5, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("foo://{host}/bar/{path}:{line}:{column}", out, 6, 0) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("foo://{host}/bar/{path}:{line}:{column}", out, 7, 3) == 0 { ok = 0; }
+    jodi hyper2_word_poro(out, 8) != 0 - 1 { ok = 0; }
+    jodi hyper2_asha_code("vscode", 2) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("vscode", out, 1, 8) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("vscode", out, 2, 1) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("vscode", out, 5, 0) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("vscode", out, 7, 6) == 0 { ok = 0; }
+    jodi hyper2_asha_code("f://{bar}", 6) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("f://{bar}", out, 2, 0 - 1) == 0 { ok = 0; }
+    jodi hyper2_asha_sar_word("f://{bar}", out, 7, 0 - 1) == 0 { ok = 0; }
+    mukto(out);
+    dhoro man: songkhya = boraddo(40);
+    jodi man == 0 { ferot 0; }
+    dhoro bodlano w: songkhya = 0;
+    w = hyper2_word_bosao(man, 0, 10);
+    w = hyper2_word_bosao(man, 1, 2);
+    w = hyper2_word_bosao(man, 2, 3);
+    w = hyper2_word_bosao(man, 3, 4);
+    w = hyper2_word_bosao(man, 4, 0);
+    jodi w != 1 { ok = 0; }
+    jodi hyper2_asha_prosarito("foo://{host}/bar/{path}:{line}:{column}", man, 32) == 0 { ok = 0; }
+    jodi hyper2_asha_prosarito("vscode", man, 30) == 0 { ok = 0; }
+    jodi hyper2_prosarito_lomba(0, 0, man) != 0 { ok = 0; }
+    jodi hyper2_asha_prosarito("f://{bar}", man, 0 - 1) == 0 { ok = 0; }
+    w = hyper2_word_bosao(man, 0, 0 - 1);
+    jodi hyper2_asha_prosarito("foo://{host}/bar/{path}:{line}:{column}", man, 0 - 1) == 0 { ok = 0; }
+    mukto(man);
+    jodi hyper2_max_lomba() != 4096 { ok = 0; }
+    jodi hyper2_jachai(0, 3) != 10 { ok = 0; }
+    jodi hyper2_jachai(0, 0 - 1) != 10 { ok = 0; }
+    dhoro chhoto: songkhya = boraddo(16);
+    jodi chhoto == 0 { ferot 0; }
+    jodi hyper2_jachai(chhoto, 4097) != 10 { ok = 0; }
+    mukto(chhoto);
+    jodi hyper2_anka_lomba(1) != 1 { ok = 0; }
+    jodi hyper2_anka_lomba(9) != 1 { ok = 0; }
+    jodi hyper2_anka_lomba(10) != 2 { ok = 0; }
+    jodi hyper2_anka_lomba(1000) != 4 { ok = 0; }
+    jodi hyper2_anka_lomba(0) != 0 - 1 { ok = 0; }
+    jodi hyper2_maan_lomba(0, 0) != 1 { ok = 0; }
+    jodi hyper2_maan_lomba(42, 1) != 2 { ok = 0; }
+    jodi hyper2_maan_lomba(0, 1) != 0 - 1 { ok = 0; }
+    jodi hyper2_maan_lomba(42, 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Selftest: 12 dol-er moddhe koyta pass korlo. Shob thik
+// thakle 12 ferot ashe.
+onirapod kaj hyper2_selftest() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + hyper2_check_alias();
+    pass_gona = pass_gona + hyper2_check_bondho();
+    pass_gona = pass_gona + hyper2_check_boidho_custom();
+    pass_gona = pass_gona + hyper2_check_host_wsl();
+    pass_gona = pass_gona + hyper2_check_ortho();
+    pass_gona = pass_gona + hyper2_check_ajana_naam();
+    pass_gona = pass_gona + hyper2_check_bondhoni();
+    pass_gona = pass_gona + hyper2_check_scheme();
+    pass_gona = pass_gona + hyper2_check_gona();
+    pass_gona = pass_gona + hyper2_check_pos();
+    pass_gona = pass_gona + hyper2_check_alias_tothyo();
+    pass_gona = pass_gona + hyper2_check_sar_prosarito();
+    ferot pass_gona;
+}

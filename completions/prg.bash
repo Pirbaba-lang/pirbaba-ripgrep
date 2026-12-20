@@ -20,7 +20,6 @@ _prg() {
     # Long options that take no argument.
     local opts_noarg="
         --help --version --selftest
-        --hidden --no-hidden
         --ignore-case --smart-case --case-sensitive
         --invert-match --word-regexp --line-regexp --only-matching
         --count --count-matches
@@ -31,6 +30,30 @@ _prg() {
         --json --files --type-list
         --no-ignore-global --no-ignore-parent --no-ignore-vcs
         --trim --no-trim
+        --fixed-strings --multiline --multiline-dotall --crlf
+        --binary --text --search-zip --pcre2 --no-pcre2
+        --auto-hybrid-regex --no-auto-hybrid-regex
+        --pcre2-unicode --no-pcre2-unicode --pcre2-version
+        --unicode --no-unicode --null-data --stop-on-nonmatch
+        --byte-offset --column --vimgrep --quiet --include-zero
+        --max-columns-preview --null --print0 --pretty --passthru
+        --passthrough --sort-files --stats --no-stats --no-json
+        --block-buffered --line-buffered
+        --no-block-buffered --no-line-buffered
+        --no-context-separator
+        --hidden --no-hidden --unrestricted --one-file-system
+        --no-one-file-system --glob-case-insensitive
+        --no-glob-case-insensitive --ignore-file-case-insensitive
+        --no-ignore-file-case-insensitive
+        --ignore-exclude --no-ignore-exclude
+        --ignore-files --no-ignore-files
+        --no-ignore --no-ignore-dot --follow --no-follow
+        --require-git --no-require-git
+        --no-binary --no-crlf --no-fixed-strings --no-invert-match
+        --no-multiline --no-search-zip --no-text --no-pre
+        --mmap --no-mmap
+        --debug --trace --messages --no-messages
+        --ignore-messages --no-ignore-messages --no-config
     "
 
     # Long options that take an argument (offered with a trailing "=").
@@ -43,6 +66,9 @@ _prg() {
         --max-count= --max-columns= --max-filesize= --max-depth=
         --threads= --context= --after-context= --before-context=
         --encoding= --pre= --pre-glob= --ignore-file=
+        --maxdepth= --context-separator= --field-context-separator=
+        --field-match-separator= --path-separator= --hostname-bin=
+        --dfa-size-limit= --regex-size-limit=
     "
 
     local types="
@@ -67,13 +93,17 @@ _prg() {
         local opt="${cur%%=*}" val="${cur#*=}" vals=""
         case $opt in
             --engine)           vals="default pcre2 auto" ;;
-            --generate)         vals="man complete-bash complete-zsh complete-fish complete-powershell bash zsh fish powershell" ;;
-            --hyperlink-format) vals="none default" ;;
+            --generate)         vals="man complete-bash complete-zsh complete-fish" ;;
+            --hyperlink-format) vals="none default file vscode" ;;
             --color)            vals="never auto always ansi" ;;
             --sort|--sortr)     vals="none path modified accessed created" ;;
             --type|--type-not|--type-clear) vals="$types" ;;
-            --encoding)         vals="auto none utf-8 utf-16le utf-16be ascii" ;;
+            --encoding)         vals="auto none utf-8 utf-16le utf-16be" ;;
+            --file|--ignore-file)
                 COMPREPLY=( $(compgen -f -- "$val") )
+                return 0 ;;
+            --pre|--hostname-bin)
+                COMPREPLY=( $(compgen -c -- "$val") )
                 return 0 ;;
             *)                  return 0 ;;
         esac
@@ -93,22 +123,28 @@ _prg() {
         --engine)
             COMPREPLY=( $(compgen -W "default pcre2 auto" -- "$cur") ); return 0 ;;
         --generate)
-            COMPREPLY=( $(compgen -W "man complete-bash complete-zsh complete-fish complete-powershell bash zsh fish powershell" -- "$cur") ); return 0 ;;
+            COMPREPLY=( $(compgen -W "man complete-bash complete-zsh complete-fish" -- "$cur") ); return 0 ;;
         --hyperlink-format)
-            COMPREPLY=( $(compgen -W "none default" -- "$cur") ); return 0 ;;
+            COMPREPLY=( $(compgen -W "none default file vscode" -- "$cur") ); return 0 ;;
         --color)
             COMPREPLY=( $(compgen -W "never auto always ansi" -- "$cur") ); return 0 ;;
         --sort|--sortr)
             COMPREPLY=( $(compgen -W "none path modified accessed created" -- "$cur") ); return 0 ;;
         --type|--type-not|--type-clear|-t|-T)
             COMPREPLY=( $(compgen -W "$types" -- "$cur") ); return 0 ;;
-        --encoding)
-            COMPREPLY=( $(compgen -W "auto none utf-8 utf-16le utf-16be ascii" -- "$cur") ); return 0 ;;
+        --encoding|-E)
+            COMPREPLY=( $(compgen -W "auto none utf-8 utf-16le utf-16be" -- "$cur") ); return 0 ;;
+        --file|--ignore-file|-f)
             COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
+        --pre|--hostname-bin)
+            COMPREPLY=( $(compgen -c -- "$cur") ); return 0 ;;
         --regexp|--glob|--iglob|--type-add|--replace|--colors|\
         --max-count|--max-columns|--max-filesize|--max-depth|\
-        --threads|--context|--after-context|--before-context|\
-        -e|-g|-r|-A|-B|-C|-m|-j|-M)
+        --maxdepth|--threads|--context|--after-context|\
+        --before-context|--pre-glob|--context-separator|\
+        --field-context-separator|--field-match-separator|\
+        --path-separator|--dfa-size-limit|--regex-size-limit|\
+        -e|-g|-r|-A|-B|-C|-m|-j|-M|-d)
             # Free-form pattern / number / spec: no completion.
             return 0 ;;
     esac
@@ -135,7 +171,7 @@ _prg() {
         # Short flags; combinable booleans plus value-taking letters.
         local shorts="-h -V -n -N -i -S -s -F -v -w -x -o -c -l -L -H -I
                       -U -a -z -P -q -u -0 -e -f -g -t -T -r -A -B -C
-                      -m -j -M -b -d"
+                      -m -j -M -b -d -p -. -E"
         COMPREPLY=( $(compgen -W "$shorts" -- "$cur") )
         return 0
     fi

@@ -1,0 +1,503 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// null_data.prr -- Step 5 seat 46, seat 63 audit: --null-data
+// record bhag (Banglish). Shob naam-er prefix nulldata_;
+// selftest nulldata_selftest. Oracle: rg 14.1.0, 2026-12-20.
+//
+// --null-data mane input-er record terminator newline (10)
+// noy, NUL bait (0). Tai record-er bhitore newline, carriage
+// return (13) ar onno shob bait sadharon bait hishebei thake;
+// CR kata hoy na, karon kata-r niyom newline-terminated
+// record-er jonno chhilo. Porpor dui NUL mane majhe ekta
+// khali record. Shesh record-er pore NUL na thakleo sheta
+// ekta record; shesh-e NUL thakle tar pore ar khali record
+// jog hoy na. Faka input-e record songkhya shunno.
+//
+// --null / -0 theke eta alada: sheta chhapa poth-er pore NUL
+// bosay, input bhag kore na. Ekhane ulto dik: input bhag
+// hoy NUL diye, poth chhapa niye ei module kichu bole na.
+//
+// NUL ekhane terminator bolei binary jachai diye file bad
+// deya jabe na: --null-data chalu thakle NUL thaka-i
+// prottashito, sheta binary chinno noy. nulldata_binary_jachai
+// shei siddhanto-tai dey, jate caller truti kore skip na kore.
+//
+// Chhapa record-er poreo eki terminator boshe: chalu thakle
+// NUL, bondho thakle newline. Gona (-c) ar -l output-o NUL
+// diye shesh hoy, newline diye noy. Kintu --stats ar --json
+// block newline diyei shesh hoy; json rekha-r bhitore
+// terminator \u0000 hishebe thake. Shesh record input-e
+// unterminated holeo chhapa-y terminator bosano caller-er
+// dayitto, nahole porer record-er shathe mishe jabe.
+//
+// Terminator ekta enum, bool noy: 0 LF, 1 NUL, 2 CRLF.
+// --null-data mode 1 bosay, --crlf mode 2 bosay, shesh
+// adesh jete -- tai --null-data --crlf hole CRLF-i thake
+// ar binary jachai fire ashe, NUL binary chinno hoye jay.
+// --no-crlf shudhu mode 2-ke 0 kore, mode 1-ke chhoy na:
+// --null-data --no-crlf hole NUL-i thake. --no-null-data
+// bole kichu nai, oracle exit 2. Multiline (-U) terminator
+// bodlay na. Anchor (^/$) record-er bhitore newline-eo
+// mile, shudhu record shuru/shesh-e noy.
+//
+// Buffer holo kacha bait thikana (songkhya) ar doirgho;
+// obosthan bait suchok. Caller-ke nischit korte hobe
+// thikana theke doirgho bait shotti pora jay. Oboidho
+// thikana ba rinattok doirgho hole beshirbhag fol 0 - 1.
+//
+// Suchi buffer: prottek record-er jonno dui word -- prothom
+// word-e shuru obosthan, ditiyo word-e terminator chhara
+// doirgho. poro64 ar lekho64 word suchok ney, bait obosthan
+// noy: record suchok idx hole word suchok idx * 2 ar
+// idx * 2 + 1, bait hishebe idx * 16 noy. Caller suchi-r
+// jonno kompokkhe cap * 16 bait jayga rakhbe.
+
+// --null-data terminator bait: NUL, man shunno.
+onirapod kaj nulldata_term() -> songkhya { ferot 0; }
+
+// Sadharon record terminator bait: newline, man 10.
+onirapod kaj nulldata_sadharon_term() -> songkhya { ferot 10; }
+
+// Chalu kina theke terminator bechhe nao: 1 hole NUL,
+// 0 hole newline, onno man oboidho bole 0 - 1.
+onirapod kaj nulldata_term_beche(chalu: songkhya) -> songkhya {
+    jodi chalu == 1 { ferot nulldata_term(); }
+    jodi chalu == 0 { ferot nulldata_sadharon_term(); }
+    ferot 0 - 1;
+}
+
+// Chhapa record-er pore je terminator boshe, shetao eki
+// bechhe neya: chalu hole NUL, bondho hole newline.
+onirapod kaj nulldata_chhapa_term(chalu: songkhya) -> songkhya {
+    ferot nulldata_term_beche(chalu);
+}
+
+// Terminator mode boidho kina: 0 LF, 1 NUL, 2 CRLF.
+onirapod kaj nulldata_mode_boidho(mode: songkhya) -> songkhya {
+    jodi mode == 0 { ferot 1; }
+    jodi mode == 1 { ferot 1; }
+    jodi mode == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Flag ghotona diye notun terminator mode. Ghotona 1
+// --null-data (mode 1), 2 --crlf (mode 2), 3 --no-crlf
+// (mode 2 hole 0, nahole ager mode-i). Oboidho hole 0 - 1.
+onirapod kaj nulldata_mode_pore(ager: songkhya, ghotona: songkhya) -> songkhya {
+    jodi nulldata_mode_boidho(ager) == 0 { ferot 0 - 1; }
+    jodi ghotona == 1 { ferot 1; }
+    jodi ghotona == 2 { ferot 2; }
+    jodi ghotona == 3 {
+        jodi ager == 2 { ferot 0; }
+        ferot ager;
+    }
+    ferot 0 - 1;
+}
+
+// Mode onujayi terminator-er doirgho bait-e: CRLF dui,
+// baki ek. Oboidho mode-e 0 - 1.
+onirapod kaj nulldata_mode_term_len(mode: songkhya) -> songkhya {
+    jodi mode == 2 { ferot 2; }
+    jodi nulldata_mode_boidho(mode) == 1 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Mode terminator-er idx-tomo bait: LF 10, NUL 0, CRLF
+// 13 tarpor 10. Sima-r baire ba oboidho hole 0 - 1.
+onirapod kaj nulldata_mode_term_bait(mode: songkhya, idx: songkhya) -> songkhya {
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx >= nulldata_mode_term_len(mode) { ferot 0 - 1; }
+    jodi mode == 0 { ferot 10; }
+    jodi mode == 1 { ferot 0; }
+    jodi idx == 0 { ferot 13; }
+    ferot 10;
+}
+
+// Mode onujayi binary jachai: shudhu mode 1-e bondho,
+// karon tokhon NUL terminator. Mode 2-te --null-data age
+// thakleo jachai chalu. Oboidho mode-e 0 - 1.
+onirapod kaj nulldata_mode_binary_jachai(mode: songkhya) -> songkhya {
+    jodi nulldata_mode_boidho(mode) == 0 { ferot 0 - 1; }
+    jodi mode == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Output dhoron onujayi shesh terminator-er prothom bait.
+// Dhoron 0 record/gona/-l/-o: mode terminator-i. Dhoron 1
+// stats/json block: sobsomoy newline (10), mode jai hok.
+onirapod kaj nulldata_chhapa_term_dhoron(mode: songkhya, dhoron: songkhya) -> songkhya {
+    jodi dhoron == 1 {
+        jodi nulldata_mode_boidho(mode) == 0 { ferot 0 - 1; }
+        ferot 10;
+    }
+    jodi dhoron == 0 { ferot nulldata_mode_term_bait(mode, 0); }
+    ferot 0 - 1;
+}
+
+// Binary jachai lagbe kina: --null-data chalu thakle 0,
+// karon NUL terminator, binary chinno noy. Bondho thakle
+// 1, sadharon niyom-i thake. Oboidho man-e 0 - 1.
+onirapod kaj nulldata_binary_jachai(chalu: songkhya) -> songkhya {
+    jodi chalu == 1 { ferot 0; }
+    jodi chalu == 0 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Buffer boidho kina: thikana shunno noy ar doirgho
+// rinattok noy hole 1, nahole 0. Dorgho shunno boidho.
+onirapod kaj nulldata_boidho(buf: songkhya, len: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi len < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Ekta bait poro. Caller nischit korbe obosthan sima-y ache.
+onirapod kaj nulldata_bait_poro(buf: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano c: songkhya = 0;
+    onirapod { c = poro8(buf, pos); }
+    ferot c;
+}
+
+// pos theke prothom NUL-er obosthan, na pele 0 - 1.
+// Aat bait-er word ekbare SWAR diye dekha hoy: shunno lane
+// dhorar exact mask, mithya chinno nai. poro64-er ditiyo
+// jukti word suchok; ekhane thikana buf + i diye shunno
+// suchok deya hoy, tai unaligned obosthan thekeo thik
+// aat bait-i pora hoy, sima-r baire pora hoy na. Shesh
+// angshik word bait dhore dhore dekha hoy.
+onirapod kaj nulldata_nul_khonjo(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi nulldata_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi pos >= len { ferot 0 - 1; }
+    // Prottek lane-e 127 ar 128: exact shunno-lane mask.
+    dhoro nichu: osongkhya64 = 9187201950435737471;
+    dhoro ekok: osongkhya64 = 72340172838076673;
+    dhoro uchu: osongkhya64 = nichu + ekok;
+    dhoro bodlano i: songkhya = pos;
+    jotokkhon i <= len - 8 {
+        dhoro bodlano w: songkhya = 0;
+        onirapod { w = poro64(buf + i, 0); }
+        dhoro x: osongkhya64 = rupantor::<osongkhya64>(w);
+        dhoro t: osongkhya64 = ((x & nichu) + nichu) | x;
+        dhoro mask: osongkhya64 = uchu ^ (t & uchu);
+        jodi mask != 0 {
+            dhoro bodlano k: songkhya = 0;
+            jotokkhon k < 8 {
+                jodi ((w >> (k * 8)) & 255) == 0 { ferot i + k; }
+                k = k + 1;
+            }
+        }
+        i = i + 8;
+    }
+    jotokkhon i < len {
+        jodi nulldata_bait_poro(buf, i) == 0 { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// pos theke shuru record-er doirgho, terminator chhara.
+// Khali record-e shunno. Record na thakle (pos sima-y ba
+// oboidho) 0 - 1, jate khali record theke alada bojha jay.
+// Newline ar CR doirgho-r bhitorei gona hoy, kata hoy na.
+onirapod kaj nulldata_record_len(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi nulldata_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi pos >= len { ferot 0 - 1; }
+    dhoro nul: songkhya = nulldata_nul_khonjo(buf, len, pos);
+    jodi nul < 0 { ferot len - pos; }
+    ferot nul - pos;
+}
+
+// Porer record-er shuru obosthan: terminator-er thik pore.
+// Shesh record unterminated hole ba pos thik len-e thakle
+// len, mane iterator shesh. pos len-er beshi hole oboidho
+// bole 0 - 1 (age len firto, ja pos-er cheye chhoto hoye
+// iterator-ke pichhiye dite parto). Boidho pos-e fol
+// pos-er cheye boro, tai iterator ghure atke jay na.
+onirapod kaj nulldata_record_next(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi nulldata_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi pos > len { ferot 0 - 1; }
+    jodi pos == len { ferot len; }
+    dhoro nul: songkhya = nulldata_nul_khonjo(buf, len, pos);
+    jodi nul < 0 { ferot len; }
+    ferot nul + 1;
+}
+
+// Mot record songkhya. Faka input-e shunno, shudhu ekta
+// NUL hole ekta khali record, shesh-e NUL thakle tar pore
+// ar record jog hoy na. Oboidho input-e 0 - 1.
+onirapod kaj nulldata_record_gonona(buf: songkhya, len: songkhya) -> songkhya {
+    jodi nulldata_boidho(buf, len) == 0 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano mot: songkhya = 0;
+    jotokkhon pos < len {
+        mot = mot + 1;
+        pos = nulldata_record_next(buf, len, pos);
+    }
+    ferot mot;
+}
+
+// n-tomo record-er (shunno theke gona) shuru obosthan,
+// shei record na thakle ba oboidho hole 0 - 1.
+onirapod kaj nulldata_nth_shuru(buf: songkhya, len: songkhya, n: songkhya) -> songkhya {
+    jodi nulldata_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi n < 0 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon pos < len {
+        jodi idx == n { ferot pos; }
+        idx = idx + 1;
+        pos = nulldata_record_next(buf, len, pos);
+    }
+    ferot 0 - 1;
+}
+
+// Record-er bhitore off obosthan-er bait; terminator
+// record-er ongsho noy, tai off doirgho-r soman ba beshi
+// hole 0 - 1. Bait-er man shunno hote pare na ekhane,
+// karon prothom NUL-ei record shesh hoye jay.
+onirapod kaj nulldata_record_bait(buf: songkhya, len: songkhya, pos: songkhya, off: songkhya) -> songkhya {
+    dhoro rlen: songkhya = nulldata_record_len(buf, len, pos);
+    jodi rlen < 0 { ferot 0 - 1; }
+    jodi off < 0 { ferot 0 - 1; }
+    jodi off >= rlen { ferot 0 - 1; }
+    ferot nulldata_bait_poro(buf, pos + off);
+}
+
+// Record-er bhitore koyta newline ache. --null-data-y
+// newline sadharon bait bolei ek record onek rekha jure
+// thakte pare; ei gona shetai dekhay. Record na thakle
+// 0 - 1.
+onirapod kaj nulldata_record_newline(buf: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    dhoro rlen: songkhya = nulldata_record_len(buf, len, pos);
+    jodi rlen < 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano mot: songkhya = 0;
+    jotokkhon i < rlen {
+        jodi nulldata_bait_poro(buf, pos + i) == 10 { mot = mot + 1; }
+        i = i + 1;
+    }
+    ferot mot;
+}
+
+// Input shesh-e terminator diye shesh hoyeche kina: shesh
+// bait NUL hole 1, faka ba onno bait hole 0, oboidho
+// hole 0 - 1.
+onirapod kaj nulldata_shesh_term(buf: songkhya, len: songkhya) -> songkhya {
+    jodi nulldata_boidho(buf, len) == 0 { ferot 0 - 1; }
+    jodi len == 0 { ferot 0; }
+    jodi nulldata_bait_poro(buf, len - 1) == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Suchi buffer banao: prottek record-er shuru ar doirgho
+// porpor dui word-e rakha hoy. cap holo koyta record
+// dhore; jayga kom hole kichui na likhe 0 - 1, jate ordhek
+// suchi keu byabohar na kore. Shofol hole record songkhya.
+// lekho64 word suchok ney: idx record-er word suchok
+// idx * 2 ar idx * 2 + 1.
+onirapod kaj nulldata_suchi_banao(buf: songkhya, len: songkhya, suchi: songkhya, cap: songkhya) -> songkhya {
+    dhoro mot: songkhya = nulldata_record_gonona(buf, len);
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi cap < 0 { ferot 0 - 1; }
+    jodi cap < mot { ferot 0 - 1; }
+    jodi mot == 0 { ferot 0; }
+    jodi suchi == 0 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < mot {
+        dhoro rlen: songkhya = nulldata_record_len(buf, len, pos);
+        onirapod { lekho64(suchi, idx * 2, pos); }
+        onirapod { lekho64(suchi, idx * 2 + 1, rlen); }
+        pos = nulldata_record_next(buf, len, pos);
+        idx = idx + 1;
+    }
+    ferot mot;
+}
+
+// Suchi theke idx record-er shuru obosthan. poro64 word
+// suchok ney, tai suchok idx * 2, bait obosthan noy.
+// Caller nischit korbe idx mot record-er bhitore ache.
+onirapod kaj nulldata_suchi_shuru(suchi: songkhya, idx: songkhya) -> songkhya {
+    jodi suchi == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    dhoro bodlano v: songkhya = 0;
+    onirapod { v = poro64(suchi, idx * 2); }
+    ferot v;
+}
+
+// Suchi theke idx record-er doirgho, terminator chhara.
+// Word suchok idx * 2 + 1.
+onirapod kaj nulldata_suchi_len(suchi: songkhya, idx: songkhya) -> songkhya {
+    jodi suchi == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    dhoro bodlano v: songkhya = 0;
+    onirapod { v = poro64(suchi, idx * 2 + 1); }
+    ferot v;
+}
+
+// Buffer-er idx ghore bait bosao (selftest-er jonno).
+onirapod kaj nulldata_bosao(buf: songkhya, idx: songkhya, maan: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi idx < 0 { ferot 0; }
+    onirapod { dhoro r: songkhya = lekho8(buf, idx, maan & 255); }
+    ferot 1;
+}
+
+// Pawa maan asha-r soman hole 0 truti, nahole 1 truti.
+onirapod kaj nulldata_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0. Mot 13
+// dol check: terminator bechhe neya, binary jachai, faka
+// input, newline shoho record, khali record, unterminated
+// shesh record, shesh terminator, nth shuru, record bait,
+// newline gona, suchi buffer, oboidho input, terminator
+// mode enum (--crlf/--no-crlf shesh-adesh).
+onirapod kaj nulldata_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    jodi buf == 0 { ferot 0; }
+    dhoro suchi: songkhya = boraddo(128);
+    jodi suchi == 0 { dhoro m0: songkhya = mukto(buf); ferot 0; }
+    dhoro bodlano truti: songkhya = 0;
+    dhoro bodlano s: songkhya = 0;
+    // 1: terminator bechhe neya ar chhapa terminator.
+    truti = truti + nulldata_asha(nulldata_term(), 0);
+    truti = truti + nulldata_asha(nulldata_sadharon_term(), 10);
+    truti = truti + nulldata_asha(nulldata_term_beche(1), 0);
+    truti = truti + nulldata_asha(nulldata_term_beche(0), 10);
+    truti = truti + nulldata_asha(nulldata_term_beche(2), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_chhapa_term(1), 0);
+    truti = truti + nulldata_asha(nulldata_chhapa_term(0), 10);
+    // 2: binary jachai -- chalu hole bondho, nahole chalu.
+    truti = truti + nulldata_asha(nulldata_binary_jachai(1), 0);
+    truti = truti + nulldata_asha(nulldata_binary_jachai(0), 1);
+    truti = truti + nulldata_asha(nulldata_binary_jachai(0 - 1), 0 - 1);
+    // Data: a b newline c d NUL NUL e f -- tin record:
+    // [0,5) newline shoho, [6,6) khali, [7,9) unterminated.
+    s = nulldata_bosao(buf, 0, 97);
+    s = nulldata_bosao(buf, 1, 98);
+    s = nulldata_bosao(buf, 2, 10);
+    s = nulldata_bosao(buf, 3, 99);
+    s = nulldata_bosao(buf, 4, 100);
+    s = nulldata_bosao(buf, 5, 0);
+    s = nulldata_bosao(buf, 6, 0);
+    s = nulldata_bosao(buf, 7, 101);
+    s = nulldata_bosao(buf, 8, 102);
+    // 3: faka input-e record nai, shesh terminator-o nai.
+    truti = truti + nulldata_asha(nulldata_record_gonona(buf, 0), 0);
+    truti = truti + nulldata_asha(nulldata_record_len(buf, 0, 0), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_shesh_term(buf, 0), 0);
+    truti = truti + nulldata_asha(nulldata_nth_shuru(buf, 0, 0), 0 - 1);
+    // 4: prothom record newline shoho panch bait, porer
+    // shuru chhoy number ghore.
+    truti = truti + nulldata_asha(nulldata_record_gonona(buf, 9), 3);
+    truti = truti + nulldata_asha(nulldata_record_len(buf, 9, 0), 5);
+    truti = truti + nulldata_asha(nulldata_record_next(buf, 9, 0), 6);
+    truti = truti + nulldata_asha(nulldata_nul_khonjo(buf, 9, 0), 5);
+    // 5: khali record doirgho shunno, kintu record ache.
+    truti = truti + nulldata_asha(nulldata_record_len(buf, 9, 6), 0);
+    truti = truti + nulldata_asha(nulldata_record_next(buf, 9, 6), 7);
+    // 6: unterminated shesh record doirgho dui, porer
+    // obosthan len, shesh terminator nai.
+    truti = truti + nulldata_asha(nulldata_record_len(buf, 9, 7), 2);
+    truti = truti + nulldata_asha(nulldata_record_next(buf, 9, 7), 9);
+    truti = truti + nulldata_asha(nulldata_record_next(buf, 9, 9), 9);
+    truti = truti + nulldata_asha(nulldata_shesh_term(buf, 9), 0);
+    truti = truti + nulldata_asha(nulldata_nul_khonjo(buf, 9, 7), 0 - 1);
+    // 7: nth shuru -- 0, 6, 7; choturtho record nai.
+    truti = truti + nulldata_asha(nulldata_nth_shuru(buf, 9, 0), 0);
+    truti = truti + nulldata_asha(nulldata_nth_shuru(buf, 9, 1), 6);
+    truti = truti + nulldata_asha(nulldata_nth_shuru(buf, 9, 2), 7);
+    truti = truti + nulldata_asha(nulldata_nth_shuru(buf, 9, 3), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_nth_shuru(buf, 9, 0 - 1), 0 - 1);
+    // 8: record bait -- newline bhitore, terminator baire
+    // bole off panch-e 0 - 1.
+    truti = truti + nulldata_asha(nulldata_record_bait(buf, 9, 0, 2), 10);
+    truti = truti + nulldata_asha(nulldata_record_bait(buf, 9, 0, 4), 100);
+    truti = truti + nulldata_asha(nulldata_record_bait(buf, 9, 0, 5), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_record_bait(buf, 9, 6, 0), 0 - 1);
+    // 9: newline gona -- prothom record-e ekta, bakite nai.
+    truti = truti + nulldata_asha(nulldata_record_newline(buf, 9, 0), 1);
+    truti = truti + nulldata_asha(nulldata_record_newline(buf, 9, 6), 0);
+    truti = truti + nulldata_asha(nulldata_record_newline(buf, 9, 7), 0);
+    // 10: suchi buffer -- tin record, shuru ar doirgho
+    // word suchok diye mile; jayga kom hole 0 - 1.
+    truti = truti + nulldata_asha(nulldata_suchi_banao(buf, 9, suchi, 8), 3);
+    truti = truti + nulldata_asha(nulldata_suchi_shuru(suchi, 0), 0);
+    truti = truti + nulldata_asha(nulldata_suchi_len(suchi, 0), 5);
+    truti = truti + nulldata_asha(nulldata_suchi_shuru(suchi, 1), 6);
+    truti = truti + nulldata_asha(nulldata_suchi_len(suchi, 1), 0);
+    truti = truti + nulldata_asha(nulldata_suchi_shuru(suchi, 2), 7);
+    truti = truti + nulldata_asha(nulldata_suchi_len(suchi, 2), 2);
+    truti = truti + nulldata_asha(nulldata_suchi_banao(buf, 9, suchi, 2), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_suchi_banao(buf, 0, 0, 0), 0);
+    // Ditiyo data: x NUL y NUL -- dui record, shesh-e
+    // terminator ache bole tritiyo khali record jog hoy na.
+    s = nulldata_bosao(buf, 0, 120);
+    s = nulldata_bosao(buf, 1, 0);
+    s = nulldata_bosao(buf, 2, 121);
+    s = nulldata_bosao(buf, 3, 0);
+    // 11: shesh terminator shoho gona ar iterator shesh.
+    truti = truti + nulldata_asha(nulldata_record_gonona(buf, 4), 2);
+    truti = truti + nulldata_asha(nulldata_shesh_term(buf, 4), 1);
+    truti = truti + nulldata_asha(nulldata_record_next(buf, 4, 2), 4);
+    truti = truti + nulldata_asha(nulldata_record_len(buf, 4, 2), 1);
+    // Shudhu ekta NUL: ekta khali record.
+    truti = truti + nulldata_asha(nulldata_record_gonona(buf + 1, 1), 1);
+    truti = truti + nulldata_asha(nulldata_record_len(buf + 1, 1, 0), 0);
+    // CR kata hoy na: c CR NUL record-er doirgho dui.
+    s = nulldata_bosao(buf, 0, 99);
+    s = nulldata_bosao(buf, 1, 13);
+    s = nulldata_bosao(buf, 2, 0);
+    truti = truti + nulldata_asha(nulldata_record_len(buf, 3, 0), 2);
+    truti = truti + nulldata_asha(nulldata_record_bait(buf, 3, 0, 1), 13);
+    // 12: oboidho input -- shunno thikana, rinattok
+    // doirgho, rinattok obosthan, shunno suchi.
+    truti = truti + nulldata_asha(nulldata_record_gonona(0, 4), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_record_gonona(buf, 0 - 1), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_record_len(buf, 4, 0 - 1), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_record_next(0, 4, 0), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_nul_khonjo(buf, 4, 0 - 1), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_suchi_shuru(0, 0), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_suchi_len(suchi, 0 - 1), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_record_next(buf, 4, 5), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_suchi_banao(buf, 0, suchi, 0 - 1), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_bosao(0, 0, 97), 0);
+    // 13: terminator mode enum -- shesh adesh jete,
+    // --no-crlf shudhu CRLF-ke LF kore, NUL-ke chhoy na.
+    truti = truti + nulldata_asha(nulldata_mode_pore(0, 1), 1);
+    truti = truti + nulldata_asha(nulldata_mode_pore(1, 2), 2);
+    truti = truti + nulldata_asha(nulldata_mode_pore(2, 1), 1);
+    truti = truti + nulldata_asha(nulldata_mode_pore(1, 3), 1);
+    truti = truti + nulldata_asha(nulldata_mode_pore(2, 3), 0);
+    truti = truti + nulldata_asha(nulldata_mode_pore(0, 3), 0);
+    truti = truti + nulldata_asha(nulldata_mode_pore(3, 1), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_mode_pore(0, 4), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_mode_term_len(2), 2);
+    truti = truti + nulldata_asha(nulldata_mode_term_len(1), 1);
+    truti = truti + nulldata_asha(nulldata_mode_term_bait(2, 0), 13);
+    truti = truti + nulldata_asha(nulldata_mode_term_bait(2, 1), 10);
+    truti = truti + nulldata_asha(nulldata_mode_term_bait(1, 0), 0);
+    truti = truti + nulldata_asha(nulldata_mode_term_bait(0, 1), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_mode_binary_jachai(1), 0);
+    truti = truti + nulldata_asha(nulldata_mode_binary_jachai(2), 1);
+    truti = truti + nulldata_asha(nulldata_mode_binary_jachai(0), 1);
+    // Gona/-l mode terminator, stats/json sobsomoy newline.
+    truti = truti + nulldata_asha(nulldata_chhapa_term_dhoron(1, 0), 0);
+    truti = truti + nulldata_asha(nulldata_chhapa_term_dhoron(1, 1), 10);
+    truti = truti + nulldata_asha(nulldata_chhapa_term_dhoron(2, 0), 13);
+    truti = truti + nulldata_asha(nulldata_chhapa_term_dhoron(2, 1), 10);
+    truti = truti + nulldata_asha(nulldata_chhapa_term_dhoron(3, 0), 0 - 1);
+    truti = truti + nulldata_asha(nulldata_chhapa_term_dhoron(1, 2), 0 - 1);
+    dhoro m1: songkhya = mukto(suchi);
+    dhoro m2: songkhya = mukto(buf);
+    jodi truti == 0 { ferot 1; }
+    ferot 0;
+}

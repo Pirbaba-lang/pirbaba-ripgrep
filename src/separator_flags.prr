@@ -1,0 +1,760 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// separator_flags.prr -- Step 5 seat 66: separator flag-gulor
+// model (Banglish). Shob naam-er prefix sepflag_; selftest
+// sepflag_selftest. Eta shudhu songkhya/bait model: ekhane
+// asol chhapa hoy na, shudhu flag chena, maan-er escape khola,
+// boidhota ar kokhon konta chhapbe tar siddhanto hoy, jate mul
+// parser/printer boshanor somoy niyom ek jayga theke pawa jay.
+// rg 14.1.0 diye prottek niyom jachai kora.
+//
+// Flag panchta, kind songkhya diye chena:
+//   1 = --context-separator=SEP   (default "--")
+//   2 = --field-context-separator=SEP (default "-")
+//   3 = --field-match-separator=SEP   (default ":")
+//   4 = --path-separator=SEP      (default platform-er: Unix
+//       "/" 47, Windows "\" 92)
+//   5 = --no-context-separator    (maan ney na)
+// Chhoto roop nai, sangkhepto lomba naam-o chole na
+// (--context-sep ojana flag). Maan soman-chinno diye ba porer
+// argv diye, duitai chole; porer argv na thakle caller truti
+// dekhiye exit 2 debe. Kind 5-e =maan dileo truti exit 2.
+// Shesh adesh-i jete: eki flag dubar ele porer maan thake, ar
+// kind 1 ar 5-er moddhe-o shesh-ta jete, jekono krome.
+//
+// Escape khola (kind 1-4 shobar maan-e): \n 10, \r 13, \t 9,
+// \\ 92, \0 0, ar \xHH thik dui hex ongko (boro/chhoto
+// duitai) hole shei bait. Er baire jekono \X hubuhu dui bait-i
+// thake: \q, \a, \e, \xZZ, \x4 (ek hex), \x{41} shob akkhorik.
+// Shesh-e ekla \ thakleo akkhorik ek bait. \01 mane NUL tarpor
+// '1', karon \0 ek bait-i khay.
+//
+// Boidhota: kind 1/2/3-er maan jekono doirgho, khali-o chole,
+// kokhono truti noy. Kind 4 escape kholar pore thik ek bait
+// hote hobe: '\t' dui akkhor holeo kholar pore ek bait bole
+// chole, '\q' khole na bole dui bait, truti exit 2. Kind 4-er
+// khali maan truti noy: default-e fire jay. NUL bait-o path
+// separator hote pare ('\0').
+//
+// Context separator tin obostha: 0 default "--", 1 custom
+// (khali maan shoho), 2 bondho (--no-context-separator).
+// Khali custom ar bondho ek noy: khali hole faka rekha
+// chhape (newline thake), bondho hole kichui chhape na.
+// Separator shudhu tokhon-i chhape jokhon context chalu
+// (-A/-B/-C shunno-r beshi; -C0, --passthru, --json, -c te
+// chhape na), age ekta group chhapa hoyeche, ar majhe rekha
+// baad geche ba file bodleche. Prothom group-er age, shesh
+// group-er pore, ar lege thaka (merge howa) group-er majhe
+// chhape na. Context flag chara kind 1/5 dile kono prabhab nai.
+//
+// Field separator rekha-r dhoron onujayi: nirbachito rekha
+// (match, -v hole ultano nirbachito) kind 3, context rekha
+// kind 2. Poth, rekha songkhya, column -- prottek field-er
+// pore eki separator boshe; poth na thakle-o rekha songkhya-r
+// pore boshe, kintu poth-o nai rekha-o nai hole boshe na.
+// --heading-e poth alada rekha-y, field separator tobuo
+// rekha/column-e chole. --vimgrep, -o ar -r-e-o chole.
+// -c/--count-e chole na (sekhane colon sthir), -l/--files-
+// with-matches ar --json-e-o chole na. --null (-0) thakle
+// poth-er porer field separator-er jaygay NUL boshe, baki
+// field-e separator-i thake; sheta caller-er niyom, ekhane
+// shudhu kind bechhe deya hoy.
+//
+// Path separator shudhu chhapa poth-er '/' bait bodlay,
+// asol poth ba khonja bodlay na. Poth-er pore bosha field
+// separator bodlay na, path separator colon holeo pore
+// colon-i boshe. Windows-e chhapa poth-e '\'-o separator,
+// kintu ei model Unix dhore '/' bodlay; Windows caller
+// duitai bodlabe.
+//
+// Buffer kacha bait thikana (songkhya) ar doirgho; caller
+// nishchit korbe thikana theke doirgho bait pora jay. Oboidho
+// thikana ba rinattok doirgho hole fol 0 - 1 ba 0, kaj
+// onujayi niche lekha.
+
+// Kind boidho kina: 1 theke 5 hole 1, nahole 0.
+onirapod kaj sepflag_kind_boidho(kind: songkhya) -> songkhya {
+    jodi kind < 1 { ferot 0; }
+    jodi kind > 5 { ferot 0; }
+    ferot 1;
+}
+
+// Flag maan ney kina: kind 1-4 hole 1, kind 5 hole 0,
+// oboidho kind hole 0 - 1.
+onirapod kaj sepflag_maan_lage(kind: songkhya) -> songkhya {
+    jodi sepflag_kind_boidho(kind) == 0 { ferot 0 - 1; }
+    jodi kind == 5 { ferot 0; }
+    ferot 1;
+}
+
+// Default separator-er doirgho bait-e: kind 1 hole 2,
+// kind 2/3/4 hole 1. Kind 5-er default string nai bole
+// 0 - 1, jate khali custom (doirgho 0) theke alada thake.
+onirapod kaj sepflag_default_lomba(kind: songkhya) -> songkhya {
+    jodi kind == 1 { ferot 2; }
+    jodi kind == 2 { ferot 1; }
+    jodi kind == 3 { ferot 1; }
+    jodi kind == 4 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Default separator-er i-tomo bait: kind 1 "--" (45, 45),
+// kind 2 "-" (45), kind 3 ":" (58), kind 4 "/" (47, Unix;
+// Windows caller 92 bosabe). Sima-r baire ba kind 5 hole
+// 0 - 1.
+onirapod kaj sepflag_default_byte(kind: songkhya, i: songkhya) -> songkhya {
+    jodi i < 0 { ferot 0 - 1; }
+    jodi i >= sepflag_default_lomba(kind) { ferot 0 - 1; }
+    jodi kind == 3 { ferot 58; }
+    jodi kind == 4 { ferot 47; }
+    ferot 45;
+}
+
+// Buffer-er i-tomo bait. Caller nishchit kore i sima-y ache.
+onirapod kaj sepflag_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Hex ongko-r maan: 0-9, a-f, A-F hole 0-15, nahole 0 - 1.
+onirapod kaj sepflag_hex_maan(b: songkhya) -> songkhya {
+    jodi b >= 48 {
+        jodi b <= 57 { ferot b - 48; }
+    }
+    jodi b >= 97 {
+        jodi b <= 102 { ferot b - 87; }
+    }
+    jodi b >= 65 {
+        jodi b <= 70 { ferot b - 55; }
+    }
+    ferot 0 - 1;
+}
+
+// i obosthan theke escape shuru hole kacha koto bait khabe:
+// \n \r \t \\ \0 hole 2, \xHH hole 4, onno \X hole 2
+// (akkhorik), shesh-e ekla \ hole 1. i-te \ na thakle ba
+// sima-r baire hole 0 - 1.
+onirapod kaj sepflag_escape_kacha_lomba(buf: songkhya, n: songkhya, i: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0 - 1; }
+    jodi i < 0 { ferot 0 - 1; }
+    jodi i >= n { ferot 0 - 1; }
+    jodi sepflag_byte(buf, i) != 92 { ferot 0 - 1; }
+    jodi i + 1 >= n { ferot 1; }
+    jodi sepflag_byte(buf, i + 1) == 120 {
+        jodi i + 3 < n {
+            jodi sepflag_hex_maan(sepflag_byte(buf, i + 2)) >= 0 {
+                jodi sepflag_hex_maan(sepflag_byte(buf, i + 3)) >= 0 {
+                    ferot 4;
+                }
+            }
+        }
+    }
+    ferot 2;
+}
+
+// i obosthan-er escape khulle je bait pawa jay: chena escape
+// hole tar maan, \xHH hole hex bait, onno \X hole \ nijei
+// (porer bait alada kore akkhorik ashe, tai khola doirgho
+// tokhon 2). Ekla shesh \ hole 92. Bhul obosthan-e 0 - 1.
+onirapod kaj sepflag_escape_byte(buf: songkhya, n: songkhya, i: songkhya) -> songkhya {
+    dhoro kacha: songkhya = sepflag_escape_kacha_lomba(buf, n, i);
+    jodi kacha < 0 { ferot 0 - 1; }
+    jodi kacha == 1 { ferot 92; }
+    dhoro c: songkhya = sepflag_byte(buf, i + 1);
+    jodi kacha == 4 {
+        dhoro uchu: songkhya = sepflag_hex_maan(sepflag_byte(buf, i + 2));
+        dhoro nichu: songkhya = sepflag_hex_maan(sepflag_byte(buf, i + 3));
+        ferot uchu * 16 + nichu;
+    }
+    jodi c == 110 { ferot 10; }
+    jodi c == 114 { ferot 13; }
+    jodi c == 116 { ferot 9; }
+    jodi c == 92 { ferot 92; }
+    jodi c == 48 { ferot 0; }
+    ferot 92;
+}
+
+// i obosthan-er escape khulle koto bait beroy: chena escape
+// ba \xHH hole 1, akkhorik \X hole 2, ekla \ hole 1.
+// Bhul obosthan-e 0 - 1.
+onirapod kaj sepflag_escape_khola_lomba(buf: songkhya, n: songkhya, i: songkhya) -> songkhya {
+    dhoro kacha: songkhya = sepflag_escape_kacha_lomba(buf, n, i);
+    jodi kacha < 0 { ferot 0 - 1; }
+    jodi kacha == 1 { ferot 1; }
+    jodi kacha == 4 { ferot 1; }
+    dhoro c: songkhya = sepflag_byte(buf, i + 1);
+    jodi c == 110 { ferot 1; }
+    jodi c == 114 { ferot 1; }
+    jodi c == 116 { ferot 1; }
+    jodi c == 92 { ferot 1; }
+    jodi c == 48 { ferot 1; }
+    ferot 2;
+}
+
+// Maan escape khulle mot koto bait hobe. Oboidho buffer
+// hole 0 - 1. Khali maan-er fol 0, sheta boidho.
+onirapod kaj sepflag_unescape_lomba(buf: songkhya, n: songkhya) -> songkhya {
+    jodi n < 0 { ferot 0 - 1; }
+    jodi n == 0 { ferot 0; }
+    jodi buf == 0 { ferot 0 - 1; }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < n {
+        jodi sepflag_byte(buf, i) == 92 {
+            mot = mot + sepflag_escape_khola_lomba(buf, n, i);
+            i = i + sepflag_escape_kacha_lomba(buf, n, i);
+        }
+        jodi i < n {
+            jodi sepflag_byte(buf, i) != 92 {
+                mot = mot + 1;
+                i = i + 1;
+            }
+        }
+    }
+    ferot mot;
+}
+
+// Maan escape khule dst-te bosao, khola doirgho ferot.
+// Cap kom hole ba oboidho buffer hole 0 - 1, tokhon dst-te
+// kichu lekha hoy na (age doirgho mepe neya hoy).
+onirapod kaj sepflag_unescape(buf: songkhya, n: songkhya, dst: songkhya, cap: songkhya) -> songkhya {
+    dhoro mot: songkhya = sepflag_unescape_lomba(buf, n);
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi mot > cap { ferot 0 - 1; }
+    jodi mot > 0 {
+        jodi dst == 0 { ferot 0 - 1; }
+    }
+    dhoro bodlano o: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < n {
+        jodi sepflag_byte(buf, i) == 92 {
+            dhoro khola: songkhya = sepflag_escape_khola_lomba(buf, n, i);
+            dhoro bait: songkhya = sepflag_escape_byte(buf, n, i);
+            onirapod {
+                dhoro r: songkhya = lekho8(dst, o, bait & 255);
+            }
+            o = o + 1;
+            jodi khola == 2 {
+                dhoro porer: songkhya = sepflag_byte(buf, i + 1);
+                onirapod {
+                    dhoro r2: songkhya = lekho8(dst, o, porer & 255);
+                }
+                o = o + 1;
+            }
+            i = i + sepflag_escape_kacha_lomba(buf, n, i);
+        }
+        jodi i < n {
+            jodi sepflag_byte(buf, i) != 92 {
+                dhoro bait2: songkhya = sepflag_byte(buf, i);
+                onirapod {
+                    dhoro r3: songkhya = lekho8(dst, o, bait2 & 255);
+                }
+                o = o + 1;
+                i = i + 1;
+            }
+        }
+    }
+    ferot o;
+}
+
+// Escape khola maan boidho kina: kind 1/2/3 jekono doirgho
+// hole 1. Kind 4 doirgho 1 hole 1, 0 hole 2 (default-e
+// firot), 1-er beshi hole 0 (caller exit 2 debe). Kind 5
+// maan ney na bole doirgho jai hok 0. Oboidho kind ba
+// rinattok doirgho hole 0 - 1.
+onirapod kaj sepflag_maan_boidho(kind: songkhya, khola_lomba: songkhya) -> songkhya {
+    jodi sepflag_kind_boidho(kind) == 0 { ferot 0 - 1; }
+    jodi khola_lomba < 0 { ferot 0 - 1; }
+    jodi kind == 5 { ferot 0; }
+    jodi kind == 4 {
+        jodi khola_lomba == 0 { ferot 2; }
+        jodi khola_lomba == 1 { ferot 1; }
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Path separator-er karjokor bait: khola doirgho 1 hole
+// deya bait (0-o cholbe), 0 hole platform default (47 ba
+// 92 hote hobe), nahole 0 - 1 (caller exit 2 debe).
+onirapod kaj sepflag_path_byte(khola_lomba: songkhya, bait: songkhya, platform_default: songkhya) -> songkhya {
+    jodi platform_default != 47 {
+        jodi platform_default != 92 { ferot 0 - 1; }
+    }
+    jodi khola_lomba == 0 { ferot platform_default; }
+    jodi khola_lomba == 1 {
+        jodi bait < 0 { ferot 0 - 1; }
+        jodi bait > 255 { ferot 0 - 1; }
+        ferot bait;
+    }
+    ferot 0 - 1;
+}
+
+// Chhapa poth dst-te nakol koro, '/' (47) bait-er jaygay
+// nirbachito separator bosiye. Doirgho oporibortito ferot.
+// Oboidho buffer, cap kom, ba separator sima-r baire hole
+// 0 - 1. Field separator ekhane bodlay na, caller pore
+// alada bosabe.
+onirapod kaj sepflag_path_bodlao(buf: songkhya, n: songkhya, dst: songkhya, cap: songkhya, separator: songkhya) -> songkhya {
+    jodi n < 0 { ferot 0 - 1; }
+    jodi n > cap { ferot 0 - 1; }
+    jodi separator < 0 { ferot 0 - 1; }
+    jodi separator > 255 { ferot 0 - 1; }
+    jodi n > 0 {
+        jodi buf == 0 { ferot 0 - 1; }
+        jodi dst == 0 { ferot 0 - 1; }
+    }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < n {
+        dhoro bodlano bait: songkhya = sepflag_byte(buf, i);
+        jodi bait == 47 { bait = separator; }
+        onirapod {
+            dhoro r: songkhya = lekho8(dst, i, bait & 255);
+        }
+        i = i + 1;
+    }
+    ferot n;
+}
+
+// Context separator obostha boidho kina: 0 default, 1
+// custom, 2 bondho hole 1, nahole 0.
+onirapod kaj sepflag_context_obostha_boidho(obostha: songkhya) -> songkhya {
+    jodi obostha < 0 { ferot 0; }
+    jodi obostha > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Notun adesh ele context obostha bodlao: kind 1 ele 1
+// (custom), kind 5 ele 2 (bondho), shesh adesh-i jete bole
+// ager obostha jai hok fol eki. Onno kind ba oboidho
+// obostha hole 0 - 1.
+onirapod kaj sepflag_context_obostha_bodlao(obostha: songkhya, kind: songkhya) -> songkhya {
+    jodi sepflag_context_obostha_boidho(obostha) == 0 { ferot 0 - 1; }
+    jodi kind == 1 { ferot 1; }
+    jodi kind == 5 { ferot 2; }
+    ferot 0 - 1;
+}
+
+// Context separator rekha chhapbe kina: obostha bondho
+// (2) hole 0. Context chalu na hole (context_chalu 0, mane
+// -C0/--passthru/--json/-c ba context flag-i nai) 0. Age
+// group chhapa na hole (ager_group 0) 0. Majhe fank na
+// thakle (fank 0, merge howa group) 0. Shob thakle 1,
+// khali custom holeo 1 (faka rekha chhape). Oboidho maan
+// hole 0 - 1.
+onirapod kaj sepflag_context_chhapa(obostha: songkhya, context_chalu: songkhya, ager_group: songkhya, fank: songkhya) -> songkhya {
+    jodi sepflag_context_obostha_boidho(obostha) == 0 { ferot 0 - 1; }
+    jodi context_chalu < 0 { ferot 0 - 1; }
+    jodi context_chalu > 1 { ferot 0 - 1; }
+    jodi ager_group < 0 { ferot 0 - 1; }
+    jodi ager_group > 1 { ferot 0 - 1; }
+    jodi fank < 0 { ferot 0 - 1; }
+    jodi fank > 1 { ferot 0 - 1; }
+    jodi obostha == 2 { ferot 0; }
+    jodi context_chalu == 0 { ferot 0; }
+    jodi ager_group == 0 { ferot 0; }
+    jodi fank == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Separator rekha-r shesh-e newline boshe kina: default ba
+// custom (khali shoho) hole 1, bondho hole 0, oboidho
+// obostha hole 0 - 1. Khali custom mane shudhu newline,
+// bondho mane kichui na -- ei parthokko-i asol.
+onirapod kaj sepflag_context_newline(obostha: songkhya) -> songkhya {
+    jodi sepflag_context_obostha_boidho(obostha) == 0 { ferot 0 - 1; }
+    jodi obostha == 2 { ferot 0; }
+    ferot 1;
+}
+
+// Rekha-r dhoron onujayi field separator kind: nirbachito
+// rekha (1) hole 3, context rekha (2) hole 2, nahole
+// 0 - 1. -v hole caller nirbachito-kei 1 debe, karon
+// ultano nirbachito rekha match separator pay.
+onirapod kaj sepflag_field_kind(rekha_dhoron: songkhya) -> songkhya {
+    jodi rekha_dhoron == 1 { ferot 3; }
+    jodi rekha_dhoron == 2 { ferot 2; }
+    ferot 0 - 1;
+}
+
+// Output dhoron-e field separator chole kina: 1 sadharon,
+// 2 vimgrep, 3 only-matching, 4 heading hole 1; 5 count,
+// 6 files-with-matches, 7 json hole 0; oboidho hole 0 - 1.
+// Count-e colon sthir, field separator diye bodlay na.
+onirapod kaj sepflag_field_chole(output_dhoron: songkhya) -> songkhya {
+    jodi output_dhoron >= 1 {
+        jodi output_dhoron <= 4 { ferot 1; }
+    }
+    jodi output_dhoron >= 5 {
+        jodi output_dhoron <= 7 { ferot 0; }
+    }
+    ferot 0 - 1;
+}
+
+// Output dhoron-e context separator chole kina: 1 sadharon,
+// 2 vimgrep, 3 only-matching (context rekha shoho), 4
+// heading hole 1; 5 count, 6 files-with-matches, 7 json
+// hole 0; oboidho hole 0 - 1. Er pore-o context chalu kina
+// sepflag_context_chhapa diye dekhte hobe.
+onirapod kaj sepflag_context_chole(output_dhoron: songkhya) -> songkhya {
+    ferot sepflag_field_chole(output_dhoron);
+}
+
+// Lomba naam-er doirgho kind onujayi, dash shoho: kind 1
+// 19, kind 2 25, kind 3 23, kind 4 16, kind 5 22.
+// Oboidho kind hole 0 - 1.
+onirapod kaj sepflag_naam_lomba(kind: songkhya) -> songkhya {
+    jodi kind == 1 { ferot 19; }
+    jodi kind == 2 { ferot 25; }
+    jodi kind == 3 { ferot 23; }
+    jodi kind == 4 { ferot 16; }
+    jodi kind == 5 { ferot 22; }
+    ferot 0 - 1;
+}
+
+// Naam-er i-tomo bait kind onujayi. Naam-gulo:
+//   1 --context-separator
+//   2 --field-context-separator
+//   3 --field-match-separator
+//   4 --path-separator
+//   5 --no-context-separator
+// Sima-r baire ba oboidho kind hole 0 - 1.
+onirapod kaj sepflag_naam_byte(kind: songkhya, i: songkhya) -> songkhya {
+    jodi i < 0 { ferot 0 - 1; }
+    jodi i >= sepflag_naam_lomba(kind) { ferot 0 - 1; }
+    jodi i == 0 { ferot 45; }
+    jodi i == 1 { ferot 45; }
+    // Shesh 9 bait shobar-i "separator".
+    dhoro lomba: songkhya = sepflag_naam_lomba(kind);
+    jodi i >= lomba - 9 {
+        dhoro j: songkhya = i - (lomba - 9);
+        jodi j == 0 { ferot 115; }
+        jodi j == 1 { ferot 101; }
+        jodi j == 2 { ferot 112; }
+        jodi j == 3 { ferot 97; }
+        jodi j == 4 { ferot 114; }
+        jodi j == 5 { ferot 97; }
+        jodi j == 6 { ferot 116; }
+        jodi j == 7 { ferot 111; }
+        ferot 114;
+    }
+    // Majher ongsho: kind 1 "context-", kind 2
+    // "field-context-", kind 3 "field-match-", kind 4
+    // "path-", kind 5 "no-context-".
+    dhoro k: songkhya = i - 2;
+    jodi kind == 1 {
+        jodi k == 0 { ferot 99; }
+        jodi k == 1 { ferot 111; }
+        jodi k == 2 { ferot 110; }
+        jodi k == 3 { ferot 116; }
+        jodi k == 4 { ferot 101; }
+        jodi k == 5 { ferot 120; }
+        jodi k == 6 { ferot 116; }
+        ferot 45;
+    }
+    jodi kind == 4 {
+        jodi k == 0 { ferot 112; }
+        jodi k == 1 { ferot 97; }
+        jodi k == 2 { ferot 116; }
+        jodi k == 3 { ferot 104; }
+        ferot 45;
+    }
+    jodi kind == 5 {
+        jodi k == 0 { ferot 110; }
+        jodi k == 1 { ferot 111; }
+        jodi k == 2 { ferot 45; }
+        jodi k == 3 { ferot 99; }
+        jodi k == 4 { ferot 111; }
+        jodi k == 5 { ferot 110; }
+        jodi k == 6 { ferot 116; }
+        jodi k == 7 { ferot 101; }
+        jodi k == 8 { ferot 120; }
+        jodi k == 9 { ferot 116; }
+        ferot 45;
+    }
+    // Kind 2 ar 3: shuru "field-" ek.
+    jodi k == 0 { ferot 102; }
+    jodi k == 1 { ferot 105; }
+    jodi k == 2 { ferot 101; }
+    jodi k == 3 { ferot 108; }
+    jodi k == 4 { ferot 100; }
+    jodi k == 5 { ferot 45; }
+    jodi kind == 2 {
+        jodi k == 6 { ferot 99; }
+        jodi k == 7 { ferot 111; }
+        jodi k == 8 { ferot 110; }
+        jodi k == 9 { ferot 116; }
+        jodi k == 10 { ferot 101; }
+        jodi k == 11 { ferot 120; }
+        jodi k == 12 { ferot 116; }
+        ferot 45;
+    }
+    jodi k == 6 { ferot 109; }
+    jodi k == 7 { ferot 97; }
+    jodi k == 8 { ferot 116; }
+    jodi k == 9 { ferot 99; }
+    jodi k == 10 { ferot 104; }
+    ferot 45;
+}
+
+// Token hubuhu ei kind-er naam kina, =maan shoho ba chhara:
+// naam mile 1, na mile 0. Naam-er pore hoy token shesh,
+// nahoy '=' (61) thakte hobe; --context-separators ba
+// --context-sep mile na. Kind 5-e =maan thakle-o naam
+// mile 1 ferot, kintu sheta truti -- caller
+// sepflag_token_maan_shuru diye dekhbe.
+onirapod kaj sepflag_token_kind_kina(kind: songkhya, buf: songkhya, n: songkhya) -> songkhya {
+    jodi sepflag_kind_boidho(kind) == 0 { ferot 0; }
+    jodi buf == 0 { ferot 0; }
+    dhoro lomba: songkhya = sepflag_naam_lomba(kind);
+    jodi n < lomba { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < lomba {
+        jodi sepflag_byte(buf, i) != sepflag_naam_byte(kind, i) { ferot 0; }
+        i = i + 1;
+    }
+    jodi n == lomba { ferot 1; }
+    jodi sepflag_byte(buf, lomba) == 61 { ferot 1; }
+    ferot 0;
+}
+
+// Token kon kind: 1-5 er ekta, konotai na hole 0. Kind 5
+// age dekha hoy, karon tar naam-e kind 1-er naam ongsho
+// hishebe ache kintu shuru alada bole emni-te-o mile na.
+onirapod kaj sepflag_token_kind(buf: songkhya, n: songkhya) -> songkhya {
+    jodi sepflag_token_kind_kina(5, buf, n) == 1 { ferot 5; }
+    jodi sepflag_token_kind_kina(2, buf, n) == 1 { ferot 2; }
+    jodi sepflag_token_kind_kina(3, buf, n) == 1 { ferot 3; }
+    jodi sepflag_token_kind_kina(1, buf, n) == 1 { ferot 1; }
+    jodi sepflag_token_kind_kina(4, buf, n) == 1 { ferot 4; }
+    ferot 0;
+}
+
+// Token-e =maan kotha theke shuru: obosthan ferot, = na
+// thakle 0 - 1 (maan porer argv-te, ba kind 5 hole maan-i
+// nai). Token ei kind-er na hole-o 0 - 1. =maan khali hole
+// obosthan token-er shesh, doirgho 0.
+onirapod kaj sepflag_token_maan_shuru(kind: songkhya, buf: songkhya, n: songkhya) -> songkhya {
+    jodi sepflag_token_kind_kina(kind, buf, n) == 0 { ferot 0 - 1; }
+    dhoro lomba: songkhya = sepflag_naam_lomba(kind);
+    jodi n == lomba { ferot 0 - 1; }
+    ferot lomba + 1;
+}
+
+// Token-er =maan doirgho: =maan thakle tar doirgho (khali
+// hole 0), = na thakle 0 - 1.
+onirapod kaj sepflag_token_maan_lomba(kind: songkhya, buf: songkhya, n: songkhya) -> songkhya {
+    dhoro shuru: songkhya = sepflag_token_maan_shuru(kind, buf, n);
+    jodi shuru < 0 { ferot 0 - 1; }
+    ferot n - shuru;
+}
+
+// Buffer-er i ghore bait bosao, selftest-er token banate.
+// Shofol hole 1, buf 0 hole 0.
+onirapod kaj sepflag_bosao(buf: songkhya, i: songkhya, maan: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    onirapod {
+        dhoro r: songkhya = lekho8(buf, i, maan & 255);
+    }
+    ferot 1;
+}
+
+// Buffer-e kind-er naam bosao, naam-er doirgho ferot.
+onirapod kaj sepflag_naam_bosao(kind: songkhya, buf: songkhya) -> songkhya {
+    dhoro lomba: songkhya = sepflag_naam_lomba(kind);
+    jodi lomba < 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < lomba {
+        dhoro r: songkhya = sepflag_bosao(buf, i, sepflag_naam_byte(kind, i));
+        jodi r == 0 { ferot 0 - 1; }
+        i = i + 1;
+    }
+    ferot lomba;
+}
+
+// Pawa maan asha-r soman hole 0 truti, nahole 1 truti.
+onirapod kaj sepflag_asha(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+// Selftest: shob check pass korle 1, ekta fail korlei 0.
+// Mot 12 check dol: kind/default, escape chena, escape
+// khola, akkhorik escape, maan boidhota, path byte/bodli,
+// context obostha, context chhapa, field kind/output,
+// naam/token, =maan, oboidho maan.
+onirapod kaj sepflag_selftest() -> songkhya {
+    dhoro buf: songkhya = boraddo(128);
+    jodi buf == 0 { ferot 0; }
+    dhoro dst: songkhya = buf + 64;
+    dhoro bodlano truti: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+
+    // Check 1: kind, maan lage kina, default string.
+    truti = truti + sepflag_asha(sepflag_kind_boidho(1), 1);
+    truti = truti + sepflag_asha(sepflag_kind_boidho(5), 1);
+    truti = truti + sepflag_asha(sepflag_kind_boidho(6), 0);
+    truti = truti + sepflag_asha(sepflag_maan_lage(1), 1);
+    truti = truti + sepflag_asha(sepflag_maan_lage(5), 0);
+    truti = truti + sepflag_asha(sepflag_default_lomba(1), 2);
+    truti = truti + sepflag_asha(sepflag_default_byte(1, 0), 45);
+    truti = truti + sepflag_asha(sepflag_default_byte(1, 1), 45);
+    truti = truti + sepflag_asha(sepflag_default_byte(2, 0), 45);
+    truti = truti + sepflag_asha(sepflag_default_byte(3, 0), 58);
+    truti = truti + sepflag_asha(sepflag_default_byte(4, 0), 47);
+    truti = truti + sepflag_asha(sepflag_default_lomba(5), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_default_byte(3, 1), 0 - 1);
+
+    // Check 2: chena escape khola, \t == @@ \x7f ekshathe.
+    n = sepflag_bosao(buf, 0, 92) + sepflag_bosao(buf, 1, 116);
+    n = n + sepflag_bosao(buf, 2, 64) + sepflag_bosao(buf, 3, 64);
+    n = n + sepflag_bosao(buf, 4, 92) + sepflag_bosao(buf, 5, 120);
+    n = n + sepflag_bosao(buf, 6, 55) + sepflag_bosao(buf, 7, 102);
+    truti = truti + sepflag_asha(sepflag_unescape_lomba(buf, 8), 4);
+    truti = truti + sepflag_asha(sepflag_unescape(buf, 8, dst, 16), 4);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 0), 9);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 1), 64);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 3), 127);
+    n = sepflag_bosao(buf, 1, 110);
+    truti = truti + sepflag_asha(sepflag_escape_byte(buf, 2, 0), 10);
+    n = sepflag_bosao(buf, 1, 114);
+    truti = truti + sepflag_asha(sepflag_escape_byte(buf, 2, 0), 13);
+    n = sepflag_bosao(buf, 1, 92);
+    truti = truti + sepflag_asha(sepflag_escape_byte(buf, 2, 0), 92);
+    n = sepflag_bosao(buf, 1, 48) + sepflag_bosao(buf, 2, 49);
+    truti = truti + sepflag_asha(sepflag_unescape(buf, 3, dst, 16), 2);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 0), 0);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 1), 49);
+    n = sepflag_bosao(buf, 1, 120) + sepflag_bosao(buf, 2, 52);
+    n = n + sepflag_bosao(buf, 3, 65);
+    truti = truti + sepflag_asha(sepflag_escape_byte(buf, 4, 0), 74);
+
+    // Check 3: akkhorik escape, \q \xZZ \x4 shesh \.
+    n = sepflag_bosao(buf, 0, 92) + sepflag_bosao(buf, 1, 113);
+    truti = truti + sepflag_asha(sepflag_unescape(buf, 2, dst, 16), 2);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 0), 92);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 1), 113);
+    n = sepflag_bosao(buf, 1, 120) + sepflag_bosao(buf, 2, 90);
+    n = n + sepflag_bosao(buf, 3, 90);
+    truti = truti + sepflag_asha(sepflag_unescape_lomba(buf, 4), 4);
+    n = sepflag_bosao(buf, 2, 52);
+    truti = truti + sepflag_asha(sepflag_unescape_lomba(buf, 3), 3);
+    truti = truti + sepflag_asha(sepflag_unescape_lomba(buf, 1), 1);
+    truti = truti + sepflag_asha(sepflag_unescape(buf, 0, dst, 16), 0);
+    truti = truti + sepflag_asha(sepflag_unescape(buf, 4, dst, 2), 0 - 1);
+
+    // Check 4: maan boidhota, khali custom banam path.
+    truti = truti + sepflag_asha(sepflag_maan_boidho(1, 0), 1);
+    truti = truti + sepflag_asha(sepflag_maan_boidho(2, 0), 1);
+    truti = truti + sepflag_asha(sepflag_maan_boidho(3, 5), 1);
+    truti = truti + sepflag_asha(sepflag_maan_boidho(4, 1), 1);
+    truti = truti + sepflag_asha(sepflag_maan_boidho(4, 0), 2);
+    truti = truti + sepflag_asha(sepflag_maan_boidho(4, 2), 0);
+    truti = truti + sepflag_asha(sepflag_maan_boidho(5, 0), 0);
+
+    // Check 5: path byte, default firot, NUL cholbe.
+    truti = truti + sepflag_asha(sepflag_path_byte(1, 92, 47), 92);
+    truti = truti + sepflag_asha(sepflag_path_byte(0, 92, 47), 47);
+    truti = truti + sepflag_asha(sepflag_path_byte(0, 47, 92), 92);
+    truti = truti + sepflag_asha(sepflag_path_byte(1, 0, 47), 0);
+    truti = truti + sepflag_asha(sepflag_path_byte(2, 92, 47), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_path_byte(1, 92, 58), 0 - 1);
+
+    // Check 6: poth bodli, shudhu '/' bodlay.
+    n = sepflag_bosao(buf, 0, 115) + sepflag_bosao(buf, 1, 117);
+    n = n + sepflag_bosao(buf, 2, 98) + sepflag_bosao(buf, 3, 47);
+    n = n + sepflag_bosao(buf, 4, 103);
+    truti = truti + sepflag_asha(sepflag_path_bodlao(buf, 5, dst, 16, 92), 5);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 3), 92);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 0), 115);
+    truti = truti + sepflag_asha(sepflag_byte(dst, 4), 103);
+    truti = truti + sepflag_asha(sepflag_path_bodlao(buf, 5, dst, 4, 92), 0 - 1);
+
+    // Check 7: context obostha, shesh adesh jete.
+    truti = truti + sepflag_asha(sepflag_context_obostha_bodlao(0, 1), 1);
+    truti = truti + sepflag_asha(sepflag_context_obostha_bodlao(1, 5), 2);
+    truti = truti + sepflag_asha(sepflag_context_obostha_bodlao(2, 1), 1);
+    truti = truti + sepflag_asha(sepflag_context_obostha_bodlao(0, 5), 2);
+    truti = truti + sepflag_asha(sepflag_context_obostha_bodlao(0, 3), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_context_newline(0), 1);
+    truti = truti + sepflag_asha(sepflag_context_newline(1), 1);
+    truti = truti + sepflag_asha(sepflag_context_newline(2), 0);
+
+    // Check 8: context separator kokhon chhape.
+    truti = truti + sepflag_asha(sepflag_context_chhapa(0, 1, 1, 1), 1);
+    truti = truti + sepflag_asha(sepflag_context_chhapa(1, 1, 1, 1), 1);
+    truti = truti + sepflag_asha(sepflag_context_chhapa(2, 1, 1, 1), 0);
+    truti = truti + sepflag_asha(sepflag_context_chhapa(0, 0, 1, 1), 0);
+    truti = truti + sepflag_asha(sepflag_context_chhapa(0, 1, 0, 1), 0);
+    truti = truti + sepflag_asha(sepflag_context_chhapa(0, 1, 1, 0), 0);
+
+    // Check 9: field kind ar output dhoron.
+    truti = truti + sepflag_asha(sepflag_field_kind(1), 3);
+    truti = truti + sepflag_asha(sepflag_field_kind(2), 2);
+    truti = truti + sepflag_asha(sepflag_field_kind(3), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_field_chole(1), 1);
+    truti = truti + sepflag_asha(sepflag_field_chole(2), 1);
+    truti = truti + sepflag_asha(sepflag_field_chole(3), 1);
+    truti = truti + sepflag_asha(sepflag_field_chole(4), 1);
+    truti = truti + sepflag_asha(sepflag_field_chole(5), 0);
+    truti = truti + sepflag_asha(sepflag_field_chole(6), 0);
+    truti = truti + sepflag_asha(sepflag_field_chole(7), 0);
+    truti = truti + sepflag_asha(sepflag_context_chole(2), 1);
+    truti = truti + sepflag_asha(sepflag_context_chole(7), 0);
+
+    // Check 10: naam doirgho ar token chena.
+    truti = truti + sepflag_asha(sepflag_naam_lomba(1), 19);
+    truti = truti + sepflag_asha(sepflag_naam_lomba(2), 25);
+    truti = truti + sepflag_asha(sepflag_naam_lomba(3), 23);
+    truti = truti + sepflag_asha(sepflag_naam_lomba(4), 16);
+    truti = truti + sepflag_asha(sepflag_naam_lomba(5), 22);
+    n = sepflag_naam_bosao(1, buf);
+    truti = truti + sepflag_asha(sepflag_token_kind(buf, n), 1);
+    n = sepflag_naam_bosao(2, buf);
+    truti = truti + sepflag_asha(sepflag_token_kind(buf, n), 2);
+    n = sepflag_naam_bosao(3, buf);
+    truti = truti + sepflag_asha(sepflag_token_kind(buf, n), 3);
+    n = sepflag_naam_bosao(4, buf);
+    truti = truti + sepflag_asha(sepflag_token_kind(buf, n), 4);
+    n = sepflag_naam_bosao(5, buf);
+    truti = truti + sepflag_asha(sepflag_token_kind(buf, n), 5);
+    n = sepflag_bosao(buf, 22, 115);
+    truti = truti + sepflag_asha(sepflag_token_kind(buf, 23), 0);
+    n = sepflag_naam_bosao(1, buf);
+    truti = truti + sepflag_asha(sepflag_token_kind(buf, 13), 0);
+
+    // Check 11: =maan obosthan, khali maan, kind 5-e maan.
+    n = sepflag_naam_bosao(3, buf);
+    truti = truti + sepflag_asha(sepflag_token_maan_shuru(3, buf, n), 0 - 1);
+    n = sepflag_bosao(buf, 23, 61) + sepflag_bosao(buf, 24, 124);
+    truti = truti + sepflag_asha(sepflag_token_kind(buf, 25), 3);
+    truti = truti + sepflag_asha(sepflag_token_maan_shuru(3, buf, 25), 24);
+    truti = truti + sepflag_asha(sepflag_token_maan_lomba(3, buf, 25), 1);
+    truti = truti + sepflag_asha(sepflag_token_maan_lomba(3, buf, 24), 0);
+    n = sepflag_naam_bosao(5, buf);
+    n = sepflag_bosao(buf, 22, 61) + sepflag_bosao(buf, 23, 120);
+    truti = truti + sepflag_asha(sepflag_token_kind(buf, 24), 5);
+    truti = truti + sepflag_asha(sepflag_token_maan_lomba(5, buf, 24), 1);
+
+    // Check 12: oboidho maan-e crash noy, truti chinno.
+    truti = truti + sepflag_asha(sepflag_maan_lage(9), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_maan_boidho(9, 1), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_maan_boidho(1, 0 - 1), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_unescape_lomba(0, 3), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_unescape_lomba(buf, 0 - 1), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_context_chhapa(3, 1, 1, 1), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_context_chhapa(0, 2, 1, 1), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_field_chole(8), 0 - 1);
+    truti = truti + sepflag_asha(sepflag_token_kind(0, 19), 0);
+    truti = truti + sepflag_asha(sepflag_bosao(0, 0, 65), 0);
+    truti = truti + sepflag_asha(sepflag_hex_maan(103), 0 - 1);
+
+    dhoro muk: songkhya = mukto(buf);
+    jodi truti == 0 { ferot 1; }
+    ferot 0;
+}

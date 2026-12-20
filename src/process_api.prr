@@ -1,0 +1,663 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar vec;
+byabohar process;
+
+// process_api.prr -- Step 5 seat 10: fork/exec/pipe std process
+// diye, main.prr-er raw systemcall run_preprocessor-er bodole
+// (--pre ar -z decompressor, dui-i eki poth).
+//
+// Raw pothe ja chhilo: pipe(22), fork(57), dup2(33), execve(59)
+// khali poribesh (envp[0]=0) diye, PATH haate khonja shudhu
+// /usr/bin ar /bin-e, wait4(61) status fele deya, exec na hole
+// child 127 diye beriye jeto ar parent khali output peto --
+// truti dhora portona. Std prokriya_* shei shob samlay: PATH
+// khonja merged poribesh theke, poribesh child-e jay, stdin
+// /dev/null, stdout pipe, stderr inherit, exec na hole
+// close-on-exec pipe diye sothik -errno, child reap nishchit,
+// exit man 0..255 ba 128+signal.
+//
+// Ekta std fank (Pirbaba problem hishebe jana thakuk): prog
+// &lekha, kintu runtime-e toiri nijlekha theke &lekha banano
+// jay na (&nijlekha -> &lekha coercion nai; dl_kholo_nijlekha
+// ar sqlite_open_string-er moto alada nijlekha variant lage,
+// prokriya_*-e sheta ekhono nai). Tai --pre command-er prog
+// shobdo ekhane jana naam-er literal dispatch diye chalano
+// hoy (decompressor + sadharon coreutils). Ochena prog hole
+// ferot -1, fol word-e -2 (ENOENT-er moto); std-e nijlekha
+// variant ele dispatch tule diye sorasori prog chalano jabe,
+// baki API bodlabe na. Jukti (argv) kintu puropuri runtime:
+// command-er baki shobdo ar file path vektor<nijlekha>-te
+// verbatim jay, shell kokhono noy, space-wala path ekta-i
+// jukti thake.
+//
+// G chukti main-er read_all-er motoi: poro64(g, 9) holo file
+// buffer (byte 72), poro64(g, 10) tar dharon (byte 80).
+// Output shei buffer-e boshe, dorkar hole boro hoy (purono
+// mukto kore). Ferot output-er doirgho (>= 0), spawn/exec
+// na hole -1. fol_words boraddo(16) jayga: word 0-e exit
+// man (0..255 ba 128+signal) ba rinattok errno. Child
+// non-zero exit-eo output ferot ashe (ager achoron), status
+// fol word-e thake bole dak-kari truti gonona korte pare.
+//
+// Shob kaj-e <= 6 param. procapi_selftest() pass-gona ferot
+// dey; mot 12 check, shob pass hole 12. Shob procapi_* kaj
+// onirapod (raw thikana niye kaj kore); dak-kari onirapod
+// block-er bhetor theke dakbe, stream_*-er motoi. Prog naam-e
+// /bin/ ba /usr/bin/ uposorgo thakle sheta fele mul naam diye
+// dispatch hoy (merged-usr-e eki binary, PATH diye khonja).
+
+// Raw bait pora.
+onirapod kaj procapi_bait(p: songkhya, i: songkhya) -> songkhya {
+    onirapod { ferot poro8(p, i); }
+}
+
+// &lekha theke raw ptr (literal prog/naam-er jonno).
+onirapod kaj procapi_lekha_ptr(s: &lekha) -> songkhya {
+    onirapod { ferot lekha_thikana(s); }
+}
+
+// fol_words word 0 pora/lekha (poro64/lekho64 word-suchi).
+onirapod kaj procapi_fol_poro(fol_words: songkhya) -> songkhya {
+    jodi fol_words == 0 { ferot 0 - 1; }
+    onirapod { ferot poro64(fol_words, 0); }
+}
+onirapod kaj procapi_fol_lekho(fol_words: songkhya, man: songkhya) -> songkhya {
+    jodi fol_words == 0 { ferot man; }
+    onirapod { dhoro r: songkhya = lekho64(fol_words, 0, man); ferot man; }
+}
+
+// G buffer ptr/cap (word 9/10).
+onirapod kaj procapi_g_buf(g: songkhya) -> songkhya {
+    onirapod { ferot poro64(g, 9); }
+}
+onirapod kaj procapi_g_cap(g: songkhya) -> songkhya {
+    onirapod { ferot poro64(g, 10); }
+}
+
+// Faka jaiga kina: space ba tab (ager raw poth shudhu space
+// chin-to, tab ekhon-o separator).
+onirapod kaj procapi_faka_ki(c: songkhya) -> songkhya {
+    jodi c == 32 { ferot 1; }
+    jodi c == 9 { ferot 1; }
+    ferot 0;
+}
+
+// Command-e koyta shobdo (prog shoho). Oboidho hole -1.
+onirapod kaj procapi_shobdo_gona(cmd: songkhya, cmdlen: songkhya) -> songkhya {
+    jodi cmd == 0 { ferot 0 - 1; }
+    jodi cmdlen < 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano bhetore: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < cmdlen {
+        jodi procapi_faka_ki(procapi_bait(cmd, i)) == 1 {
+            bhetore = 0;
+        } nahole {
+            jodi bhetore == 0 { gona = gona + 1; }
+            bhetore = 1;
+        }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// idx-tomo shobdo: fol_words word 0-e shuru offset, word 1-e
+// doirgho; ferot doirgho, na thakle -1.
+onirapod kaj procapi_shobdo(cmd: songkhya, cmdlen: songkhya, idx: songkhya, fol_words: songkhya) -> songkhya {
+    jodi cmd == 0 { ferot 0 - 1; }
+    jodi cmdlen < 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi fol_words == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < cmdlen {
+        dhoro bodlano egobe: songkhya = 1;
+        jotokkhon egobe == 1 {
+            jodi i >= cmdlen { egobe = 0; }
+            jodi egobe == 1 {
+                jodi procapi_faka_ki(procapi_bait(cmd, i)) == 1 { i = i + 1; }
+                nahole { egobe = 0; }
+            }
+        }
+        jodi i < cmdlen {
+            dhoro shuru: songkhya = i;
+            dhoro bodlano cholbe: songkhya = 1;
+            jotokkhon cholbe == 1 {
+                jodi i >= cmdlen { cholbe = 0; }
+                jodi cholbe == 1 {
+                    jodi procapi_faka_ki(procapi_bait(cmd, i)) == 0 { i = i + 1; }
+                    nahole { cholbe = 0; }
+                }
+            }
+            jodi gona == idx {
+                onirapod {
+                    dhoro w0: songkhya = lekho64(fol_words, 0, shuru);
+                    dhoro w1: songkhya = lekho64(fol_words, 1, i - shuru);
+                }
+                ferot i - shuru;
+            }
+            gona = gona + 1;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// Raw bait nijlekha-te jog. NUL bait thakle 0 (std jukti-te
+// NUL -22 diye aswikar kore, agei dhora bhalo).
+onirapod kaj procapi_nijlekha_jog(dst: &bodlano nijlekha, p: songkhya, len: songkhya) -> songkhya {
+    jodi p == 0 { jodi len > 0 { ferot 0; } }
+    jodi len < 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        dhoro c: songkhya = procapi_bait(p, i);
+        jodi c == 0 { ferot 0; }
+        jodi bait_jog(dst, c) == mittha { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Ekta jukti vektor-e jog (raw ptr/len theke). Malikana
+// vektor-e jay: dhokano-r por nijlekha_shuru diye sthaniyo
+// khali, env_term_proc_banglish test-er dhorone.
+onirapod kaj procapi_jukti_jog(jukti_somuho: &bodlano vektor<nijlekha>, p: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano s: nijlekha = nijlekha_notun();
+    jodi procapi_nijlekha_jog(&bodlano s, p, len) == 0 {
+        dhoro m: songkhya = nijlekha_mukto(&bodlano s);
+        ferot 0;
+    }
+    dhoro dhokano: songkhya = vektor_dhokao_dhar(jukti_somuho, &s);
+    // Dhokano byartho hole copy hoy ni, malikana ekhono s-er:
+    // shuru (matha shunno) korle buffer leak hobe, mukto lagbe.
+    jodi dhokano < 0 {
+        dhoro m2: songkhya = nijlekha_mukto(&bodlano s);
+        ferot 0;
+    }
+    dhoro r: songkhya = nijlekha_shuru(&bodlano s);
+    ferot 1;
+}
+
+// Ekta jukti literal theke jog (selftest / jana flag).
+onirapod kaj procapi_jukti_jog_lekha(jukti_somuho: &bodlano vektor<nijlekha>, s: &lekha) -> songkhya {
+    ferot procapi_jukti_jog(jukti_somuho, procapi_lekha_ptr(s), s.doirgho());
+}
+
+// Jukti vektor-er shob upadan mukto, tarpor vektor nije.
+// Ferot mukto upadan-gona.
+onirapod kaj procapi_jukti_mukto(jukti_somuho: &bodlano vektor<nijlekha>) -> songkhya {
+    // vektor_nao_dhar &bodlano vektor param theke daka jay na
+    // (type mismatch, jachai 2026-12-20 seat95), tai upadan
+    // matha raw shobdo diye pora hoy: vektor word 0 = tottho
+    // array, word 1 = poriman; prottek nijlekha 3 shobdo
+    // (tottho, akar, dharon), tottho-i mukto korte hoy.
+    dhoro v_thikana: songkhya = dhar_thikana(jukti_somuho);
+    dhoro tottho: songkhya = poro64(v_thikana, 0);
+    dhoro poriman: songkhya = poro64(v_thikana, 1);
+    dhoro bodlano gona: songkhya = 0;
+    jodi tottho != 0 {
+        dhoro bodlano i: songkhya = 0;
+        jotokkhon i < poriman {
+            dhoro s_tottho: songkhya = poro64(tottho, i * 3);
+            jodi s_tottho != 0 { dhoro m: songkhya = mukto(s_tottho); }
+            gona = gona + 1;
+            i = i + 1;
+        }
+    }
+    dhoro mv: songkhya = vektor_mukto(jukti_somuho);
+    ferot gona;
+}
+
+// Output nijlekha G buffer-e bosano, dorkar hole buffer boro
+// kore (purono mukto). Ferot doirgho, na parle -1.
+onirapod kaj procapi_g_bosao(g: songkhya, out_nij: &nijlekha) -> songkhya {
+    jodi g == 0 { ferot 0 - 1; }
+    dhoro len: songkhya = nijlekha_doirgho(out_nij);
+    jodi len < 0 { ferot 0 - 1; }
+    jodi len > 0 {
+        jodi nijlekha_tottho_thikana(out_nij) == 0 { ferot 0 - 1; }
+    }
+    jodi len > procapi_g_cap(g) {
+        // Cap rinattok ba bishal hole dugun upche porte pare:
+        // 2^60 perole ar barano noy, sriti nai dhora hoy.
+        jodi procapi_g_cap(g) > 1152921504606846976 { ferot 0 - 1; }
+        dhoro bodlano ncap: songkhya = procapi_g_cap(g) * 2;
+        jodi ncap < 1048576 { ncap = 1048576; }
+        jotokkhon ncap < len {
+            jodi ncap > 1152921504606846976 { ferot 0 - 1; }
+            ncap = ncap * 2;
+        }
+        dhoro nb: songkhya = boraddo(ncap);
+        jodi nb == 0 { ferot 0 - 1; }
+        dhoro purono: songkhya = procapi_g_buf(g);
+        onirapod {
+            dhoro w0: songkhya = lekho64(g, 9, nb);
+            dhoro w1: songkhya = lekho64(g, 10, ncap);
+        }
+        jodi purono != 0 { dhoro m: songkhya = mukto(purono); }
+    }
+    jodi procapi_g_buf(g) == 0 {
+        dhoro nb2: songkhya = boraddo(1048576);
+        jodi nb2 == 0 { ferot 0 - 1; }
+        onirapod {
+            dhoro w2: songkhya = lekho64(g, 9, nb2);
+            dhoro w3: songkhya = lekho64(g, 10, 1048576);
+        }
+    }
+    // Bait-bait loop boro output-e dhire; memkopi ekbare.
+    jodi len > 0 {
+        onirapod { dhoro cp: songkhya = memkopi(procapi_g_buf(g), nijlekha_tottho_thikana(out_nij), len); }
+    }
+    ferot len;
+}
+
+// Mul poth: prog chalao, stdout pipe diye dhore G buffer-e
+// bosao, EOF porjonto pore tarpor reap (age reap korle pipe
+// bhore deadlock). Ferot output doirgho; spawn/exec na hole
+// -1 ar fol word-e -errno. Exit man fol word-e.
+onirapod kaj procapi_chalao_dhar(g: songkhya, prog: &lekha, jukti_somuho: &vektor<nijlekha>, fol_words: songkhya) -> songkhya {
+    jodi fol_words == 0 { ferot 0 - 1; }
+    jodi g == 0 {
+        dhoro fw0: songkhya = procapi_fol_lekho(fol_words, 0 - 22);
+        ferot 0 - 1;
+    }
+    dhoro bodlano shontan_ob: shontan = shontan_notun();
+    dhoro shuru_fol: folafol<songkhya, songkhya> = prokriya_dhore_shuru(prog, jukti_somuho, &bodlano shontan_ob);
+    dhoro bodlano pid: songkhya = 0 - 1;
+    dhoro bodlano truti: songkhya = 0;
+    milao shuru_fol {
+        thik(pid_man) => { pid = pid_man; }
+        bhul(e) => { truti = e; }
+    }
+    jodi pid <= 0 {
+        dhoro bodlano fw_man: songkhya = truti;
+        jodi fw_man >= 0 { fw_man = 0 - 5; }
+        dhoro fw: songkhya = procapi_fol_lekho(fol_words, fw_man);
+        ferot 0 - 1;
+    }
+    dhoro bodlano out_nij: nijlekha = nijlekha_notun();
+    dhoro bodlano cholbe: songkhya = 1;
+    dhoro bodlano pora_truti: songkhya = 0;
+    jotokkhon cholbe == 1 {
+        dhoro dhap: folafol<songkhya, songkhya> = shontan_poro(&bodlano shontan_ob, &bodlano out_nij, 8192);
+        milao dhap {
+            thik(n) => { jodi n == 0 { cholbe = 0; } }
+            bhul(e2) => { pora_truti = e2; cholbe = 0; }
+        }
+    }
+    jodi pora_truti < 0 {
+        dhoro merechi: bul = shontan_maro(&shontan_ob, 9);
+    }
+    dhoro shesh_fol: folafol<songkhya, songkhya> = shontan_opekkha(&bodlano shontan_ob);
+    dhoro bodlano status: songkhya = 0 - 1;
+    milao shesh_fol {
+        thik(code) => { status = code; }
+        bhul(e3) => { status = e3; }
+    }
+    jodi pora_truti < 0 {
+        dhoro fw2: songkhya = procapi_fol_lekho(fol_words, pora_truti);
+        dhoro m: songkhya = nijlekha_mukto(&bodlano out_nij);
+        ferot 0 - 1;
+    }
+    dhoro bosano: songkhya = procapi_g_bosao(g, &out_nij);
+    dhoro m2: songkhya = nijlekha_mukto(&bodlano out_nij);
+    jodi bosano < 0 {
+        // Output bosano jay ni: fol-e status (0 hote pare) rekhe
+        // dile dak-kari sofol bhabbe; -12 diye alada bojhao.
+        dhoro fw4: songkhya = procapi_fol_lekho(fol_words, 0 - 12);
+        ferot 0 - 1;
+    }
+    dhoro fw3: songkhya = procapi_fol_lekho(fol_words, status);
+    ferot bosano;
+}
+
+// Naam raw bait literal-er shathe mile kina.
+onirapod kaj procapi_nam_mil(p: songkhya, len: songkhya, s: &lekha) -> songkhya {
+    jodi len != s.doirgho() { ferot 0; }
+    dhoro sp: songkhya = procapi_lekha_ptr(s);
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        jodi procapi_bait(p, i) != procapi_bait(sp, i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Prog naam (raw) theke literal dispatch: jana naam hole
+// std process diye chalao, ochena hole -1 / fol -2. Std-e
+// nijlekha prog variant ele ei dispatch uthbe.
+onirapod kaj procapi_prog_chalao(g: songkhya, nam_p: songkhya, nam_len: songkhya, jukti_somuho: &vektor<nijlekha>, fol_words: songkhya) -> songkhya {
+    jodi nam_p == 0 { dhoro fw0: songkhya = procapi_fol_lekho(fol_words, 0 - 22); ferot 0 - 1; }
+    jodi nam_len <= 0 { dhoro fw1: songkhya = procapi_fol_lekho(fol_words, 0 - 22); ferot 0 - 1; }
+    // /bin/ ar /usr/bin/ uposorgo fele mul naam-e dispatch:
+    // age kebol /bin/cat ar /bin/sh cholto, /usr/bin/gzip
+    // --pre-te -2 peto. Onno directory-r poth ochena-i thake,
+    // bhul binary chupchap chalano hoy na.
+    jodi nam_len > 9 {
+        jodi procapi_nam_mil(nam_p, 9, "/usr/bin/") == 1 {
+            ferot procapi_prog_chalao(g, nam_p + 9, nam_len - 9, jukti_somuho, fol_words);
+        }
+    }
+    jodi nam_len > 5 {
+        jodi procapi_nam_mil(nam_p, 5, "/bin/") == 1 {
+            ferot procapi_prog_chalao(g, nam_p + 5, nam_len - 5, jukti_somuho, fol_words);
+        }
+    }
+    jodi procapi_nam_mil(nam_p, nam_len, "cat") == 1 { ferot procapi_chalao_dhar(g, "cat", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "gzip") == 1 { ferot procapi_chalao_dhar(g, "gzip", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "gunzip") == 1 { ferot procapi_chalao_dhar(g, "gunzip", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "bzip2") == 1 { ferot procapi_chalao_dhar(g, "bzip2", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "bunzip2") == 1 { ferot procapi_chalao_dhar(g, "bunzip2", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "xz") == 1 { ferot procapi_chalao_dhar(g, "xz", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "unxz") == 1 { ferot procapi_chalao_dhar(g, "unxz", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "zstd") == 1 { ferot procapi_chalao_dhar(g, "zstd", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "unzstd") == 1 { ferot procapi_chalao_dhar(g, "unzstd", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "lz4") == 1 { ferot procapi_chalao_dhar(g, "lz4", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "brotli") == 1 { ferot procapi_chalao_dhar(g, "brotli", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "unzip") == 1 { ferot procapi_chalao_dhar(g, "unzip", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "sed") == 1 { ferot procapi_chalao_dhar(g, "sed", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "awk") == 1 { ferot procapi_chalao_dhar(g, "awk", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "grep") == 1 { ferot procapi_chalao_dhar(g, "grep", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "head") == 1 { ferot procapi_chalao_dhar(g, "head", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "tail") == 1 { ferot procapi_chalao_dhar(g, "tail", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "tr") == 1 { ferot procapi_chalao_dhar(g, "tr", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "cut") == 1 { ferot procapi_chalao_dhar(g, "cut", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "sort") == 1 { ferot procapi_chalao_dhar(g, "sort", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "uniq") == 1 { ferot procapi_chalao_dhar(g, "uniq", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "wc") == 1 { ferot procapi_chalao_dhar(g, "wc", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "dd") == 1 { ferot procapi_chalao_dhar(g, "dd", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "base64") == 1 { ferot procapi_chalao_dhar(g, "base64", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "openssl") == 1 { ferot procapi_chalao_dhar(g, "openssl", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "python3") == 1 { ferot procapi_chalao_dhar(g, "python3", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "perl") == 1 { ferot procapi_chalao_dhar(g, "perl", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "ruby") == 1 { ferot procapi_chalao_dhar(g, "ruby", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "node") == 1 { ferot procapi_chalao_dhar(g, "node", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "zcat") == 1 { ferot procapi_chalao_dhar(g, "zcat", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "gzcat") == 1 { ferot procapi_chalao_dhar(g, "gzcat", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "bzcat") == 1 { ferot procapi_chalao_dhar(g, "bzcat", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "xzcat") == 1 { ferot procapi_chalao_dhar(g, "xzcat", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "lzma") == 1 { ferot procapi_chalao_dhar(g, "lzma", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "unlzma") == 1 { ferot procapi_chalao_dhar(g, "unlzma", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "lz4cat") == 1 { ferot procapi_chalao_dhar(g, "lz4cat", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "zstdcat") == 1 { ferot procapi_chalao_dhar(g, "zstdcat", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "7z") == 1 { ferot procapi_chalao_dhar(g, "7z", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "bsdtar") == 1 { ferot procapi_chalao_dhar(g, "bsdtar", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "tar") == 1 { ferot procapi_chalao_dhar(g, "tar", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "sh") == 1 { ferot procapi_chalao_dhar(g, "sh", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "bash") == 1 { ferot procapi_chalao_dhar(g, "bash", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "env") == 1 { ferot procapi_chalao_dhar(g, "env", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "echo") == 1 { ferot procapi_chalao_dhar(g, "echo", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "true") == 1 { ferot procapi_chalao_dhar(g, "true", jukti_somuho, fol_words); }
+    jodi procapi_nam_mil(nam_p, nam_len, "false") == 1 { ferot procapi_chalao_dhar(g, "false", jukti_somuho, fol_words); }
+    dhoro fw: songkhya = procapi_fol_lekho(fol_words, 0 - 2);
+    ferot 0 - 1;
+}
+
+// --pre / -z probesh: cmd shobdo bhag kore prog dispatch,
+// baki shobdo + file path shesh jukti. main-er
+// run_preprocessor(g, cmd, cmdlen, p, len)-er bodole;
+// fol_words jog hoyeche status/errno-r jonno.
+onirapod kaj procapi_pre_chalao(g: songkhya, cmd: songkhya, cmdlen: songkhya, p: songkhya, len: songkhya, fol_words: songkhya) -> songkhya {
+    jodi fol_words == 0 { ferot 0 - 1; }
+    jodi g == 0 {
+        dhoro fw0: songkhya = procapi_fol_lekho(fol_words, 0 - 22);
+        ferot 0 - 1;
+    }
+    dhoro shobdo_mot: songkhya = procapi_shobdo_gona(cmd, cmdlen);
+    jodi shobdo_mot < 1 {
+        dhoro fw: songkhya = procapi_fol_lekho(fol_words, 0 - 22);
+        ferot 0 - 1;
+    }
+    dhoro scratch: songkhya = boraddo(16);
+    jodi scratch == 0 {
+        dhoro fw2: songkhya = procapi_fol_lekho(fol_words, 0 - 12);
+        ferot 0 - 1;
+    }
+    dhoro prog_len: songkhya = procapi_shobdo(cmd, cmdlen, 0, scratch);
+    dhoro prog_off: songkhya = procapi_fol_poro(scratch);
+    jodi prog_len <= 0 {
+        dhoro fw5: songkhya = procapi_fol_lekho(fol_words, 0 - 22);
+        dhoro ms0: songkhya = mukto(scratch);
+        ferot 0 - 1;
+    }
+    jodi len < 0 {
+        dhoro fw6: songkhya = procapi_fol_lekho(fol_words, 0 - 22);
+        dhoro ms1: songkhya = mukto(scratch);
+        ferot 0 - 1;
+    }
+    jodi len > 0 {
+        jodi p == 0 {
+            dhoro fw7: songkhya = procapi_fol_lekho(fol_words, 0 - 22);
+            dhoro ms2: songkhya = mukto(scratch);
+            ferot 0 - 1;
+        }
+    }
+    dhoro bodlano jukti_somuho: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro bodlano thik_ache: songkhya = 1;
+    dhoro bodlano idx: songkhya = 1;
+    jotokkhon idx < shobdo_mot {
+        dhoro wlen: songkhya = procapi_shobdo(cmd, cmdlen, idx, scratch);
+        dhoro woff: songkhya = procapi_fol_poro(scratch);
+        jodi wlen < 0 { thik_ache = 0; }
+        jodi thik_ache == 1 {
+            jodi procapi_jukti_jog(&bodlano jukti_somuho, cmd + woff, wlen) == 0 { thik_ache = 0; }
+        }
+        idx = idx + 1;
+    }
+    jodi thik_ache == 1 {
+        jodi procapi_jukti_jog(&bodlano jukti_somuho, p, len) == 0 { thik_ache = 0; }
+    }
+    dhoro bodlano fol: songkhya = 0 - 1;
+    jodi thik_ache == 1 {
+        fol = procapi_prog_chalao(g, cmd + prog_off, prog_len, &jukti_somuho, fol_words);
+    }
+    jodi thik_ache == 0 {
+        dhoro fw3: songkhya = procapi_fol_lekho(fol_words, 0 - 22);
+    }
+    dhoro mukto_gona: songkhya = procapi_jukti_mukto(&bodlano jukti_somuho);
+    dhoro ms: songkhya = mukto(scratch);
+    ferot fol;
+}
+
+// Selftest-er G: word 9/10 shunno theke shuru.
+onirapod kaj procapi_g_notun() -> songkhya {
+    dhoro g: songkhya = boraddo(1024);
+    jodi g == 0 { ferot 0; }
+    onirapod {
+        dhoro w0: songkhya = lekho64(g, 9, 0);
+        dhoro w1: songkhya = lekho64(g, 10, 0);
+    }
+    ferot g;
+}
+onirapod kaj procapi_g_mukto(g: songkhya) -> songkhya {
+    jodi g == 0 { ferot 0; }
+    dhoro buf: songkhya = procapi_g_buf(g);
+    jodi buf != 0 { dhoro m: songkhya = mukto(buf); }
+    dhoro m2: songkhya = mukto(g);
+    ferot 0;
+}
+
+// 12 check, pass-gona ferot. Asol child chalano hoy
+// (/bin/echo, /bin/false, /bin/cat, /bin/sleep, /bin/sh).
+onirapod kaj procapi_selftest() -> songkhya {
+    dhoro bodlano pass: songkhya = 0;
+    dhoro g: songkhya = procapi_g_notun();
+    dhoro fol_words: songkhya = boraddo(16);
+    jodi g == 0 { dhoro mf0: songkhya = mukto(fol_words); ferot 0; }
+    jodi fol_words == 0 { dhoro mg0: songkhya = procapi_g_mukto(g); ferot 0; }
+
+    // 1: mul poth echo, output G buffer-e, status 0.
+    dhoro bodlano j1: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro a1: songkhya = procapi_jukti_jog_lekha(&bodlano j1, "procapi-ok");
+    dhoro len1: songkhya = procapi_chalao_dhar(g, "/bin/echo", &j1, fol_words);
+    jodi len1 == 11 {
+        jodi procapi_fol_poro(fol_words) == 0 {
+            jodi procapi_bait(procapi_g_buf(g), 0) == 112 {
+                jodi procapi_bait(procapi_g_buf(g), 10) == 10 { pass = pass + 1; }
+            }
+        }
+    }
+    dhoro m1: songkhya = procapi_jukti_mukto(&bodlano j1);
+
+    // 2: /bin/false status 1, output khali kintu ferot 0.
+    dhoro bodlano j2: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro len2: songkhya = procapi_chalao_dhar(g, "/bin/false", &j2, fol_words);
+    jodi len2 == 0 {
+        jodi procapi_fol_poro(fol_words) == 1 { pass = pass + 1; }
+    }
+    dhoro m2: songkhya = procapi_jukti_mukto(&bodlano j2);
+
+    // 3: ochena prog literal-e -1, fol -2 (ENOENT).
+    dhoro bodlano j3: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro len3: songkhya = procapi_chalao_dhar(g, "procapi-no-such-prog", &j3, fol_words);
+    jodi len3 == 0 - 1 {
+        jodi procapi_fol_poro(fol_words) == 0 - 2 { pass = pass + 1; }
+    }
+    dhoro m3: songkhya = procapi_jukti_mukto(&bodlano j3);
+
+    // 4: PATH khonja, slash chara echo.
+    dhoro bodlano j4: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro a4: songkhya = procapi_jukti_jog_lekha(&bodlano j4, "path-ok");
+    dhoro len4: songkhya = procapi_chalao_dhar(g, "echo", &j4, fol_words);
+    jodi len4 == 8 {
+        jodi procapi_fol_poro(fol_words) == 0 { pass = pass + 1; }
+    }
+    dhoro m4: songkhya = procapi_jukti_mukto(&bodlano j4);
+
+    // 5: shobdo bhag, gzip -d -c.
+    dhoro cmd5: songkhya = procapi_lekha_ptr("gzip -d -c");
+    dhoro scratch5: songkhya = boraddo(16);
+    dhoro wlen5: songkhya = procapi_shobdo(cmd5, 10, 1, scratch5);
+    jodi procapi_shobdo_gona(cmd5, 10) == 3 {
+        jodi wlen5 == 2 {
+            jodi procapi_fol_poro(scratch5) == 5 {
+                jodi procapi_bait(cmd5, 5) == 45 { pass = pass + 1; }
+            }
+        }
+    }
+    dhoro ms5: songkhya = mukto(scratch5);
+
+    // 6: --pre poth, cat + /dev/null path shesh jukti.
+    dhoro len6: songkhya = procapi_pre_chalao(g, procapi_lekha_ptr("cat"), 3, procapi_lekha_ptr("/dev/null"), 9, fol_words);
+    jodi len6 == 0 {
+        jodi procapi_fol_poro(fol_words) == 0 { pass = pass + 1; }
+    }
+
+    // 7: --pre ochena prog dispatch-e -1, fol -2; kintu
+    // /usr/bin/echo poth shoho cholbe (uposorgo fele dispatch),
+    // ar /usr/bin/-er ochena naam-o -2-i thakbe.
+    dhoro len7: songkhya = procapi_pre_chalao(g, procapi_lekha_ptr("procapi-unknown-xyz"), 19, procapi_lekha_ptr("/dev/null"), 9, fol_words);
+    dhoro bodlano thik7: songkhya = 0;
+    jodi len7 == 0 - 1 {
+        jodi procapi_fol_poro(fol_words) == 0 - 2 { thik7 = 1; }
+    }
+    dhoro len7b: songkhya = procapi_pre_chalao(g, procapi_lekha_ptr("/usr/bin/echo"), 13, procapi_lekha_ptr("/dev/null"), 9, fol_words);
+    jodi len7b != 10 { thik7 = 0; }
+    jodi procapi_fol_poro(fol_words) != 0 { thik7 = 0; }
+    dhoro len7c: songkhya = procapi_pre_chalao(g, procapi_lekha_ptr("/usr/bin/procapi-nope-xyz"), 25, procapi_lekha_ptr("/dev/null"), 9, fol_words);
+    jodi len7c != 0 - 1 { thik7 = 0; }
+    jodi procapi_fol_poro(fol_words) != 0 - 2 { thik7 = 0; }
+    jodi thik7 == 1 { pass = pass + 1; }
+
+    // 8: jukti banano/mukto gona.
+    dhoro bodlano j8: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro a8: songkhya = procapi_jukti_jog_lekha(&bodlano j8, "-d");
+    dhoro b8: songkhya = procapi_jukti_jog_lekha(&bodlano j8, "-c");
+    dhoro doirgho8: songkhya = vektor_doirgho(&j8);
+    dhoro mukto8: songkhya = procapi_jukti_mukto(&bodlano j8);
+    jodi doirgho8 == 2 {
+        jodi mukto8 == 2 { pass = pass + 1; }
+    }
+
+    // 9: stdin pipe, prokriya_input_chalao cat diye.
+    dhoro bodlano j9: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro bodlano input9: nijlekha = nijlekha_notun();
+    dhoro ij9: bul = lekha_jog(&bodlano input9, "feed\n");
+    dhoro bodlano out9: nijlekha = nijlekha_notun();
+    dhoro r9: folafol<songkhya, songkhya> = prokriya_input_chalao("/bin/cat", &j9, &input9, &bodlano out9);
+    dhoro bodlano code9: songkhya = 0 - 1;
+    milao r9 {
+        thik(code) => { code9 = code; }
+        bhul(e) => { code9 = e; }
+    }
+    jodi code9 == 0 {
+        jodi lekha_mil(&out9, "feed\n") { pass = pass + 1; }
+    }
+    dhoro mi9: songkhya = nijlekha_mukto(&bodlano input9);
+    dhoro mo9: songkhya = nijlekha_mukto(&bodlano out9);
+    dhoro m9: songkhya = procapi_jukti_mukto(&bodlano j9);
+
+    // 10: spawn + maro + reap, SIGTERM-e 128+15=143.
+    dhoro bodlano j10: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro a10: songkhya = procapi_jukti_jog_lekha(&bodlano j10, "30");
+    dhoro bodlano sh10: shontan = shontan_notun();
+    dhoro r10: folafol<songkhya, songkhya> = prokriya_shuru("/bin/sleep", &j10, &bodlano sh10);
+    dhoro bodlano pid10: songkhya = 0 - 1;
+    milao r10 {
+        thik(pid_man) => { pid10 = pid_man; }
+        bhul(e) => { pid10 = e; }
+    }
+    jodi pid10 > 0 {
+        jodi shontan_pid(&sh10) == pid10 {
+            jodi shontan_maro(&sh10, 15) {
+                dhoro r10b: folafol<songkhya, songkhya> = shontan_opekkha(&bodlano sh10);
+                dhoro bodlano code10: songkhya = 0 - 1;
+                milao r10b {
+                    thik(code) => { code10 = code; }
+                    bhul(e2) => { code10 = e2; }
+                }
+                jodi code10 == 143 { pass = pass + 1; }
+            }
+        }
+    }
+    dhoro m10: songkhya = procapi_jukti_mukto(&bodlano j10);
+
+    // 11: dhore spawn + tukro tukro poro EOF porjonto + reap.
+    dhoro bodlano j11: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro a11: songkhya = procapi_jukti_jog_lekha(&bodlano j11, "pipe-ok");
+    dhoro bodlano sh11: shontan = shontan_notun();
+    dhoro r11: folafol<songkhya, songkhya> = prokriya_dhore_shuru("/bin/echo", &j11, &bodlano sh11);
+    dhoro bodlano pid11: songkhya = 0 - 1;
+    milao r11 {
+        thik(pid_man) => { pid11 = pid_man; }
+        bhul(e) => { pid11 = e; }
+    }
+    dhoro bodlano out11: nijlekha = nijlekha_notun();
+    dhoro bodlano cholbe11: songkhya = 1;
+    jodi pid11 <= 0 { cholbe11 = 0; }
+    jotokkhon cholbe11 == 1 {
+        dhoro dhap11: folafol<songkhya, songkhya> = shontan_poro(&bodlano sh11, &bodlano out11, 4);
+        milao dhap11 {
+            thik(n) => { jodi n == 0 { cholbe11 = 0; } }
+            bhul(e2) => { cholbe11 = 0; }
+        }
+    }
+    dhoro r11b: folafol<songkhya, songkhya> = shontan_opekkha(&bodlano sh11);
+    dhoro bodlano code11: songkhya = 0 - 1;
+    milao r11b {
+        thik(code) => { code11 = code; }
+        bhul(e3) => { code11 = e3; }
+    }
+    jodi pid11 > 0 {
+        jodi code11 == 0 {
+            jodi lekha_mil(&out11, "pipe-ok\n") { pass = pass + 1; }
+        }
+    }
+    dhoro mo11: songkhya = nijlekha_mukto(&bodlano out11);
+    dhoro m11: songkhya = procapi_jukti_mukto(&bodlano j11);
+
+    // 12: non-zero exit man fol word-e, output tobu ferot.
+    dhoro bodlano j12: vektor<nijlekha> = vektor_notun::<nijlekha>();
+    dhoro a12: songkhya = procapi_jukti_jog_lekha(&bodlano j12, "-c");
+    dhoro b12: songkhya = procapi_jukti_jog_lekha(&bodlano j12, "exit 3");
+    dhoro len12: songkhya = procapi_chalao_dhar(g, "/bin/sh", &j12, fol_words);
+    jodi len12 == 0 {
+        jodi procapi_fol_poro(fol_words) == 3 { pass = pass + 1; }
+    }
+    dhoro m12: songkhya = procapi_jukti_mukto(&bodlano j12);
+
+    dhoro mf: songkhya = mukto(fol_words);
+    dhoro mg: songkhya = procapi_g_mukto(g);
+    ferot pass;
+}

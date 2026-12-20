@@ -1,0 +1,674 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar env;
+
+// tty_detect.prr -- Step 5 seat 5: terminal chinno ar map
+// (isatty / winsize) std env diye (Banglish).
+//
+// Purono obostha: main.prr-er color_on nije raw ioctl dake --
+// raw syscall 16, fd 1, TCGETS 21505 diye; 16 ioctl,
+// TCGETS, fd 1 stdout; ferot shunno hole tty. Std env ekhon
+// shei probe-i sajiye dey, tai raw poth-er dorkar nai:
+//   terminal_ki(fd)        -> bul, fd terminal kina
+//   in_terminal_ki()       -> bul, stdin (fd 0)
+//   aut_terminal_ki()      -> bul, stdout (fd 1)
+//   terminal_prostho(fd)   -> songkhya, kolam gona, ojana 0
+//   terminal_uchchota(fd)  -> songkhya, sari gona, ojana 0
+//   poribesh_achhe_ki(naam)-> bul, poribesh naam ache kina
+//   poribesh_nao(naam, out)-> bul, maan nijlekha-te
+// Ei module shegulo-ke main-er chena akare sajay: prottek
+// ferot songkhya, 1 haa, 0 naa, oboidho input-e -1 (jekhane
+// oboidho bojha joruri). Bondho ba oboidho fd kokhono tty
+// noy, tar map-o shunno -- std chukti-i tai, ekhane-o tai.
+//
+// Map-er niyom: prostho ba uchchota shunno mane ojana (pipe,
+// file, bondho fd, ba map na-jana terminal). Jekono-fd map
+// age stdout, tarpor stderr, tarpor stdin dekhe -- output
+// pipe-e geleo stderr terminal thakle ashol map paoa jay.
+// Tao ojana hole default prostho 80, uchchota 24, jate
+// heading ba max-columns hisab kokhono shunno diye bhag na
+// kore. Sima bosano map default-er upore cap bosay.
+//
+// Rong-er siddhanto: mode 0 auto, 1 always, 2 never, 3 ansi
+// (ager slice-gulor shathe mil). Auto-te rong shudhu stdout
+// tty hole, NO_COLOR na thakle, TERM bosano thakle ar dumb
+// na hole (rg: TERM na thakle-o rong bondho, khali TERM
+// bosano thakle chole; CLICOLOR/CLICOLOR_FORCE rg pore na).
+// Main-er
+// nijer mode sajano alada (1 always, 2 never, baki auto);
+// tty_rong_main_ki shei sajano-tei color_on-er bodli mukh.
+//
+// Cache: probe ekbar kore fol rekhe deoa jay, karon cholte
+// cholte stdout bodlay na. Cache buf 6 shobdo: shobdo 0
+// bhora kina, 1 stdin tty, 2 stdout tty, 3 stderr tty,
+// 4 prostho, 5 uchchota. poro64 / lekho64 shobdo-suchi
+// dhore pore-lekhe, byte-suchi noy.
+//
+// Shob helper-er prefix: tty_ (selftest shoho).
+
+// Truti chinno: rinattok ek.
+onirapod kaj tty_truti() -> songkhya {
+    ferot 0 - 1;
+}
+
+// Flag sajano: shunno chara jekono maan-i ek.
+onirapod kaj tty_flag(maan: songkhya) -> songkhya {
+    jodi maan == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Manok fd gulo: stdin 0, stdout 1, stderr 2.
+onirapod kaj tty_fd_stdin() -> songkhya { ferot 0; }
+onirapod kaj tty_fd_stdout() -> songkhya { ferot 1; }
+onirapod kaj tty_fd_stderr() -> songkhya { ferot 2; }
+
+// Fd manok tin-tar ekta kina.
+onirapod kaj tty_fd_manok_kina(fd: songkhya) -> songkhya {
+    jodi fd < 0 { ferot 0; }
+    jodi fd > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Probe kora jay emon fd kina: rinattok noy emon jekono fd,
+// khola terminal fd 3 ba tar beshi-o hote pare. Uporer sima
+// INT_MAX: kernel fd int hishebe ney, tai 2^32+1 emon maan
+// ghure fd 1 hoye jeto -- bhul fd-ke tty bola hoto.
+onirapod kaj tty_fd_probe_joggo(fd: songkhya) -> songkhya {
+    jodi fd < 0 { ferot 0; }
+    jodi fd > 2147483647 { ferot 0; }
+    ferot 1;
+}
+
+// Ashol probe: fd terminal hole 1, nahole 0. Pipe, file,
+// socket, bondho fd, oboidho fd -- shob 0. Eta-i purono
+// ioctl TCGETS ferot shunno kina, shei proshner bodli.
+onirapod kaj tty_ki(fd: songkhya) -> songkhya {
+    jodi tty_fd_probe_joggo(fd) == 0 { ferot 0; }
+    jodi terminal_ki(fd) { ferot 1; }
+    ferot 0;
+}
+
+// Tin manok fd-r chhoto mukh. Stderr-er jonno terminal_ki(2)
+//-i, std-er alada naam ekhane dorkar pore na.
+onirapod kaj tty_stdin_ki() -> songkhya {
+    jodi in_terminal_ki() { ferot 1; }
+    ferot 0;
+}
+onirapod kaj tty_stdout_ki() -> songkhya {
+    jodi aut_terminal_ki() { ferot 1; }
+    ferot 0;
+}
+onirapod kaj tty_stderr_ki() -> songkhya {
+    ferot tty_ki(2);
+}
+
+// Terminal-er prostho (kolam) ar uchchota (sari). Ojana
+// hole 0, rinattok kokhono noy. Fd terminal holeo map
+// shunno hote pare, tai 0 mane shudhu ojana, tty noy emon
+// noy -- tty kina jante tty_ki-i dekhte hobe.
+onirapod kaj tty_prostho(fd: songkhya) -> songkhya {
+    jodi tty_fd_probe_joggo(fd) == 0 { ferot 0; }
+    dhoro maan: songkhya = terminal_prostho(fd);
+    jodi maan < 0 { ferot 0; }
+    ferot maan;
+}
+onirapod kaj tty_uchchota(fd: songkhya) -> songkhya {
+    jodi tty_fd_probe_joggo(fd) == 0 { ferot 0; }
+    dhoro maan: songkhya = terminal_uchchota(fd);
+    jodi maan < 0 { ferot 0; }
+    ferot maan;
+}
+
+// Ojana map-er default: prostho 80 kolam, uchchota 24 sari.
+onirapod kaj tty_prostho_default() -> songkhya { ferot 80; }
+onirapod kaj tty_uchchota_default() -> songkhya { ferot 24; }
+
+// Tin map-er prothom jana-ta: dhonattok prothom, nahole
+// dhonattok dwitiyo, nahole dhonattok tritiyo, nahole 0.
+// Rinattok maan ojana dhora hoy.
+onirapod kaj tty_map_bachai(prothom: songkhya, dwitiyo: songkhya, tritiyo: songkhya) -> songkhya {
+    jodi prothom > 0 { ferot prothom; }
+    jodi dwitiyo > 0 { ferot dwitiyo; }
+    jodi tritiyo > 0 { ferot tritiyo; }
+    ferot 0;
+}
+
+// Jekono manok fd theke map: stdout age, tarpor stderr,
+// tarpor stdin. Output pipe-e geleo stderr terminal thakle
+// map paoa jay. Shob ojana hole 0.
+onirapod kaj tty_prostho_jekono() -> songkhya {
+    ferot tty_map_bachai(tty_prostho(1), tty_prostho(2), tty_prostho(0));
+}
+onirapod kaj tty_uchchota_jekono() -> songkhya {
+    ferot tty_map_bachai(tty_uchchota(1), tty_uchchota(2), tty_uchchota(0));
+}
+
+// Nirdishto fd-r map, ojana hole default. Ferot kokhono
+// shunno ba rinattok noy, tai bhag ba sima hisabe nirapod.
+onirapod kaj tty_prostho_ba_default(fd: songkhya) -> songkhya {
+    dhoro maan: songkhya = tty_prostho(fd);
+    jodi maan > 0 { ferot maan; }
+    ferot tty_prostho_default();
+}
+onirapod kaj tty_uchchota_ba_default(fd: songkhya) -> songkhya {
+    dhoro maan: songkhya = tty_uchchota(fd);
+    jodi maan > 0 { ferot maan; }
+    ferot tty_uchchota_default();
+}
+
+// Jekono fd-r map, tao ojana hole default.
+onirapod kaj tty_prostho_jekono_ba_default() -> songkhya {
+    dhoro maan: songkhya = tty_prostho_jekono();
+    jodi maan > 0 { ferot maan; }
+    ferot tty_prostho_default();
+}
+onirapod kaj tty_uchchota_jekono_ba_default() -> songkhya {
+    dhoro maan: songkhya = tty_uchchota_jekono();
+    jodi maan > 0 { ferot maan; }
+    ferot tty_uchchota_default();
+}
+
+// Maan-e sima bosano: sima dhonattok hole maan sima-r beshi
+// hobe na; sima shunno ba rinattok mane sima nai. Rinattok
+// maan shunno hoye jay.
+onirapod kaj tty_sima_bosano(maan: songkhya, sima: songkhya) -> songkhya {
+    jodi maan < 0 { ferot 0; }
+    jodi sima <= 0 { ferot maan; }
+    jodi maan > sima { ferot sima; }
+    ferot maan;
+}
+
+// Fd-r prostho sima shoho, max-columns dhoroner hisaber
+// jonno: map ojana hole default dhore tar upore sima bose.
+onirapod kaj tty_prostho_sima(fd: songkhya, sima: songkhya) -> songkhya {
+    ferot tty_sima_bosano(tty_prostho_ba_default(fd), sima);
+}
+
+// NO_COLOR ache kina: uposthiti-i jothesto, maan khali
+// holeo, maan shunno bosano holeo.
+onirapod kaj tty_no_color_ki() -> songkhya {
+    jodi poribesh_achhe_ki("NO_COLOR") { ferot 1; }
+    ferot 0;
+}
+
+// TERM hubuhu dumb kina. TERM na thakle 0; boro hater
+// haater sajano ba lomba beshi-kom holeo 0.
+onirapod kaj tty_term_dumb_ki() -> songkhya {
+    dhoro bodlano v: nijlekha = nijlekha_notun();
+    jodi poribesh_nao("TERM", &bodlano v) == mittha {
+        dhoro m: songkhya = nijlekha_mukto(&bodlano v);
+        ferot 0;
+    }
+    dhoro bodlano fol: songkhya = 0;
+    jodi lekha_mil(&v, "dumb") { fol = 1; }
+    dhoro m2: songkhya = nijlekha_mukto(&bodlano v);
+    ferot fol;
+}
+
+// TERM bosano ache kina, maan khali holeo 1. Auto rong-e
+// TERM na thaka dumb-er motoi bondho kore (rg niyom), tai
+// siddhanto-te dumb-er shathe eta-o lagbe.
+onirapod kaj tty_term_ache_ki() -> songkhya {
+    jodi poribesh_achhe_ki("TERM") { ferot 1; }
+    ferot 0;
+}
+
+// Rong-er siddhanto, bishuddho hisab: mode 0 auto, 1 always,
+// 2 never, 3 ansi. Never kokhono noy; always ar ansi
+// shobshomoy, poribesh jai hok; auto shudhu tty hole,
+// NO_COLOR na thakle, TERM dumb na hole. Oboidho mode hole
+// truti chinno, jate program-er truti chupchap auto na hoy.
+onirapod kaj tty_rong_siddhanto(mode: songkhya, tty: songkhya, no_color: songkhya, dumb: songkhya) -> songkhya {
+    jodi mode < 0 { ferot tty_truti(); }
+    jodi mode > 3 { ferot tty_truti(); }
+    jodi mode == 2 { ferot 0; }
+    jodi mode == 1 { ferot 1; }
+    jodi mode == 3 { ferot 1; }
+    jodi tty_flag(tty) == 0 { ferot 0; }
+    jodi tty_flag(no_color) == 1 { ferot 0; }
+    jodi tty_flag(dumb) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Ashol poribesh diye rong hobe kina, mode onujayi.
+// Siddhanto shudhu stdout dekhe; stdin ba stderr terminal
+// holeo stdout pipe hole auto bondho. Auto-te TERM na
+// thaka dumb-er shoman: dumb jukti-te shei fol-i jay.
+onirapod kaj tty_rong_ki(mode: songkhya) -> songkhya {
+    dhoro bodlano dumb_ba_nai: songkhya = tty_term_dumb_ki();
+    jodi tty_term_ache_ki() == 0 { dumb_ba_nai = 1; }
+    ferot tty_rong_siddhanto(mode, tty_stdout_ki(), tty_no_color_ki(), dumb_ba_nai);
+}
+
+// Auto mode-e rong hobe kina, ashol probe diye.
+onirapod kaj tty_rong_auto_ki() -> songkhya {
+    ferot tty_rong_ki(0);
+}
+
+// Main-er mode sajano-te bishuddho siddhanto: 1 always,
+// 2 never, baki shob auto. Main-er color_on hubuhu ei
+// sajano-i bebohar kore.
+onirapod kaj tty_rong_main_siddhanto(mode_main: songkhya, tty: songkhya, no_color: songkhya, dumb: songkhya) -> songkhya {
+    jodi mode_main == 1 { ferot 1; }
+    jodi mode_main == 2 { ferot 0; }
+    ferot tty_rong_siddhanto(0, tty, no_color, dumb);
+}
+
+// Main-er color_on-er bodli mukh: raw ioctl-er bodle std
+// probe, shathe NO_COLOR, TERM dumb ar TERM na-thaka-o
+// ekhon dhora pore. Auto ongsho tty_rong_ki(0) diye jay,
+// jate poribesh-er niyom ek jaygay-i thake.
+onirapod kaj tty_rong_main_ki(mode_main: songkhya) -> songkhya {
+    jodi mode_main == 1 { ferot 1; }
+    jodi mode_main == 2 { ferot 0; }
+    ferot tty_rong_ki(0);
+}
+
+// Heading grahok: sposto 0 default, 1 shobshomoy, 2 kokhono
+// noy. Default-e heading shudhu stdout tty holei. Oboidho
+// sposto hole truti chinno.
+onirapod kaj tty_heading_ki(sposto: songkhya, stdout_tty: songkhya) -> songkhya {
+    jodi sposto < 0 { ferot tty_truti(); }
+    jodi sposto > 2 { ferot tty_truti(); }
+    jodi sposto == 1 { ferot 1; }
+    jodi sposto == 2 { ferot 0; }
+    ferot tty_flag(stdout_tty);
+}
+
+// Stdin grahok: path deoa thakle stdin theke khujbe na.
+// Path na thakle stdin tty na holei stdin theke khujbe
+// (pipe-e tottho asche); stdin tty hole terminal-e atke na
+// theke bortoman folder khujbe.
+onirapod kaj tty_stdin_khujbe(path_ache: songkhya, stdin_tty: songkhya) -> songkhya {
+    jodi tty_flag(path_ache) == 1 { ferot 0; }
+    jodi tty_flag(stdin_tty) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Cache buf banano: 6 shobdo, shob shunno, bhora noy.
+// Boraddo na hole ferot shunno.
+onirapod kaj tty_cache_banano() -> songkhya {
+    dhoro buf: songkhya = boraddo(48);
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    onirapod {
+        jotokkhon i < 6 {
+            dhoro w: songkhya = lekho64(buf, i, 0);
+            i = i + 1;
+        }
+    }
+    ferot buf;
+}
+
+// Cache bhora kina: buf shunno holeo 0.
+onirapod kaj tty_cache_bhora_ki(cache: songkhya) -> songkhya {
+    jodi cache == 0 { ferot 0; }
+    dhoro bodlano bhora: songkhya = 0;
+    onirapod { bhora = poro64(cache, 0); }
+    jodi bhora == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Ekbar probe kore cache bhora: tin fd-r tty fol, ar
+// jekono-fd prostho-uchchota. Bhora chinno age namiye
+// shesh-e bosano hoy, jate abar-bhora-r majheo ordhek
+// purono ordhek notun cache keu na pore. Buf shunno hole 0.
+onirapod kaj tty_cache_bhora_koro(cache: songkhya) -> songkhya {
+    jodi cache == 0 { ferot 0; }
+    onirapod { dhoro w_namaw: songkhya = lekho64(cache, 0, 0); }
+    dhoro in_tty: songkhya = tty_stdin_ki();
+    dhoro aut_tty: songkhya = tty_stdout_ki();
+    dhoro truti_tty: songkhya = tty_stderr_ki();
+    dhoro prostho: songkhya = tty_prostho_jekono();
+    dhoro uchchota: songkhya = tty_uchchota_jekono();
+    onirapod {
+        dhoro w1: songkhya = lekho64(cache, 1, in_tty);
+        dhoro w2: songkhya = lekho64(cache, 2, aut_tty);
+        dhoro w3: songkhya = lekho64(cache, 3, truti_tty);
+        dhoro w4: songkhya = lekho64(cache, 4, prostho);
+        dhoro w5: songkhya = lekho64(cache, 5, uchchota);
+        dhoro w0: songkhya = lekho64(cache, 0, 1);
+    }
+    ferot 1;
+}
+
+// Cache theke fd-r tty fol. Cache bhora na hole, buf shunno
+// hole, ba fd manok tin-tar baire hole truti chinno --
+// cache-e shei fd-r fol rakha-i nai.
+onirapod kaj tty_cache_ki(cache: songkhya, fd: songkhya) -> songkhya {
+    jodi tty_cache_bhora_ki(cache) == 0 { ferot tty_truti(); }
+    jodi tty_fd_manok_kina(fd) == 0 { ferot tty_truti(); }
+    dhoro bodlano fol: songkhya = 0;
+    onirapod { fol = poro64(cache, 1 + fd); }
+    ferot tty_flag(fol);
+}
+
+// Cache theke prostho / uchchota. Bhora na hole truti
+// chinno; bhora hole rakha maan, ojana hole shunno.
+onirapod kaj tty_cache_prostho(cache: songkhya) -> songkhya {
+    jodi tty_cache_bhora_ki(cache) == 0 { ferot tty_truti(); }
+    dhoro bodlano maan: songkhya = 0;
+    onirapod { maan = poro64(cache, 4); }
+    jodi maan < 0 { ferot 0; }
+    ferot maan;
+}
+onirapod kaj tty_cache_uchchota(cache: songkhya) -> songkhya {
+    jodi tty_cache_bhora_ki(cache) == 0 { ferot tty_truti(); }
+    dhoro bodlano maan: songkhya = 0;
+    onirapod { maan = poro64(cache, 5); }
+    jodi maan < 0 { ferot 0; }
+    ferot maan;
+}
+
+// Cache mukto kora. Buf shunno hole kichu korar nai, ferot 0.
+onirapod kaj tty_cache_mukto(cache: songkhya) -> songkhya {
+    jodi cache == 0 { ferot 0; }
+    ferot mukto(cache);
+}
+
+// Check 1: dhrubok, fd sima, flag, default map.
+onirapod kaj tty_check_dhrubok() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_truti() != 0 - 1 { ok = 0; }
+    jodi tty_flag(0) != 0 { ok = 0; }
+    jodi tty_flag(1) != 1 { ok = 0; }
+    jodi tty_flag(7) != 1 { ok = 0; }
+    jodi tty_flag(0 - 3) != 1 { ok = 0; }
+    jodi tty_fd_stdin() != 0 { ok = 0; }
+    jodi tty_fd_stdout() != 1 { ok = 0; }
+    jodi tty_fd_stderr() != 2 { ok = 0; }
+    jodi tty_fd_manok_kina(0) != 1 { ok = 0; }
+    jodi tty_fd_manok_kina(2) != 1 { ok = 0; }
+    jodi tty_fd_manok_kina(3) != 0 { ok = 0; }
+    jodi tty_fd_manok_kina(0 - 1) != 0 { ok = 0; }
+    jodi tty_fd_probe_joggo(0) != 1 { ok = 0; }
+    jodi tty_fd_probe_joggo(64) != 1 { ok = 0; }
+    jodi tty_fd_probe_joggo(0 - 1) != 0 { ok = 0; }
+    jodi tty_fd_probe_joggo(2147483647) != 1 { ok = 0; }
+    jodi tty_fd_probe_joggo(2147483648) != 0 { ok = 0; }
+    jodi tty_fd_probe_joggo(4294967297) != 0 { ok = 0; }
+    jodi tty_prostho_default() != 80 { ok = 0; }
+    jodi tty_uchchota_default() != 24 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: oboidho fd ashol probe-e -- tty noy, map ojana,
+// default diye map tobu paoa jay. Poribesh jai hok, ei fol
+// bodlay na.
+onirapod kaj tty_check_oboidho_fd() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_ki(0 - 1) != 0 { ok = 0; }
+    jodi tty_ki(9999) != 0 { ok = 0; }
+    jodi tty_prostho(0 - 1) != 0 { ok = 0; }
+    jodi tty_prostho(9999) != 0 { ok = 0; }
+    jodi tty_uchchota(0 - 1) != 0 { ok = 0; }
+    jodi tty_uchchota(9999) != 0 { ok = 0; }
+    jodi tty_prostho_ba_default(9999) != 80 { ok = 0; }
+    jodi tty_uchchota_ba_default(9999) != 24 { ok = 0; }
+    jodi tty_prostho_ba_default(0 - 1) != 80 { ok = 0; }
+    // 2^32+1 ghure fd 1 hobe na, 2^32+2 fd 2-o na.
+    jodi tty_ki(4294967297) != 0 { ok = 0; }
+    jodi tty_ki(4294967298) != 0 { ok = 0; }
+    jodi tty_prostho(4294967297) != 0 { ok = 0; }
+    jodi tty_uchchota(4294967298) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: manok fd-r ashol fol nijer shathe mile --
+// chhoto mukh ar tty_ki eki kotha bole, fol 0 ba 1, map
+// rinattok noy, default shoho map dhonattok.
+onirapod kaj tty_check_manok_fd() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_stdin_ki() != tty_ki(0) { ok = 0; }
+    jodi tty_stdout_ki() != tty_ki(1) { ok = 0; }
+    jodi tty_stderr_ki() != tty_ki(2) { ok = 0; }
+    dhoro bodlano fd: songkhya = 0;
+    jotokkhon fd <= 2 {
+        dhoro fol: songkhya = tty_ki(fd);
+        jodi fol < 0 { ok = 0; }
+        jodi fol > 1 { ok = 0; }
+        jodi tty_prostho(fd) < 0 { ok = 0; }
+        jodi tty_uchchota(fd) < 0 { ok = 0; }
+        jodi tty_prostho_ba_default(fd) < 1 { ok = 0; }
+        jodi tty_uchchota_ba_default(fd) < 1 { ok = 0; }
+        fd = fd + 1;
+    }
+    jodi tty_prostho_jekono() < 0 { ok = 0; }
+    jodi tty_uchchota_jekono() < 0 { ok = 0; }
+    jodi tty_prostho_jekono_ba_default() < 1 { ok = 0; }
+    jodi tty_uchchota_jekono_ba_default() < 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: map bachai ar sima bosano, bishuddho hisab.
+onirapod kaj tty_check_map_sima() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_map_bachai(120, 80, 40) != 120 { ok = 0; }
+    jodi tty_map_bachai(0, 80, 40) != 80 { ok = 0; }
+    jodi tty_map_bachai(0, 0, 40) != 40 { ok = 0; }
+    jodi tty_map_bachai(0, 0, 0) != 0 { ok = 0; }
+    jodi tty_map_bachai(0 - 5, 0 - 1, 33) != 33 { ok = 0; }
+    jodi tty_map_bachai(0 - 5, 0 - 1, 0 - 2) != 0 { ok = 0; }
+    jodi tty_sima_bosano(120, 80) != 80 { ok = 0; }
+    jodi tty_sima_bosano(50, 80) != 50 { ok = 0; }
+    jodi tty_sima_bosano(80, 80) != 80 { ok = 0; }
+    jodi tty_sima_bosano(120, 0) != 120 { ok = 0; }
+    jodi tty_sima_bosano(120, 0 - 10) != 120 { ok = 0; }
+    jodi tty_sima_bosano(0 - 5, 80) != 0 { ok = 0; }
+    jodi tty_sima_bosano(0, 80) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: rong siddhanto shob 32 jora ghure -- mode 4,
+// tty 2, NO_COLOR 2, dumb 2. Rong mot 17: always 8,
+// ansi 8, auto 1, never 0.
+onirapod kaj tty_check_rong_matrix() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_rong_siddhanto(0, 1, 0, 0) != 1 { ok = 0; }
+    jodi tty_rong_siddhanto(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi tty_rong_siddhanto(0, 1, 1, 0) != 0 { ok = 0; }
+    jodi tty_rong_siddhanto(0, 1, 0, 1) != 0 { ok = 0; }
+    jodi tty_rong_siddhanto(1, 0, 1, 1) != 1 { ok = 0; }
+    jodi tty_rong_siddhanto(3, 0, 1, 1) != 1 { ok = 0; }
+    jodi tty_rong_siddhanto(2, 1, 0, 0) != 0 { ok = 0; }
+    jodi tty_rong_siddhanto(4, 1, 0, 0) != tty_truti() { ok = 0; }
+    jodi tty_rong_siddhanto(0 - 1, 1, 0, 0) != tty_truti() { ok = 0; }
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano rong_mot: songkhya = 0;
+    dhoro bodlano mode: songkhya = 0;
+    jotokkhon mode <= 3 {
+        dhoro bodlano tty: songkhya = 0;
+        jotokkhon tty <= 1 {
+            dhoro bodlano no_color: songkhya = 0;
+            jotokkhon no_color <= 1 {
+                dhoro bodlano dumb: songkhya = 0;
+                jotokkhon dumb <= 1 {
+                    dhoro rong: songkhya = tty_rong_siddhanto(mode, tty, no_color, dumb);
+                    jora = jora + 1;
+                    rong_mot = rong_mot + rong;
+                    jodi mode == 0 {
+                        jodi rong == 1 {
+                            jodi tty != 1 { ok = 0; }
+                            jodi no_color != 0 { ok = 0; }
+                            jodi dumb != 0 { ok = 0; }
+                        }
+                    }
+                    dumb = dumb + 1;
+                }
+                no_color = no_color + 1;
+            }
+            tty = tty + 1;
+        }
+        mode = mode + 1;
+    }
+    jodi jora != 32 { ok = 0; }
+    jodi rong_mot != 17 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: main sajano ar ashol poribesh-er mil. Sposhto
+// mode poribesh jai hok tai bole; auto ashol probe, NO_COLOR
+// ar TERM dumb diyei siddhanto ney.
+onirapod kaj tty_check_rong_ashol() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_rong_main_siddhanto(1, 0, 1, 1) != 1 { ok = 0; }
+    jodi tty_rong_main_siddhanto(2, 1, 0, 0) != 0 { ok = 0; }
+    jodi tty_rong_main_siddhanto(0, 1, 0, 0) != 1 { ok = 0; }
+    jodi tty_rong_main_siddhanto(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi tty_rong_main_siddhanto(7, 1, 0, 0) != 1 { ok = 0; }
+    jodi tty_rong_main_siddhanto(7, 0, 0, 0) != 0 { ok = 0; }
+    jodi tty_rong_ki(1) != 1 { ok = 0; }
+    jodi tty_rong_ki(3) != 1 { ok = 0; }
+    jodi tty_rong_ki(2) != 0 { ok = 0; }
+    jodi tty_rong_ki(9) != tty_truti() { ok = 0; }
+    jodi tty_rong_main_ki(1) != 1 { ok = 0; }
+    jodi tty_rong_main_ki(2) != 0 { ok = 0; }
+    dhoro no_color: songkhya = tty_no_color_ki();
+    dhoro dumb: songkhya = tty_term_dumb_ki();
+    jodi no_color < 0 { ok = 0; }
+    jodi no_color > 1 { ok = 0; }
+    jodi dumb < 0 { ok = 0; }
+    jodi dumb > 1 { ok = 0; }
+    jodi poribesh_achhe_ki("NO_COLOR") {
+        jodi no_color != 1 { ok = 0; }
+    } nahole {
+        jodi no_color != 0 { ok = 0; }
+    }
+    jodi dumb == 1 {
+        jodi poribesh_achhe_ki("TERM") == mittha { ok = 0; }
+    }
+    // TERM na thakle auto bondho, stdout tty holeo (rg niyom).
+    jodi poribesh_achhe_ki("TERM") {
+        jodi tty_term_ache_ki() != 1 { ok = 0; }
+    } nahole {
+        jodi tty_term_ache_ki() != 0 { ok = 0; }
+        jodi tty_rong_auto_ki() != 0 { ok = 0; }
+        jodi tty_rong_main_ki(0) != 0 { ok = 0; }
+    }
+    dhoro bodlano dumb_ba_nai: songkhya = dumb;
+    jodi tty_term_ache_ki() == 0 { dumb_ba_nai = 1; }
+    dhoro auto_fol: songkhya = tty_rong_siddhanto(0, tty_stdout_ki(), no_color, dumb_ba_nai);
+    jodi tty_rong_auto_ki() != auto_fol { ok = 0; }
+    jodi tty_rong_main_ki(0) != auto_fol { ok = 0; }
+    jodi tty_rong_auto_ki() == 1 {
+        jodi tty_stdout_ki() != 1 { ok = 0; }
+        jodi no_color != 0 { ok = 0; }
+        jodi dumb != 0 { ok = 0; }
+        jodi tty_term_ache_ki() != 1 { ok = 0; }
+    }
+    ferot ok;
+}
+
+// Check 7: heading ar stdin grahok matrix.
+onirapod kaj tty_check_grahok() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_heading_ki(0, 1) != 1 { ok = 0; }
+    jodi tty_heading_ki(0, 0) != 0 { ok = 0; }
+    jodi tty_heading_ki(1, 0) != 1 { ok = 0; }
+    jodi tty_heading_ki(2, 1) != 0 { ok = 0; }
+    jodi tty_heading_ki(3, 1) != tty_truti() { ok = 0; }
+    jodi tty_heading_ki(0 - 1, 1) != tty_truti() { ok = 0; }
+    jodi tty_stdin_khujbe(0, 0) != 1 { ok = 0; }
+    jodi tty_stdin_khujbe(0, 1) != 0 { ok = 0; }
+    jodi tty_stdin_khujbe(1, 0) != 0 { ok = 0; }
+    jodi tty_stdin_khujbe(1, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: cache jatra -- khali cache truti chinno dey,
+// bhora cache ashol probe-er shathe mile, mukto hoy.
+onirapod kaj tty_check_cache() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_cache_bhora_ki(0) != 0 { ok = 0; }
+    jodi tty_cache_bhora_koro(0) != 0 { ok = 0; }
+    jodi tty_cache_ki(0, 1) != tty_truti() { ok = 0; }
+    jodi tty_cache_prostho(0) != tty_truti() { ok = 0; }
+    jodi tty_cache_uchchota(0) != tty_truti() { ok = 0; }
+    jodi tty_cache_mukto(0) != 0 { ok = 0; }
+    dhoro cache: songkhya = tty_cache_banano();
+    jodi cache == 0 { ferot 0; }
+    jodi tty_cache_bhora_ki(cache) != 0 { ok = 0; }
+    jodi tty_cache_ki(cache, 1) != tty_truti() { ok = 0; }
+    jodi tty_cache_prostho(cache) != tty_truti() { ok = 0; }
+    jodi tty_cache_bhora_koro(cache) != 1 { ok = 0; }
+    jodi tty_cache_bhora_ki(cache) != 1 { ok = 0; }
+    jodi tty_cache_ki(cache, 0) != tty_stdin_ki() { ok = 0; }
+    jodi tty_cache_ki(cache, 1) != tty_stdout_ki() { ok = 0; }
+    jodi tty_cache_ki(cache, 2) != tty_stderr_ki() { ok = 0; }
+    jodi tty_cache_ki(cache, 3) != tty_truti() { ok = 0; }
+    jodi tty_cache_ki(cache, 0 - 1) != tty_truti() { ok = 0; }
+    jodi tty_cache_prostho(cache) < 0 { ok = 0; }
+    jodi tty_cache_uchchota(cache) < 0 { ok = 0; }
+    // Abar bhora korleo eki fol, cache noshto hoy na.
+    jodi tty_cache_bhora_koro(cache) != 1 { ok = 0; }
+    jodi tty_cache_ki(cache, 1) != tty_stdout_ki() { ok = 0; }
+    dhoro m: songkhya = tty_cache_mukto(cache);
+    ferot ok;
+}
+
+// Check 9: prostho sima ashol fd diye -- ojana fd-te
+// default 80 dhore sima bose, sima na thakle 80-i thake.
+onirapod kaj tty_check_prostho_sima() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_prostho_sima(9999, 40) != 40 { ok = 0; }
+    jodi tty_prostho_sima(9999, 80) != 80 { ok = 0; }
+    jodi tty_prostho_sima(9999, 200) != 80 { ok = 0; }
+    jodi tty_prostho_sima(9999, 0) != 80 { ok = 0; }
+    jodi tty_prostho_sima(9999, 0 - 5) != 80 { ok = 0; }
+    dhoro bodlano fd: songkhya = 0;
+    jotokkhon fd <= 2 {
+        dhoro puro: songkhya = tty_prostho_ba_default(fd);
+        jodi tty_prostho_sima(fd, 0) != puro { ok = 0; }
+        jodi tty_prostho_sima(fd, 10) > 10 { ok = 0; }
+        jodi tty_prostho_sima(fd, 10) < 1 { ok = 0; }
+        fd = fd + 1;
+    }
+    ferot ok;
+}
+
+// Check 10: puro jatra, tin bastob sajano.
+// Ek: terminal theke chaliye output pipe-e -- stdin tty,
+// stdout pipe. Auto rong bondho, heading default bondho,
+// path na thakle stdin tty bole folder khujbe.
+// Dui: shob terminal -- auto rong chalu (poribesh porishkar
+// dhore), heading chalu, folder khujbe.
+// Tin: pipe theke tottho, output terminal-e -- stdin khujbe,
+// auto rong chalu, heading chalu.
+onirapod kaj tty_check_jatra() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi tty_rong_siddhanto(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi tty_heading_ki(0, 0) != 0 { ok = 0; }
+    jodi tty_stdin_khujbe(0, 1) != 0 { ok = 0; }
+    jodi tty_rong_main_siddhanto(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi tty_rong_siddhanto(0, 1, 0, 0) != 1 { ok = 0; }
+    jodi tty_heading_ki(0, 1) != 1 { ok = 0; }
+    jodi tty_rong_siddhanto(0, 1, 1, 0) != 0 { ok = 0; }
+    jodi tty_rong_siddhanto(0, 1, 0, 1) != 0 { ok = 0; }
+    jodi tty_stdin_khujbe(0, 0) != 1 { ok = 0; }
+    jodi tty_stdin_khujbe(1, 0) != 0 { ok = 0; }
+    // Map jatra: stdout pipe (0), stderr terminal 100 kolam,
+    // stdin terminal 90 kolam -- bachai stderr-er tai ney.
+    jodi tty_map_bachai(0, 100, 90) != 100 { ok = 0; }
+    jodi tty_sima_bosano(tty_map_bachai(0, 100, 90), 80) != 80 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj tty_selftest() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + tty_check_dhrubok();
+    passed = passed + tty_check_oboidho_fd();
+    passed = passed + tty_check_manok_fd();
+    passed = passed + tty_check_map_sima();
+    passed = passed + tty_check_rong_matrix();
+    passed = passed + tty_check_rong_ashol();
+    passed = passed + tty_check_grahok();
+    passed = passed + tty_check_cache();
+    passed = passed + tty_check_prostho_sima();
+    passed = passed + tty_check_jatra();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

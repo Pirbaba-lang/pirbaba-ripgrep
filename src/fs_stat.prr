@@ -1,0 +1,518 @@
+// fs_stat.prr -- Step 5: file-er tottho std fs diye (Banglish).
+// Age main.prr raw systemcall (stat 4 / lstat 6) diye struct
+// stat portto; ekhon shei kaj std fs-er fail_tottho /
+// fail_tottho_link / poth_dir_ki / poth_fail_ki / poth_link_ki
+// kore. Ei file shudhu raw-thikana API-ta rakhe, jate purono
+// dak-kari (p, lomba, info, follow) oporibortito thake.
+//
+// Poth: p holo bait thikana, lomba bait gona. Bhitore bait-gulo
+// nijlekha-te sajiye sheshe NUL bosano hoy, karon std poth
+// NUL-shesh dhore ney. Embedded NUL thakle prottakhyan.
+// Std poth &lekha chay, &nijlekha theke &lekha bananor
+// std kaj nai (coercion-o nai), tai fsstat_lekha_dhar
+// onirapod-e fat dhar-er (ptr, lomba) shobdo jora bosiye
+// dhar banay. Std-te fail_tottho-r nijlekha variant ele
+// (sqlite-er moto) shudhu ei helper uthbe, API noy.
+//
+// info buffer dak-kari boraddo kore, ontoto 80 bait (10 word).
+// Word krom purono stat_full-er shathe miliye rakha:
+//   0 jontro (dev)   1 inode        2 dhoron (mode)
+//   3 akar (size)    4 atime        5 bodolsomoy (mtime)
+//   6 ctime          7 kind         8 follow
+//   9 onumoti (perm)
+// Sotorko: std failtottho-te atime/ctime nai, tai word 4 ar 6
+// shobshomoy 0. Sort atime/ctime chaile sheta std gap, ekhane
+// lukano noy. Kind: 1 regular, 2 directory, 3 symlink,
+// 4 fifo, 5 char device, 6 block device, 7 socket, 0 ojana.
+//
+// Ferot niyom: tottho-te 0 shofol, 0-1 byartho. Hya/na
+// proshne 1/0. Akar/bodolsomoy byartho hole 0-1.
+
+byabohar alloc;
+byabohar io;
+byabohar string;
+byabohar vec;
+byabohar fs;
+
+// Buffer-er word poro. poro64-er dwitiyo maan word suchi,
+// bait offset noy.
+onirapod kaj fsstat_get(buf: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro64(buf, idx);
+    }
+    ferot man;
+}
+
+// Buffer-er word-e maan lekho.
+onirapod kaj fsstat_set(buf: songkhya, idx: songkhya, man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(buf, idx, man);
+    }
+    ferot 0;
+}
+
+// Ekta bait poro: p thikana theke i dure.
+onirapod kaj fsstat_bait(p: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano man: songkhya = 0;
+    onirapod {
+        man = poro8(p, i);
+    }
+    ferot man;
+}
+
+// Mode theke kind, gonit diye (bitwise noy): uporer ongsho
+// dhoron bole. Regular 8, directory 4, symlink 10, fifo 1,
+// char 2, block 6, socket 12.
+onirapod kaj fsstat_kind(mode: songkhya) -> songkhya {
+    jodi mode < 0 { ferot 0; }
+    dhoro ongsho: songkhya = mode / 4096 % 16;
+    jodi ongsho == 8 { ferot 1; }
+    jodi ongsho == 4 { ferot 2; }
+    jodi ongsho == 10 { ferot 3; }
+    jodi ongsho == 1 { ferot 4; }
+    jodi ongsho == 2 { ferot 5; }
+    jodi ongsho == 6 { ferot 6; }
+    jodi ongsho == 12 { ferot 7; }
+    ferot 0;
+}
+
+// Onumoti ongsho: owner group other mile nicher 9 bit.
+onirapod kaj fsstat_perm(mode: songkhya) -> songkhya {
+    jodi mode < 0 { ferot 0 - 1; }
+    ferot mode % 512;
+}
+
+// Raw poth bait nijlekha-te sajao, sheshe NUL. Shofol hole 1,
+// oboidho poth (khali, beshi lomba, majhe NUL) hole 0.
+// Gontobbo age khali kora hoy: purono bishoy thakle poth-er
+// age lege giye bhul file stat hoto. Byartho holeo khali-i
+// thake, ordhek poth beboharer sujog nai.
+onirapod kaj fsstat_poth_banao(p: songkhya, lomba: songkhya, s: &bodlano nijlekha) -> songkhya {
+    dhoro khali0: songkhya = nijlekha_khali(s);
+    jodi p == 0 { ferot 0; }
+    jodi lomba <= 0 { ferot 0; }
+    jodi lomba > 4096 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < lomba {
+        dhoro b: songkhya = fsstat_bait(p, i);
+        jodi b == 0 {
+            dhoro khali1: songkhya = nijlekha_khali(s);
+            ferot 0;
+        }
+        jodi bait_jog(s, b) == mittha {
+            dhoro khali2: songkhya = nijlekha_khali(s);
+            ferot 0;
+        }
+        i = i + 1;
+    }
+    jodi bait_jog(s, 0) == mittha {
+        dhoro khali3: songkhya = nijlekha_khali(s);
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// &nijlekha theke &lekha dhar (fsw_lekha_dhar-er moto):
+// onirapod-e fat dhar-er shobdo jora (ptr, lomba) bosano.
+// Dhar s benche thaka porjonto-i boidho. Lomba-te shesh NUL
+// gona hoy na: buffer-e NUL thake syscall-er jonno, kintu
+// &lekha-r lomba poth-er-i lomba, nahole lomba-diye-pora
+// std poth-e majhe NUL dhuke jeto.
+onirapod kaj fsstat_lekha_dhar(s: &nijlekha) -> &lekha {
+    dhoro bodlano jora: (&lekha, songkhya) = ("", 0);
+    dhoro bodlano lomba: songkhya = nijlekha_doirgho(s);
+    jodi lomba > 0 { lomba = lomba - 1; }
+    onirapod {
+        lekho64(dhar_thikana(&jora), 0, nijlekha_tottho_thikana(s));
+        lekho64(dhar_thikana(&jora), 1, lomba);
+    }
+    ferot jora.0;
+}
+
+// Mul dak: purono stat_full-er jayga. follow 1 hole symlink
+// periye target, 0 hole symlink nijei. Shofol hole 0 ar info
+// bhora; byartho hole 0-1 ar info shunno kora.
+onirapod kaj fsstat_tottho(p: songkhya, lomba: songkhya, info: songkhya, follow: songkhya) -> songkhya {
+    jodi info == 0 { ferot 0 - 1; }
+    // Age shunno, pore jachai: bhul follow-eo ferot byartho
+    // hole info shunno-i thakbe, purono tottho noy.
+    dhoro bodlano w: songkhya = 0;
+    jotokkhon w < 10 {
+        dhoro z: songkhya = fsstat_set(info, w, 0);
+        w = w + 1;
+    }
+    jodi follow < 0 { ferot 0 - 1; }
+    jodi follow > 1 { ferot 0 - 1; }
+    dhoro bodlano s: nijlekha = nijlekha_notun();
+    jodi fsstat_poth_banao(p, lomba, &bodlano s) == 0 {
+        dhoro m0: songkhya = nijlekha_mukto(&bodlano s);
+        ferot 0 - 1;
+    }
+    dhoro bodlano tottho: failtottho = failtottho_notun();
+    dhoro bodlano shofol: songkhya = 0;
+    jodi follow == 1 {
+        dhoro r1: folafol<songkhya, songkhya> = fail_tottho(fsstat_lekha_dhar(&s), &bodlano tottho);
+        milao r1 { thik(v) => { shofol = 1; } bhul(e) => { shofol = 0; } }
+    } nahole {
+        dhoro r2: folafol<songkhya, songkhya> = fail_tottho_link(fsstat_lekha_dhar(&s), &bodlano tottho);
+        milao r2 { thik(v) => { shofol = 1; } bhul(e) => { shofol = 0; } }
+    }
+    dhoro m1: songkhya = nijlekha_mukto(&bodlano s);
+    jodi shofol == 0 { ferot 0 - 1; }
+    dhoro mode: songkhya = failtottho_dhoron(&tottho);
+    dhoro bodlano kind: songkhya = fsstat_kind(mode);
+    jodi failtottho_dir_ki(&tottho) { kind = 2; }
+    jodi failtottho_fail_ki(&tottho) { kind = 1; }
+    jodi failtottho_link_ki(&tottho) { kind = 3; }
+    dhoro t0: songkhya = fsstat_set(info, 0, failtottho_jontro(&tottho));
+    dhoro t1: songkhya = fsstat_set(info, 1, failtottho_inode(&tottho));
+    dhoro t2: songkhya = fsstat_set(info, 2, mode);
+    dhoro t3: songkhya = fsstat_set(info, 3, failtottho_akar(&tottho));
+    dhoro t5: songkhya = fsstat_set(info, 5, failtottho_bodolsomoy(&tottho));
+    dhoro t7: songkhya = fsstat_set(info, 7, kind);
+    dhoro t8: songkhya = fsstat_set(info, 8, follow);
+    dhoro t9: songkhya = fsstat_set(info, 9, fsstat_perm(mode));
+    ferot 0;
+}
+
+// Directory kina, std poth_dir_ki diye (symlink periye).
+onirapod kaj fsstat_dir_ki(p: songkhya, lomba: songkhya) -> songkhya {
+    dhoro bodlano s: nijlekha = nijlekha_notun();
+    jodi fsstat_poth_banao(p, lomba, &bodlano s) == 0 {
+        dhoro m0: songkhya = nijlekha_mukto(&bodlano s);
+        ferot 0;
+    }
+    dhoro bodlano uttor: songkhya = 0;
+    jodi poth_dir_ki(fsstat_lekha_dhar(&s)) { uttor = 1; }
+    dhoro m1: songkhya = nijlekha_mukto(&bodlano s);
+    ferot uttor;
+}
+
+// Regular file kina, std poth_fail_ki diye (symlink periye).
+onirapod kaj fsstat_fail_ki(p: songkhya, lomba: songkhya) -> songkhya {
+    dhoro bodlano s: nijlekha = nijlekha_notun();
+    jodi fsstat_poth_banao(p, lomba, &bodlano s) == 0 {
+        dhoro m0: songkhya = nijlekha_mukto(&bodlano s);
+        ferot 0;
+    }
+    dhoro bodlano uttor: songkhya = 0;
+    jodi poth_fail_ki(fsstat_lekha_dhar(&s)) { uttor = 1; }
+    dhoro m1: songkhya = nijlekha_mukto(&bodlano s);
+    ferot uttor;
+}
+
+// Symlink kina, std poth_link_ki diye (na periye).
+onirapod kaj fsstat_link_ki(p: songkhya, lomba: songkhya) -> songkhya {
+    dhoro bodlano s: nijlekha = nijlekha_notun();
+    jodi fsstat_poth_banao(p, lomba, &bodlano s) == 0 {
+        dhoro m0: songkhya = nijlekha_mukto(&bodlano s);
+        ferot 0;
+    }
+    dhoro bodlano uttor: songkhya = 0;
+    jodi poth_link_ki(fsstat_lekha_dhar(&s)) { uttor = 1; }
+    dhoro m1: songkhya = nijlekha_mukto(&bodlano s);
+    ferot uttor;
+}
+
+// Poth ache kina. follow 0 hole bhanga symlink-o ache.
+onirapod kaj fsstat_ache_ki(p: songkhya, lomba: songkhya, follow: songkhya) -> songkhya {
+    dhoro info: songkhya = boraddo(80);
+    jodi info == 0 { ferot 0; }
+    dhoro r: songkhya = fsstat_tottho(p, lomba, info, follow);
+    dhoro m: songkhya = mukto(info);
+    jodi r == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Shudhu akar. Byartho hole 0-1.
+onirapod kaj fsstat_akar(p: songkhya, lomba: songkhya, follow: songkhya) -> songkhya {
+    dhoro info: songkhya = boraddo(80);
+    jodi info == 0 { ferot 0 - 1; }
+    dhoro r: songkhya = fsstat_tottho(p, lomba, info, follow);
+    dhoro bodlano man: songkhya = 0 - 1;
+    jodi r == 0 { man = fsstat_get(info, 3); }
+    dhoro m: songkhya = mukto(info);
+    ferot man;
+}
+
+// Shudhu bodolsomoy (mtime second). Byartho hole 0-1;
+// 1970-er ager file-eo rinattok hote pare, sheta tottho.
+onirapod kaj fsstat_bodolsomoy(p: songkhya, lomba: songkhya, follow: songkhya) -> songkhya {
+    dhoro info: songkhya = boraddo(80);
+    jodi info == 0 { ferot 0 - 1; }
+    dhoro r: songkhya = fsstat_tottho(p, lomba, info, follow);
+    dhoro bodlano man: songkhya = 0 - 1;
+    jodi r == 0 { man = fsstat_get(info, 5); }
+    dhoro m: songkhya = mukto(info);
+    ferot man;
+}
+
+// Shudhu kind. Byartho hole 0.
+onirapod kaj fsstat_kind_poth(p: songkhya, lomba: songkhya, follow: songkhya) -> songkhya {
+    dhoro info: songkhya = boraddo(80);
+    jodi info == 0 { ferot 0; }
+    dhoro r: songkhya = fsstat_tottho(p, lomba, info, follow);
+    dhoro bodlano man: songkhya = 0;
+    jodi r == 0 { man = fsstat_get(info, 7); }
+    dhoro m: songkhya = mukto(info);
+    ferot man;
+}
+
+// Dui info eki file kina: jontro ar inode duitai milte hobe.
+// Hardlink-e eki, symlink ar target-e alada.
+onirapod kaj fsstat_eki_file(info_a: songkhya, info_b: songkhya) -> songkhya {
+    jodi info_a == 0 { ferot 0; }
+    jodi info_b == 0 { ferot 0; }
+    jodi fsstat_get(info_a, 1) < 1 { ferot 0; }
+    jodi fsstat_get(info_a, 0) != fsstat_get(info_b, 0) { ferot 0; }
+    jodi fsstat_get(info_a, 1) != fsstat_get(info_b, 1) { ferot 0; }
+    ferot 1;
+}
+
+// Hantar siddhanto kind theke: 0 bad, 1 poro, 2 ghuro,
+// 3 bhanga symlink-er byarthota janano. Symlink follow ba
+// shoja deya poth hole target-er kind diye siddhanto hoy;
+// target kind 0 mane bhanga. shoja 1 mane dak-kari nijei
+// poth-ta diyeche.
+onirapod kaj fsstat_siddhanto(kind: songkhya, target_kind: songkhya, follow: songkhya, shoja: songkhya) -> songkhya {
+    // follow/shoja shudhu 0 ba 1: onno man (jemon 2) sotyo
+    // dhore symlink periye jawa cholbe na, tottho-r motoi
+    // kora jachai, siddhanto bad (0).
+    jodi follow < 0 { ferot 0; }
+    jodi follow > 1 { ferot 0; }
+    jodi shoja < 0 { ferot 0; }
+    jodi shoja > 1 { ferot 0; }
+    jodi kind == 1 { ferot 1; }
+    jodi kind == 2 { ferot 2; }
+    jodi kind != 3 { ferot 0; }
+    jodi follow == 0 {
+        jodi shoja == 0 { ferot 0; }
+    }
+    jodi target_kind == 0 { ferot 3; }
+    jodi target_kind == 1 { ferot 1; }
+    jodi target_kind == 2 { ferot 2; }
+    ferot 0;
+}
+
+// Porikkhar poth buffer-e bait bosano.
+onirapod kaj fsstat_bait_bosao(buf: songkhya, idx: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, idx, b);
+    }
+    ferot 0;
+}
+
+// Check 1: kind gonit, shob dhoron ar ojana.
+onirapod kaj fsstat_check_kind() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi fsstat_kind(33188) != 1 { ok = 0; }
+    jodi fsstat_kind(16877) != 2 { ok = 0; }
+    jodi fsstat_kind(41471) != 3 { ok = 0; }
+    jodi fsstat_kind(4516) != 4 { ok = 0; }
+    jodi fsstat_kind(8592) != 5 { ok = 0; }
+    jodi fsstat_kind(25008) != 6 { ok = 0; }
+    jodi fsstat_kind(49645) != 7 { ok = 0; }
+    jodi fsstat_kind(420) != 0 { ok = 0; }
+    jodi fsstat_kind(0 - 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: onumoti ongsho.
+onirapod kaj fsstat_check_perm() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi fsstat_perm(33188) != 420 { ok = 0; }
+    jodi fsstat_perm(16877) != 493 { ok = 0; }
+    jodi fsstat_perm(41471) != 511 { ok = 0; }
+    jodi fsstat_perm(32768) != 0 { ok = 0; }
+    jodi fsstat_perm(0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: poth sajano, bait ar shesh NUL.
+onirapod kaj fsstat_check_poth() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano t: songkhya = fsstat_bait_bosao(buf, 0, 97);
+    t = fsstat_bait_bosao(buf, 1, 98);
+    dhoro bodlano s: nijlekha = nijlekha_notun();
+    dhoro bodlano ok: songkhya = 1;
+    // Age purono bait thakleo poth hubuhu notun-tai hobe.
+    jodi bait_jog(&bodlano s, 120) == mittha { ok = 0; }
+    jodi fsstat_poth_banao(buf, 2, &bodlano s) != 1 { ok = 0; }
+    jodi nijlekha_doirgho(&s) != 3 { ok = 0; }
+    jodi nijlekha_bait_e(&s, 0) != 97 { ok = 0; }
+    jodi nijlekha_bait_e(&s, 1) != 98 { ok = 0; }
+    jodi nijlekha_bait_e(&s, 2) != 0 { ok = 0; }
+    dhoro m1: songkhya = nijlekha_mukto(&bodlano s);
+    t = fsstat_bait_bosao(buf, 1, 0);
+    dhoro bodlano s2: nijlekha = nijlekha_notun();
+    jodi fsstat_poth_banao(buf, 2, &bodlano s2) != 0 { ok = 0; }
+    // Byartho hole ordhek poth thake na.
+    jodi nijlekha_doirgho(&s2) != 0 { ok = 0; }
+    jodi fsstat_poth_banao(buf, 0, &bodlano s2) != 0 { ok = 0; }
+    jodi fsstat_poth_banao(0, 2, &bodlano s2) != 0 { ok = 0; }
+    dhoro m2: songkhya = nijlekha_mukto(&bodlano s2);
+    dhoro m3: songkhya = mukto(buf);
+    t = t + 0;
+    ferot ok;
+}
+
+// Check 4: bortoman directory "." directory, file noy,
+// symlink noy.
+onirapod kaj fsstat_check_dot() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano t: songkhya = fsstat_bait_bosao(buf, 0, 46);
+    dhoro bodlano ok: songkhya = 1;
+    jodi fsstat_dir_ki(buf, 1) != 1 { ok = 0; }
+    jodi fsstat_fail_ki(buf, 1) != 0 { ok = 0; }
+    jodi fsstat_link_ki(buf, 1) != 0 { ok = 0; }
+    jodi fsstat_ache_ki(buf, 1, 1) != 1 { ok = 0; }
+    dhoro m: songkhya = mukto(buf);
+    t = t + 0;
+    ferot ok;
+}
+
+// Check 5: mul directory "/" directory, kind 2.
+onirapod kaj fsstat_check_root() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano t: songkhya = fsstat_bait_bosao(buf, 0, 47);
+    dhoro bodlano ok: songkhya = 1;
+    jodi fsstat_dir_ki(buf, 1) != 1 { ok = 0; }
+    jodi fsstat_kind_poth(buf, 1, 1) != 2 { ok = 0; }
+    jodi fsstat_kind_poth(buf, 1, 0) != 2 { ok = 0; }
+    dhoro m: songkhya = mukto(buf);
+    t = t + 0;
+    ferot ok;
+}
+
+// Check 6: nei emon poth: tottho byartho, kichui noy,
+// akar rinattok.
+onirapod kaj fsstat_check_nei() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano t: songkhya = fsstat_bait_bosao(buf, 0, 47);
+    dhoro bodlano i: songkhya = 1;
+    jotokkhon i < 17 {
+        t = fsstat_bait_bosao(buf, i, 120);
+        i = i + 1;
+    }
+    dhoro info: songkhya = boraddo(80);
+    dhoro bodlano ok: songkhya = 1;
+    jodi fsstat_tottho(buf, 17, info, 1) != 0 - 1 { ok = 0; }
+    jodi fsstat_tottho(buf, 17, info, 0) != 0 - 1 { ok = 0; }
+    jodi fsstat_dir_ki(buf, 17) != 0 { ok = 0; }
+    jodi fsstat_fail_ki(buf, 17) != 0 { ok = 0; }
+    jodi fsstat_link_ki(buf, 17) != 0 { ok = 0; }
+    jodi fsstat_ache_ki(buf, 17, 1) != 0 { ok = 0; }
+    jodi fsstat_akar(buf, 17, 1) != 0 - 1 { ok = 0; }
+    jodi fsstat_get(info, 1) != 0 { ok = 0; }
+    dhoro m1: songkhya = mukto(info);
+    dhoro m2: songkhya = mukto(buf);
+    t = t + 0;
+    ferot ok;
+}
+
+// Check 7: "."-er tottho: kind 2, inode ache, bodolsomoy
+// dhonattok, atime/ctime word 0 (std gap).
+onirapod kaj fsstat_check_tottho() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano t: songkhya = fsstat_bait_bosao(buf, 0, 46);
+    dhoro info: songkhya = boraddo(80);
+    dhoro bodlano ok: songkhya = 1;
+    jodi fsstat_tottho(buf, 1, info, 1) != 0 { ok = 0; }
+    jodi fsstat_get(info, 7) != 2 { ok = 0; }
+    jodi fsstat_get(info, 1) < 1 { ok = 0; }
+    jodi fsstat_get(info, 5) <= 0 { ok = 0; }
+    jodi fsstat_get(info, 4) != 0 { ok = 0; }
+    jodi fsstat_get(info, 6) != 0 { ok = 0; }
+    jodi fsstat_get(info, 8) != 1 { ok = 0; }
+    jodi fsstat_kind(fsstat_get(info, 2)) != 2 { ok = 0; }
+    jodi fsstat_bodolsomoy(buf, 1, 1) != fsstat_get(info, 5) { ok = 0; }
+    jodi fsstat_akar(buf, 1, 1) != fsstat_get(info, 3) { ok = 0; }
+    dhoro m1: songkhya = mukto(info);
+    dhoro m2: songkhya = mukto(buf);
+    t = t + 0;
+    ferot ok;
+}
+
+// Check 8: eki file chena. Nijer shathe eki, inode bodle
+// dile alada, khali info eki noy.
+onirapod kaj fsstat_check_eki() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano t: songkhya = fsstat_bait_bosao(buf, 0, 46);
+    dhoro info_a: songkhya = boraddo(80);
+    dhoro info_b: songkhya = boraddo(80);
+    dhoro bodlano ok: songkhya = 1;
+    jodi fsstat_tottho(buf, 1, info_a, 1) != 0 { ok = 0; }
+    dhoro bodlano w: songkhya = 0;
+    jotokkhon w < 10 {
+        t = fsstat_set(info_b, w, fsstat_get(info_a, w));
+        w = w + 1;
+    }
+    jodi fsstat_eki_file(info_a, info_b) != 1 { ok = 0; }
+    t = fsstat_set(info_b, 1, fsstat_get(info_b, 1) + 1);
+    jodi fsstat_eki_file(info_a, info_b) != 0 { ok = 0; }
+    t = fsstat_set(info_b, 1, 0);
+    jodi fsstat_eki_file(info_b, info_b) != 0 { ok = 0; }
+    jodi fsstat_eki_file(0, info_a) != 0 { ok = 0; }
+    dhoro m1: songkhya = mukto(info_a);
+    dhoro m2: songkhya = mukto(info_b);
+    dhoro m3: songkhya = mukto(buf);
+    t = t + 0;
+    ferot ok;
+}
+
+// Check 9: hantar siddhanto, symlink-er char mishron shoho.
+onirapod kaj fsstat_check_siddhanto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi fsstat_siddhanto(1, 0, 0, 0) != 1 { ok = 0; }
+    jodi fsstat_siddhanto(2, 0, 0, 0) != 2 { ok = 0; }
+    jodi fsstat_siddhanto(4, 0, 1, 1) != 0 { ok = 0; }
+    jodi fsstat_siddhanto(3, 1, 0, 0) != 0 { ok = 0; }
+    jodi fsstat_siddhanto(3, 1, 1, 0) != 1 { ok = 0; }
+    jodi fsstat_siddhanto(3, 2, 0, 1) != 2 { ok = 0; }
+    jodi fsstat_siddhanto(3, 0, 1, 0) != 3 { ok = 0; }
+    jodi fsstat_siddhanto(3, 0, 0, 0) != 0 { ok = 0; }
+    jodi fsstat_siddhanto(0, 0, 1, 1) != 0 { ok = 0; }
+    // Bhul follow/shoja man sotyo dhora hoy na.
+    jodi fsstat_siddhanto(3, 1, 2, 0) != 0 { ok = 0; }
+    jodi fsstat_siddhanto(3, 1, 0, 2) != 0 { ok = 0; }
+    jodi fsstat_siddhanto(1, 0, 0 - 1, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: oboidho dak prottakhyan: khali poth, bhul
+// follow, khali info.
+onirapod kaj fsstat_check_oboidho() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano t: songkhya = fsstat_bait_bosao(buf, 0, 46);
+    dhoro info: songkhya = boraddo(80);
+    dhoro bodlano ok: songkhya = 1;
+    jodi fsstat_tottho(buf, 0, info, 1) != 0 - 1 { ok = 0; }
+    // Bhul follow-eo purono info shunno hoye jay.
+    t = fsstat_set(info, 1, 12345);
+    jodi fsstat_tottho(buf, 1, info, 2) != 0 - 1 { ok = 0; }
+    jodi fsstat_get(info, 1) != 0 { ok = 0; }
+    jodi fsstat_tottho(buf, 1, 0, 1) != 0 - 1 { ok = 0; }
+    jodi fsstat_tottho(0, 1, info, 1) != 0 - 1 { ok = 0; }
+    jodi fsstat_dir_ki(buf, 0) != 0 { ok = 0; }
+    dhoro m1: songkhya = mukto(info);
+    dhoro m2: songkhya = mukto(buf);
+    t = t + 0;
+    ferot ok;
+}
+
+// Shob check-er pass gona ferot: 10 hole puro pass.
+onirapod kaj fsstat_selftest() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + fsstat_check_kind();
+    passed = passed + fsstat_check_perm();
+    passed = passed + fsstat_check_poth();
+    passed = passed + fsstat_check_dot();
+    passed = passed + fsstat_check_root();
+    passed = passed + fsstat_check_nei();
+    passed = passed + fsstat_check_tottho();
+    passed = passed + fsstat_check_eki();
+    passed = passed + fsstat_check_siddhanto();
+    passed = passed + fsstat_check_oboidho();
+    ferot passed;
+}

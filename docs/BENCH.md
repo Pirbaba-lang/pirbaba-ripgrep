@@ -422,3 +422,13 @@ small corpus 30 vs rg 5 ms/run = 6.00x slower; large 1000x1000 needle
 11 = 5.00x; `-j4` 0.134s vs `-j1` 0.287s, output identical. Runner
 noise is large between runs (Step 3 measured 4.67x/21.33x on the same
 fixtures); no speed improvement is claimed for Step 4.
+
+## Step 5
+
+Step 5 benchmark results are pending and will be measured in CI.
+No Step 5 timing, ratio, or speed claim is made here. This section is a
+placeholder only: fill it in from the actual Step 5 CI run, recording
+the CI run, the Pirbaba version, the fixtures/workloads run, and the
+measured `pirbaba-rg` and `rg` times exactly as reported there. Until
+that measured-in-CI note replaces this placeholder, the honest status
+is: **Step 5 bench not yet measured.**

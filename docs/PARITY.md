@@ -151,3 +151,26 @@ search, SIMD/memchr/SWAR scan, capture nested/alternation, inline
 flag scoping. Honest exit 2: `-P` lookaround/backreferences (PCRE2
 not linked). Missing: full type registry parity, `--engine` PCRE2
 backend, hyperlink host/wslprefix resolution beyond validation.
+
+## Step 5 status (in progress, unverified)
+
+Step 5's gate is moving the Step 4 model-only rows into the shipped
+binary and removing the R1–R22 workarounds with Pirbaba 0.11 std APIs
+(see `docs/gate-ledger.md`). At writing, this work is in the working
+tree, not committed and not CI-proven: every row below is
+**unverified until CI is green on the exact commit**, and no Step 5
+speed or `rg_diff` number exists yet — the last measured numbers
+remain Step 4's (rg_diff 122/122+16/16, 6.0× small / 26.45× large
+slower than rg).
+
+| Area | Step 5 status | Notes |
+|---|---|---|
+| Workaround removal R1–R22 | `subset` | 13 rows have a wired replacement module using the real 0.11 std API with a selftest (R1, R3–R7, R11–R13, R15, R18–R20); main swap still pending for most, so the old workaround is still the live path there. R2/R9/R10/R14/R16/R22 remain model/probe; R8/R21 are compiler-fix rows awaiting repro-flip verification. Per-row accounting: `docs/wired/workaround-removal.md`. |
+| SIMD / memchr scan | `subset` | SWAR word-at-a-time scan (`src/swar_scan.prr`, `src/memchr_scan.prr`), not SIMD. `memchr_find` is called as a first-byte prefilter in `search_buf`; not yet bench-measured, so no speed claim. |
+| Streaming chunked search | `subset` | `src/stream_reader.prr` + `src/stream_search.prr` exist with selftests; design/integration points in `docs/wired/streaming.md`. Not yet the file/stdin/`--pre` read path — whole-file read and ≥1 MiB mmap remain live, so peak memory is still O(file size). |
+| Unicode tables / folding | `subset` | `src/unicode_fold.prr` + `src/unicode_class.prr` on std `unicode` (15.0.0, full codespace), simple 1:1 folding; see `docs/wired/unicode.md`. Imported and selftested in main, but `-i`/`-S`/`\p{...}`/`\w` behaviour swap is pending, so shipped folding is still the Step 3/4 subset. |
+| PCRE2 (`-P`) | `missing` | `src/pcre2_dl.prr` is a real dlopen probe of system `libpcre2-8` (symbol resolution, cache, small config/error calls in selftest) — see `docs/wired/pcre2.md`. It compiles/matches nothing (std `dl` call width blocks `pcre2_compile_8`/`pcre2_match_8`) and is not on the `-P` path: lookaround/backreferences still exit 2 honestly. |
+| Type registry / flag surface | `subset` | `src/type_registry.prr` and `src/flag_surface.prr` added as Step 5 modules; full upstream type-registry and flag parity still missing until wired and diffed against rg. |
+| Capture / inline-flag scoping | `subset` | `src/capture_replace.prr` and `src/inline_flags.prr` added; nested/alternation capture spans and full inline-flag scoping remain unproven in the binary. |
+| Selftest surface | `subset` | Main `--selftest` grows 40/40 → 49/49 with the nine imported wired modules (memchr, swar, stream_search, unicode_fold, unicode_class, pcre2_dl, fs_walk, env_api, tty_detect); remaining wired modules run via `scripts/run_wired_selftests.py`. |
+| rg_diff / speed | `missing` | No Step 5 CI run, wired rg-diff, or bench number yet; `scripts/wired_rg_diff.sh` / `bench/wired_bench.sh` exist but their results are not recorded here until CI produces them. Do not quote Step 4 numbers as Step 5 results. |
