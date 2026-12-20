@@ -1,0 +1,1212 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_hyperlink_fmt.prr -- Step 4: hyperlink format parse model
+// (Banglish). Custom --hyperlink-format lekha byte buffer
+// (buf, mot) hishebe parse hoy. Tin placeholder-i ekhane scope:
+//   {path}    id 1, naam lomba 4, puro lomba 6, abosshok
+//   {line}    id 2, naam lomba 4, puro lomba 6, oichchhik
+//   {column}  id 3, naam lomba 6, puro lomba 8, oichchhik kintu
+//             {line} thaktei hobe (age-pore jekhanei hok)
+// Alias (none, default, vscode, file ityadi) ar onno placeholder
+// ({host}, {wslprefix}) ei module-er scope-e nai: alias layer
+// age shegulo bodle dey, tai custom parse-e "none" ba {host}
+// ele sheta ekhane oboidho. Khali format bishesh: hyperlink
+// bondho (none-er soman), error noy, kintu enabled-o noy.
+//
+// Token kind: 0 shadharon lekha (literal run), 1 {path},
+// 2 {line}, 3 {column}, 4 bhul token, -1 buffer-er baire.
+// Error kind (prothom kathamo bhul-i jite, tarpor ortho bhul):
+//   0 boidho custom format
+//   1 khali format, hyperlink bondho
+//   2 {path} nai
+//   3 {column} ache kintu {line} nai
+//   4 ajana placeholder: {foo}, {Path}, {paths}, { path} ityadi
+//   5 bondho hoy ni: {path ba sheshe eka {
+//   6 eka bondhoni: } ba {path}}
+//   7 khali placeholder: {}
+//   8 shadharon lekha-y faka jayga ba control byte (ESC, tab,
+//     newline, NUL, DEL) -- OSC-8 URI-te egulo cholbe na, ar
+//     ESC thakle terminal escape dhukiye deya jeto
+//   9 nested khola bondhoni: {{path}} ba {pa{th}}
+//  10 oboidho buffer: buf 0 kintu mot boro, mot rinattok, ba
+//     mot 4096-er beshi
+// Niyom aro: placeholder ekadhikbar cholbe, krom mukto
+// ({column} age, {line} pore holeo boidho), naam hubehu chhoto
+// hater hote hobe, shadharon lekha-y { } chara shob cholbe
+// (colon, slash, proshno, soman, shotangsho, 128+ byte-o).
+// Scheme (file, vscode ityadi) thaka abosshok noy ekhane:
+// {path} ekao boidho; scheme lomba shudhu tothyo hishebe jana
+// jay. Line/column maan na thakle 1 boshe (ek onko).
+// Shob helper-er prefix st4hf_; entry st4_hyperlink_fmt().
+
+// ---- moulik byte ar okkhor jachai ----
+
+// Buffer-er i-tomo byte.
+onirapod kaj st4hf_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Buffer-er i-tomo jayga-y byte boshao.
+onirapod kaj st4hf_bosao(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Format-er sorbochcho lomba.
+onirapod kaj st4hf_max_lomba() -> songkhya {
+    ferot 4096;
+}
+
+// Faka jayga ba control byte kina: 32 ba tar kom, ba DEL 127.
+// { } ekhane control noy, shegulo alada kore dhora hoy.
+onirapod kaj st4hf_control_kina(b: songkhya) -> songkhya {
+    jodi b <= 32 { ferot 1; }
+    jodi b == 127 { ferot 1; }
+    ferot 0;
+}
+
+// Chhoto hater okkhor kina.
+onirapod kaj st4hf_chhoto_okkhor_kina(b: songkhya) -> songkhya {
+    jodi b >= 97 {
+        jodi b <= 122 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Jekono hater okkhor kina (scheme-er prothom okkhor).
+onirapod kaj st4hf_okkhor_kina(b: songkhya) -> songkhya {
+    jodi st4hf_chhoto_okkhor_kina(b) == 1 { ferot 1; }
+    jodi b >= 65 {
+        jodi b <= 90 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Onko kina.
+onirapod kaj st4hf_onko_kina(b: songkhya) -> songkhya {
+    jodi b >= 48 {
+        jodi b <= 57 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Scheme-e cholbe emon byte kina: okkhor, onko, jog, biyog,
+// bindu. Underscore scheme-e chole na.
+onirapod kaj st4hf_scheme_byte_kina(b: songkhya) -> songkhya {
+    jodi st4hf_okkhor_kina(b) == 1 { ferot 1; }
+    jodi st4hf_onko_kina(b) == 1 { ferot 1; }
+    jodi b == 43 { ferot 1; }
+    jodi b == 45 { ferot 1; }
+    jodi b == 46 { ferot 1; }
+    ferot 0;
+}
+
+// Obosthan buffer-er bhitore kina.
+onirapod kaj st4hf_bhitore_kina(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi pos < 0 { ferot 0; }
+    jodi mot <= pos { ferot 0; }
+    ferot 1;
+}
+
+// Buffer jora-ta byabohar-joggo kina: khali hole buf 0 cholbe,
+// na hole buf thakte hobe ar mot sima-r bhitore thakte hobe.
+onirapod kaj st4hf_buffer_ok_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi mot > st4hf_max_lomba() { ferot 0; }
+    jodi mot == 0 { ferot 1; }
+    jodi buf == 0 { ferot 0; }
+    ferot 1;
+}
+
+// ---- placeholder naam ----
+
+// buf[shuru..shesh) ongsho shobdo-r shathe hubehu mile kina.
+onirapod kaj st4hf_eq(buf: songkhya, shuru: songkhya, shesh: songkhya, shobdo: &lekha) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh - shuru != shobdo.doirgho() { ferot 0; }
+    dhoro bodlano q: songkhya = 0;
+    onirapod {
+        q = lekha_thikana(shobdo);
+    }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon i < shobdo.doirgho() {
+        jodi st4hf_byte(buf, shuru + i) != st4hf_byte(q, i) { ok = 0; }
+        i = i + 1;
+    }
+    ferot ok;
+}
+
+// Naam ongsho theke placeholder id; ajana hole 0.
+onirapod kaj st4hf_naam_id(buf: songkhya, shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi st4hf_eq(buf, shuru, shesh, "path") == 1 { ferot 1; }
+    jodi st4hf_eq(buf, shuru, shesh, "line") == 1 { ferot 2; }
+    jodi st4hf_eq(buf, shuru, shesh, "column") == 1 { ferot 3; }
+    ferot 0;
+}
+
+// Id theke naam-er lomba; ajana id hole 0.
+onirapod kaj st4hf_naam_lomba_id(id: songkhya) -> songkhya {
+    jodi id == 1 { ferot 4; }
+    jodi id == 2 { ferot 4; }
+    jodi id == 3 { ferot 6; }
+    ferot 0;
+}
+
+// Id theke puro placeholder-er lomba, bondhoni shoho.
+onirapod kaj st4hf_placeholder_lomba_id(id: songkhya) -> songkhya {
+    jodi st4hf_naam_lomba_id(id) == 0 { ferot 0; }
+    ferot st4hf_naam_lomba_id(id) + 2;
+}
+
+// ---- token scan ----
+
+// pos-e { thakle, porer prothom { ba } kothay; na thakle -1.
+// Bondhoni } pele shetai shesh, { pele nested bhul.
+onirapod kaj st4hf_bondhoni_scan(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pos + 1;
+    dhoro bodlano pawa: songkhya = 0 - 1;
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        jodi mot <= i {
+            cholbe = 0;
+        } nahole {
+            jodi st4hf_byte(buf, i) == 123 {
+                pawa = i;
+                cholbe = 0;
+            } nahole {
+                jodi st4hf_byte(buf, i) == 125 {
+                    pawa = i;
+                    cholbe = 0;
+                } nahole {
+                    i = i + 1;
+                }
+            }
+        }
+    }
+    ferot pawa;
+}
+
+// Shadharon lekha kotodur: {, } ba control byte-er age porjonto.
+onirapod kaj st4hf_shadharon_lomba(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pos;
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        jodi mot <= i {
+            cholbe = 0;
+        } nahole {
+            jodi st4hf_byte(buf, i) == 123 {
+                cholbe = 0;
+            } nahole {
+                jodi st4hf_byte(buf, i) == 125 {
+                    cholbe = 0;
+                } nahole {
+                    jodi st4hf_control_kina(st4hf_byte(buf, i)) == 1 {
+                        cholbe = 0;
+                    } nahole {
+                        i = i + 1;
+                    }
+                }
+            }
+        }
+    }
+    ferot i - pos;
+}
+
+// pos-e token-er kind: 0 shadharon, 1 path, 2 line, 3 column,
+// 4 bhul, -1 baire.
+onirapod kaj st4hf_token_kind(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    jodi st4hf_bhitore_kina(buf, mot, pos) == 0 { ferot 0 - 1; }
+    dhoro b: songkhya = st4hf_byte(buf, pos);
+    jodi b == 125 { ferot 4; }
+    jodi b == 123 {
+        dhoro scan: songkhya = st4hf_bondhoni_scan(buf, mot, pos);
+        jodi scan < 0 { ferot 4; }
+        jodi st4hf_byte(buf, scan) == 123 { ferot 4; }
+        dhoro id: songkhya = st4hf_naam_id(buf, pos + 1, scan);
+        jodi id == 0 { ferot 4; }
+        ferot id;
+    }
+    jodi st4hf_control_kina(b) == 1 { ferot 4; }
+    ferot 0;
+}
+
+// pos-e token kotodur lomba. Baire hole 0. Bhul token: eka }
+// ba control hole 1, nested hole bhitore-r { shoho, bondho na
+// hole buffer-er shesh porjonto, ajana/khali hole } shoho.
+onirapod kaj st4hf_token_lomba(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    jodi st4hf_bhitore_kina(buf, mot, pos) == 0 { ferot 0; }
+    dhoro kind: songkhya = st4hf_token_kind(buf, mot, pos);
+    jodi kind == 0 { ferot st4hf_shadharon_lomba(buf, mot, pos); }
+    dhoro b: songkhya = st4hf_byte(buf, pos);
+    jodi b != 123 { ferot 1; }
+    dhoro scan: songkhya = st4hf_bondhoni_scan(buf, mot, pos);
+    jodi scan < 0 { ferot mot - pos; }
+    ferot scan - pos + 1;
+}
+
+// pos-e placeholder id; shadharon ba bhul hole 0, baire -1.
+onirapod kaj st4hf_placeholder_id(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    dhoro kind: songkhya = st4hf_token_kind(buf, mot, pos);
+    jodi kind < 0 { ferot 0 - 1; }
+    jodi kind == 0 { ferot 0; }
+    jodi kind == 4 { ferot 0; }
+    ferot kind;
+}
+
+// Placeholder-e naam kotha theke shuru; placeholder na hole -1.
+onirapod kaj st4hf_naam_shuru(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    jodi st4hf_placeholder_id(buf, mot, pos) <= 0 { ferot 0 - 1; }
+    ferot pos + 1;
+}
+
+// Placeholder-e naam-er lomba; placeholder na hole 0.
+onirapod kaj st4hf_naam_lomba(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    ferot st4hf_naam_lomba_id(st4hf_placeholder_id(buf, mot, pos));
+}
+
+// Porer token-er obosthan; baire hole -1.
+onirapod kaj st4hf_poroborti(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    jodi st4hf_bhitore_kina(buf, mot, pos) == 0 { ferot 0 - 1; }
+    ferot pos + st4hf_token_lomba(buf, mot, pos);
+}
+
+// ---- error, boidhota, exit ----
+
+// Bhul token-e error kind; bhul na hole 0, baire -1.
+onirapod kaj st4hf_error_at(buf: songkhya, mot: songkhya, pos: songkhya) -> songkhya {
+    dhoro kind: songkhya = st4hf_token_kind(buf, mot, pos);
+    jodi kind < 0 { ferot 0 - 1; }
+    jodi kind != 4 { ferot 0; }
+    dhoro b: songkhya = st4hf_byte(buf, pos);
+    jodi b == 125 { ferot 6; }
+    jodi b != 123 { ferot 8; }
+    dhoro scan: songkhya = st4hf_bondhoni_scan(buf, mot, pos);
+    jodi scan < 0 { ferot 5; }
+    jodi st4hf_byte(buf, scan) == 123 { ferot 9; }
+    jodi scan == pos + 1 { ferot 7; }
+    ferot 4;
+}
+
+// Puro format-er error kind. Kathamo bhul scan-er krome prothom
+// jeta ashe shetai; kathamo thik thakle ortho jachai: {path}
+// na thakle 2, {column} thakleo {line} na thakle 3. Khali
+// format 1 (bondho), boidho custom format 0.
+onirapod kaj st4hf_error_kind(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi st4hf_buffer_ok_kina(buf, mot) == 0 { ferot 10; }
+    jodi mot == 0 { ferot 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano path_gona: songkhya = 0;
+    dhoro bodlano line_gona: songkhya = 0;
+    dhoro bodlano column_gona: songkhya = 0;
+    dhoro bodlano bhul: songkhya = 0;
+    jotokkhon pos < mot {
+        jodi bhul == 0 {
+            dhoro kind: songkhya = st4hf_token_kind(buf, mot, pos);
+            jodi kind == 4 {
+                bhul = st4hf_error_at(buf, mot, pos);
+                pos = mot;
+            } nahole {
+                jodi kind == 1 { path_gona = path_gona + 1; }
+                jodi kind == 2 { line_gona = line_gona + 1; }
+                jodi kind == 3 { column_gona = column_gona + 1; }
+                pos = st4hf_poroborti(buf, mot, pos);
+            }
+        }
+    }
+    jodi bhul != 0 { ferot bhul; }
+    jodi path_gona == 0 { ferot 2; }
+    jodi column_gona > 0 {
+        jodi line_gona == 0 { ferot 3; }
+    }
+    ferot 0;
+}
+
+// Boidho custom format kina (khali format boidho custom noy).
+onirapod kaj st4hf_boidho_custom_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi st4hf_error_kind(buf, mot) == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Hyperlink chaalu hobe kina: shudhu boidho custom format-ei.
+onirapod kaj st4hf_enabled_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    ferot st4hf_boidho_custom_kina(buf, mot);
+}
+
+// Hyperlink bondho kina: shudhu khali format-ei.
+onirapod kaj st4hf_disabled_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi st4hf_error_kind(buf, mot) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Error kind theke process exit code: boidho ba bondho hole 0,
+// jekono bhul hole 2, ajana error kind hole -1.
+onirapod kaj st4hf_exit_code(error_kind: songkhya) -> songkhya {
+    jodi error_kind < 0 { ferot 0 - 1; }
+    jodi error_kind > 10 { ferot 0 - 1; }
+    jodi error_kind == 0 { ferot 0; }
+    jodi error_kind == 1 { ferot 0; }
+    ferot 2;
+}
+
+// ---- gona, uposthiti, obosthan ----
+
+// Ek id-r placeholder koyta. Kathamo bhul ba ajana id hole -1;
+// ortho bhul (path nai ityadi) holeo gona jana jay.
+onirapod kaj st4hf_count_id(buf: songkhya, mot: songkhya, id: songkhya) -> songkhya {
+    jodi id < 1 { ferot 0 - 1; }
+    jodi id > 3 { ferot 0 - 1; }
+    jodi st4hf_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano bhul_man: songkhya = 0;
+    jotokkhon pos < mot {
+        dhoro kind: songkhya = st4hf_token_kind(buf, mot, pos);
+        jodi kind == 4 {
+            bhul_man = 1;
+            pos = mot;
+        } nahole {
+            jodi kind == id { gona = gona + 1; }
+            pos = st4hf_poroborti(buf, mot, pos);
+        }
+    }
+    jodi bhul_man == 1 { ferot 0 - 1; }
+    ferot gona;
+}
+
+// Mot placeholder koyta; kathamo bhul hole -1.
+onirapod kaj st4hf_placeholder_gona(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro p: songkhya = st4hf_count_id(buf, mot, 1);
+    jodi p < 0 { ferot 0 - 1; }
+    ferot p + st4hf_count_id(buf, mot, 2) + st4hf_count_id(buf, mot, 3);
+}
+
+// Mot token koyta; kathamo bhul hole -1.
+onirapod kaj st4hf_token_gona(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi st4hf_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano bhul_man: songkhya = 0;
+    jotokkhon pos < mot {
+        jodi st4hf_token_kind(buf, mot, pos) == 4 {
+            bhul_man = 1;
+            pos = mot;
+        } nahole {
+            gona = gona + 1;
+            pos = st4hf_poroborti(buf, mot, pos);
+        }
+    }
+    jodi bhul_man == 1 { ferot 0 - 1; }
+    ferot gona;
+}
+
+// Shadharon lekha-r mot byte; kathamo bhul hole -1.
+onirapod kaj st4hf_shadharon_mot(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi st4hf_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano jog: songkhya = 0;
+    dhoro bodlano bhul_man: songkhya = 0;
+    jotokkhon pos < mot {
+        dhoro kind: songkhya = st4hf_token_kind(buf, mot, pos);
+        jodi kind == 4 {
+            bhul_man = 1;
+            pos = mot;
+        } nahole {
+            jodi kind == 0 {
+                jog = jog + st4hf_token_lomba(buf, mot, pos);
+            }
+            pos = st4hf_poroborti(buf, mot, pos);
+        }
+    }
+    jodi bhul_man == 1 { ferot 0 - 1; }
+    ferot jog;
+}
+
+// Id-r placeholder ache kina; kathamo bhul hole -1.
+onirapod kaj st4hf_ache_kina(buf: songkhya, mot: songkhya, id: songkhya) -> songkhya {
+    dhoro gona: songkhya = st4hf_count_id(buf, mot, id);
+    jodi gona < 0 { ferot 0 - 1; }
+    jodi gona > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Id-r prothom placeholder kothay; na thakle -1, kathamo bhul
+// ba ajana id hole -2.
+onirapod kaj st4hf_prothom_pos(buf: songkhya, mot: songkhya, id: songkhya) -> songkhya {
+    jodi id < 1 { ferot 0 - 2; }
+    jodi id > 3 { ferot 0 - 2; }
+    jodi st4hf_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 2; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano pawa: songkhya = 0 - 1;
+    dhoro bodlano bhul_man: songkhya = 0;
+    jotokkhon pos < mot {
+        dhoro kind: songkhya = st4hf_token_kind(buf, mot, pos);
+        jodi kind == 4 {
+            bhul_man = 1;
+            pos = mot;
+        } nahole {
+            jodi kind == id {
+                jodi pawa == 0 - 1 { pawa = pos; }
+            }
+            pos = st4hf_poroborti(buf, mot, pos);
+        }
+    }
+    jodi bhul_man == 1 { ferot 0 - 2; }
+    ferot pawa;
+}
+
+// Id-r shesh placeholder kothay; na thakle -1, bhul hole -2.
+onirapod kaj st4hf_shesh_pos(buf: songkhya, mot: songkhya, id: songkhya) -> songkhya {
+    jodi id < 1 { ferot 0 - 2; }
+    jodi id > 3 { ferot 0 - 2; }
+    jodi st4hf_buffer_ok_kina(buf, mot) == 0 { ferot 0 - 2; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano pawa: songkhya = 0 - 1;
+    dhoro bodlano bhul_man: songkhya = 0;
+    jotokkhon pos < mot {
+        dhoro kind: songkhya = st4hf_token_kind(buf, mot, pos);
+        jodi kind == 4 {
+            bhul_man = 1;
+            pos = mot;
+        } nahole {
+            jodi kind == id { pawa = pos; }
+            pos = st4hf_poroborti(buf, mot, pos);
+        }
+    }
+    jodi bhul_man == 1 { ferot 0 - 2; }
+    ferot pawa;
+}
+
+// Prothom {line} prothom {column}-er age kina. Dui-tai na
+// thakle 0; krom boidhota-r shorto noy, shudhu tothyo.
+onirapod kaj st4hf_line_age_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro line_pos: songkhya = st4hf_prothom_pos(buf, mot, 2);
+    dhoro column_pos: songkhya = st4hf_prothom_pos(buf, mot, 3);
+    jodi line_pos < 0 { ferot 0; }
+    jodi column_pos < 0 { ferot 0; }
+    jodi line_pos < column_pos { ferot 1; }
+    ferot 0;
+}
+
+// Prothom {column} prothom {line}-er age kina.
+onirapod kaj st4hf_column_age_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro line_pos: songkhya = st4hf_prothom_pos(buf, mot, 2);
+    dhoro column_pos: songkhya = st4hf_prothom_pos(buf, mot, 3);
+    jodi line_pos < 0 { ferot 0; }
+    jodi column_pos < 0 { ferot 0; }
+    jodi column_pos < line_pos { ferot 1; }
+    ferot 0;
+}
+
+// Uposthiti code: path*100 jog line*10 jog column, prottekta
+// 0 ba 1. Kathamo bhul hole -1, khali format-e 0.
+onirapod kaj st4hf_presence_code(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro hp: songkhya = st4hf_ache_kina(buf, mot, 1);
+    jodi hp < 0 { ferot 0 - 1; }
+    dhoro hl: songkhya = st4hf_ache_kina(buf, mot, 2);
+    dhoro hc: songkhya = st4hf_ache_kina(buf, mot, 3);
+    ferot hp * 100 + hl * 10 + hc;
+}
+
+// Presence code theke path ongsho.
+onirapod kaj st4hf_presence_path(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    ferot code / 100;
+}
+
+// Presence code theke line ongsho.
+onirapod kaj st4hf_presence_line(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    dhoro baki: songkhya = code - st4hf_presence_path(code) * 100;
+    ferot baki / 10;
+}
+
+// Presence code theke column ongsho.
+onirapod kaj st4hf_presence_column(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    dhoro baki: songkhya = code - st4hf_presence_path(code) * 100;
+    ferot baki - st4hf_presence_line(code) * 10;
+}
+
+// Presence code-er akriti thik kina: tin ongshoi 0 ba 1.
+onirapod kaj st4hf_presence_code_ok_kina(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0; }
+    jodi code > 111 { ferot 0; }
+    jodi st4hf_presence_path(code) > 1 { ferot 0; }
+    jodi st4hf_presence_line(code) > 1 { ferot 0; }
+    jodi st4hf_presence_column(code) > 1 { ferot 0; }
+    ferot 1;
+}
+
+// Presence code ortho-te boidho kina: path thakte hobe, ar
+// column thakle line-o thakte hobe. Boidho code shudhu 100,
+// 110 ar 111.
+onirapod kaj st4hf_presence_boidho_kina(code: songkhya) -> songkhya {
+    jodi st4hf_presence_code_ok_kina(code) == 0 { ferot 0; }
+    jodi st4hf_presence_path(code) == 0 { ferot 0; }
+    jodi st4hf_presence_column(code) == 1 {
+        jodi st4hf_presence_line(code) == 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Gona 99-e theme jay, count code-e boshanor jonno.
+onirapod kaj st4hf_cap99(n: songkhya) -> songkhya {
+    jodi n < 0 { ferot 0; }
+    jodi n > 99 { ferot 99; }
+    ferot n;
+}
+
+// Count code: path_gona*10000 jog line_gona*100 jog
+// column_gona, prottek gona 99-e atkano. Kathamo bhul hole -1.
+onirapod kaj st4hf_count_code(buf: songkhya, mot: songkhya) -> songkhya {
+    dhoro p: songkhya = st4hf_count_id(buf, mot, 1);
+    jodi p < 0 { ferot 0 - 1; }
+    dhoro l: songkhya = st4hf_count_id(buf, mot, 2);
+    dhoro c: songkhya = st4hf_count_id(buf, mot, 3);
+    ferot st4hf_cap99(p) * 10000 + st4hf_cap99(l) * 100 + st4hf_cap99(c);
+}
+
+// ---- prosarito lomba (expanded length) ----
+
+// Dhonnattok songkhya-y koy onko; 1-er kom hole -1.
+onirapod kaj st4hf_onko_gona(n: songkhya) -> songkhya {
+    jodi n < 1 { ferot 0 - 1; }
+    dhoro bodlano baki: songkhya = n;
+    dhoro bodlano gona: songkhya = 1;
+    jotokkhon baki >= 10 {
+        baki = baki / 10;
+        gona = gona + 1;
+    }
+    ferot gona;
+}
+
+// Line ba column maan-er onko lomba. Maan na thakle (available
+// 0) 1 boshe, tai lomba 1. Maan thakle sheta 1 ba beshi hote
+// hobe. Available 0/1 chara hole -1.
+onirapod kaj st4hf_maan_onko_lomba(maan: songkhya, available: songkhya) -> songkhya {
+    jodi available == 0 { ferot 1; }
+    jodi available != 1 { ferot 0 - 1; }
+    ferot st4hf_onko_gona(maan);
+}
+
+// Placeholder boshanor por mot lomba: shadharon lekha jog
+// prottek placeholder-er jayga-y bosha maan-er lomba. Path
+// lomba 1..4096, line/column onko lomba 1..19 hote hobe.
+// Oboidho format ba oboidho lomba hole -1, khali format-e 0.
+onirapod kaj st4hf_expanded_lomba(buf: songkhya, mot: songkhya, path_lomba: songkhya, line_lomba: songkhya, column_lomba: songkhya) -> songkhya {
+    jodi path_lomba < 1 { ferot 0 - 1; }
+    jodi path_lomba > 4096 { ferot 0 - 1; }
+    jodi line_lomba < 1 { ferot 0 - 1; }
+    jodi line_lomba > 19 { ferot 0 - 1; }
+    jodi column_lomba < 1 { ferot 0 - 1; }
+    jodi column_lomba > 19 { ferot 0 - 1; }
+    dhoro error_kind: songkhya = st4hf_error_kind(buf, mot);
+    jodi error_kind == 1 { ferot 0; }
+    jodi error_kind != 0 { ferot 0 - 1; }
+    dhoro shadharon: songkhya = st4hf_shadharon_mot(buf, mot);
+    dhoro p: songkhya = st4hf_count_id(buf, mot, 1);
+    dhoro l: songkhya = st4hf_count_id(buf, mot, 2);
+    dhoro c: songkhya = st4hf_count_id(buf, mot, 3);
+    ferot shadharon + p * path_lomba + l * line_lomba + c * column_lomba;
+}
+
+// Maan diye prosarito lomba: line/column maan na thakle 1
+// boshe. Oboidho maan ba format hole -1, khali format-e 0.
+onirapod kaj st4hf_expanded_maan(buf: songkhya, mot: songkhya, path_lomba: songkhya, line_maan: songkhya, line_available: songkhya, column_maan: songkhya, column_available: songkhya) -> songkhya {
+    dhoro line_lomba: songkhya = st4hf_maan_onko_lomba(line_maan, line_available);
+    jodi line_lomba < 0 { ferot 0 - 1; }
+    dhoro column_lomba: songkhya = st4hf_maan_onko_lomba(column_maan, column_available);
+    jodi column_lomba < 0 { ferot 0 - 1; }
+    ferot st4hf_expanded_lomba(buf, mot, path_lomba, line_lomba, column_lomba);
+}
+
+// ---- scheme tothyo ----
+
+// Format-er shurute scheme thakle tar lomba, na thakle 0.
+// Scheme: prothom okkhor, tarpor okkhor/onko/jog/biyog/bindu,
+// tarpor colon. Colon placeholder-er pore ele scheme noy.
+// Eta shudhu tothyo; scheme na thakleo format boidho hote pare.
+onirapod kaj st4hf_scheme_lomba(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi buf == 0 { ferot 0; }
+    jodi mot <= 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        jodi mot <= i {
+            cholbe = 0;
+        } nahole {
+            jodi st4hf_byte(buf, i) == 58 {
+                cholbe = 0;
+            } nahole {
+                jodi st4hf_byte(buf, i) == 123 {
+                    cholbe = 0;
+                } nahole {
+                    jodi st4hf_byte(buf, i) == 125 {
+                        cholbe = 0;
+                    } nahole {
+                        i = i + 1;
+                    }
+                }
+            }
+        }
+    }
+    jodi i == 0 { ferot 0; }
+    jodi mot <= i { ferot 0; }
+    jodi st4hf_byte(buf, i) != 58 { ferot 0; }
+    jodi st4hf_okkhor_kina(st4hf_byte(buf, 0)) == 0 { ferot 0; }
+    dhoro bodlano j: songkhya = 1;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon j < i {
+        jodi st4hf_scheme_byte_kina(st4hf_byte(buf, j)) == 0 { ok = 0; }
+        j = j + 1;
+    }
+    jodi ok == 0 { ferot 0; }
+    ferot i;
+}
+
+// Scheme ache kina.
+onirapod kaj st4hf_scheme_ache_kina(buf: songkhya, mot: songkhya) -> songkhya {
+    jodi st4hf_scheme_lomba(buf, mot) > 0 { ferot 1; }
+    ferot 0;
+}
+
+// ---- check sahajjo ----
+
+// Lekha theke buffer niye error, tin gona ar shadharon mot
+// jachai. Kathamo bhul-e gona ar shadharon mot -1 asha hoy.
+onirapod kaj st4hf_asha(s: &lekha, error_kind: songkhya, path_gona: songkhya, line_gona: songkhya, column_gona: songkhya, shadharon: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_error_kind(buf, mot) != error_kind { ferot 0; }
+    jodi st4hf_count_id(buf, mot, 1) != path_gona { ferot 0; }
+    jodi st4hf_count_id(buf, mot, 2) != line_gona { ferot 0; }
+    jodi st4hf_count_id(buf, mot, 3) != column_gona { ferot 0; }
+    jodi st4hf_shadharon_mot(buf, mot) != shadharon { ferot 0; }
+    ferot 1;
+}
+
+// Ek obosthan-e token kind ar lomba jachai.
+onirapod kaj st4hf_asha_token(s: &lekha, pos: songkhya, kind: songkhya, lomba: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_token_kind(buf, mot, pos) != kind { ferot 0; }
+    jodi st4hf_token_lomba(buf, mot, pos) != lomba { ferot 0; }
+    ferot 1;
+}
+
+// Naam-er shuru, naam lomba ar poroborti obosthan jachai.
+onirapod kaj st4hf_asha_naam(s: &lekha, pos: songkhya, shuru: songkhya, lomba: songkhya, poroborti: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_naam_shuru(buf, mot, pos) != shuru { ferot 0; }
+    jodi st4hf_naam_lomba(buf, mot, pos) != lomba { ferot 0; }
+    jodi st4hf_poroborti(buf, mot, pos) != poroborti { ferot 0; }
+    ferot 1;
+}
+
+// Presence code, count code, token gona, placeholder gona jachai.
+onirapod kaj st4hf_asha_summary(s: &lekha, presence: songkhya, count_code: songkhya, token: songkhya, placeholder: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_presence_code(buf, mot) != presence { ferot 0; }
+    jodi st4hf_count_code(buf, mot) != count_code { ferot 0; }
+    jodi st4hf_token_gona(buf, mot) != token { ferot 0; }
+    jodi st4hf_placeholder_gona(buf, mot) != placeholder { ferot 0; }
+    ferot 1;
+}
+
+// Ek id-r prothom ar shesh obosthan jachai.
+onirapod kaj st4hf_asha_pos(s: &lekha, id: songkhya, prothom: songkhya, shesh: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_prothom_pos(buf, mot, id) != prothom { ferot 0; }
+    jodi st4hf_shesh_pos(buf, mot, id) != shesh { ferot 0; }
+    ferot 1;
+}
+
+// Lombha diye prosarito lomba jachai.
+onirapod kaj st4hf_asha_expanded(s: &lekha, path_lomba: songkhya, line_lomba: songkhya, column_lomba: songkhya, asha: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_expanded_lomba(buf, mot, path_lomba, line_lomba, column_lomba) != asha { ferot 0; }
+    ferot 1;
+}
+
+// Maan diye prosarito lomba jachai.
+onirapod kaj st4hf_asha_expanded_maan(s: &lekha, path_lomba: songkhya, line_maan: songkhya, line_available: songkhya, column_maan: songkhya, column_available: songkhya, asha: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_expanded_maan(buf, mot, path_lomba, line_maan, line_available, column_maan, column_available) != asha { ferot 0; }
+    ferot 1;
+}
+
+// Boidho, enabled, disabled ar exit code jachai.
+onirapod kaj st4hf_asha_boidho(s: &lekha, boidho: songkhya, enabled: songkhya, disabled: songkhya, exit_code: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_boidho_custom_kina(buf, mot) != boidho { ferot 0; }
+    jodi st4hf_enabled_kina(buf, mot) != enabled { ferot 0; }
+    jodi st4hf_disabled_kina(buf, mot) != disabled { ferot 0; }
+    jodi st4hf_exit_code(st4hf_error_kind(buf, mot)) != exit_code { ferot 0; }
+    ferot 1;
+}
+
+// Scheme lomba jachai.
+onirapod kaj st4hf_asha_scheme(s: &lekha, lomba: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_scheme_lomba(buf, mot) != lomba { ferot 0; }
+    jodi lomba > 0 {
+        jodi st4hf_scheme_ache_kina(buf, mot) != 1 { ferot 0; }
+    } nahole {
+        jodi st4hf_scheme_ache_kina(buf, mot) != 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Line-column krom tothyo jachai.
+onirapod kaj st4hf_asha_krom(s: &lekha, line_age: songkhya, column_age: songkhya) -> songkhya {
+    dhoro mot: songkhya = s.doirgho();
+    dhoro bodlano buf: songkhya = 0;
+    onirapod {
+        buf = lekha_thikana(s);
+    }
+    jodi st4hf_line_age_kina(buf, mot) != line_age { ferot 0; }
+    jodi st4hf_column_age_kina(buf, mot) != column_age { ferot 0; }
+    ferot 1;
+}
+
+// ---- checks ----
+
+// Check 1: boidho moulik format -- eka {path}, file, vscode
+// akriti, query akriti, shotangsho, scheme chara format.
+onirapod kaj st4hf_check_boidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha("{path}", 0, 1, 0, 0, 0) == 0 { ok = 0; }
+    jodi st4hf_asha("file://{path}", 0, 1, 0, 0, 7) == 0 { ok = 0; }
+    jodi st4hf_asha("file://{path}:{line}", 0, 1, 1, 0, 8) == 0 { ok = 0; }
+    jodi st4hf_asha("vscode://file/{path}:{line}:{column}", 0, 1, 1, 1, 16) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}:{line}:{column}", 0, 1, 1, 1, 2) == 0 { ok = 0; }
+    jodi st4hf_asha("editor://open?file={path};line={line};column={column}", 0, 1, 1, 1, 33) == 0 { ok = 0; }
+    jodi st4hf_asha("file://{path}%20{line}", 0, 1, 1, 0, 10) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}:", 0, 1, 0, 0, 1) == 0 { ok = 0; }
+    jodi st4hf_asha(":/{path}", 0, 1, 0, 0, 2) == 0 { ok = 0; }
+    jodi st4hf_asha("a{path}b{line}c", 0, 1, 1, 0, 3) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: ekadhikbar placeholder, mukto krom, query akriti.
+onirapod kaj st4hf_check_punorabritti_krom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha("{path}{path}", 0, 2, 0, 0, 0) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}:{line}:{column}:{line}:{column}", 0, 1, 2, 2, 4) == 0 { ok = 0; }
+    jodi st4hf_asha("{column}:{line}:{path}", 0, 1, 1, 1, 2) == 0 { ok = 0; }
+    jodi st4hf_asha("{line}{column}{path}{line}", 0, 1, 2, 1, 0) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}?l={line};c={column}", 0, 1, 1, 1, 6) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}{line}{column}{path}{line}{column}", 0, 2, 2, 2, 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: khali format bondho, {path} nai, {column} thakleo
+// {line} nai, ar kathamo bhul ortho bhul-er age jite.
+onirapod kaj st4hf_check_path_line_shorto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha("", 1, 0, 0, 0, 0) == 0 { ok = 0; }
+    jodi st4hf_asha("file://", 2, 0, 0, 0, 7) == 0 { ok = 0; }
+    jodi st4hf_asha("none", 2, 0, 0, 0, 4) == 0 { ok = 0; }
+    jodi st4hf_asha("default", 2, 0, 0, 0, 7) == 0 { ok = 0; }
+    jodi st4hf_asha("{line}:{column}", 2, 0, 1, 1, 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{column}", 2, 0, 0, 1, 0) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}:{column}", 3, 1, 0, 1, 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{column}{path}", 3, 1, 0, 1, 0) == 0 { ok = 0; }
+    jodi st4hf_asha("{column}{column}{path}", 3, 1, 0, 2, 0) == 0 { ok = 0; }
+    jodi st4hf_asha("{column}{foo}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("}{column}", 6, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}:{column}{", 5, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: ajana naam ar khali placeholder. Boro hater, lomba
+// naam, faka jayga shoho naam -- shob ajana.
+onirapod kaj st4hf_check_ajana_khali() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha("{foo}{path}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{host}{path}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{wslprefix}{path}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{file}{path}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{Path}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{PATH}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{paths}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{pat}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{line1}{path}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{column_}{path}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{ path}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path }", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path!}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{line-column}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{col}{path}", 4, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{}", 7, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("file://{}", 7, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{}{path}", 7, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}{}", 7, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: bondho hoy ni, eka bondhoni, nested bondhoni.
+onirapod kaj st4hf_check_bondhoni_bhul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha("{", 5, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path", 5, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("file://{path", 5, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}{line", 5, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{column", 5, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("}", 6, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}}", 6, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("}{path}", 6, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("file://{path}}", 6, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path}:{line}}", 6, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{{path}}", 9, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{pa{th}}", 9, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path{line}}", 9, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{{}}", 9, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: faka jayga ar control byte. Boraddo buffer-e
+// {path} ESC {line} bosiye majher byte bodle bodle dekha hoy;
+// 128+ byte shadharon lekha hishebe cholbe.
+onirapod kaj st4hf_check_control() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha("file:// {path}", 8, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path} {line}", 8, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha(" {path}", 8, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha("{path} ", 8, 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_control_kina(0) != 1 { ok = 0; }
+    jodi st4hf_control_kina(9) != 1 { ok = 0; }
+    jodi st4hf_control_kina(10) != 1 { ok = 0; }
+    jodi st4hf_control_kina(13) != 1 { ok = 0; }
+    jodi st4hf_control_kina(27) != 1 { ok = 0; }
+    jodi st4hf_control_kina(31) != 1 { ok = 0; }
+    jodi st4hf_control_kina(32) != 1 { ok = 0; }
+    jodi st4hf_control_kina(127) != 1 { ok = 0; }
+    jodi st4hf_control_kina(33) != 0 { ok = 0; }
+    jodi st4hf_control_kina(47) != 0 { ok = 0; }
+    jodi st4hf_control_kina(58) != 0 { ok = 0; }
+    jodi st4hf_control_kina(123) != 0 { ok = 0; }
+    jodi st4hf_control_kina(125) != 0 { ok = 0; }
+    jodi st4hf_control_kina(126) != 0 { ok = 0; }
+    jodi st4hf_control_kina(128) != 0 { ok = 0; }
+    jodi st4hf_control_kina(255) != 0 { ok = 0; }
+    dhoro buf: songkhya = boraddo(16);
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano x: songkhya = 0;
+    x = st4hf_bosao(buf, 0, 123);
+    x = st4hf_bosao(buf, 1, 112);
+    x = st4hf_bosao(buf, 2, 97);
+    x = st4hf_bosao(buf, 3, 116);
+    x = st4hf_bosao(buf, 4, 104);
+    x = st4hf_bosao(buf, 5, 125);
+    x = st4hf_bosao(buf, 6, 27);
+    x = st4hf_bosao(buf, 7, 123);
+    x = st4hf_bosao(buf, 8, 108);
+    x = st4hf_bosao(buf, 9, 105);
+    x = st4hf_bosao(buf, 10, 110);
+    x = st4hf_bosao(buf, 11, 101);
+    x = st4hf_bosao(buf, 12, 125);
+    jodi x != 1 { ok = 0; }
+    jodi st4hf_error_kind(buf, 13) != 8 { ok = 0; }
+    x = st4hf_bosao(buf, 6, 9);
+    jodi st4hf_error_kind(buf, 13) != 8 { ok = 0; }
+    x = st4hf_bosao(buf, 6, 10);
+    jodi st4hf_error_kind(buf, 13) != 8 { ok = 0; }
+    x = st4hf_bosao(buf, 6, 0);
+    jodi st4hf_error_kind(buf, 13) != 8 { ok = 0; }
+    x = st4hf_bosao(buf, 6, 127);
+    jodi st4hf_error_kind(buf, 13) != 8 { ok = 0; }
+    x = st4hf_bosao(buf, 6, 58);
+    jodi st4hf_error_kind(buf, 13) != 0 { ok = 0; }
+    x = st4hf_bosao(buf, 6, 195);
+    jodi st4hf_error_kind(buf, 13) != 0 { ok = 0; }
+    jodi st4hf_shadharon_mot(buf, 13) != 1 { ok = 0; }
+    mukto(buf);
+    ferot ok;
+}
+
+// Check 7: token kind, lomba, naam shuru/lomba, poroborti.
+onirapod kaj st4hf_check_token() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha_token("{path}:{line}:{column}", 0, 1, 6) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{path}:{line}:{column}", 6, 0, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{path}:{line}:{column}", 7, 2, 6) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{path}:{line}:{column}", 13, 0, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{path}:{line}:{column}", 14, 3, 8) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{path}:{line}:{column}", 22, 0 - 1, 0) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{path}", 0 - 1, 0 - 1, 0) == 0 { ok = 0; }
+    jodi st4hf_asha_token("vscode://file/{path}:{line}:{column}", 0, 0, 14) == 0 { ok = 0; }
+    jodi st4hf_asha_token("vscode://file/{path}:{line}:{column}", 14, 1, 6) == 0 { ok = 0; }
+    jodi st4hf_asha_token("vscode://file/{path}:{line}:{column}", 20, 0, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_token("vscode://file/{path}:{line}:{column}", 21, 2, 6) == 0 { ok = 0; }
+    jodi st4hf_asha_token("vscode://file/{path}:{line}:{column}", 27, 0, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_token("vscode://file/{path}:{line}:{column}", 28, 3, 8) == 0 { ok = 0; }
+    jodi st4hf_asha_token("vscode://file/{path}:{line}:{column}", 36, 0 - 1, 0) == 0 { ok = 0; }
+    jodi st4hf_asha_token("a b", 0, 0, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_token("a b", 1, 4, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_token("a b", 2, 0, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{{path}}", 0, 4, 2) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{path", 0, 4, 5) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{}", 0, 4, 3) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{foo}", 0, 4, 5) == 0 { ok = 0; }
+    jodi st4hf_asha_token("}", 0, 4, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_token("{path}}", 6, 4, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_naam("{path}:{line}", 0, 1, 4, 6) == 0 { ok = 0; }
+    jodi st4hf_asha_naam("{path}:{line}", 7, 8, 4, 13) == 0 { ok = 0; }
+    jodi st4hf_asha_naam("{path}:{line}", 6, 0 - 1, 0, 7) == 0 { ok = 0; }
+    jodi st4hf_asha_naam("vscode://file/{path}:{line}:{column}", 28, 29, 6, 36) == 0 { ok = 0; }
+    jodi st4hf_naam_lomba_id(1) != 4 { ok = 0; }
+    jodi st4hf_naam_lomba_id(2) != 4 { ok = 0; }
+    jodi st4hf_naam_lomba_id(3) != 6 { ok = 0; }
+    jodi st4hf_naam_lomba_id(0) != 0 { ok = 0; }
+    jodi st4hf_placeholder_lomba_id(1) != 6 { ok = 0; }
+    jodi st4hf_placeholder_lomba_id(2) != 6 { ok = 0; }
+    jodi st4hf_placeholder_lomba_id(3) != 8 { ok = 0; }
+    jodi st4hf_placeholder_lomba_id(9) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: presence/count code, token/placeholder gona,
+// prothom/shesh obosthan, line-column krom tothyo.
+onirapod kaj st4hf_check_summary_pos() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha_summary("{path}", 100, 10000, 1, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_summary("vscode://file/{path}:{line}:{column}", 111, 10101, 5, 3) == 0 { ok = 0; }
+    jodi st4hf_asha_summary("{path}{path}:{line}:{line}", 110, 20200, 6, 4) == 0 { ok = 0; }
+    jodi st4hf_asha_summary("{column}", 1, 1, 1, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_summary("", 0, 0, 0, 0) == 0 { ok = 0; }
+    jodi st4hf_asha_summary("{foo}", 0 - 1, 0 - 1, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha_pos("{line}:{path}:{line}:{column}", 2, 0, 14) == 0 { ok = 0; }
+    jodi st4hf_asha_pos("{line}:{path}:{line}:{column}", 1, 7, 7) == 0 { ok = 0; }
+    jodi st4hf_asha_pos("{line}:{path}:{line}:{column}", 3, 21, 21) == 0 { ok = 0; }
+    jodi st4hf_asha_pos("{path}", 2, 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha_pos("{foo}", 1, 0 - 2, 0 - 2) == 0 { ok = 0; }
+    jodi st4hf_asha_pos("{path}", 9, 0 - 2, 0 - 2) == 0 { ok = 0; }
+    jodi st4hf_asha_krom("{column}:{line}:{path}", 0, 1) == 0 { ok = 0; }
+    jodi st4hf_asha_krom("vscode://file/{path}:{line}:{column}", 1, 0) == 0 { ok = 0; }
+    jodi st4hf_asha_krom("{path}", 0, 0) == 0 { ok = 0; }
+    jodi st4hf_asha_krom("{line}:{path}", 0, 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: prosarito lomba, onko gona, maan na thakle 1.
+onirapod kaj st4hf_check_expanded() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha_expanded("{path}", 10, 1, 1, 10) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("vscode://file/{path}:{line}:{column}", 10, 2, 3, 31) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{path}:{line}:{line}", 10, 2, 1, 16) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{path}{path}", 10, 1, 1, 20) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{line}:{path}", 10, 2, 1, 13) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("", 10, 1, 1, 0) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{column}{path}", 10, 1, 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{foo}", 10, 1, 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{path}", 0, 1, 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{path}", 4097, 1, 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{path}:{line}", 10, 0, 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{path}:{line}:{column}", 10, 1, 20, 0 - 1) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded("{path}:{line}", 10, 19, 1, 30) == 0 { ok = 0; }
+    jodi st4hf_onko_gona(1) != 1 { ok = 0; }
+    jodi st4hf_onko_gona(9) != 1 { ok = 0; }
+    jodi st4hf_onko_gona(10) != 2 { ok = 0; }
+    jodi st4hf_onko_gona(99) != 2 { ok = 0; }
+    jodi st4hf_onko_gona(100) != 3 { ok = 0; }
+    jodi st4hf_onko_gona(1000) != 4 { ok = 0; }
+    jodi st4hf_onko_gona(123456) != 6 { ok = 0; }
+    jodi st4hf_onko_gona(0) != 0 - 1 { ok = 0; }
+    jodi st4hf_onko_gona(0 - 5) != 0 - 1 { ok = 0; }
+    jodi st4hf_maan_onko_lomba(0, 0) != 1 { ok = 0; }
+    jodi st4hf_maan_onko_lomba(999, 0) != 1 { ok = 0; }
+    jodi st4hf_maan_onko_lomba(1, 1) != 1 { ok = 0; }
+    jodi st4hf_maan_onko_lomba(42, 1) != 2 { ok = 0; }
+    jodi st4hf_maan_onko_lomba(0, 1) != 0 - 1 { ok = 0; }
+    jodi st4hf_maan_onko_lomba(42, 2) != 0 - 1 { ok = 0; }
+    jodi st4hf_asha_expanded_maan("vscode://file/{path}:{line}:{column}", 10, 42, 1, 7, 1, 29) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded_maan("vscode://file/{path}:{line}:{column}", 10, 0, 0, 0, 0, 28) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded_maan("vscode://file/{path}:{line}:{column}", 10, 100, 1, 1000, 1, 33) == 0 { ok = 0; }
+    jodi st4hf_asha_expanded_maan("vscode://file/{path}:{line}:{column}", 10, 0, 1, 7, 1, 0 - 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: scheme tothyo -- jog/biyog/bindu cholbe, onko diye
+// shuru ba underscore cholbe na, placeholder-er pore colon
+// scheme noy.
+onirapod kaj st4hf_check_scheme() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_asha_scheme("file://{path}", 4) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("vscode://file/{path}", 6) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("grep+://{path}", 5) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("a+b-c.d://{path}", 7) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("a://{path}", 1) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("{path}", 0) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("{path}://x", 0) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("1file://{path}", 0) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("://{path}", 0) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("file{path}", 0) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("localhost:8080/{path}", 9) == 0 { ok = 0; }
+    jodi st4hf_asha_scheme("ht_tp://{path}", 0) == 0 { ok = 0; }
+    jodi st4hf_asha("ht_tp://{path}", 0, 1, 0, 0, 8) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: buffer sima -- buf 0, rinattok mot, thik 4096
+// lomba boidho, 4097 lomba oboidho.
+onirapod kaj st4hf_check_buffer_sima() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4hf_max_lomba() != 4096 { ok = 0; }
+    jodi st4hf_error_kind(0, 3) != 10 { ok = 0; }
+    jodi st4hf_error_kind(0, 0) != 1 { ok = 0; }
+    jodi st4hf_error_kind(0, 0 - 1) != 10 { ok = 0; }
+    jodi st4hf_count_id(0, 3, 1) != 0 - 1 { ok = 0; }
+    jodi st4hf_count_id(0, 0, 1) != 0 { ok = 0; }
+    jodi st4hf_token_kind(0, 3, 0) != 0 - 1 { ok = 0; }
+    jodi st4hf_presence_code(0, 3) != 0 - 1 { ok = 0; }
+    jodi st4hf_scheme_lomba(0, 3) != 0 { ok = 0; }
+    jodi st4hf_expanded_lomba(0, 0, 10, 1, 1) != 0 { ok = 0; }
+    jodi st4hf_expanded_lomba(0, 3, 10, 1, 1) != 0 - 1 { ok = 0; }
+    dhoro buf: songkhya = boraddo(5000);
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jotokkhon i < 4097 {
+        x = st4hf_bosao(buf, i, 97);
+        i = i + 1;
+    }
+    x = st4hf_bosao(buf, 4090, 123);
+    x = st4hf_bosao(buf, 4091, 112);
+    x = st4hf_bosao(buf, 4092, 97);
+    x = st4hf_bosao(buf, 4093, 116);
+    x = st4hf_bosao(buf, 4094, 104);
+    x = st4hf_bosao(buf, 4095, 125);
+    jodi x != 1 { ok = 0; }
+    jodi st4hf_error_kind(buf, 4096) != 0 { ok = 0; }
+    jodi st4hf_count_id(buf, 4096, 1) != 1 { ok = 0; }
+    jodi st4hf_shadharon_mot(buf, 4096) != 4090 { ok = 0; }
+    jodi st4hf_token_gona(buf, 4096) != 2 { ok = 0; }
+    jodi st4hf_expanded_lomba(buf, 4096, 10, 1, 1) != 4100 { ok = 0; }
+    jodi st4hf_error_kind(buf, 4097) != 10 { ok = 0; }
+    jodi st4hf_count_id(buf, 4097, 1) != 0 - 1 { ok = 0; }
+    mukto(buf);
+    ferot ok;
+}
+
+// Check 12: presence code ghure dekha (shob 0/1 jora), code
+// akriti sima, exit code, boidho/enabled/disabled.
+onirapod kaj st4hf_check_presence_exit() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = 0;
+    jotokkhon p <= 1 {
+        dhoro bodlano l: songkhya = 0;
+        jotokkhon l <= 1 {
+            dhoro bodlano c: songkhya = 0;
+            jotokkhon c <= 1 {
+                dhoro code: songkhya = p * 100 + l * 10 + c;
+                jodi st4hf_presence_path(code) != p { ok = 0; }
+                jodi st4hf_presence_line(code) != l { ok = 0; }
+                jodi st4hf_presence_column(code) != c { ok = 0; }
+                jodi st4hf_presence_code_ok_kina(code) != 1 { ok = 0; }
+                dhoro bodlano asha: songkhya = 0;
+                jodi p == 1 {
+                    asha = 1;
+                    jodi c == 1 {
+                        jodi l == 0 { asha = 0; }
+                    }
+                }
+                jodi st4hf_presence_boidho_kina(code) != asha { ok = 0; }
+                c = c + 1;
+            }
+            l = l + 1;
+        }
+        p = p + 1;
+    }
+    jodi st4hf_presence_code_ok_kina(112) != 0 { ok = 0; }
+    jodi st4hf_presence_code_ok_kina(121) != 0 { ok = 0; }
+    jodi st4hf_presence_code_ok_kina(200) != 0 { ok = 0; }
+    jodi st4hf_presence_code_ok_kina(0 - 1) != 0 { ok = 0; }
+    jodi st4hf_presence_code_ok_kina(1000) != 0 { ok = 0; }
+    jodi st4hf_presence_boidho_kina(100) != 1 { ok = 0; }
+    jodi st4hf_presence_boidho_kina(110) != 1 { ok = 0; }
+    jodi st4hf_presence_boidho_kina(111) != 1 { ok = 0; }
+    jodi st4hf_presence_boidho_kina(101) != 0 { ok = 0; }
+    jodi st4hf_presence_boidho_kina(11) != 0 { ok = 0; }
+    jodi st4hf_presence_boidho_kina(1) != 0 { ok = 0; }
+    jodi st4hf_exit_code(0) != 0 { ok = 0; }
+    jodi st4hf_exit_code(1) != 0 { ok = 0; }
+    dhoro bodlano error_kind: songkhya = 2;
+    jotokkhon error_kind <= 10 {
+        jodi st4hf_exit_code(error_kind) != 2 { ok = 0; }
+        error_kind = error_kind + 1;
+    }
+    jodi st4hf_exit_code(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4hf_exit_code(11) != 0 - 1 { ok = 0; }
+    jodi st4hf_asha_boidho("{path}", 1, 1, 0, 0) == 0 { ok = 0; }
+    jodi st4hf_asha_boidho("", 0, 0, 1, 0) == 0 { ok = 0; }
+    jodi st4hf_asha_boidho("{column}{path}", 0, 0, 0, 2) == 0 { ok = 0; }
+    jodi st4hf_asha_boidho("{foo}", 0, 0, 0, 2) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_hyperlink_fmt() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4hf_check_boidho();
+    passed = passed + st4hf_check_punorabritti_krom();
+    passed = passed + st4hf_check_path_line_shorto();
+    passed = passed + st4hf_check_ajana_khali();
+    passed = passed + st4hf_check_bondhoni_bhul();
+    passed = passed + st4hf_check_control();
+    passed = passed + st4hf_check_token();
+    passed = passed + st4hf_check_summary_pos();
+    passed = passed + st4hf_check_expanded();
+    passed = passed + st4hf_check_scheme();
+    passed = passed + st4hf_check_buffer_sima();
+    passed = passed + st4hf_check_presence_exit();
+    jodi passed == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

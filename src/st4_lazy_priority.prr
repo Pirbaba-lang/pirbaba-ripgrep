@@ -1,0 +1,752 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_lazy_priority.prr -- Step 4 selftest: alshe (lazy)
+// poriman-chinho-r agradhikar (priority) ar leftmost-first
+// span bachai-er model (Banglish). Pure arithmetic: sudhu
+// jog-biyog-gun-bhag-bhagshesh ar tulona, kono bitwise noy,
+// tulona-y baam dike kokhonoi literal noy.
+//
+// Mul bhabna: prottek sombhob span-er ekta krom (rank) ache,
+// 0 mane shobar age chesta. Bachai dui dhap-e hoy:
+//   1. Leftmost: chhoto shuru (start) shobar age jite.
+//      Pore shuru-r span lomba hok ba krom age hok, harbe.
+//      Tai pos 0-te alshe khali match pos 1-er lomba
+//      match-keo haray.
+//   2. Eki shuru-te chhoto krom jite. Lomba nije kono
+//      niyom noy; lomba sudhu krom diyei ashe. Alshe
+//      poriman kom gona-ke age rakhe (krom = gona - kom),
+//      lobhi (greedy) beshi gona-ke age rakhe
+//      (krom = cap - gona), alternation branch-er lekha
+//      krom-i tar krom.
+// Baki pattern milte hole jodi majher gona lage, tahole
+// bachai holo krom onujayi prothom sombhob (feasible)
+// gona, sobsomoy kom noy: a*?b "aaab" te alshe 0,1,2,3
+// chesta kore 3-te theme, span [0,4); lobhi prothom
+// chesta-tei 3 pay. Shesh span eki, chesta-r songkhya alada.
+//
+// Poriman-chinho encoding:
+//   *?      kind 0, modifier 1   kom 0, beshi oshim
+//   +?      kind 1, modifier 1   kom 1, beshi oshim
+//   ??      kind 2, modifier 1   kom 0, beshi 1
+//   {m,n}?  kind 3, modifier 1   kom m, beshi n
+//           {m,}? hole n = -1 (oshim), {m}? hole n = m.
+// Modifier 0 lobhi, 1 alshe, 2 possessive (*+, ++, ?+,
+// {m,n}+): possessive somorthito noy, alada bhul code pay,
+// chupchap lobhi ba alshe banano hoy na.
+// Code: -1 match nai ba chesta shesh ba gona prarthi noy,
+// -2 possessive-osomorthito, -3 oboidho input.
+// m/n sudhu kind 3-te lage, onno kind-e upekkha kora hoy.
+// Shob helper-er prefix: st4lp_ (entry st4_lazy_priority).
+
+// Rin man: x-er ulta chinho. Literal baam dike na rekhe
+// -1, -2, -3 bananor upay.
+onirapod kaj st4lp_rin(x: songkhya) -> songkhya {
+    dhoro bodlano shunno: songkhya = 0;
+    ferot shunno - x;
+}
+
+// Sorbonimno bar; oboidho kind ba seema hole -3.
+onirapod kaj st4lp_kom(kind: songkhya, m: songkhya, n: songkhya) -> songkhya {
+    jodi kind == 0 { ferot 0; }
+    jodi kind == 1 { ferot 1; }
+    jodi kind == 2 { ferot 0; }
+    jodi kind == 3 {
+        jodi m < 0 { ferot st4lp_rin(3); }
+        jodi n < st4lp_rin(1) { ferot st4lp_rin(3); }
+        jodi n != st4lp_rin(1) {
+            jodi n < m { ferot st4lp_rin(3); }
+        }
+        ferot m;
+    }
+    ferot st4lp_rin(3);
+}
+
+// Sorbochcho bar; -1 mane oshim, oboidho hole -3.
+onirapod kaj st4lp_beshi(kind: songkhya, m: songkhya, n: songkhya) -> songkhya {
+    jodi kind == 0 { ferot st4lp_rin(1); }
+    jodi kind == 1 { ferot st4lp_rin(1); }
+    jodi kind == 2 { ferot 1; }
+    jodi kind == 3 {
+        jodi st4lp_kom(kind, m, n) == st4lp_rin(3) { ferot st4lp_rin(3); }
+        ferot n;
+    }
+    ferot st4lp_rin(3);
+}
+
+// Puro poriman-chinho obostha: 1 thik, 0 oboidho kind,
+// seema ba modifier, -1 boidho akriti kintu possessive.
+onirapod kaj st4lp_obostha(kind: songkhya, m: songkhya, n: songkhya, modifier: songkhya) -> songkhya {
+    jodi st4lp_kom(kind, m, n) == st4lp_rin(3) { ferot 0; }
+    jodi modifier == 2 { ferot st4lp_rin(1); }
+    jodi modifier == 0 { ferot 1; }
+    jodi modifier == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Run-e pawa tana match-er moddhe sorbochcho neya jay
+// koyta: beshi ar pawa, jeta chhoto. Oboidho hole -3.
+onirapod kaj st4lp_cap(kind: songkhya, m: songkhya, n: songkhya, pawa: songkhya) -> songkhya {
+    dhoro beshi: songkhya = st4lp_beshi(kind, m, n);
+    jodi beshi == st4lp_rin(3) { ferot st4lp_rin(3); }
+    jodi pawa < 0 { ferot st4lp_rin(3); }
+    jodi beshi == st4lp_rin(1) { ferot pawa; }
+    jodi pawa < beshi { ferot pawa; }
+    ferot beshi;
+}
+
+// Chesta-r mot songkhya: kom theke cap porjonto prottek
+// gona-i ekta chesta. pawa kom-er niche hole match nai,
+// mot 0. Possessive hole -2, oboidho hole -3.
+onirapod kaj st4lp_chesta_mot(kind: songkhya, m: songkhya, n: songkhya, modifier: songkhya, pawa: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4lp_obostha(kind, m, n, modifier);
+    jodi obostha == st4lp_rin(1) { ferot st4lp_rin(2); }
+    jodi obostha == 0 { ferot st4lp_rin(3); }
+    jodi pawa < 0 { ferot st4lp_rin(3); }
+    jodi pawa < st4lp_kom(kind, m, n) { ferot 0; }
+    ferot st4lp_cap(kind, m, n, pawa) - st4lp_kom(kind, m, n) + 1;
+}
+
+// Krom-tomo chesta-y koyta neya hobe (krom 0 theke shuru,
+// 0 mane shobar age pochondo). Alshe chhoto theke boro
+// dike jay: kom, kom+1, ..., cap. Lobhi ulta: cap,
+// cap-1, ..., kom. Chesta shesh hole -1, possessive
+// hole -2, oboidho input hole -3.
+onirapod kaj st4lp_chesta_gona(kind: songkhya, m: songkhya, n: songkhya, modifier: songkhya, pawa: songkhya, krom: songkhya) -> songkhya {
+    dhoro mot: songkhya = st4lp_chesta_mot(kind, m, n, modifier, pawa);
+    jodi mot < 0 { ferot mot; }
+    jodi krom < 0 { ferot st4lp_rin(3); }
+    jodi mot <= krom { ferot st4lp_rin(1); }
+    jodi modifier == 1 { ferot st4lp_kom(kind, m, n) + krom; }
+    ferot st4lp_cap(kind, m, n, pawa) - krom;
+}
+
+// Ekta gona-r krom, chesta_gona-r ulta hishab: alshe-te
+// gona - kom, lobhi-te cap - gona. Gona kom..cap-er baire
+// hole se prarthi-i noy, -1. Possessive -2, oboidho -3.
+onirapod kaj st4lp_gona_krom(kind: songkhya, m: songkhya, n: songkhya, modifier: songkhya, pawa: songkhya, gona: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4lp_obostha(kind, m, n, modifier);
+    jodi obostha == st4lp_rin(1) { ferot st4lp_rin(2); }
+    jodi obostha == 0 { ferot st4lp_rin(3); }
+    jodi pawa < 0 { ferot st4lp_rin(3); }
+    jodi gona < st4lp_kom(kind, m, n) { ferot st4lp_rin(1); }
+    jodi st4lp_cap(kind, m, n, pawa) < gona { ferot st4lp_rin(1); }
+    jodi modifier == 1 { ferot gona - st4lp_kom(kind, m, n); }
+    ferot st4lp_cap(kind, m, n, pawa) - gona;
+}
+
+// Dui gona-r moddhe a age chesta hobe kina (strict):
+// alshe-te chhoto gona age, lobhi-te boro gona age.
+// Soman hole keu age noy. Possessive -2, oboidho -3.
+onirapod kaj st4lp_gona_age_kina(modifier: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    jodi a < 0 { ferot st4lp_rin(3); }
+    jodi b < 0 { ferot st4lp_rin(3); }
+    jodi modifier == 2 { ferot st4lp_rin(2); }
+    jodi modifier == 1 {
+        jodi a < b { ferot 1; }
+        ferot 0;
+    }
+    jodi modifier == 0 {
+        jodi b < a { ferot 1; }
+        ferot 0;
+    }
+    ferot st4lp_rin(3);
+}
+
+// Ekta span-lomba-r krom kom..cap parisor-e: alshe-te
+// lomba - kom, lobhi-te cap - lomba. Ei krom bijoyi2-te
+// dilei alshe/lobhi bachai hoy, majher lomba sombhob na
+// holeo chole (jemon bondhoni-ghera .+? te shudhu chhoto
+// ar boro span-i sombhob). Parisor-er baire lomba -1.
+onirapod kaj st4lp_lomba_krom(modifier: songkhya, lomba: songkhya, kom: songkhya, cap: songkhya) -> songkhya {
+    jodi kom < 0 { ferot st4lp_rin(3); }
+    jodi cap < kom { ferot st4lp_rin(3); }
+    jodi modifier == 2 { ferot st4lp_rin(2); }
+    jodi modifier != 0 {
+        jodi modifier != 1 { ferot st4lp_rin(3); }
+    }
+    jodi lomba < kom { ferot st4lp_rin(1); }
+    jodi cap < lomba { ferot st4lp_rin(1); }
+    jodi modifier == 1 { ferot lomba - kom; }
+    ferot cap - lomba;
+}
+
+// Prothom pochondo-r gona, baki pattern-er kono badha na
+// thakle: alshe hole kom, lobhi hole cap. Match na hole
+// -1, possessive hole -2, oboidho hole -3.
+onirapod kaj st4lp_bachai_gona(kind: songkhya, m: songkhya, n: songkhya, modifier: songkhya, pawa: songkhya) -> songkhya {
+    ferot st4lp_chesta_gona(kind, m, n, modifier, pawa, 0);
+}
+
+// Bachai kora span-er shesh obosthan: shuru + gona. Alshe
+// *? hole shesh == shuru, khali span. Bhul ba no-match
+// code gona thekei egiye ashe; shuru oboidho hole -3.
+onirapod kaj st4lp_bachai_shesh(shuru: songkhya, kind: songkhya, m: songkhya, n: songkhya, modifier: songkhya, pawa: songkhya) -> songkhya {
+    dhoro gona: songkhya = st4lp_bachai_gona(kind, m, n, modifier, pawa);
+    jodi gona < 0 { ferot gona; }
+    jodi shuru < 0 { ferot st4lp_rin(3); }
+    ferot shuru + gona;
+}
+
+// Sombhob gona parisor s_kom..s_beshi hole (baki pattern
+// oi parisor-ei milbe) bachai: kom..cap ar sombhob
+// parisor-er chhed (intersection) theke alshe chhoto pranto,
+// lobhi boro pranto ney. Tai alshe-o dorkar hole kom
+// chhere boro gona-y jay. Chhed faka hole -1.
+onirapod kaj st4lp_bachai_parisor(kom: songkhya, cap: songkhya, modifier: songkhya, s_kom: songkhya, s_beshi: songkhya) -> songkhya {
+    jodi kom < 0 { ferot st4lp_rin(3); }
+    jodi cap < kom { ferot st4lp_rin(3); }
+    jodi s_kom < 0 { ferot st4lp_rin(3); }
+    jodi s_beshi < s_kom { ferot st4lp_rin(3); }
+    jodi modifier == 2 { ferot st4lp_rin(2); }
+    jodi modifier != 0 {
+        jodi modifier != 1 { ferot st4lp_rin(3); }
+    }
+    dhoro bodlano lo: songkhya = kom;
+    jodi lo < s_kom { lo = s_kom; }
+    dhoro bodlano hi: songkhya = cap;
+    jodi s_beshi < hi { hi = s_beshi; }
+    jodi hi < lo { ferot st4lp_rin(1); }
+    jodi modifier == 1 { ferot lo; }
+    ferot hi;
+}
+
+// Baki pattern milte hole thik lokkho gona lagle (jemon
+// a*?b te b-te pouchate run-er shob kota-i lagbe) bachai
+// gona lokkho-i, jodi lokkho kom..cap-er bhetore thake.
+// Baire hole match nai, -1. Alshe/lobhi dujonei eki
+// shesh span pay, parthokko sudhu chesta-r krom-e.
+onirapod kaj st4lp_bachai_lokkho(kind: songkhya, m: songkhya, n: songkhya, modifier: songkhya, pawa: songkhya, lokkho: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4lp_obostha(kind, m, n, modifier);
+    jodi obostha == st4lp_rin(1) { ferot st4lp_rin(2); }
+    jodi obostha == 0 { ferot st4lp_rin(3); }
+    jodi pawa < 0 { ferot st4lp_rin(3); }
+    jodi lokkho < 0 { ferot st4lp_rin(3); }
+    jodi lokkho < st4lp_kom(kind, m, n) { ferot st4lp_rin(1); }
+    jodi st4lp_cap(kind, m, n, pawa) < lokkho { ferot st4lp_rin(1); }
+    ferot lokkho;
+}
+
+// Lokkho gona-te pouchate koyta chesta lagbe, shesh
+// sofol chesta shoho: alshe lokkho - kom + 1, lobhi
+// cap - lokkho + 1. Dui jog korle mot chesta + 1 hoy,
+// karon lokkho du dik thekei gonona-y pore. Lokkho
+// sombhob na hole -1, possessive -2, oboidho -3.
+onirapod kaj st4lp_chesta_lokkho(kind: songkhya, m: songkhya, n: songkhya, modifier: songkhya, pawa: songkhya, lokkho: songkhya) -> songkhya {
+    dhoro bachai: songkhya = st4lp_bachai_lokkho(kind, m, n, modifier, pawa, lokkho);
+    jodi bachai < 0 { ferot bachai; }
+    jodi modifier == 1 { ferot lokkho - st4lp_kom(kind, m, n) + 1; }
+    ferot st4lp_cap(kind, m, n, pawa) - lokkho + 1;
+}
+
+// Backtrack-e porer chesta-r gona: alshe ek bare, lobhi
+// ek kome. Ar chesta na thakle -1, possessive -2,
+// bortoman gona seema ba run-er baire hole -3.
+onirapod kaj st4lp_poroborti_gona(bortoman: songkhya, kind: songkhya, m: songkhya, n: songkhya, modifier: songkhya, pawa: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4lp_obostha(kind, m, n, modifier);
+    jodi obostha == st4lp_rin(1) { ferot st4lp_rin(2); }
+    jodi obostha == 0 { ferot st4lp_rin(3); }
+    jodi pawa < 0 { ferot st4lp_rin(3); }
+    jodi bortoman < st4lp_kom(kind, m, n) { ferot st4lp_rin(3); }
+    jodi st4lp_cap(kind, m, n, pawa) < bortoman { ferot st4lp_rin(3); }
+    jodi modifier == 1 {
+        jodi bortoman < st4lp_cap(kind, m, n, pawa) { ferot bortoman + 1; }
+        ferot st4lp_rin(1);
+    }
+    jodi st4lp_kom(kind, m, n) < bortoman { ferot bortoman - 1; }
+    ferot st4lp_rin(1);
+}
+
+// Span boidho kina: 0 <= shuru <= shesh. Khali span boidho.
+onirapod kaj st4lp_span_boidho(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh < shuru { ferot 0; }
+    ferot 1;
+}
+
+// Prarthi (candidate) boidho kina: span boidho ar krom
+// rin noy. Oboidho prarthi mane oi branch match kore ni.
+onirapod kaj st4lp_prarthi_boidho(shuru: songkhya, shesh: songkhya, krom: songkhya) -> songkhya {
+    jodi st4lp_span_boidho(shuru, shesh) == 0 { ferot 0; }
+    jodi krom < 0 { ferot 0; }
+    ferot 1;
+}
+
+// A prarthi B-ke haray kina (strict), leftmost-first
+// niyom-e: oboidho harbe, chhoto shuru jite, eki shuru-te
+// chhoto krom jite. Lomba nije dekha hoy na. Puro soman
+// hole keu haray na, ferot 0.
+onirapod kaj st4lp_haray_kina(a_shuru: songkhya, a_shesh: songkhya, a_krom: songkhya, b_shuru: songkhya, b_shesh: songkhya, b_krom: songkhya) -> songkhya {
+    jodi st4lp_prarthi_boidho(a_shuru, a_shesh, a_krom) == 0 { ferot 0; }
+    jodi st4lp_prarthi_boidho(b_shuru, b_shesh, b_krom) == 0 { ferot 1; }
+    jodi a_shuru < b_shuru { ferot 1; }
+    jodi b_shuru < a_shuru { ferot 0; }
+    jodi a_krom < b_krom { ferot 1; }
+    ferot 0;
+}
+
+// Dui prarthi-r bijoyi: A hole 0, B hole 1, keu match na
+// korle -1. Puro soman hole age lekha A jite.
+onirapod kaj st4lp_bijoyi2(a_shuru: songkhya, a_shesh: songkhya, a_krom: songkhya, b_shuru: songkhya, b_shesh: songkhya, b_krom: songkhya) -> songkhya {
+    jodi st4lp_prarthi_boidho(a_shuru, a_shesh, a_krom) == 0 {
+        jodi st4lp_prarthi_boidho(b_shuru, b_shesh, b_krom) == 0 { ferot st4lp_rin(1); }
+        ferot 1;
+    }
+    jodi st4lp_prarthi_boidho(b_shuru, b_shesh, b_krom) == 0 { ferot 0; }
+    jodi st4lp_haray_kina(a_shuru, a_shesh, a_krom, b_shuru, b_shesh, b_krom) == 1 { ferot 0; }
+    jodi st4lp_haray_kina(b_shuru, b_shesh, b_krom, a_shuru, a_shesh, a_krom) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Bijoyi span-er shuru; keu na mille -1.
+onirapod kaj st4lp_joy_shuru2(a_shuru: songkhya, a_shesh: songkhya, a_krom: songkhya, b_shuru: songkhya, b_shesh: songkhya, b_krom: songkhya) -> songkhya {
+    dhoro bijoyi: songkhya = st4lp_bijoyi2(a_shuru, a_shesh, a_krom, b_shuru, b_shesh, b_krom);
+    jodi bijoyi == 0 { ferot a_shuru; }
+    jodi bijoyi == 1 { ferot b_shuru; }
+    ferot st4lp_rin(1);
+}
+
+// Bijoyi span-er shesh; keu na mille -1.
+onirapod kaj st4lp_joy_shesh2(a_shuru: songkhya, a_shesh: songkhya, a_krom: songkhya, b_shuru: songkhya, b_shesh: songkhya, b_krom: songkhya) -> songkhya {
+    dhoro bijoyi: songkhya = st4lp_bijoyi2(a_shuru, a_shesh, a_krom, b_shuru, b_shesh, b_krom);
+    jodi bijoyi == 0 { ferot a_shesh; }
+    jodi bijoyi == 1 { ferot b_shesh; }
+    ferot st4lp_rin(1);
+}
+
+// Bijoyi span-er lomba (shesh - shuru); keu na mille -1.
+onirapod kaj st4lp_joy_lomba2(a_shuru: songkhya, a_shesh: songkhya, a_krom: songkhya, b_shuru: songkhya, b_shesh: songkhya, b_krom: songkhya) -> songkhya {
+    dhoro bijoyi: songkhya = st4lp_bijoyi2(a_shuru, a_shesh, a_krom, b_shuru, b_shesh, b_krom);
+    jodi bijoyi == 0 { ferot a_shesh - a_shuru; }
+    jodi bijoyi == 1 { ferot b_shesh - b_shuru; }
+    ferot st4lp_rin(1);
+}
+
+// Prarthi-ke ek songkhya-y pack koro, gonona diye:
+// code = (shuru * 1000 + shesh) * 1000 + krom. Prottek
+// ongsho 0..999 lagbe ar span boidho lagbe, nahole -3.
+// Tin ba beshi prarthi-r bachai-e eta lage, karon chhoy
+// argument-er beshi ek dak-e jay na.
+onirapod kaj st4lp_pack(shuru: songkhya, shesh: songkhya, krom: songkhya) -> songkhya {
+    jodi st4lp_prarthi_boidho(shuru, shesh, krom) == 0 { ferot st4lp_rin(3); }
+    jodi shuru > 999 { ferot st4lp_rin(3); }
+    jodi shesh > 999 { ferot st4lp_rin(3); }
+    jodi krom > 999 { ferot st4lp_rin(3); }
+    dhoro bodlano code: songkhya = shuru * 1000;
+    code = code + shesh;
+    code = code * 1000;
+    code = code + krom;
+    ferot code;
+}
+
+// Pack kora code theke shuru; rin code mane prarthi nai,
+// ferot -3 jate span oboidho hoye haray.
+onirapod kaj st4lp_pack_shuru(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot st4lp_rin(3); }
+    ferot code / 1000000;
+}
+
+// Pack kora code theke shesh; rin code hole -3.
+onirapod kaj st4lp_pack_shesh(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot st4lp_rin(3); }
+    ferot (code / 1000) % 1000;
+}
+
+// Pack kora code theke krom; rin code hole -3.
+onirapod kaj st4lp_pack_krom(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot st4lp_rin(3); }
+    ferot code % 1000;
+}
+
+// Pack kora prarthi boidho kina: rin code (match nai)
+// oboidho, nahole khule span jachai.
+onirapod kaj st4lp_pack_boidho(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0; }
+    ferot st4lp_prarthi_boidho(st4lp_pack_shuru(code), st4lp_pack_shesh(code), st4lp_pack_krom(code));
+}
+
+// Tin prarthi-r bijoyi: 0, 1, 2, ba keu na mille -1.
+// Rin code mane oi branch match kore ni. Jora jora kore
+// bijoyi2 diyei hishab, tai niyom ek jaygay-i thake.
+onirapod kaj st4lp_bijoyi3(a_code: songkhya, b_code: songkhya, c_code: songkhya) -> songkhya {
+    dhoro prothom_jora: songkhya = st4lp_bijoyi2(st4lp_pack_shuru(a_code), st4lp_pack_shesh(a_code), st4lp_pack_krom(a_code), st4lp_pack_shuru(b_code), st4lp_pack_shesh(b_code), st4lp_pack_krom(b_code));
+    jodi prothom_jora == st4lp_rin(1) {
+        jodi st4lp_pack_boidho(c_code) == 1 { ferot 2; }
+        ferot st4lp_rin(1);
+    }
+    jodi prothom_jora == 0 {
+        dhoro shesh_jora_a: songkhya = st4lp_bijoyi2(st4lp_pack_shuru(a_code), st4lp_pack_shesh(a_code), st4lp_pack_krom(a_code), st4lp_pack_shuru(c_code), st4lp_pack_shesh(c_code), st4lp_pack_krom(c_code));
+        jodi shesh_jora_a == 1 { ferot 2; }
+        ferot 0;
+    }
+    dhoro shesh_jora_b: songkhya = st4lp_bijoyi2(st4lp_pack_shuru(b_code), st4lp_pack_shesh(b_code), st4lp_pack_krom(b_code), st4lp_pack_shuru(c_code), st4lp_pack_shesh(c_code), st4lp_pack_krom(c_code));
+    jodi shesh_jora_b == 1 { ferot 2; }
+    ferot 1;
+}
+
+// Pasapashi dui poriman, mot lomba thik total hote hobe
+// (anchored match): prothom-ta-r gona x hole ditiyo
+// total - x, tai x-ke kom1..cap1 ar total - cap2 theke
+// total - kom2, dui parisor-ei thakte hobe. Prothom
+// poriman-er agradhikar-i x bachhe: alshe chhoto pranto,
+// lobhi boro pranto; ditiyo-ta badha theke-i thik hoy.
+// Tai a*?a* mot 2-te bhag 0+2, a*a*? te 2+0. Cap ekhane
+// seemito dhora hoy (run diye cap kora man ashe).
+// Sombhob na hole -1, possessive -2, oboidho -3.
+onirapod kaj st4lp_jora_prothom_gona(modifier1: songkhya, kom1: songkhya, cap1: songkhya, kom2: songkhya, cap2: songkhya, total: songkhya) -> songkhya {
+    jodi kom1 < 0 { ferot st4lp_rin(3); }
+    jodi cap1 < kom1 { ferot st4lp_rin(3); }
+    jodi kom2 < 0 { ferot st4lp_rin(3); }
+    jodi cap2 < kom2 { ferot st4lp_rin(3); }
+    jodi total < 0 { ferot st4lp_rin(3); }
+    jodi modifier1 == 2 { ferot st4lp_rin(2); }
+    jodi modifier1 != 0 {
+        jodi modifier1 != 1 { ferot st4lp_rin(3); }
+    }
+    dhoro bodlano lo: songkhya = kom1;
+    jodi lo < total - cap2 { lo = total - cap2; }
+    dhoro bodlano hi: songkhya = cap1;
+    jodi total - kom2 < hi { hi = total - kom2; }
+    jodi hi < lo { ferot st4lp_rin(1); }
+    jodi modifier1 == 1 { ferot lo; }
+    ferot hi;
+}
+
+// Jora poriman-er ditiyo-ta-r gona: total - prothom.
+// Prothom bachai bhul ba no-match hole sei code-i ashe.
+onirapod kaj st4lp_jora_ditiyo_gona(modifier1: songkhya, kom1: songkhya, cap1: songkhya, kom2: songkhya, cap2: songkhya, total: songkhya) -> songkhya {
+    dhoro prothom: songkhya = st4lp_jora_prothom_gona(modifier1, kom1, cap1, kom2, cap2, total);
+    jodi prothom < 0 { ferot prothom; }
+    ferot total - prothom;
+}
+
+// Ek match-er por khonja kotha theke shuru hobe: khali
+// match hole ek ghor egiye, nahole shesh thekei. Alshe
+// *? khali match dile ei niyom-i oshim loop thamay.
+// Oboidho span hole -3.
+onirapod kaj st4lp_poroborti_shuru(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi st4lp_span_boidho(shuru, shesh) == 0 { ferot st4lp_rin(3); }
+    jodi shesh == shuru { ferot shesh + 1; }
+    ferot shesh;
+}
+
+// Check 1: seema ar somota -- {0,}? mane *?, {1,}? mane
+// +?, {0,1}? mane ??, prottek run-e eki bachai. Thik-bar
+// {m}? te alshe-lobhi eki, {0,0}? sudhu khali.
+onirapod kaj st4lp_check_seema() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4lp_kom(0, 0, 0) != 0 { ok = 0; }
+    jodi st4lp_beshi(0, 0, 0) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_kom(1, 0, 0) != 1 { ok = 0; }
+    jodi st4lp_beshi(1, 0, 0) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_kom(2, 0, 0) != 0 { ok = 0; }
+    jodi st4lp_beshi(2, 0, 0) != 1 { ok = 0; }
+    jodi st4lp_kom(3, 2, 5) != 2 { ok = 0; }
+    jodi st4lp_beshi(3, 2, 5) != 5 { ok = 0; }
+    jodi st4lp_kom(3, 2, st4lp_rin(1)) != 2 { ok = 0; }
+    jodi st4lp_beshi(3, 2, st4lp_rin(1)) != st4lp_rin(1) { ok = 0; }
+    dhoro bodlano pawa: songkhya = 0;
+    jotokkhon pawa <= 6 {
+        jodi st4lp_bachai_gona(3, 0, st4lp_rin(1), 1, pawa) != st4lp_bachai_gona(0, 0, 0, 1, pawa) { ok = 0; }
+        jodi st4lp_bachai_gona(3, 1, st4lp_rin(1), 1, pawa) != st4lp_bachai_gona(1, 0, 0, 1, pawa) { ok = 0; }
+        jodi st4lp_bachai_gona(3, 0, 1, 1, pawa) != st4lp_bachai_gona(2, 0, 0, 1, pawa) { ok = 0; }
+        jodi st4lp_chesta_mot(3, 0, 1, 1, pawa) != st4lp_chesta_mot(2, 0, 0, 1, pawa) { ok = 0; }
+        pawa = pawa + 1;
+    }
+    jodi st4lp_bachai_gona(3, 3, 3, 1, 5) != 3 { ok = 0; }
+    jodi st4lp_bachai_gona(3, 3, 3, 0, 5) != 3 { ok = 0; }
+    jodi st4lp_chesta_mot(3, 3, 3, 1, 5) != 1 { ok = 0; }
+    jodi st4lp_bachai_gona(3, 0, 0, 1, 5) != 0 { ok = 0; }
+    jodi st4lp_bachai_gona(3, 2, 2, 1, 1) != st4lp_rin(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: {2,5}? krom -- alshe chesta 2,3,4,5 ar krom
+// 0,1,2,3; lobhi ulta. Age-kina, poroborti dhap, chesta
+// shesh, parisor-er baire gona prarthi noy.
+onirapod kaj st4lp_check_krom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4lp_chesta_mot(3, 2, 5, 1, 9) != 4 { ok = 0; }
+    jodi st4lp_chesta_gona(3, 2, 5, 1, 9, 0) != 2 { ok = 0; }
+    jodi st4lp_chesta_gona(3, 2, 5, 1, 9, 1) != 3 { ok = 0; }
+    jodi st4lp_chesta_gona(3, 2, 5, 1, 9, 3) != 5 { ok = 0; }
+    jodi st4lp_chesta_gona(3, 2, 5, 1, 9, 4) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_gona_krom(3, 2, 5, 1, 9, 2) != 0 { ok = 0; }
+    jodi st4lp_gona_krom(3, 2, 5, 1, 9, 5) != 3 { ok = 0; }
+    jodi st4lp_chesta_gona(3, 2, 5, 0, 9, 0) != 5 { ok = 0; }
+    jodi st4lp_chesta_gona(3, 2, 5, 0, 9, 3) != 2 { ok = 0; }
+    jodi st4lp_gona_krom(3, 2, 5, 0, 9, 5) != 0 { ok = 0; }
+    jodi st4lp_gona_krom(3, 2, 5, 0, 9, 2) != 3 { ok = 0; }
+    jodi st4lp_gona_krom(3, 2, 5, 1, 9, 1) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_gona_krom(3, 2, 5, 1, 9, 6) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_gona_age_kina(1, 2, 5) != 1 { ok = 0; }
+    jodi st4lp_gona_age_kina(1, 5, 2) != 0 { ok = 0; }
+    jodi st4lp_gona_age_kina(0, 5, 2) != 1 { ok = 0; }
+    jodi st4lp_gona_age_kina(0, 2, 5) != 0 { ok = 0; }
+    jodi st4lp_gona_age_kina(1, 3, 3) != 0 { ok = 0; }
+    jodi st4lp_poroborti_gona(2, 3, 2, 5, 1, 9) != 3 { ok = 0; }
+    jodi st4lp_poroborti_gona(5, 3, 2, 5, 1, 9) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_poroborti_gona(5, 3, 2, 5, 0, 9) != 4 { ok = 0; }
+    jodi st4lp_poroborti_gona(2, 3, 2, 5, 0, 9) != st4lp_rin(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: badha-chhara bachai span -- alshe shuru-r
+// kachhe thame, lobhi dure jay, shuru sore geleo eki
+// gona. Run kom-er niche gele match nai.
+onirapod kaj st4lp_check_span() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4lp_bachai_shesh(4, 0, 0, 0, 1, 5) != 4 { ok = 0; }
+    jodi st4lp_bachai_shesh(4, 1, 0, 0, 1, 5) != 5 { ok = 0; }
+    jodi st4lp_bachai_shesh(4, 2, 0, 0, 1, 5) != 4 { ok = 0; }
+    jodi st4lp_bachai_shesh(4, 3, 2, 5, 1, 5) != 6 { ok = 0; }
+    jodi st4lp_bachai_shesh(4, 3, 2, 5, 0, 5) != 9 { ok = 0; }
+    jodi st4lp_bachai_shesh(4, 3, 2, st4lp_rin(1), 1, 7) != 6 { ok = 0; }
+    jodi st4lp_bachai_shesh(4, 3, 0, 3, 1, 3) != 4 { ok = 0; }
+    jodi st4lp_bachai_gona(1, 0, 0, 1, 0) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_bachai_shesh(4, 1, 0, 0, 1, 0) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_bachai_gona(3, 2, 5, 1, 9) > st4lp_bachai_gona(3, 2, 5, 0, 9) { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: lokkho badha -- baki pattern-e pouchate thik
+// lokkho gona lagle alshe ek ek kore bare, lobhi neme
+// ashe, shesh span eki. Lokkho kom-er niche ba cap-er
+// upore hole match nai.
+onirapod kaj st4lp_check_lokkho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // a*?b, run 3, lokkho 3: alshe 4 chesta, lobhi 1.
+    jodi st4lp_bachai_lokkho(0, 0, 0, 1, 3, 3) != 3 { ok = 0; }
+    jodi st4lp_chesta_lokkho(0, 0, 0, 1, 3, 3) != 4 { ok = 0; }
+    jodi st4lp_bachai_lokkho(0, 0, 0, 0, 3, 3) != 3 { ok = 0; }
+    jodi st4lp_chesta_lokkho(0, 0, 0, 0, 3, 3) != 1 { ok = 0; }
+    // a+?b, run 3, lokkho 3: alshe 3 chesta (1,2,3).
+    jodi st4lp_bachai_lokkho(1, 0, 0, 1, 3, 3) != 3 { ok = 0; }
+    jodi st4lp_chesta_lokkho(1, 0, 0, 1, 3, 3) != 3 { ok = 0; }
+    // a{2,4}?b, run 4, lokkho 4: alshe 3 chesta (2,3,4).
+    jodi st4lp_bachai_lokkho(3, 2, 4, 1, 4, 4) != 4 { ok = 0; }
+    jodi st4lp_chesta_lokkho(3, 2, 4, 1, 4, 4) != 3 { ok = 0; }
+    jodi st4lp_chesta_lokkho(3, 2, 4, 0, 4, 4) != 1 { ok = 0; }
+    // a{2,4}?b, run 3, lokkho 3: alshe 2 chesta, lobhi 1.
+    jodi st4lp_bachai_lokkho(3, 2, 4, 1, 3, 3) != 3 { ok = 0; }
+    jodi st4lp_chesta_lokkho(3, 2, 4, 1, 3, 3) != 2 { ok = 0; }
+    jodi st4lp_chesta_lokkho(3, 2, 4, 0, 3, 3) != 1 { ok = 0; }
+    // a??b, run 1, lokkho 1: alshe age khali chesta kore.
+    jodi st4lp_bachai_lokkho(2, 0, 0, 1, 1, 1) != 1 { ok = 0; }
+    jodi st4lp_chesta_lokkho(2, 0, 0, 1, 1, 1) != 2 { ok = 0; }
+    jodi st4lp_chesta_lokkho(2, 0, 0, 0, 1, 1) != 1 { ok = 0; }
+    // Lokkho sombhob noy: kom-er niche, cap-er upore,
+    // run-er upore.
+    jodi st4lp_bachai_lokkho(3, 2, 5, 1, 1, 1) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_chesta_lokkho(3, 2, 5, 1, 1, 1) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_bachai_lokkho(3, 2, 4, 1, 9, 5) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_bachai_lokkho(3, 2, 4, 1, 9, 1) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_bachai_lokkho(0, 0, 0, 1, 2, 3) != st4lp_rin(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: sombhob parisor -- alshe kom-e atke thake na,
+// sombhob parisor-er chhoto pranto ney; lobhi boro
+// pranto. Chhed faka hole match nai.
+onirapod kaj st4lp_check_parisor() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4lp_bachai_parisor(2, 5, 1, 4, 5) != 4 { ok = 0; }
+    jodi st4lp_bachai_parisor(2, 5, 0, 4, 5) != 5 { ok = 0; }
+    jodi st4lp_bachai_parisor(2, 5, 1, 0, 3) != 2 { ok = 0; }
+    jodi st4lp_bachai_parisor(2, 5, 0, 0, 3) != 3 { ok = 0; }
+    // a*?a, run 3: sombhob gona 0..2, alshe 0, mot span 1.
+    jodi st4lp_bachai_parisor(0, 3, 1, 0, 2) != 0 { ok = 0; }
+    jodi st4lp_bachai_parisor(0, 3, 0, 0, 2) != 2 { ok = 0; }
+    jodi st4lp_bachai_parisor(1, 3, 1, 2, 2) != 2 { ok = 0; }
+    jodi st4lp_bachai_parisor(2, 5, 1, 6, 9) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_bachai_parisor(2, 5, 1, 0, 1) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_bachai_parisor(5, 2, 1, 0, 9) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_bachai_parisor(2, 5, 1, 4, 3) != st4lp_rin(3) { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: leftmost-first span bachai -- shuru shobar
+// age, eki shuru-te krom, lomba nije noy. Alshe khali
+// branch age thakle khali span-i jite, branch ulta dile
+// lomba-ta. Tie-te age lekha, oboidho harbe.
+onirapod kaj st4lp_check_leftmost() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Alshe khali branch age: A [0,0) krom 0, B [0,2) krom 1.
+    jodi st4lp_bijoyi2(0, 0, 0, 0, 2, 1) != 0 { ok = 0; }
+    jodi st4lp_joy_shesh2(0, 0, 0, 0, 2, 1) != 0 { ok = 0; }
+    jodi st4lp_joy_lomba2(0, 0, 0, 0, 2, 1) != 0 { ok = 0; }
+    // Branch ulta: A [0,2) krom 0, B [0,0) krom 1.
+    jodi st4lp_bijoyi2(0, 2, 0, 0, 0, 1) != 0 { ok = 0; }
+    jodi st4lp_joy_shesh2(0, 2, 0, 0, 0, 1) != 2 { ok = 0; }
+    // Leftmost krom-keo haray: khali [0,0) krom 5 bonam
+    // lomba [1,4) krom 0, khali-i jite.
+    jodi st4lp_bijoyi2(0, 0, 5, 1, 4, 0) != 0 { ok = 0; }
+    // Pore shuru-r lomba age-krom prarthi harbe.
+    jodi st4lp_bijoyi2(2, 5, 0, 1, 2, 1) != 1 { ok = 0; }
+    jodi st4lp_joy_shuru2(2, 5, 0, 1, 2, 1) != 1 { ok = 0; }
+    // Eki shuru-te krom-i niyom, lomba noy: chhoto span
+    // pore krom-e thakle lomba span jite, ar ulta-o.
+    jodi st4lp_bijoyi2(0, 1, 1, 0, 3, 0) != 1 { ok = 0; }
+    jodi st4lp_joy_shesh2(0, 1, 1, 0, 3, 0) != 3 { ok = 0; }
+    jodi st4lp_bijoyi2(0, 3, 1, 0, 1, 0) != 1 { ok = 0; }
+    jodi st4lp_joy_shesh2(0, 3, 1, 0, 1, 0) != 1 { ok = 0; }
+    // Lomba theke krom banale alshe chhoto, lobhi boro.
+    jodi st4lp_lomba_krom(1, 3, 3, 6) != 0 { ok = 0; }
+    jodi st4lp_lomba_krom(1, 6, 3, 6) != 3 { ok = 0; }
+    jodi st4lp_lomba_krom(0, 6, 3, 6) != 0 { ok = 0; }
+    jodi st4lp_lomba_krom(0, 3, 3, 6) != 3 { ok = 0; }
+    jodi st4lp_joy_shesh2(0, 3, st4lp_lomba_krom(1, 3, 3, 6), 0, 6, st4lp_lomba_krom(1, 6, 3, 6)) != 3 { ok = 0; }
+    jodi st4lp_joy_shesh2(0, 3, st4lp_lomba_krom(0, 3, 3, 6), 0, 6, st4lp_lomba_krom(0, 6, 3, 6)) != 6 { ok = 0; }
+    // Tie: puro soman hole A, keu kauke haray na.
+    jodi st4lp_bijoyi2(0, 2, 0, 0, 2, 0) != 0 { ok = 0; }
+    jodi st4lp_haray_kina(0, 2, 0, 0, 2, 0) != 0 { ok = 0; }
+    // Oboidho prarthi: match na kora branch, ulta span,
+    // rin krom. Keu na mille -1.
+    jodi st4lp_bijoyi2(st4lp_rin(1), st4lp_rin(1), 0, 0, 1, 1) != 1 { ok = 0; }
+    jodi st4lp_bijoyi2(0, 1, 0, 2, 1, 1) != 0 { ok = 0; }
+    jodi st4lp_bijoyi2(0, 1, st4lp_rin(1), 0, 2, 0) != 1 { ok = 0; }
+    jodi st4lp_bijoyi2(st4lp_rin(1), st4lp_rin(1), 0, 3, 2, 1) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_joy_shesh2(st4lp_rin(1), st4lp_rin(1), 0, 3, 2, 1) != st4lp_rin(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: pack ar tin prarthi -- code ghure ashe, alshe
+// krom-e chhoto span, ulta krom-e lomba span, leftmost
+// majher prarthi holeo jite, rin code harbe.
+onirapod kaj st4lp_check_tin() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4lp_pack(0, 0, 0) != 0 { ok = 0; }
+    jodi st4lp_pack(1, 4, 2) != 1004002 { ok = 0; }
+    jodi st4lp_pack_shuru(st4lp_pack(1, 4, 2)) != 1 { ok = 0; }
+    jodi st4lp_pack_shesh(st4lp_pack(1, 4, 2)) != 4 { ok = 0; }
+    jodi st4lp_pack_krom(st4lp_pack(1, 4, 2)) != 2 { ok = 0; }
+    jodi st4lp_pack(0, 1000, 0) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_pack(2, 1, 0) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_pack(0, 1, st4lp_rin(1)) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_pack_boidho(st4lp_rin(1)) != 0 { ok = 0; }
+    // Alshe krom: lomba 0,1,2 krom 0,1,2, prothom jite.
+    jodi st4lp_bijoyi3(st4lp_pack(0, 0, 0), st4lp_pack(0, 1, 1), st4lp_pack(0, 2, 2)) != 0 { ok = 0; }
+    // Ulta krom: lomba span-er krom age, se-i jite.
+    jodi st4lp_bijoyi3(st4lp_pack(0, 0, 2), st4lp_pack(0, 1, 1), st4lp_pack(0, 2, 0)) != 2 { ok = 0; }
+    // Leftmost majhkhane: shuru 3,1,2 hole majher-ta jite.
+    jodi st4lp_bijoyi3(st4lp_pack(3, 6, 0), st4lp_pack(1, 2, 2), st4lp_pack(2, 5, 1)) != 1 { ok = 0; }
+    // Ekta branch match kore ni, baki dujoner krom bachai.
+    jodi st4lp_bijoyi3(st4lp_rin(1), st4lp_pack(0, 1, 1), st4lp_pack(0, 2, 0)) != 2 { ok = 0; }
+    jodi st4lp_bijoyi3(st4lp_rin(1), st4lp_rin(1), st4lp_pack(0, 2, 0)) != 2 { ok = 0; }
+    jodi st4lp_bijoyi3(st4lp_rin(1), st4lp_rin(1), st4lp_rin(1)) != st4lp_rin(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: jora poriman -- prothom-ta-r agradhikar bhag
+// thik kore, ditiyo badha theke ashe. Ditiyo-r cap chhoto
+// hole alshe prothom-keo barte hoy.
+onirapod kaj st4lp_check_jora() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // a*?a* mot 2: bhag 0+2. a*a*? mot 2: bhag 2+0.
+    jodi st4lp_jora_prothom_gona(1, 0, 2, 0, 2, 2) != 0 { ok = 0; }
+    jodi st4lp_jora_ditiyo_gona(1, 0, 2, 0, 2, 2) != 2 { ok = 0; }
+    jodi st4lp_jora_prothom_gona(0, 0, 2, 0, 2, 2) != 2 { ok = 0; }
+    jodi st4lp_jora_ditiyo_gona(0, 0, 2, 0, 2, 2) != 0 { ok = 0; }
+    // {1,3}?{1,3} mot 4: alshe 1+3, lobhi 3+1.
+    jodi st4lp_jora_prothom_gona(1, 1, 3, 1, 3, 4) != 1 { ok = 0; }
+    jodi st4lp_jora_ditiyo_gona(1, 1, 3, 1, 3, 4) != 3 { ok = 0; }
+    jodi st4lp_jora_prothom_gona(0, 1, 3, 1, 3, 4) != 3 { ok = 0; }
+    jodi st4lp_jora_ditiyo_gona(0, 1, 3, 1, 3, 4) != 1 { ok = 0; }
+    // {2,4}?{0,1} mot 4: ditiyo beshi 1 ney bole alshe
+    // prothom 2-te thakte pare na, 3 ney, bhag 3+1.
+    jodi st4lp_jora_prothom_gona(1, 2, 4, 0, 1, 4) != 3 { ok = 0; }
+    jodi st4lp_jora_ditiyo_gona(1, 2, 4, 0, 1, 4) != 1 { ok = 0; }
+    // Sombhob noy: dujonei kompokkhe 1, mot 1.
+    jodi st4lp_jora_prothom_gona(1, 1, 3, 1, 3, 1) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_jora_ditiyo_gona(1, 1, 3, 1, 3, 1) != st4lp_rin(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: possessive ar oboidho -- possessive sob jaygay
+// -2, oboidho -3, duita code kokhonoi gole na.
+onirapod kaj st4lp_check_bhul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4lp_obostha(0, 0, 0, 2) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_obostha(1, 0, 0, 2) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_obostha(2, 0, 0, 2) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_obostha(3, 2, 5, 2) != st4lp_rin(1) { ok = 0; }
+    jodi st4lp_bachai_gona(0, 0, 0, 2, 5) != st4lp_rin(2) { ok = 0; }
+    jodi st4lp_chesta_gona(3, 2, 5, 2, 5, 0) != st4lp_rin(2) { ok = 0; }
+    jodi st4lp_gona_krom(3, 2, 5, 2, 5, 3) != st4lp_rin(2) { ok = 0; }
+    jodi st4lp_gona_age_kina(2, 1, 2) != st4lp_rin(2) { ok = 0; }
+    jodi st4lp_lomba_krom(2, 3, 2, 5) != st4lp_rin(2) { ok = 0; }
+    jodi st4lp_bachai_parisor(2, 5, 2, 2, 5) != st4lp_rin(2) { ok = 0; }
+    jodi st4lp_bachai_lokkho(0, 0, 0, 2, 3, 3) != st4lp_rin(2) { ok = 0; }
+    jodi st4lp_chesta_lokkho(0, 0, 0, 2, 3, 3) != st4lp_rin(2) { ok = 0; }
+    jodi st4lp_jora_prothom_gona(2, 0, 2, 0, 2, 2) != st4lp_rin(2) { ok = 0; }
+    jodi st4lp_obostha(4, 0, 0, 1) != 0 { ok = 0; }
+    jodi st4lp_obostha(3, 5, 2, 1) != 0 { ok = 0; }
+    jodi st4lp_bachai_gona(4, 0, 0, 1, 5) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_bachai_gona(0, 0, 0, 3, 5) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_bachai_gona(0, 0, 0, 1, st4lp_rin(1)) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_bachai_shesh(st4lp_rin(1), 0, 0, 0, 1, 5) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_bachai_lokkho(0, 0, 0, 1, 3, st4lp_rin(1)) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_gona_age_kina(1, st4lp_rin(1), 2) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_jora_prothom_gona(1, 3, 2, 0, 2, 2) != st4lp_rin(3) { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: ghure dekha -- pawa 0..8, {1,4}? ar *?:
+// alshe bachai lobhi-r cheye boro noy, chesta krom ar
+// gona krom porospor ulta, lokkho chesta du dik jog
+// korle mot + 1, eki shuru-te alshe span krom diye jite,
+// khali match-er por khonja ek ghor egoy.
+onirapod kaj st4lp_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano ghora: songkhya = 0;
+    dhoro bodlano pawa: songkhya = 0;
+    jotokkhon pawa <= 8 {
+        ghora = ghora + 1;
+        jodi st4lp_bachai_gona(0, 0, 0, 1, pawa) != 0 { ok = 0; }
+        jodi st4lp_bachai_gona(0, 0, 0, 0, pawa) != pawa { ok = 0; }
+        jodi pawa < 1 {
+            jodi st4lp_bachai_gona(3, 1, 4, 1, pawa) != st4lp_rin(1) { ok = 0; }
+        } nahole {
+            dhoro cap_man: songkhya = st4lp_cap(3, 1, 4, pawa);
+            jodi st4lp_bachai_gona(3, 1, 4, 1, pawa) != 1 { ok = 0; }
+            jodi st4lp_bachai_gona(3, 1, 4, 0, pawa) != cap_man { ok = 0; }
+            jodi st4lp_chesta_mot(3, 1, 4, 1, pawa) != cap_man { ok = 0; }
+            dhoro bodlano krom: songkhya = 0;
+            jotokkhon krom < st4lp_chesta_mot(3, 1, 4, 1, pawa) {
+                jodi st4lp_chesta_gona(3, 1, 4, 1, pawa, krom) != krom + 1 { ok = 0; }
+                jodi st4lp_gona_krom(3, 1, 4, 1, pawa, st4lp_chesta_gona(3, 1, 4, 1, pawa, krom)) != krom { ok = 0; }
+                krom = krom + 1;
+            }
+            jodi st4lp_chesta_lokkho(3, 1, 4, 1, pawa, cap_man) + st4lp_chesta_lokkho(3, 1, 4, 0, pawa, cap_man) != st4lp_chesta_mot(3, 1, 4, 1, pawa) + 1 { ok = 0; }
+            jodi st4lp_bijoyi2(0, st4lp_bachai_gona(3, 1, 4, 1, pawa), 0, 0, cap_man, 1) != 0 { ok = 0; }
+            jodi st4lp_bijoyi2(0, st4lp_bachai_gona(3, 1, 4, 1, pawa), 1, 0, cap_man, 0) != 1 { ok = 0; }
+        }
+        pawa = pawa + 1;
+    }
+    jodi ghora != 9 { ok = 0; }
+    jodi st4lp_poroborti_shuru(3, 3) != 4 { ok = 0; }
+    jodi st4lp_poroborti_shuru(3, 5) != 5 { ok = 0; }
+    jodi st4lp_poroborti_shuru(5, 3) != st4lp_rin(3) { ok = 0; }
+    jodi st4lp_poroborti_shuru(st4lp_rin(1), st4lp_rin(1)) != st4lp_rin(3) { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_lazy_priority() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4lp_check_seema();
+    passed = passed + st4lp_check_krom();
+    passed = passed + st4lp_check_span();
+    passed = passed + st4lp_check_lokkho();
+    passed = passed + st4lp_check_parisor();
+    passed = passed + st4lp_check_leftmost();
+    passed = passed + st4lp_check_tin();
+    passed = passed + st4lp_check_jora();
+    passed = passed + st4lp_check_bhul();
+    passed = passed + st4lp_check_ghure();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

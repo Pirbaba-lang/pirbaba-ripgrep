@@ -1,0 +1,962 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_std_signal.prr -- Step 4 selftest: SIGPIPE / signal API
+// grohon (adoption) ar broken-pipe sesh-obostha-r model.
+// Banglish; st4_std_signal() thik thakle 1 ferot dey, nahole 0.
+// Shob helper-er prefix st4sg_; entry point st4_std_signal.
+//
+// Potobhumi (R11): std-te signal API nai, tai ekhon haate EPIPE
+// jachai kore khonja thamano hoy ar exit 0 deya hoy (main.prr
+// broken_pipe potaka). Ei model sei niyom-gulo nirdishto kore
+// ar prostabito std API grohoner siddhanto sajay:
+//   policy 0 = haate EPIPE jachai (ekhonkar workaround)
+//   policy 1 = shurute std diye SIGPIPE ignore + EPIPE jachai
+//              (superish kora; ripgrep-er achoron)
+//   policy 2 = handler potaka bosay, tarpor EPIPE jachai
+//   policy 3 = default disposition, mane SIGPIPE-e mrittu,
+//              shell code 141, pipefail-e pipeline bhenge jay
+// Disposition code: 0 default, 1 ignore, 2 handler.
+// Block kora (mask) disposition noy; alada jinis, niche ache.
+//
+// Bhanga pipe-er mul niyom: pathok (reader) bondho hole
+// lekha EPIPE dey; seta bhul noy, bhokta (head) ja cheyeche
+// peye geche. Tai khonja thame, kono truti-barta noy,
+// stats/json summary noy, ar sesh code 0 -- mil thakuk ba
+// na thakuk, age bhul thakleo (main.prr-er agradhikar).
+// Kintu onno lekha-bhul (ENOSPC, EIO, EBADF) broken pipe noy:
+// barta lagbe ar sesh code 2. Shudhu rinattok ferot dekhlei
+// broken pipe dhora bhul; thik -EPIPE kina dekhte hobe.
+//
+// Shob hisheb shudhu jog-biyog-gun-bhag-bhagshesh diye;
+// bitwise operator nai, literal baam dike rekhe tulona-o nai.
+
+// Rinattok man banano: literal baam dike na rekhe.
+onirapod kaj st4sg_neg(man: songkhya) -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - man;
+}
+
+onirapod kaj st4sg_neg1() -> songkhya {
+    ferot st4sg_neg(1);
+}
+
+// Hya/na man boidho kina: shudhu 0 ba 1.
+onirapod kaj st4sg_hya_na_boidho(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 1; }
+    jodi man == 1 { ferot 1; }
+    ferot 0;
+}
+
+// --- Signal shongkhya (Linux) ---
+onirapod kaj st4sg_sighup() -> songkhya { ferot 1; }
+onirapod kaj st4sg_sigint() -> songkhya { ferot 2; }
+onirapod kaj st4sg_sigkill() -> songkhya { ferot 9; }
+onirapod kaj st4sg_sigusr1() -> songkhya { ferot 10; }
+onirapod kaj st4sg_sigusr2() -> songkhya { ferot 12; }
+onirapod kaj st4sg_sigpipe() -> songkhya { ferot 13; }
+onirapod kaj st4sg_sigterm() -> songkhya { ferot 15; }
+onirapod kaj st4sg_sigchld() -> songkhya { ferot 17; }
+onirapod kaj st4sg_sigcont() -> songkhya { ferot 18; }
+onirapod kaj st4sg_sigstop() -> songkhya { ferot 19; }
+
+// Boidho signal kina: 1..31 sadharon, 34..64 realtime.
+// 0 disposition-er jonno noy, 32 ar 33 runtime-er jonno
+// rakha, 64-er beshi ba rinattok oboidho.
+onirapod kaj st4sg_boidho_signal(sig: songkhya) -> songkhya {
+    jodi sig >= 1 {
+        jodi sig <= 31 { ferot 1; }
+    }
+    jodi sig >= 34 {
+        jodi sig <= 64 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// SIGKILL ar SIGSTOP dhora, ignore ba block kora jay na.
+onirapod kaj st4sg_dhora_jay_na(sig: songkhya) -> songkhya {
+    jodi sig == st4sg_sigkill() { ferot 1; }
+    jodi sig == st4sg_sigstop() { ferot 1; }
+    ferot 0;
+}
+
+// Default kajer code: 0 mrittu, 1 mrittu+core, 2 ignore,
+// 3 thamano (stop), 4 abar chalu (continue). Oboidho -1.
+onirapod kaj st4sg_default_kaj(sig: songkhya) -> songkhya {
+    jodi st4sg_boidho_signal(sig) == 0 { ferot st4sg_neg1(); }
+    jodi sig == 17 { ferot 2; }
+    jodi sig == 23 { ferot 2; }
+    jodi sig == 28 { ferot 2; }
+    jodi sig == 18 { ferot 4; }
+    jodi sig >= 19 {
+        jodi sig <= 22 { ferot 3; }
+    }
+    jodi sig == 3 { ferot 1; }
+    jodi sig == 4 { ferot 1; }
+    jodi sig == 5 { ferot 1; }
+    jodi sig == 6 { ferot 1; }
+    jodi sig == 7 { ferot 1; }
+    jodi sig == 8 { ferot 1; }
+    jodi sig == 11 { ferot 1; }
+    jodi sig == 24 { ferot 1; }
+    jodi sig == 25 { ferot 1; }
+    jodi sig == 31 { ferot 1; }
+    ferot 0;
+}
+
+// Signal-e morle shell code 128 jog signal; SIGPIPE hole
+// 141. Je signal-e mrittu hoy na, tar shell code nai (-1).
+onirapod kaj st4sg_shell_code(sig: songkhya) -> songkhya {
+    dhoro kaj_code: songkhya = st4sg_default_kaj(sig);
+    jodi kaj_code == 0 { ferot sig + 128; }
+    jodi kaj_code == 1 { ferot sig + 128; }
+    ferot st4sg_neg1();
+}
+
+// --- Disposition ar prostabito std API ---
+onirapod kaj st4sg_disp_boidho(disp: songkhya) -> songkhya {
+    jodi disp >= 0 {
+        jodi disp <= 2 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Prostabit std API diye disposition bosanor fol:
+//   1 bosano geche, 0 API nai (haate EPIPE pothe jao),
+//   -1 oboidho signal, -2 oboidho disposition,
+//   -3 SIGKILL/SIGSTOP bodlano jay na,
+//   -4 api_ache man oboidho.
+// Jachai-er krom: api man, signal, disposition, odhora.
+onirapod kaj st4sg_api_bosanor_fol(api_ache: songkhya, sig: songkhya, disp: songkhya) -> songkhya {
+    jodi st4sg_hya_na_boidho(api_ache) == 0 { ferot st4sg_neg(4); }
+    jodi st4sg_boidho_signal(sig) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_disp_boidho(disp) == 0 { ferot st4sg_neg(2); }
+    jodi st4sg_dhora_jay_na(sig) == 1 { ferot st4sg_neg(3); }
+    jodi api_ache == 0 { ferot 0; }
+    ferot 1;
+}
+
+// exec-er pore disposition: ignore thakle ignore-i thake,
+// handler default hoye jay, default default-i thake.
+// Tai SIGPIPE ignore kore --pre/-z child chalale child-o
+// ignore peye jay; child default chaile exec-er age
+// firiye dite hoy. Oboidho disposition hole -1.
+onirapod kaj st4sg_exec_pore_disp(disp: songkhya) -> songkhya {
+    jodi st4sg_disp_boidho(disp) == 0 { ferot st4sg_neg1(); }
+    jodi disp == 1 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4sg_child_reset_lagbe(disp: songkhya, child_default_chaay: songkhya) -> songkhya {
+    jodi st4sg_disp_boidho(disp) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(child_default_chaay) == 0 { ferot st4sg_neg1(); }
+    jodi disp == 1 {
+        jodi child_default_chaay == 1 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Handler-er bhitore shudhu potaka bosano (0) ba self-pipe-e
+// lekha (1) nirapod; chhapano (2), boraddo (3) ba khonja
+// thamanor kaj (4) handler-e kora jay na.
+onirapod kaj st4sg_handler_nirapod_kaj(kaj_code: songkhya) -> songkhya {
+    jodi kaj_code == 0 { ferot 1; }
+    jodi kaj_code == 1 { ferot 1; }
+    jodi kaj_code == 2 { ferot 0; }
+    jodi kaj_code == 3 { ferot 0; }
+    jodi kaj_code == 4 { ferot 0; }
+    ferot st4sg_neg1();
+}
+
+// --- Pipe-e lekhar fol ---
+// Fol code: 0 lekha hoyeche (ba shunno byte chaowa),
+// 1 SIGPIPE-e mrittu, 2 EPIPE ferot, 3 handler choleche
+// tarpor EPIPE, 4 EPIPE ar signal pending (block kora),
+// -1 oboidho proshno.
+// Pathok khola thakle disposition ja-i hok lekha chole.
+// Shunno byte lekha bhanga pipe-eo 0 ferot dey.
+onirapod kaj st4sg_lekhar_fol_puro(disp: songkhya, block_kora: songkhya, pathok_khola: songkhya, chaowa: songkhya) -> songkhya {
+    jodi st4sg_disp_boidho(disp) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(block_kora) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(pathok_khola) == 0 { ferot st4sg_neg1(); }
+    jodi chaowa < 0 { ferot st4sg_neg1(); }
+    jodi chaowa == 0 { ferot 0; }
+    jodi pathok_khola == 1 { ferot 0; }
+    jodi block_kora == 1 {
+        jodi disp == 1 { ferot 2; }
+        ferot 4;
+    }
+    jodi disp == 0 { ferot 1; }
+    jodi disp == 1 { ferot 2; }
+    ferot 3;
+}
+
+onirapod kaj st4sg_lekhar_fol(disp: songkhya, pathok_khola: songkhya, chaowa: songkhya) -> songkhya {
+    ferot st4sg_lekhar_fol_puro(disp, 0, pathok_khola, chaowa);
+}
+
+// Block kore rakhle bipod: unblock korlei pending SIGPIPE
+// default hole mere fele (1), handler thakle handler chole
+// (2), ignore thakle pending fele deya hoy (0).
+// Pathok khola thakle signal-i toiri hoy na (0).
+onirapod kaj st4sg_pending_bipod(disp: songkhya, block_kora: songkhya, pathok_khola: songkhya) -> songkhya {
+    jodi st4sg_disp_boidho(disp) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(block_kora) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(pathok_khola) == 0 { ferot st4sg_neg1(); }
+    jodi pathok_khola == 1 { ferot 0; }
+    jodi block_kora == 0 { ferot 0; }
+    jodi disp == 0 { ferot 1; }
+    jodi disp == 2 { ferot 2; }
+    ferot 0;
+}
+
+// --- errno bishleshon ---
+onirapod kaj st4sg_epipe() -> songkhya { ferot 32; }
+onirapod kaj st4sg_eintr() -> songkhya { ferot 4; }
+onirapod kaj st4sg_eagain() -> songkhya { ferot 11; }
+onirapod kaj st4sg_eio() -> songkhya { ferot 5; }
+onirapod kaj st4sg_ebadf() -> songkhya { ferot 9; }
+onirapod kaj st4sg_enospc() -> songkhya { ferot 28; }
+
+// Raw lekha ferot theke fol: 0 thik, 1 EPIPE (bhanga pipe),
+// 2 EINTR (abar chesta), 3 EAGAIN (opekkha kore abar),
+// 4 onno bhul. Shudhu thik -32 holei bhanga pipe.
+onirapod kaj st4sg_errno_fol(ferot_man: songkhya) -> songkhya {
+    jodi ferot_man >= 0 { ferot 0; }
+    jodi ferot_man == st4sg_neg(st4sg_epipe()) { ferot 1; }
+    jodi ferot_man == st4sg_neg(st4sg_eintr()) { ferot 2; }
+    jodi ferot_man == st4sg_neg(st4sg_eagain()) { ferot 3; }
+    ferot 4;
+}
+
+onirapod kaj st4sg_bhanga_pipe_kina(ferot_man: songkhya) -> songkhya {
+    jodi st4sg_errno_fol(ferot_man) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Abar chesta shudhu EINTR/EAGAIN-e, ar chesta-r sima
+// perole noy. EPIPE-e abar chesta mane ghurnon (spin).
+onirapod kaj st4sg_abar_chesta_kina(ferot_man: songkhya, chesta: songkhya, sorbochcho: songkhya) -> songkhya {
+    jodi chesta < 0 { ferot st4sg_neg1(); }
+    jodi sorbochcho < 0 { ferot st4sg_neg1(); }
+    dhoro fol: songkhya = st4sg_errno_fol(ferot_man);
+    jodi fol == 2 {
+        jodi chesta < sorbochcho { ferot 1; }
+        ferot 0;
+    }
+    jodi fol == 3 {
+        jodi chesta < sorbochcho { ferot 1; }
+        ferot 0;
+    }
+    ferot 0;
+}
+
+// Angshik lekha: baki byte koto. Oboidho hole -1.
+onirapod kaj st4sg_baki_byte(chaowa: songkhya, lekha: songkhya) -> songkhya {
+    jodi chaowa < 0 { ferot st4sg_neg1(); }
+    jodi lekha < 0 { ferot st4sg_neg1(); }
+    jodi chaowa < lekha { ferot st4sg_neg1(); }
+    ferot chaowa - lekha;
+}
+
+onirapod kaj st4sg_lekha_shesh_kina(chaowa: songkhya, lekha: songkhya) -> songkhya {
+    dhoro baki: songkhya = st4sg_baki_byte(chaowa, lekha);
+    jodi baki == 0 { ferot 1; }
+    jodi baki > 0 { ferot 0; }
+    ferot st4sg_neg1();
+}
+
+// --- Bhanga pipe-er sesh obostha ---
+// Agradhikar: bhanga pipe hole 0 (mil/bhul ja-i thakuk),
+// nahole bhul hole 2, mil hole 0, kichui na hole 1.
+onirapod kaj st4sg_sesh_code(bhanga: songkhya, mil: songkhya, bhul: songkhya) -> songkhya {
+    jodi bhanga != 0 { ferot 0; }
+    jodi bhul != 0 { ferot 2; }
+    jodi mil != 0 { ferot 0; }
+    ferot 1;
+}
+
+// Shesh flush-er ferot shoho sesh code: EPIPE hole 0,
+// onno lekha-bhul hole 2, EINTR/EAGAIN abar chestar poreo
+// theke gele 2, thik thakle mil/bhul-er niyom.
+onirapod kaj st4sg_flush_shoho_code(ferot_man: songkhya, mil: songkhya, bhul: songkhya) -> songkhya {
+    dhoro fol: songkhya = st4sg_errno_fol(ferot_man);
+    jodi fol == 1 { ferot 0; }
+    jodi fol == 4 { ferot 2; }
+    jodi fol == 2 { ferot 2; }
+    jodi fol == 3 { ferot 2; }
+    ferot st4sg_sesh_code(0, mil, bhul);
+}
+
+// Truti-barta shudhu onno lekha-bhul-e; EPIPE-e nirob.
+// Oboidho fol code hole -1.
+onirapod kaj st4sg_barta_lagbe(fol: songkhya) -> songkhya {
+    jodi fol >= 0 {
+        jodi fol <= 4 {
+            jodi fol == 4 { ferot 1; }
+            ferot 0;
+        }
+    }
+    ferot st4sg_neg1();
+}
+
+// Bhanga pipe-er pore khonja chole na, summary chhapano
+// hoy na, ar flush-er abar chesta-o hoy na.
+onirapod kaj st4sg_khonja_cholbe(bhanga: songkhya) -> songkhya {
+    jodi bhanga == 0 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4sg_summary_chhapabe(bhanga: songkhya, chaowa: songkhya) -> songkhya {
+    jodi st4sg_hya_na_boidho(chaowa) == 0 { ferot st4sg_neg1(); }
+    jodi chaowa == 0 { ferot 0; }
+    jodi bhanga != 0 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4sg_flush_chesta_kina(bhanga: songkhya, baki: songkhya) -> songkhya {
+    jodi baki < 0 { ferot st4sg_neg1(); }
+    jodi bhanga != 0 { ferot 0; }
+    jodi baki > 0 { ferot 1; }
+    ferot 0;
+}
+
+// --- Policy grohon ---
+onirapod kaj st4sg_policy_boidho(policy: songkhya) -> songkhya {
+    jodi policy >= 0 {
+        jodi policy <= 3 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Policy-r man: ignore+ EPIPE 100, haate EPIPE 70 (kaj
+// kore, kintu runtime-er achoroner upor nirbhor), handler
+// 60 (jotil, EINTR ghurnon), default mrittu 20.
+onirapod kaj st4sg_policy_man(policy: songkhya) -> songkhya {
+    jodi policy == 0 { ferot 70; }
+    jodi policy == 1 { ferot 100; }
+    jodi policy == 2 { ferot 60; }
+    jodi policy == 3 { ferot 20; }
+    ferot st4sg_neg1();
+}
+
+onirapod kaj st4sg_superish_policy() -> songkhya { ferot 1; }
+
+// Policy onujayi karjokor disposition: haate EPIPE potheo
+// runtime EPIPE ferot dey mane karjoto ignore; handler 2;
+// default 0. Oboidho policy hole -1.
+onirapod kaj st4sg_policy_disp(policy: songkhya) -> songkhya {
+    jodi policy == 0 { ferot 1; }
+    jodi policy == 1 { ferot 1; }
+    jodi policy == 2 { ferot 2; }
+    jodi policy == 3 { ferot 0; }
+    ferot st4sg_neg1();
+}
+
+// Haate pothe std API lage na; baki tinte-tei lage
+// (default firiye diteo, runtime ignore kore thakle).
+onirapod kaj st4sg_policy_api_lagbe(policy: songkhya) -> songkhya {
+    jodi st4sg_policy_boidho(policy) == 0 { ferot st4sg_neg1(); }
+    jodi policy == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Bhanga pipe-e shell ja dekhe: default policy-te 141,
+// baki-te sadharon sesh code 0. Oboidho policy -1.
+onirapod kaj st4sg_bhanga_shell_code(policy: songkhya) -> songkhya {
+    jodi st4sg_policy_boidho(policy) == 0 { ferot st4sg_neg1(); }
+    jodi policy == 3 { ferot st4sg_shell_code(st4sg_sigpipe()); }
+    ferot 0;
+}
+
+// Sesh-er dhoron: 0 sadharon exit, 1 signal-e mrittu.
+onirapod kaj st4sg_sesh_dhoron(policy: songkhya, bhanga: songkhya) -> songkhya {
+    jodi st4sg_policy_boidho(policy) == 0 { ferot st4sg_neg1(); }
+    jodi bhanga == 0 { ferot 0; }
+    jodi policy == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Grohoner dhap koyta: haate 2 (EPIPE jachai, thamano),
+// ignore 4 (bosano, jachai, thamano, child reset),
+// handler 5 (bosano, potaka, EINTR, jachai, thamano),
+// default 1 (kichui na). Oboidho policy -1.
+onirapod kaj st4sg_grohon_dhap(policy: songkhya) -> songkhya {
+    jodi policy == 0 { ferot 2; }
+    jodi policy == 1 { ferot 4; }
+    jodi policy == 2 { ferot 5; }
+    jodi policy == 3 { ferot 1; }
+    ferot st4sg_neg1();
+}
+
+// Bosano-r krom: khonja, kormi (thread) ar child chalanor
+// agei disposition bosate hoy, karon disposition puro
+// process-er, mask prottek thread-er alada.
+onirapod kaj st4sg_krom_boidho(age_khonja: songkhya, age_kormi: songkhya, age_child: songkhya) -> songkhya {
+    jodi st4sg_hya_na_boidho(age_khonja) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(age_kormi) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(age_child) == 0 { ferot st4sg_neg1(); }
+    jodi age_khonja == 0 { ferot 0; }
+    jodi age_kormi == 0 { ferot 0; }
+    jodi age_child == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Grohon prostut kina: haate poth ekhoni prostut; API
+// poth-e API thaka, kormi-r age bosano, ar ignore hole
+// child reset prostut thaka lagbe.
+onirapod kaj st4sg_grohon_prostut(api_ache: songkhya, policy: songkhya, age_kormi: songkhya, child_reset_prostut: songkhya) -> songkhya {
+    jodi st4sg_hya_na_boidho(api_ache) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_policy_boidho(policy) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(age_kormi) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(child_reset_prostut) == 0 { ferot st4sg_neg1(); }
+    jodi policy == 0 { ferot 1; }
+    jodi api_ache == 0 { ferot 0; }
+    jodi age_kormi == 0 { ferot 0; }
+    jodi policy == 1 {
+        jodi child_reset_prostut == 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// --- head-e pipe ---
+// Mot mil-sari head_lines-er beshi hole bhokta age bondho
+// kore. Pipe buffer-er jonno thik koy sari lekha hobe ta
+// daur (race) nirbhor; kintu sesh code nirdishto.
+// Kompokkhe head_lines sari grihito hobei (mot kom hole mot).
+onirapod kaj st4sg_head_kompokkhe(mot_sari: songkhya, head_lines: songkhya) -> songkhya {
+    jodi mot_sari < 0 { ferot st4sg_neg1(); }
+    jodi head_lines < 0 { ferot st4sg_neg1(); }
+    jodi mot_sari < head_lines { ferot mot_sari; }
+    ferot head_lines;
+}
+
+// Beshi kore head_lines jog buffer-e dhora sari; mot-er
+// beshi kokhono noy.
+onirapod kaj st4sg_head_beshikore(mot_sari: songkhya, head_lines: songkhya, buffer_sari: songkhya) -> songkhya {
+    jodi mot_sari < 0 { ferot st4sg_neg1(); }
+    jodi head_lines < 0 { ferot st4sg_neg1(); }
+    jodi buffer_sari < 0 { ferot st4sg_neg1(); }
+    dhoro sima: songkhya = head_lines + buffer_sari;
+    jodi mot_sari < sima { ferot mot_sari; }
+    ferot sima;
+}
+
+// Bhanga pipe hobe kina: 1 nishchit (buffer shoho periye
+// jay), 0 hobe na (head sob ney), 2 daur-er elaka
+// (timing-er upor nirbhor). Oboidho hole -1.
+onirapod kaj st4sg_head_bhanga_hobe(mot_sari: songkhya, head_lines: songkhya, buffer_sari: songkhya) -> songkhya {
+    jodi mot_sari < 0 { ferot st4sg_neg1(); }
+    jodi head_lines < 0 { ferot st4sg_neg1(); }
+    jodi buffer_sari < 0 { ferot st4sg_neg1(); }
+    jodi mot_sari <= head_lines { ferot 0; }
+    dhoro sima: songkhya = head_lines + buffer_sari;
+    jodi sima < mot_sari { ferot 1; }
+    ferot 2;
+}
+
+// head-e pipe-er sesh code: mil sari thaklei 0, bhanga
+// pipe hok ba na hok; mil ekebarei na thakle 1.
+// head_lines shunno holeo prothom lekhay bhanga pipe, 0.
+onirapod kaj st4sg_head_sesh_code(mot_sari: songkhya, head_lines: songkhya) -> songkhya {
+    jodi mot_sari < 0 { ferot st4sg_neg1(); }
+    jodi head_lines < 0 { ferot st4sg_neg1(); }
+    jodi mot_sari > 0 { ferot 0; }
+    ferot 1;
+}
+
+// Dui dhap pipeline-er code: pipefail na thakle bhoktar
+// code; pipefail thakle dan diker shesh o-shunno code.
+onirapod kaj st4sg_pipeline_code(utpadok: songkhya, bhokta: songkhya, pipefail: songkhya) -> songkhya {
+    jodi utpadok < 0 { ferot st4sg_neg1(); }
+    jodi utpadok > 255 { ferot st4sg_neg1(); }
+    jodi bhokta < 0 { ferot st4sg_neg1(); }
+    jodi bhokta > 255 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(pipefail) == 0 { ferot st4sg_neg1(); }
+    jodi pipefail == 0 { ferot bhokta; }
+    jodi bhokta != 0 { ferot bhokta; }
+    ferot utpadok;
+}
+
+// --- wait status bishleshon (bitwise chara) ---
+// Sadharon exit: code gun 256. Signal-e mrittu: signal
+// jog core hole 128. Thamano: 127 jog signal gun 256.
+onirapod kaj st4sg_wait_encode_exit(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot st4sg_neg1(); }
+    jodi code > 255 { ferot st4sg_neg1(); }
+    ferot code * 256;
+}
+
+onirapod kaj st4sg_wait_encode_signal(sig: songkhya, core: songkhya) -> songkhya {
+    jodi st4sg_boidho_signal(sig) == 0 { ferot st4sg_neg1(); }
+    jodi st4sg_hya_na_boidho(core) == 0 { ferot st4sg_neg1(); }
+    ferot sig + core * 128;
+}
+
+onirapod kaj st4sg_wait_nicher(wait_status: songkhya) -> songkhya {
+    jodi wait_status < 0 { ferot st4sg_neg1(); }
+    ferot wait_status % 128;
+}
+
+onirapod kaj st4sg_wait_exit_kina(wait_status: songkhya) -> songkhya {
+    jodi st4sg_wait_nicher(wait_status) == 0 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4sg_wait_exit_code(wait_status: songkhya) -> songkhya {
+    jodi st4sg_wait_exit_kina(wait_status) == 0 { ferot st4sg_neg1(); }
+    dhoro bhagfol: songkhya = wait_status / 256;
+    ferot bhagfol % 256;
+}
+
+// Kon signal-e moreche; na morle ba thamano hole -1.
+onirapod kaj st4sg_wait_signal(wait_status: songkhya) -> songkhya {
+    dhoro nicher: songkhya = st4sg_wait_nicher(wait_status);
+    jodi nicher < 1 { ferot st4sg_neg1(); }
+    jodi st4sg_boidho_signal(nicher) == 0 { ferot st4sg_neg1(); }
+    ferot nicher;
+}
+
+onirapod kaj st4sg_wait_core_kina(wait_status: songkhya) -> songkhya {
+    jodi wait_status < 0 { ferot st4sg_neg1(); }
+    jodi st4sg_wait_signal(wait_status) < 0 { ferot 0; }
+    dhoro bhagfol: songkhya = wait_status / 128;
+    ferot bhagfol % 2;
+}
+
+onirapod kaj st4sg_wait_thamano_kina(wait_status: songkhya) -> songkhya {
+    jodi st4sg_wait_nicher(wait_status) == 127 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4sg_wait_thamano_signal(wait_status: songkhya) -> songkhya {
+    jodi st4sg_wait_thamano_kina(wait_status) == 0 { ferot st4sg_neg1(); }
+    dhoro bhagfol: songkhya = wait_status / 256;
+    ferot bhagfol % 256;
+}
+
+// Wait status theke shell code: exit hole sei code,
+// signal-e morle 128 jog signal, thamano hole sesh noy -1.
+onirapod kaj st4sg_wait_shell_code(wait_status: songkhya) -> songkhya {
+    jodi wait_status < 0 { ferot st4sg_neg1(); }
+    jodi st4sg_wait_exit_kina(wait_status) == 1 {
+        ferot st4sg_wait_exit_code(wait_status);
+    }
+    dhoro sig: songkhya = st4sg_wait_signal(wait_status);
+    jodi sig > 0 { ferot sig + 128; }
+    ferot st4sg_neg1();
+}
+
+// Check 1: signal talika, odhora signal, default kajer
+// gona (1..31-e mrittu 13, core 10, ignore 3, stop 4,
+// continue 1), shell code.
+onirapod kaj st4sg_check_signal_talika() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4sg_sigpipe() != 13 { ok = 0; }
+    jodi st4sg_boidho_signal(1) != 1 { ok = 0; }
+    jodi st4sg_boidho_signal(31) != 1 { ok = 0; }
+    jodi st4sg_boidho_signal(34) != 1 { ok = 0; }
+    jodi st4sg_boidho_signal(64) != 1 { ok = 0; }
+    jodi st4sg_boidho_signal(0) != 0 { ok = 0; }
+    jodi st4sg_boidho_signal(32) != 0 { ok = 0; }
+    jodi st4sg_boidho_signal(33) != 0 { ok = 0; }
+    jodi st4sg_boidho_signal(65) != 0 { ok = 0; }
+    jodi st4sg_boidho_signal(st4sg_neg(5)) != 0 { ok = 0; }
+    jodi st4sg_dhora_jay_na(st4sg_sigkill()) != 1 { ok = 0; }
+    jodi st4sg_dhora_jay_na(st4sg_sigstop()) != 1 { ok = 0; }
+    jodi st4sg_dhora_jay_na(st4sg_sigpipe()) != 0 { ok = 0; }
+    jodi st4sg_dhora_jay_na(st4sg_sigint()) != 0 { ok = 0; }
+    jodi st4sg_default_kaj(st4sg_sigpipe()) != 0 { ok = 0; }
+    jodi st4sg_default_kaj(st4sg_sigint()) != 0 { ok = 0; }
+    jodi st4sg_default_kaj(st4sg_sigterm()) != 0 { ok = 0; }
+    jodi st4sg_default_kaj(11) != 1 { ok = 0; }
+    jodi st4sg_default_kaj(6) != 1 { ok = 0; }
+    jodi st4sg_default_kaj(st4sg_sigchld()) != 2 { ok = 0; }
+    jodi st4sg_default_kaj(28) != 2 { ok = 0; }
+    jodi st4sg_default_kaj(st4sg_sigstop()) != 3 { ok = 0; }
+    jodi st4sg_default_kaj(20) != 3 { ok = 0; }
+    jodi st4sg_default_kaj(st4sg_sigcont()) != 4 { ok = 0; }
+    jodi st4sg_default_kaj(34) != 0 { ok = 0; }
+    jodi st4sg_default_kaj(0) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_default_kaj(65) != st4sg_neg1() { ok = 0; }
+    dhoro bodlano gona_mrittu: songkhya = 0;
+    dhoro bodlano gona_core: songkhya = 0;
+    dhoro bodlano gona_ignore: songkhya = 0;
+    dhoro bodlano gona_stop: songkhya = 0;
+    dhoro bodlano gona_cont: songkhya = 0;
+    dhoro bodlano sig: songkhya = 1;
+    jotokkhon sig <= 31 {
+        dhoro kaj_code: songkhya = st4sg_default_kaj(sig);
+        jodi kaj_code == 0 { gona_mrittu = gona_mrittu + 1; }
+        jodi kaj_code == 1 { gona_core = gona_core + 1; }
+        jodi kaj_code == 2 { gona_ignore = gona_ignore + 1; }
+        jodi kaj_code == 3 { gona_stop = gona_stop + 1; }
+        jodi kaj_code == 4 { gona_cont = gona_cont + 1; }
+        sig = sig + 1;
+    }
+    jodi gona_mrittu != 13 { ok = 0; }
+    jodi gona_core != 10 { ok = 0; }
+    jodi gona_ignore != 3 { ok = 0; }
+    jodi gona_stop != 4 { ok = 0; }
+    jodi gona_cont != 1 { ok = 0; }
+    dhoro mot_gona: songkhya = gona_mrittu + gona_core + gona_ignore + gona_stop + gona_cont;
+    jodi mot_gona != 31 { ok = 0; }
+    jodi st4sg_shell_code(st4sg_sigpipe()) != 141 { ok = 0; }
+    jodi st4sg_shell_code(st4sg_sigint()) != 130 { ok = 0; }
+    jodi st4sg_shell_code(st4sg_sigterm()) != 143 { ok = 0; }
+    jodi st4sg_shell_code(st4sg_sigkill()) != 137 { ok = 0; }
+    jodi st4sg_shell_code(11) != 139 { ok = 0; }
+    jodi st4sg_shell_code(st4sg_sigchld()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_shell_code(st4sg_sigcont()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_shell_code(st4sg_sigstop()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_shell_code(0) != st4sg_neg1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: API diye disposition bosano, exec uttoradhikar,
+// child reset, handler-e nirapod kaj.
+onirapod kaj st4sg_check_api() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4sg_disp_boidho(0) != 1 { ok = 0; }
+    jodi st4sg_disp_boidho(2) != 1 { ok = 0; }
+    jodi st4sg_disp_boidho(3) != 0 { ok = 0; }
+    jodi st4sg_disp_boidho(st4sg_neg1()) != 0 { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigpipe(), 1) != 1 { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigpipe(), 2) != 1 { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigpipe(), 0) != 1 { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigint(), 2) != 1 { ok = 0; }
+    jodi st4sg_api_bosanor_fol(0, st4sg_sigpipe(), 1) != 0 { ok = 0; }
+    jodi st4sg_api_bosanor_fol(0, st4sg_sigterm(), 2) != 0 { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, 0, 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, 32, 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, 65, 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigpipe(), 3) != st4sg_neg(2) { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigpipe(), st4sg_neg1()) != st4sg_neg(2) { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigkill(), 1) != st4sg_neg(3) { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigkill(), 2) != st4sg_neg(3) { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigkill(), 0) != st4sg_neg(3) { ok = 0; }
+    jodi st4sg_api_bosanor_fol(1, st4sg_sigstop(), 1) != st4sg_neg(3) { ok = 0; }
+    jodi st4sg_api_bosanor_fol(2, st4sg_sigpipe(), 1) != st4sg_neg(4) { ok = 0; }
+    jodi st4sg_api_bosanor_fol(st4sg_neg1(), st4sg_sigpipe(), 1) != st4sg_neg(4) { ok = 0; }
+    jodi st4sg_exec_pore_disp(1) != 1 { ok = 0; }
+    jodi st4sg_exec_pore_disp(2) != 0 { ok = 0; }
+    jodi st4sg_exec_pore_disp(0) != 0 { ok = 0; }
+    jodi st4sg_exec_pore_disp(3) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_child_reset_lagbe(1, 1) != 1 { ok = 0; }
+    jodi st4sg_child_reset_lagbe(1, 0) != 0 { ok = 0; }
+    jodi st4sg_child_reset_lagbe(2, 1) != 0 { ok = 0; }
+    jodi st4sg_child_reset_lagbe(0, 1) != 0 { ok = 0; }
+    jodi st4sg_child_reset_lagbe(3, 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_child_reset_lagbe(1, 2) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_handler_nirapod_kaj(0) != 1 { ok = 0; }
+    jodi st4sg_handler_nirapod_kaj(1) != 1 { ok = 0; }
+    jodi st4sg_handler_nirapod_kaj(2) != 0 { ok = 0; }
+    jodi st4sg_handler_nirapod_kaj(3) != 0 { ok = 0; }
+    jodi st4sg_handler_nirapod_kaj(4) != 0 { ok = 0; }
+    jodi st4sg_handler_nirapod_kaj(5) != st4sg_neg1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: pipe-e lekhar fol -- pathok khola/bondho,
+// disposition, block kora ar pending bipod.
+onirapod kaj st4sg_check_lekhar_fol() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano disp: songkhya = 0;
+    jotokkhon disp <= 2 {
+        jodi st4sg_lekhar_fol(disp, 1, 100) != 0 { ok = 0; }
+        jodi st4sg_lekhar_fol(disp, 1, 1) != 0 { ok = 0; }
+        jodi st4sg_lekhar_fol(disp, 0, 0) != 0 { ok = 0; }
+        jodi st4sg_pending_bipod(disp, 1, 1) != 0 { ok = 0; }
+        jodi st4sg_pending_bipod(disp, 0, 0) != 0 { ok = 0; }
+        disp = disp + 1;
+    }
+    jodi st4sg_lekhar_fol(0, 0, 100) != 1 { ok = 0; }
+    jodi st4sg_lekhar_fol(1, 0, 100) != 2 { ok = 0; }
+    jodi st4sg_lekhar_fol(2, 0, 100) != 3 { ok = 0; }
+    jodi st4sg_lekhar_fol_puro(0, 1, 0, 100) != 4 { ok = 0; }
+    jodi st4sg_lekhar_fol_puro(2, 1, 0, 100) != 4 { ok = 0; }
+    jodi st4sg_lekhar_fol_puro(1, 1, 0, 100) != 2 { ok = 0; }
+    jodi st4sg_lekhar_fol_puro(0, 1, 1, 100) != 0 { ok = 0; }
+    jodi st4sg_lekhar_fol_puro(0, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4sg_pending_bipod(0, 1, 0) != 1 { ok = 0; }
+    jodi st4sg_pending_bipod(2, 1, 0) != 2 { ok = 0; }
+    jodi st4sg_pending_bipod(1, 1, 0) != 0 { ok = 0; }
+    jodi st4sg_lekhar_fol(3, 0, 100) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_lekhar_fol(1, 2, 100) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_lekhar_fol(1, 0, st4sg_neg1()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_lekhar_fol_puro(1, 2, 0, 100) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_pending_bipod(3, 1, 0) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_pending_bipod(0, 2, 0) != st4sg_neg1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: errno bishleshon, abar chesta, angshik lekha.
+onirapod kaj st4sg_check_errno() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4sg_epipe() != 32 { ok = 0; }
+    jodi st4sg_errno_fol(100) != 0 { ok = 0; }
+    jodi st4sg_errno_fol(1) != 0 { ok = 0; }
+    jodi st4sg_errno_fol(0) != 0 { ok = 0; }
+    jodi st4sg_errno_fol(st4sg_neg(32)) != 1 { ok = 0; }
+    jodi st4sg_errno_fol(st4sg_neg(4)) != 2 { ok = 0; }
+    jodi st4sg_errno_fol(st4sg_neg(11)) != 3 { ok = 0; }
+    jodi st4sg_errno_fol(st4sg_neg(st4sg_enospc())) != 4 { ok = 0; }
+    jodi st4sg_errno_fol(st4sg_neg(st4sg_eio())) != 4 { ok = 0; }
+    jodi st4sg_errno_fol(st4sg_neg(st4sg_ebadf())) != 4 { ok = 0; }
+    jodi st4sg_errno_fol(st4sg_neg1()) != 4 { ok = 0; }
+    jodi st4sg_bhanga_pipe_kina(st4sg_neg(32)) != 1 { ok = 0; }
+    jodi st4sg_bhanga_pipe_kina(st4sg_neg(28)) != 0 { ok = 0; }
+    jodi st4sg_bhanga_pipe_kina(st4sg_neg(4)) != 0 { ok = 0; }
+    jodi st4sg_bhanga_pipe_kina(0) != 0 { ok = 0; }
+    jodi st4sg_bhanga_pipe_kina(32) != 0 { ok = 0; }
+    jodi st4sg_abar_chesta_kina(st4sg_neg(4), 0, 3) != 1 { ok = 0; }
+    jodi st4sg_abar_chesta_kina(st4sg_neg(4), 2, 3) != 1 { ok = 0; }
+    jodi st4sg_abar_chesta_kina(st4sg_neg(4), 3, 3) != 0 { ok = 0; }
+    jodi st4sg_abar_chesta_kina(st4sg_neg(11), 0, 3) != 1 { ok = 0; }
+    jodi st4sg_abar_chesta_kina(st4sg_neg(11), 3, 3) != 0 { ok = 0; }
+    jodi st4sg_abar_chesta_kina(st4sg_neg(32), 0, 3) != 0 { ok = 0; }
+    jodi st4sg_abar_chesta_kina(st4sg_neg(28), 0, 3) != 0 { ok = 0; }
+    jodi st4sg_abar_chesta_kina(100, 0, 3) != 0 { ok = 0; }
+    jodi st4sg_abar_chesta_kina(st4sg_neg(4), st4sg_neg1(), 3) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_abar_chesta_kina(st4sg_neg(4), 0, st4sg_neg1()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_baki_byte(100, 0) != 100 { ok = 0; }
+    jodi st4sg_baki_byte(100, 40) != 60 { ok = 0; }
+    jodi st4sg_baki_byte(100, 100) != 0 { ok = 0; }
+    jodi st4sg_baki_byte(0, 0) != 0 { ok = 0; }
+    jodi st4sg_baki_byte(100, 101) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_baki_byte(st4sg_neg1(), 0) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_baki_byte(100, st4sg_neg1()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_lekha_shesh_kina(100, 100) != 1 { ok = 0; }
+    jodi st4sg_lekha_shesh_kina(100, 99) != 0 { ok = 0; }
+    jodi st4sg_lekha_shesh_kina(0, 0) != 1 { ok = 0; }
+    jodi st4sg_lekha_shesh_kina(100, 101) != st4sg_neg1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: sesh code-er puro sottyo-talika, flush shoho
+// code, barta, khonja thamano, summary, flush chesta.
+onirapod kaj st4sg_check_sesh() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4sg_sesh_code(1, 1, 1) != 0 { ok = 0; }
+    jodi st4sg_sesh_code(1, 1, 0) != 0 { ok = 0; }
+    jodi st4sg_sesh_code(1, 0, 1) != 0 { ok = 0; }
+    jodi st4sg_sesh_code(1, 0, 0) != 0 { ok = 0; }
+    jodi st4sg_sesh_code(0, 1, 1) != 2 { ok = 0; }
+    jodi st4sg_sesh_code(0, 1, 0) != 0 { ok = 0; }
+    jodi st4sg_sesh_code(0, 0, 1) != 2 { ok = 0; }
+    jodi st4sg_sesh_code(0, 0, 0) != 1 { ok = 0; }
+    jodi st4sg_sesh_code(5, 0, 0) != 0 { ok = 0; }
+    jodi st4sg_flush_shoho_code(st4sg_neg(32), 1, 0) != 0 { ok = 0; }
+    jodi st4sg_flush_shoho_code(st4sg_neg(32), 0, 1) != 0 { ok = 0; }
+    jodi st4sg_flush_shoho_code(st4sg_neg(32), 0, 0) != 0 { ok = 0; }
+    jodi st4sg_flush_shoho_code(st4sg_neg(28), 1, 0) != 2 { ok = 0; }
+    jodi st4sg_flush_shoho_code(st4sg_neg(5), 0, 0) != 2 { ok = 0; }
+    jodi st4sg_flush_shoho_code(st4sg_neg(9), 1, 1) != 2 { ok = 0; }
+    jodi st4sg_flush_shoho_code(st4sg_neg(4), 1, 0) != 2 { ok = 0; }
+    jodi st4sg_flush_shoho_code(st4sg_neg(11), 1, 0) != 2 { ok = 0; }
+    jodi st4sg_flush_shoho_code(100, 1, 0) != 0 { ok = 0; }
+    jodi st4sg_flush_shoho_code(100, 0, 0) != 1 { ok = 0; }
+    jodi st4sg_flush_shoho_code(100, 0, 1) != 2 { ok = 0; }
+    jodi st4sg_flush_shoho_code(0, 1, 1) != 2 { ok = 0; }
+    jodi st4sg_barta_lagbe(1) != 0 { ok = 0; }
+    jodi st4sg_barta_lagbe(4) != 1 { ok = 0; }
+    jodi st4sg_barta_lagbe(0) != 0 { ok = 0; }
+    jodi st4sg_barta_lagbe(2) != 0 { ok = 0; }
+    jodi st4sg_barta_lagbe(3) != 0 { ok = 0; }
+    jodi st4sg_barta_lagbe(5) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_barta_lagbe(st4sg_neg1()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_khonja_cholbe(0) != 1 { ok = 0; }
+    jodi st4sg_khonja_cholbe(1) != 0 { ok = 0; }
+    jodi st4sg_khonja_cholbe(3) != 0 { ok = 0; }
+    jodi st4sg_summary_chhapabe(0, 1) != 1 { ok = 0; }
+    jodi st4sg_summary_chhapabe(1, 1) != 0 { ok = 0; }
+    jodi st4sg_summary_chhapabe(0, 0) != 0 { ok = 0; }
+    jodi st4sg_summary_chhapabe(1, 0) != 0 { ok = 0; }
+    jodi st4sg_summary_chhapabe(0, 2) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_flush_chesta_kina(0, 100) != 1 { ok = 0; }
+    jodi st4sg_flush_chesta_kina(1, 100) != 0 { ok = 0; }
+    jodi st4sg_flush_chesta_kina(0, 0) != 0 { ok = 0; }
+    jodi st4sg_flush_chesta_kina(1, 0) != 0 { ok = 0; }
+    jodi st4sg_flush_chesta_kina(0, st4sg_neg1()) != st4sg_neg1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: policy man, superish, disposition, API dorkar,
+// bhanga shell code, sesh dhoron, dhap, krom, prostuti.
+onirapod kaj st4sg_check_policy() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4sg_policy_boidho(0) != 1 { ok = 0; }
+    jodi st4sg_policy_boidho(3) != 1 { ok = 0; }
+    jodi st4sg_policy_boidho(4) != 0 { ok = 0; }
+    jodi st4sg_policy_boidho(st4sg_neg1()) != 0 { ok = 0; }
+    jodi st4sg_policy_man(1) != 100 { ok = 0; }
+    jodi st4sg_policy_man(0) != 70 { ok = 0; }
+    jodi st4sg_policy_man(2) != 60 { ok = 0; }
+    jodi st4sg_policy_man(3) != 20 { ok = 0; }
+    jodi st4sg_policy_man(4) != st4sg_neg1() { ok = 0; }
+    dhoro sera: songkhya = st4sg_superish_policy();
+    jodi sera != 1 { ok = 0; }
+    dhoro bodlano policy: songkhya = 0;
+    jotokkhon policy <= 3 {
+        jodi policy != sera {
+            jodi st4sg_policy_man(sera) <= st4sg_policy_man(policy) { ok = 0; }
+        }
+        policy = policy + 1;
+    }
+    jodi st4sg_policy_disp(0) != 1 { ok = 0; }
+    jodi st4sg_policy_disp(1) != 1 { ok = 0; }
+    jodi st4sg_policy_disp(2) != 2 { ok = 0; }
+    jodi st4sg_policy_disp(3) != 0 { ok = 0; }
+    jodi st4sg_policy_disp(4) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_policy_api_lagbe(0) != 0 { ok = 0; }
+    jodi st4sg_policy_api_lagbe(1) != 1 { ok = 0; }
+    jodi st4sg_policy_api_lagbe(2) != 1 { ok = 0; }
+    jodi st4sg_policy_api_lagbe(3) != 1 { ok = 0; }
+    jodi st4sg_policy_api_lagbe(4) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_bhanga_shell_code(0) != 0 { ok = 0; }
+    jodi st4sg_bhanga_shell_code(1) != 0 { ok = 0; }
+    jodi st4sg_bhanga_shell_code(2) != 0 { ok = 0; }
+    jodi st4sg_bhanga_shell_code(3) != 141 { ok = 0; }
+    jodi st4sg_bhanga_shell_code(4) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_sesh_dhoron(3, 1) != 1 { ok = 0; }
+    jodi st4sg_sesh_dhoron(3, 0) != 0 { ok = 0; }
+    jodi st4sg_sesh_dhoron(1, 1) != 0 { ok = 0; }
+    jodi st4sg_sesh_dhoron(0, 1) != 0 { ok = 0; }
+    jodi st4sg_sesh_dhoron(4, 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_grohon_dhap(0) != 2 { ok = 0; }
+    jodi st4sg_grohon_dhap(1) != 4 { ok = 0; }
+    jodi st4sg_grohon_dhap(2) != 5 { ok = 0; }
+    jodi st4sg_grohon_dhap(3) != 1 { ok = 0; }
+    jodi st4sg_grohon_dhap(4) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_krom_boidho(1, 1, 1) != 1 { ok = 0; }
+    jodi st4sg_krom_boidho(0, 1, 1) != 0 { ok = 0; }
+    jodi st4sg_krom_boidho(1, 0, 1) != 0 { ok = 0; }
+    jodi st4sg_krom_boidho(1, 1, 0) != 0 { ok = 0; }
+    jodi st4sg_krom_boidho(2, 1, 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_grohon_prostut(0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4sg_grohon_prostut(1, 1, 1, 1) != 1 { ok = 0; }
+    jodi st4sg_grohon_prostut(0, 1, 1, 1) != 0 { ok = 0; }
+    jodi st4sg_grohon_prostut(1, 1, 0, 1) != 0 { ok = 0; }
+    jodi st4sg_grohon_prostut(1, 1, 1, 0) != 0 { ok = 0; }
+    jodi st4sg_grohon_prostut(1, 2, 1, 0) != 1 { ok = 0; }
+    jodi st4sg_grohon_prostut(1, 3, 1, 0) != 1 { ok = 0; }
+    jodi st4sg_grohon_prostut(1, 4, 1, 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_grohon_prostut(2, 1, 1, 1) != st4sg_neg1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: head-e pipe-er sima, daur-er elaka, sesh code,
+// pipefail shoho ar chara pipeline code.
+onirapod kaj st4sg_check_head() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4sg_head_kompokkhe(1000, 1) != 1 { ok = 0; }
+    jodi st4sg_head_kompokkhe(1000, 10) != 10 { ok = 0; }
+    jodi st4sg_head_kompokkhe(5, 10) != 5 { ok = 0; }
+    jodi st4sg_head_kompokkhe(0, 10) != 0 { ok = 0; }
+    jodi st4sg_head_kompokkhe(1000, 0) != 0 { ok = 0; }
+    jodi st4sg_head_kompokkhe(st4sg_neg1(), 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_head_beshikore(1000, 1, 64) != 65 { ok = 0; }
+    jodi st4sg_head_beshikore(50, 1, 64) != 50 { ok = 0; }
+    jodi st4sg_head_beshikore(1000, 10, 0) != 10 { ok = 0; }
+    jodi st4sg_head_beshikore(0, 10, 64) != 0 { ok = 0; }
+    jodi st4sg_head_beshikore(1000, 1, st4sg_neg1()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(1000, 1, 64) != 1 { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(66, 1, 64) != 1 { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(65, 1, 64) != 2 { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(10, 1, 64) != 2 { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(2, 1, 0) != 1 { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(1, 1, 64) != 0 { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(5, 10, 64) != 0 { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(0, 0, 64) != 0 { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(1, 0, 0) != 1 { ok = 0; }
+    jodi st4sg_head_bhanga_hobe(st4sg_neg1(), 1, 64) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_head_sesh_code(1000, 1) != 0 { ok = 0; }
+    jodi st4sg_head_sesh_code(1000, 0) != 0 { ok = 0; }
+    jodi st4sg_head_sesh_code(5, 10) != 0 { ok = 0; }
+    jodi st4sg_head_sesh_code(1, 1) != 0 { ok = 0; }
+    jodi st4sg_head_sesh_code(0, 10) != 1 { ok = 0; }
+    jodi st4sg_head_sesh_code(0, 0) != 1 { ok = 0; }
+    jodi st4sg_head_sesh_code(st4sg_neg1(), 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_pipeline_code(0, 0, 0) != 0 { ok = 0; }
+    jodi st4sg_pipeline_code(141, 0, 0) != 0 { ok = 0; }
+    jodi st4sg_pipeline_code(141, 0, 1) != 141 { ok = 0; }
+    jodi st4sg_pipeline_code(0, 0, 1) != 0 { ok = 0; }
+    jodi st4sg_pipeline_code(0, 1, 1) != 1 { ok = 0; }
+    jodi st4sg_pipeline_code(141, 1, 1) != 1 { ok = 0; }
+    jodi st4sg_pipeline_code(2, 0, 1) != 2 { ok = 0; }
+    jodi st4sg_pipeline_code(2, 0, 0) != 0 { ok = 0; }
+    jodi st4sg_pipeline_code(256, 0, 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_pipeline_code(0, st4sg_neg1(), 1) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_pipeline_code(0, 0, 2) != st4sg_neg1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: wait status encode/decode ghure dekha --
+// sob exit code 0..255, sob signal 1..31, core, thamano.
+onirapod kaj st4sg_check_wait() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano code: songkhya = 0;
+    jotokkhon code <= 255 {
+        dhoro wait_status: songkhya = st4sg_wait_encode_exit(code);
+        jodi st4sg_wait_exit_kina(wait_status) != 1 { ok = 0; }
+        jodi st4sg_wait_exit_code(wait_status) != code { ok = 0; }
+        jodi st4sg_wait_signal(wait_status) != st4sg_neg1() { ok = 0; }
+        jodi st4sg_wait_core_kina(wait_status) != 0 { ok = 0; }
+        jodi st4sg_wait_shell_code(wait_status) != code { ok = 0; }
+        code = code + 1;
+    }
+    dhoro bodlano sig: songkhya = 1;
+    jotokkhon sig <= 31 {
+        dhoro wait_status2: songkhya = st4sg_wait_encode_signal(sig, 0);
+        jodi st4sg_wait_exit_kina(wait_status2) != 0 { ok = 0; }
+        jodi st4sg_wait_signal(wait_status2) != sig { ok = 0; }
+        jodi st4sg_wait_core_kina(wait_status2) != 0 { ok = 0; }
+        jodi st4sg_wait_exit_code(wait_status2) != st4sg_neg1() { ok = 0; }
+        jodi st4sg_wait_shell_code(wait_status2) != sig + 128 { ok = 0; }
+        dhoro core_status: songkhya = st4sg_wait_encode_signal(sig, 1);
+        jodi st4sg_wait_signal(core_status) != sig { ok = 0; }
+        jodi st4sg_wait_core_kina(core_status) != 1 { ok = 0; }
+        jodi st4sg_wait_shell_code(core_status) != sig + 128 { ok = 0; }
+        sig = sig + 1;
+    }
+    jodi st4sg_wait_encode_signal(st4sg_sigpipe(), 0) != 13 { ok = 0; }
+    jodi st4sg_wait_shell_code(13) != 141 { ok = 0; }
+    jodi st4sg_wait_encode_exit(2) != 512 { ok = 0; }
+    jodi st4sg_wait_exit_code(512) != 2 { ok = 0; }
+    jodi st4sg_wait_encode_exit(256) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_wait_encode_exit(st4sg_neg1()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_wait_encode_signal(0, 0) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_wait_encode_signal(32, 0) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_wait_encode_signal(13, 2) != st4sg_neg1() { ok = 0; }
+    dhoro thamano_sig: songkhya = 20;
+    dhoro thamano_bhag: songkhya = thamano_sig * 256;
+    dhoro thamano_status: songkhya = thamano_bhag + 127;
+    jodi st4sg_wait_thamano_kina(thamano_status) != 1 { ok = 0; }
+    jodi st4sg_wait_thamano_signal(thamano_status) != 20 { ok = 0; }
+    jodi st4sg_wait_exit_kina(thamano_status) != 0 { ok = 0; }
+    jodi st4sg_wait_signal(thamano_status) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_wait_shell_code(thamano_status) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_wait_thamano_kina(13) != 0 { ok = 0; }
+    jodi st4sg_wait_thamano_signal(13) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_wait_shell_code(st4sg_neg1()) != st4sg_neg1() { ok = 0; }
+    jodi st4sg_wait_core_kina(st4sg_neg1()) != st4sg_neg1() { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_std_signal() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4sg_check_signal_talika();
+    passed = passed + st4sg_check_api();
+    passed = passed + st4sg_check_lekhar_fol();
+    passed = passed + st4sg_check_errno();
+    passed = passed + st4sg_check_sesh();
+    passed = passed + st4sg_check_policy();
+    passed = passed + st4sg_check_head();
+    passed = passed + st4sg_check_wait();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

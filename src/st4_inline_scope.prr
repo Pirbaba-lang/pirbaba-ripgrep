@@ -1,0 +1,951 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_inline_scope.prr -- Step 4 selftest: inline flag-er scope
+// ar group-local restore stack-er model (Banglish).
+//
+// Tin rokom lekha, tin rokom scope:
+//   (?i:...)  scoped group. Group kholar muhurte bortoman mask
+//             restore stack-e joma pore, bhitore i chalu hoy,
+//             group bondho hole joma mask-i fire ashe. Baire
+//             i age theke thakleo thake, na thakleo ashe na;
+//             fire asha mane shudhu i muche fela noy, hubhu
+//             ager puro mask ferot.
+//   (?i)      bare directive. Kono group khole na, stack-e
+//             kichu joma-o pore na. Ghir-e thaka group-er
+//             baki ongsho jure chole, alternation periyeo
+//             chole, kintu ghir-e thaka group bondho hole
+//             shei group-er joma mask fire eshe eke muche
+//             dey. Shobcheye baire thakle pattern-er shesh
+//             porjonto chole.
+//   (?-i)     bare directive-er bondho rokom. Ek-i niyom:
+//             baki ongsho jure i bondho, group bondho hole
+//             ager mask ferot. (?-i:...) scoped rokom-o ache.
+//
+// Flag ozon: i 1, s 2, m 4, x 8. Mask holo ozon-er jogfol,
+// tai mask 0 theke 15. Bitwise kaj nai, shob jog, biyog,
+// bhag ar baki diye.
+//
+// Obostha code: stack_code * 16 + bortoman_mask. Stack_code
+// base-16 ghore sajano restore stack: khali stack_code 1
+// (sentinel), push mane stack_code * 16 + joma_mask, top
+// mane stack_code % 16, pop mane stack_code / 16. Group
+// khulle bortoman mask joma pore, bondho hole top-i notun
+// bortoman mask hoy ar pop hoy. Sorbochcho 8 stor govir.
+//
+// Pattern model-e ghotona (event) krom doshomik ongke sajano,
+// prottek ongko ekta ghotona:
+//   1 plain group khola        2 group bondho
+//   3 (?i) bare i chalu       4 (?-i) bare i bondho
+//   5 (?i: scoped i chalu     6 (?-i: scoped i bondho
+//   7 (?s) bare s chalu       8 (?s: scoped s chalu
+//   9 alternation (mask-o bodlay na, restore-o hoy na)
+// Shob helper-er prefix: st4is_ (st4_inline_scope chara).
+
+// Mask boidho kina: 0 theke 15.
+onirapod kaj st4is_mask_boidho_kina(mask: songkhya) -> songkhya {
+    jodi mask < 0 { ferot 0; }
+    jodi mask > 15 { ferot 0; }
+    ferot 1;
+}
+
+// Flag code boidho kina: 1 i, 2 s, 3 m, 4 x.
+onirapod kaj st4is_flag_boidho_kina(flag: songkhya) -> songkhya {
+    jodi flag < 1 { ferot 0; }
+    jodi flag > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Flag-er ozon: i 1, s 2, m 4, x 8. Oboidho hole -1.
+onirapod kaj st4is_ozon(flag: songkhya) -> songkhya {
+    jodi flag == 1 { ferot 1; }
+    jodi flag == 2 { ferot 2; }
+    jodi flag == 3 { ferot 4; }
+    jodi flag == 4 { ferot 8; }
+    ferot 0 - 1;
+}
+
+// Mask-e flag chalu ache kina. Oboidho mask ba flag hole -1.
+onirapod kaj st4is_ache_kina(mask: songkhya, flag: songkhya) -> songkhya {
+    jodi st4is_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi st4is_flag_boidho_kina(flag) == 0 { ferot 0 - 1; }
+    ferot (mask / st4is_ozon(flag)) % 2;
+}
+
+// Flag chalu kora; age thekei chalu thakle mask bodlay na,
+// onno flag-e haat pore na.
+onirapod kaj st4is_chalu(mask: songkhya, flag: songkhya) -> songkhya {
+    jodi st4is_ache_kina(mask, flag) == 0 - 1 { ferot 0 - 1; }
+    jodi st4is_ache_kina(mask, flag) == 1 { ferot mask; }
+    ferot mask + st4is_ozon(flag);
+}
+
+// Flag bondho kora; age thekei bondho thakle mask bodlay na,
+// onno flag-e haat pore na.
+onirapod kaj st4is_bondho(mask: songkhya, flag: songkhya) -> songkhya {
+    jodi st4is_ache_kina(mask, flag) == 0 - 1 { ferot 0 - 1; }
+    jodi st4is_ache_kina(mask, flag) == 0 { ferot mask; }
+    ferot mask - st4is_ozon(flag);
+}
+
+// Mask-e koyta flag chalu ache. Oboidho mask hole -1.
+onirapod kaj st4is_gona(mask: songkhya) -> songkhya {
+    jodi st4is_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano flag: songkhya = 1;
+    jotokkhon flag <= 4 {
+        mot = mot + st4is_ache_kina(mask, flag);
+        flag = flag + 1;
+    }
+    ferot mot;
+}
+
+// Chalu-guchho ar bondho-guchho-te ek-i flag ache kina.
+// Jemon (?i-i:...) lekha jay na, sheta overlap. Oboidho
+// guchho hole -1.
+onirapod kaj st4is_overlap_kina(chalu_guchho: songkhya, bondho_guchho: songkhya) -> songkhya {
+    jodi st4is_mask_boidho_kina(chalu_guchho) == 0 { ferot 0 - 1; }
+    jodi st4is_mask_boidho_kina(bondho_guchho) == 0 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 0;
+    dhoro bodlano flag: songkhya = 1;
+    jotokkhon flag <= 4 {
+        jodi st4is_ache_kina(chalu_guchho, flag) == 1 {
+            jodi st4is_ache_kina(bondho_guchho, flag) == 1 { fol = 1; }
+        }
+        flag = flag + 1;
+    }
+    ferot fol;
+}
+
+// Directive-er chalu ar bondho guchho bortoman mask-e proyog.
+// Dutoi khali hole oboidho (sheta directive-i noy), overlap
+// holeo oboidho. Na-chhoya flag ager motoi thake.
+onirapod kaj st4is_proyog(mask: songkhya, chalu_guchho: songkhya, bondho_guchho: songkhya) -> songkhya {
+    jodi st4is_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi st4is_mask_boidho_kina(chalu_guchho) == 0 { ferot 0 - 1; }
+    jodi st4is_mask_boidho_kina(bondho_guchho) == 0 { ferot 0 - 1; }
+    jodi chalu_guchho + bondho_guchho == 0 { ferot 0 - 1; }
+    jodi st4is_overlap_kina(chalu_guchho, bondho_guchho) == 1 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = mask;
+    dhoro bodlano flag: songkhya = 1;
+    jotokkhon flag <= 4 {
+        jodi st4is_ache_kina(chalu_guchho, flag) == 1 { fol = st4is_chalu(fol, flag); }
+        jodi st4is_ache_kina(bondho_guchho, flag) == 1 { fol = st4is_bondho(fol, flag); }
+        flag = flag + 1;
+    }
+    ferot fol;
+}
+
+// Sholo-r ghat: 16-er ghat ghat. Ghat riner baire hole -1.
+onirapod kaj st4is_sholo_ghat(ghat: songkhya) -> songkhya {
+    jodi ghat < 0 { ferot 0 - 1; }
+    jodi ghat > 8 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < ghat {
+        fol = fol * 16;
+        dhap = dhap + 1;
+    }
+    ferot fol;
+}
+
+// Restore stack code boidho kina: bar bar 16 diye bhag korle
+// sheshe sentinel 1-e pouchate hobe, ar govirota 8-er beshi
+// hobe na.
+onirapod kaj st4is_stack_boidho_kina(stack_code: songkhya) -> songkhya {
+    jodi stack_code < 1 { ferot 0; }
+    dhoro bodlano baki: songkhya = stack_code;
+    dhoro bodlano govirota: songkhya = 0;
+    jotokkhon baki > 1 {
+        baki = baki / 16;
+        govirota = govirota + 1;
+    }
+    jodi baki != 1 { ferot 0; }
+    jodi govirota > 8 { ferot 0; }
+    ferot 1;
+}
+
+// Khali restore stack-er code: sentinel 1.
+onirapod kaj st4is_stack_khali() -> songkhya {
+    ferot 1;
+}
+
+// Stack-e koyta joma mask ache, mane koyta group khola ache.
+// Oboidho hole -1.
+onirapod kaj st4is_stack_govirota(stack_code: songkhya) -> songkhya {
+    jodi st4is_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    dhoro bodlano baki: songkhya = stack_code;
+    dhoro bodlano govirota: songkhya = 0;
+    jotokkhon baki > 1 {
+        baki = baki / 16;
+        govirota = govirota + 1;
+    }
+    ferot govirota;
+}
+
+// Stack khali kina. Oboidho hole -1.
+onirapod kaj st4is_stack_khali_kina(stack_code: songkhya) -> songkhya {
+    jodi st4is_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi stack_code == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Group kholar somoy bortoman mask joma rakha. Govirota 8
+// perole ba oboidho hole -1.
+onirapod kaj st4is_stack_push(stack_code: songkhya, joma_mask: songkhya) -> songkhya {
+    jodi st4is_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi st4is_mask_boidho_kina(joma_mask) == 0 { ferot 0 - 1; }
+    jodi st4is_stack_govirota(stack_code) >= 8 { ferot 0 - 1; }
+    ferot stack_code * 16 + joma_mask;
+}
+
+// Shobcheye upore joma mask: porer group bondho hole jeta
+// fire ashbe. Khali ba oboidho hole -1.
+onirapod kaj st4is_stack_top(stack_code: songkhya) -> songkhya {
+    jodi st4is_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi stack_code == 1 { ferot 0 - 1; }
+    ferot stack_code % 16;
+}
+
+// Upor theke upore-tomo joma mask: upore 0 mane top, 1 mane
+// tar niche, evabe. Riner baire ba oboidho hole -1.
+onirapod kaj st4is_stack_restore_up(stack_code: songkhya, upore: songkhya) -> songkhya {
+    jodi st4is_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi upore < 0 { ferot 0 - 1; }
+    jodi st4is_stack_govirota(stack_code) <= upore { ferot 0 - 1; }
+    ferot (stack_code / st4is_sholo_ghat(upore)) % 16;
+}
+
+// Group bondho: top fele diye ager stack. Khali ba oboidho
+// hole -1.
+onirapod kaj st4is_stack_pop(stack_code: songkhya) -> songkhya {
+    jodi st4is_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi stack_code == 1 { ferot 0 - 1; }
+    ferot stack_code / 16;
+}
+
+// Obostha code banano: stack_code * 16 + bortoman_mask.
+onirapod kaj st4is_obostha(stack_code: songkhya, bortoman_mask: songkhya) -> songkhya {
+    jodi st4is_stack_boidho_kina(stack_code) == 0 { ferot 0 - 1; }
+    jodi st4is_mask_boidho_kina(bortoman_mask) == 0 { ferot 0 - 1; }
+    ferot stack_code * 16 + bortoman_mask;
+}
+
+// Obostha code boidho kina.
+onirapod kaj st4is_obostha_boidho_kina(obostha: songkhya) -> songkhya {
+    jodi obostha < 16 { ferot 0; }
+    ferot st4is_stack_boidho_kina(obostha / 16);
+}
+
+// Obostha theke restore stack code. Oboidho hole -1.
+onirapod kaj st4is_obostha_stack(obostha: songkhya) -> songkhya {
+    jodi st4is_obostha_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    ferot obostha / 16;
+}
+
+// Obostha theke bortoman karjokor mask. Oboidho hole -1.
+onirapod kaj st4is_bortoman(obostha: songkhya) -> songkhya {
+    jodi st4is_obostha_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    ferot obostha % 16;
+}
+
+// Obosthay koyta group khola ache. Oboidho hole -1.
+onirapod kaj st4is_govirota(obostha: songkhya) -> songkhya {
+    jodi st4is_obostha_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    ferot st4is_stack_govirota(obostha / 16);
+}
+
+// Ghotona code boidho kina: 1 theke 9.
+onirapod kaj st4is_ghotona_boidho_kina(ghotona: songkhya) -> songkhya {
+    jodi ghotona < 1 { ferot 0; }
+    jodi ghotona > 9 { ferot 0; }
+    ferot 1;
+}
+
+// Ghotona group khole kina: plain 1, scoped 5, 6, 8. Egulo
+// restore stack-e joma rakhe.
+onirapod kaj st4is_ghotona_khole_kina(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 1 { ferot 1; }
+    jodi ghotona == 5 { ferot 1; }
+    jodi ghotona == 6 { ferot 1; }
+    jodi ghotona == 8 { ferot 1; }
+    ferot 0;
+}
+
+// Ghotona scoped group kina: 5, 6, 8. Kholar shathe shathe
+// bhitore-r mask bodle jay.
+onirapod kaj st4is_ghotona_scoped_kina(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 5 { ferot 1; }
+    jodi ghotona == 6 { ferot 1; }
+    jodi ghotona == 8 { ferot 1; }
+    ferot 0;
+}
+
+// Ghotona bare directive kina: 3, 4, 7. Group khole na,
+// stack-eo haat dey na, shudhu bortoman mask bodlay.
+onirapod kaj st4is_ghotona_bare_kina(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 3 { ferot 1; }
+    jodi ghotona == 4 { ferot 1; }
+    jodi ghotona == 7 { ferot 1; }
+    ferot 0;
+}
+
+// Ekta ghotona obosthay proyog kore notun obostha.
+//   Khola group: bortoman mask joma, scoped hole tarpor
+//     bhitore-r mask bodol.
+//   Bondho group: top joma mask-i bortoman hoy, pop hoy.
+//     Khola group na thakle oboidho, -1.
+//   Bare directive: shudhu bortoman mask bodol, stack
+//     hubhu eki thake, tai group bondho hole muche jay.
+//   Alternation: kichui bodlay na.
+onirapod kaj st4is_ghotona_proyog(obostha: songkhya, ghotona: songkhya) -> songkhya {
+    jodi st4is_obostha_boidho_kina(obostha) == 0 { ferot 0 - 1; }
+    jodi st4is_ghotona_boidho_kina(ghotona) == 0 { ferot 0 - 1; }
+    dhoro stack_code: songkhya = st4is_obostha_stack(obostha);
+    dhoro bortoman: songkhya = st4is_bortoman(obostha);
+    jodi ghotona == 1 {
+        dhoro joma1: songkhya = st4is_stack_push(stack_code, bortoman);
+        jodi joma1 == 0 - 1 { ferot 0 - 1; }
+        ferot st4is_obostha(joma1, bortoman);
+    }
+    jodi ghotona == 2 {
+        jodi stack_code == 1 { ferot 0 - 1; }
+        ferot st4is_obostha(st4is_stack_pop(stack_code), st4is_stack_top(stack_code));
+    }
+    jodi ghotona == 3 {
+        ferot st4is_obostha(stack_code, st4is_chalu(bortoman, 1));
+    }
+    jodi ghotona == 4 {
+        ferot st4is_obostha(stack_code, st4is_bondho(bortoman, 1));
+    }
+    jodi ghotona == 5 {
+        dhoro joma5: songkhya = st4is_stack_push(stack_code, bortoman);
+        jodi joma5 == 0 - 1 { ferot 0 - 1; }
+        ferot st4is_obostha(joma5, st4is_chalu(bortoman, 1));
+    }
+    jodi ghotona == 6 {
+        dhoro joma6: songkhya = st4is_stack_push(stack_code, bortoman);
+        jodi joma6 == 0 - 1 { ferot 0 - 1; }
+        ferot st4is_obostha(joma6, st4is_bondho(bortoman, 1));
+    }
+    jodi ghotona == 7 {
+        ferot st4is_obostha(stack_code, st4is_chalu(bortoman, 2));
+    }
+    jodi ghotona == 8 {
+        dhoro joma8: songkhya = st4is_stack_push(stack_code, bortoman);
+        jodi joma8 == 0 - 1 { ferot 0 - 1; }
+        ferot st4is_obostha(joma8, st4is_chalu(bortoman, 2));
+    }
+    ferot obostha;
+}
+
+// Dosh-er ghat: 10-er ghat ghat. Ghat riner baire hole -1.
+onirapod kaj st4is_dosh_ghat(ghat: songkhya) -> songkhya {
+    jodi ghat < 0 { ferot 0 - 1; }
+    jodi ghat > 18 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < ghat {
+        fol = fol * 10;
+        dhap = dhap + 1;
+    }
+    ferot fol;
+}
+
+// Ghotona krom-er idx-tomo ongko (0 theke gona, lekhar krom).
+// Riner baire hole -1.
+onirapod kaj st4is_ongko(krom: songkhya, lomba: songkhya, idx: songkhya) -> songkhya {
+    jodi lomba < 1 { ferot 0 - 1; }
+    jodi lomba > 18 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi lomba <= idx { ferot 0 - 1; }
+    jodi krom < 0 { ferot 0 - 1; }
+    ferot (krom / st4is_dosh_ghat(lomba - 1 - idx)) % 10;
+}
+
+// Ghotona krom boidho kina: lomba 0 hole krom 0 (khali
+// pattern), nahole thik lomba-ta ongko thakte hobe ar
+// prottek ongko boidho ghotona hote hobe. Bondho-beshi ba
+// khola-beshi ekhane dhora pore na, sheta chalanor kaj.
+onirapod kaj st4is_krom_boidho_kina(krom: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba == 0 {
+        jodi krom == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi lomba < 0 { ferot 0; }
+    jodi lomba > 18 { ferot 0; }
+    jodi krom < st4is_dosh_ghat(lomba - 1) { ferot 0; }
+    jodi st4is_dosh_ghat(lomba) <= krom { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < lomba {
+        jodi st4is_ghotona_boidho_kina(st4is_ongko(krom, lomba, idx)) == 0 { ok = 0; }
+        idx = idx + 1;
+    }
+    ferot ok;
+}
+
+// Shuru mask theke prothom gona-ta ghotona chaliye obostha.
+// Gona 0 hole shuru obostha-i. Majhpothe oboidho hole
+// (mela-na bondho, govirota sima) -1. Sheshe group khola
+// thaka ekhane dosh noy, prefix hisabe thik ache.
+onirapod kaj st4is_chalao_prefix(krom: songkhya, lomba: songkhya, shuru_mask: songkhya, gona: songkhya) -> songkhya {
+    jodi st4is_krom_boidho_kina(krom, lomba) == 0 { ferot 0 - 1; }
+    jodi st4is_mask_boidho_kina(shuru_mask) == 0 { ferot 0 - 1; }
+    jodi gona < 0 { ferot 0 - 1; }
+    jodi lomba < gona { ferot 0 - 1; }
+    dhoro bodlano obostha: songkhya = st4is_obostha(st4is_stack_khali(), shuru_mask);
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < gona {
+        obostha = st4is_ghotona_proyog(obostha, st4is_ongko(krom, lomba, idx));
+        jodi obostha == 0 - 1 { ferot 0 - 1; }
+        idx = idx + 1;
+    }
+    ferot obostha;
+}
+
+// Gona-ta ghotonar por bortoman mask. Oboidho hole -1.
+onirapod kaj st4is_mask_prefix(krom: songkhya, lomba: songkhya, shuru_mask: songkhya, gona: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4is_chalao_prefix(krom, lomba, shuru_mask, gona);
+    jodi obostha == 0 - 1 { ferot 0 - 1; }
+    ferot st4is_bortoman(obostha);
+}
+
+// Gona-ta ghotonar por khola group-er govirota. Oboidho
+// hole -1.
+onirapod kaj st4is_govirota_prefix(krom: songkhya, lomba: songkhya, shuru_mask: songkhya, gona: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4is_chalao_prefix(krom, lomba, shuru_mask, gona);
+    jodi obostha == 0 - 1 { ferot 0 - 1; }
+    ferot st4is_govirota(obostha);
+}
+
+// Gona-ta ghotonar por restore stack code. Oboidho hole -1.
+onirapod kaj st4is_stack_prefix(krom: songkhya, lomba: songkhya, shuru_mask: songkhya, gona: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4is_chalao_prefix(krom, lomba, shuru_mask, gona);
+    jodi obostha == 0 - 1 { ferot 0 - 1; }
+    ferot st4is_obostha_stack(obostha);
+}
+
+// Puro krom chaliye shesh obostha, kintu shob group bondho
+// thakte hobe. Khola group theke gele ba majhe oboidho
+// hole -1.
+onirapod kaj st4is_chalao_puro(krom: songkhya, lomba: songkhya, shuru_mask: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4is_chalao_prefix(krom, lomba, shuru_mask, lomba);
+    jodi obostha == 0 - 1 { ferot 0 - 1; }
+    jodi st4is_govirota(obostha) != 0 { ferot 0 - 1; }
+    ferot obostha;
+}
+
+// Puro krom-er shesh mask. Group khola theke gele -1, karon
+// sheta apurno pattern.
+onirapod kaj st4is_shesh_mask(krom: songkhya, lomba: songkhya, shuru_mask: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4is_chalao_puro(krom, lomba, shuru_mask);
+    jodi obostha == 0 - 1 { ferot 0 - 1; }
+    ferot st4is_bortoman(obostha);
+}
+
+// Krom shompurno kina: boidho ongko, mela-na bondho nai,
+// sheshe khola group-o nai.
+onirapod kaj st4is_krom_shompurno_kina(krom: songkhya, lomba: songkhya, shuru_mask: songkhya) -> songkhya {
+    jodi st4is_chalao_puro(krom, lomba, shuru_mask) == 0 - 1 { ferot 0; }
+    ferot 1;
+}
+
+// Chalanor pothe sorbochcho govirota. Sheshe group khola
+// thaka dosh noy, kintu mela-na bondho ba sima perono
+// hole -1.
+onirapod kaj st4is_sorbochcho_govirota(krom: songkhya, lomba: songkhya, shuru_mask: songkhya) -> songkhya {
+    jodi st4is_krom_boidho_kina(krom, lomba) == 0 { ferot 0 - 1; }
+    jodi st4is_mask_boidho_kina(shuru_mask) == 0 { ferot 0 - 1; }
+    dhoro bodlano obostha: songkhya = st4is_obostha(st4is_stack_khali(), shuru_mask);
+    dhoro bodlano sorbochcho: songkhya = 0;
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < lomba {
+        obostha = st4is_ghotona_proyog(obostha, st4is_ongko(krom, lomba, idx));
+        jodi obostha == 0 - 1 { ferot 0 - 1; }
+        jodi sorbochcho < st4is_govirota(obostha) { sorbochcho = st4is_govirota(obostha); }
+        idx = idx + 1;
+    }
+    ferot sorbochcho;
+}
+
+// Horof code boidho kina: boro horof 65 theke 90, chhoto
+// horof 97 theke 122.
+onirapod kaj st4is_horof_boidho_kina(code: songkhya) -> songkhya {
+    jodi code >= 65 {
+        jodi code <= 90 { ferot 1; }
+    }
+    jodi code >= 97 {
+        jodi code <= 122 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Horof chhoto rokom-e ana: boro hole 32 jog, chhoto hole
+// eki. Horof na hole -1.
+onirapod kaj st4is_horof_fold(code: songkhya) -> songkhya {
+    jodi st4is_horof_boidho_kina(code) == 0 { ferot 0 - 1; }
+    jodi code <= 90 { ferot code + 32; }
+    ferot code;
+}
+
+// Pattern horof text horof-er shathe mile kina. Hubhu eki
+// hole shobshomoy mile. Alada boro-chhoto hole shudhu i
+// chalu thaklei mile. Oboidho mask ba horof hole -1.
+onirapod kaj st4is_horof_mile_kina(mask: songkhya, pattern_code: songkhya, text_code: songkhya) -> songkhya {
+    jodi st4is_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi st4is_horof_boidho_kina(pattern_code) == 0 { ferot 0 - 1; }
+    jodi st4is_horof_boidho_kina(text_code) == 0 { ferot 0 - 1; }
+    jodi pattern_code == text_code { ferot 1; }
+    jodi st4is_ache_kina(mask, 1) == 0 { ferot 0; }
+    jodi st4is_horof_fold(pattern_code) == st4is_horof_fold(text_code) { ferot 1; }
+    ferot 0;
+}
+
+// Dot mile kina: newline na hole shobshomoy, newline hole
+// shudhu s chalu thakle. Oboidho input hole -1.
+onirapod kaj st4is_dot_mile_kina(mask: songkhya, newline_kina: songkhya) -> songkhya {
+    jodi st4is_mask_boidho_kina(mask) == 0 { ferot 0 - 1; }
+    jodi newline_kina == 0 { ferot 1; }
+    jodi newline_kina == 1 { ferot st4is_ache_kina(mask, 2); }
+    ferot 0 - 1;
+}
+
+// Check 1: mask ozon, chalu, bondho, guchho proyog,
+// overlap, na-chhoya flag-e haat na pora.
+onirapod kaj st4is_check_mask() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4is_ozon(1) != 1 { ok = 0; }
+    jodi st4is_ozon(2) != 2 { ok = 0; }
+    jodi st4is_ozon(3) != 4 { ok = 0; }
+    jodi st4is_ozon(4) != 8 { ok = 0; }
+    jodi st4is_ozon(0) != 0 - 1 { ok = 0; }
+    jodi st4is_ozon(5) != 0 - 1 { ok = 0; }
+    jodi st4is_ache_kina(13, 1) != 1 { ok = 0; }
+    jodi st4is_ache_kina(13, 2) != 0 { ok = 0; }
+    jodi st4is_ache_kina(13, 3) != 1 { ok = 0; }
+    jodi st4is_ache_kina(13, 4) != 1 { ok = 0; }
+    jodi st4is_ache_kina(16, 1) != 0 - 1 { ok = 0; }
+    jodi st4is_chalu(12, 1) != 13 { ok = 0; }
+    jodi st4is_chalu(13, 1) != 13 { ok = 0; }
+    jodi st4is_bondho(13, 1) != 12 { ok = 0; }
+    jodi st4is_bondho(12, 1) != 12 { ok = 0; }
+    jodi st4is_gona(0) != 0 { ok = 0; }
+    jodi st4is_gona(13) != 3 { ok = 0; }
+    jodi st4is_gona(15) != 4 { ok = 0; }
+    jodi st4is_overlap_kina(3, 12) != 0 { ok = 0; }
+    jodi st4is_overlap_kina(3, 2) != 1 { ok = 0; }
+    jodi st4is_overlap_kina(0, 15) != 0 { ok = 0; }
+    jodi st4is_overlap_kina(16, 0) != 0 - 1 { ok = 0; }
+    jodi st4is_proyog(12, 3, 0) != 15 { ok = 0; }
+    jodi st4is_proyog(15, 0, 5) != 10 { ok = 0; }
+    jodi st4is_proyog(10, 5, 2) != 13 { ok = 0; }
+    jodi st4is_proyog(10, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4is_proyog(10, 1, 1) != 0 - 1 { ok = 0; }
+    jodi st4is_proyog(16, 1, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: restore stack -- push, top, restore_up, pop,
+// govirota, sima, oboidho code.
+onirapod kaj st4is_check_stack() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro khali: songkhya = st4is_stack_khali();
+    jodi khali != 1 { ok = 0; }
+    jodi st4is_stack_khali_kina(khali) != 1 { ok = 0; }
+    jodi st4is_stack_govirota(khali) != 0 { ok = 0; }
+    jodi st4is_stack_top(khali) != 0 - 1 { ok = 0; }
+    jodi st4is_stack_pop(khali) != 0 - 1 { ok = 0; }
+    jodi st4is_stack_restore_up(khali, 0) != 0 - 1 { ok = 0; }
+    dhoro ek: songkhya = st4is_stack_push(khali, 5);
+    jodi ek != 21 { ok = 0; }
+    jodi st4is_stack_top(ek) != 5 { ok = 0; }
+    jodi st4is_stack_govirota(ek) != 1 { ok = 0; }
+    dhoro dui: songkhya = st4is_stack_push(ek, 9);
+    jodi dui != 345 { ok = 0; }
+    dhoro tin: songkhya = st4is_stack_push(dui, 0);
+    jodi tin != 5520 { ok = 0; }
+    jodi st4is_stack_restore_up(tin, 0) != 0 { ok = 0; }
+    jodi st4is_stack_restore_up(tin, 1) != 9 { ok = 0; }
+    jodi st4is_stack_restore_up(tin, 2) != 5 { ok = 0; }
+    jodi st4is_stack_restore_up(tin, 3) != 0 - 1 { ok = 0; }
+    jodi st4is_stack_restore_up(tin, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4is_stack_pop(tin) != dui { ok = 0; }
+    jodi st4is_stack_pop(dui) != ek { ok = 0; }
+    jodi st4is_stack_pop(ek) != khali { ok = 0; }
+    jodi st4is_stack_push(khali, 16) != 0 - 1 { ok = 0; }
+    jodi st4is_stack_push(khali, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4is_stack_boidho_kina(0) != 0 { ok = 0; }
+    jodi st4is_stack_boidho_kina(32) != 0 { ok = 0; }
+    jodi st4is_stack_boidho_kina(0 - 16) != 0 { ok = 0; }
+    jodi st4is_sholo_ghat(0) != 1 { ok = 0; }
+    jodi st4is_sholo_ghat(2) != 256 { ok = 0; }
+    jodi st4is_sholo_ghat(9) != 0 - 1 { ok = 0; }
+    // Aat stor porjonto push hoy, nobom-ta hoy na.
+    dhoro bodlano stack_code: songkhya = khali;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < 8 {
+        stack_code = st4is_stack_push(stack_code, dhap);
+        dhap = dhap + 1;
+    }
+    jodi st4is_stack_govirota(stack_code) != 8 { ok = 0; }
+    jodi st4is_stack_top(stack_code) != 7 { ok = 0; }
+    jodi st4is_stack_restore_up(stack_code, 7) != 0 { ok = 0; }
+    jodi st4is_stack_push(stack_code, 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: obostha code -- bortoman mask ar joma mask
+// alada, bare directive stack chhoye na.
+onirapod kaj st4is_check_obostha() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro shuru: songkhya = st4is_obostha(st4is_stack_khali(), 0);
+    jodi shuru != 16 { ok = 0; }
+    jodi st4is_bortoman(shuru) != 0 { ok = 0; }
+    jodi st4is_govirota(shuru) != 0 { ok = 0; }
+    jodi st4is_obostha_stack(shuru) != 1 { ok = 0; }
+    dhoro scoped: songkhya = st4is_ghotona_proyog(shuru, 5);
+    jodi scoped != 257 { ok = 0; }
+    jodi st4is_bortoman(scoped) != 1 { ok = 0; }
+    jodi st4is_stack_top(st4is_obostha_stack(scoped)) != 0 { ok = 0; }
+    jodi st4is_govirota(scoped) != 1 { ok = 0; }
+    dhoro bare: songkhya = st4is_ghotona_proyog(shuru, 3);
+    jodi bare != 17 { ok = 0; }
+    jodi st4is_obostha_stack(bare) != 1 { ok = 0; }
+    jodi st4is_govirota(bare) != 0 { ok = 0; }
+    dhoro bare_bhitore: songkhya = st4is_ghotona_proyog(scoped, 4);
+    jodi bare_bhitore != 256 { ok = 0; }
+    jodi st4is_obostha_stack(bare_bhitore) != st4is_obostha_stack(scoped) { ok = 0; }
+    jodi st4is_bortoman(bare_bhitore) != 0 { ok = 0; }
+    jodi st4is_obostha_boidho_kina(15) != 0 { ok = 0; }
+    jodi st4is_obostha_boidho_kina(0) != 0 { ok = 0; }
+    jodi st4is_bortoman(0) != 0 - 1 { ok = 0; }
+    jodi st4is_obostha(1, 16) != 0 - 1 { ok = 0; }
+    jodi st4is_obostha(32, 0) != 0 - 1 { ok = 0; }
+    jodi st4is_ghotona_proyog(shuru, 0) != 0 - 1 { ok = 0; }
+    jodi st4is_ghotona_proyog(shuru, 10) != 0 - 1 { ok = 0; }
+    jodi st4is_ghotona_proyog(shuru, 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: ghotona shreni -- ke khole, ke scoped, ke bare.
+onirapod kaj st4is_check_ghotona() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4is_ghotona_boidho_kina(1) != 1 { ok = 0; }
+    jodi st4is_ghotona_boidho_kina(9) != 1 { ok = 0; }
+    jodi st4is_ghotona_boidho_kina(0) != 0 { ok = 0; }
+    jodi st4is_ghotona_boidho_kina(10) != 0 { ok = 0; }
+    jodi st4is_ghotona_khole_kina(1) != 1 { ok = 0; }
+    jodi st4is_ghotona_khole_kina(5) != 1 { ok = 0; }
+    jodi st4is_ghotona_khole_kina(6) != 1 { ok = 0; }
+    jodi st4is_ghotona_khole_kina(8) != 1 { ok = 0; }
+    jodi st4is_ghotona_khole_kina(2) != 0 { ok = 0; }
+    jodi st4is_ghotona_khole_kina(3) != 0 { ok = 0; }
+    jodi st4is_ghotona_khole_kina(9) != 0 { ok = 0; }
+    jodi st4is_ghotona_scoped_kina(5) != 1 { ok = 0; }
+    jodi st4is_ghotona_scoped_kina(6) != 1 { ok = 0; }
+    jodi st4is_ghotona_scoped_kina(8) != 1 { ok = 0; }
+    jodi st4is_ghotona_scoped_kina(1) != 0 { ok = 0; }
+    jodi st4is_ghotona_bare_kina(3) != 1 { ok = 0; }
+    jodi st4is_ghotona_bare_kina(4) != 1 { ok = 0; }
+    jodi st4is_ghotona_bare_kina(7) != 1 { ok = 0; }
+    jodi st4is_ghotona_bare_kina(5) != 0 { ok = 0; }
+    jodi st4is_ghotona_bare_kina(9) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: bare (?i) baki ongsho jure chole, (?-i) bondho
+// kore, abar (?i) chalu kore. Plain group periyeo bare-er
+// fol thake, karon group kholar somoy shei mask-i joma
+// porechilo.
+onirapod kaj st4is_check_bare() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4is_mask_prefix(3, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(3, 1, 0, 1) != 1 { ok = 0; }
+    jodi st4is_shesh_mask(3, 1, 0) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(343, 3, 0, 1) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(343, 3, 0, 2) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(343, 3, 0, 3) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(4, 1, 1, 1) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(4, 1, 0, 1) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(3, 1, 1, 1) != 1 { ok = 0; }
+    // (?i) tarpor plain group: bhitoreo i, bondher poreo i.
+    jodi st4is_mask_prefix(312, 3, 0, 1) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(312, 3, 0, 2) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(312, 3, 0, 3) != 1 { ok = 0; }
+    jodi st4is_govirota_prefix(312, 3, 0, 2) != 1 { ok = 0; }
+    jodi st4is_govirota_prefix(312, 3, 0, 3) != 0 { ok = 0; }
+    // Bare s onno flag chhoye na, i-o chhoye na.
+    jodi st4is_mask_prefix(73, 2, 0, 1) != 2 { ok = 0; }
+    jodi st4is_mask_prefix(73, 2, 0, 2) != 3 { ok = 0; }
+    jodi st4is_mask_prefix(34, 2, 2, 1) != 3 { ok = 0; }
+    jodi st4is_mask_prefix(34, 2, 2, 2) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: scoped (?i:...) shudhu bhitore, bondho hole
+// hubhu ager mask. (?-i:...) bhitore bondho, baire abar
+// chalu. Onno flag jemon chilo temon-i fire.
+onirapod kaj st4is_check_scoped() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4is_mask_prefix(52, 2, 0, 1) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(52, 2, 0, 2) != 0 { ok = 0; }
+    jodi st4is_shesh_mask(52, 2, 0) != 0 { ok = 0; }
+    jodi st4is_chalao_puro(52, 2, 0) != 16 { ok = 0; }
+    // Shuru-te s thakle bhitore i jog hoy, bondhe s-i fire.
+    jodi st4is_mask_prefix(52, 2, 2, 1) != 3 { ok = 0; }
+    jodi st4is_mask_prefix(52, 2, 2, 2) != 2 { ok = 0; }
+    // Shuru-te i thakle (?-i:...) bhitore bondho, baire chalu.
+    jodi st4is_mask_prefix(62, 2, 1, 1) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(62, 2, 1, 2) != 1 { ok = 0; }
+    // Shuru-te i thakle (?i:...) bondher poreo i thake.
+    jodi st4is_mask_prefix(52, 2, 1, 1) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(52, 2, 1, 2) != 1 { ok = 0; }
+    // (?s:...) i chhoye na.
+    jodi st4is_mask_prefix(82, 2, 1, 1) != 3 { ok = 0; }
+    jodi st4is_mask_prefix(82, 2, 1, 2) != 1 { ok = 0; }
+    // Pasapashi duto scoped group: majhe mask fire ashe.
+    jodi st4is_mask_prefix(5252, 4, 0, 2) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(5252, 4, 0, 3) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(5252, 4, 0, 4) != 0 { ok = 0; }
+    // Scoped-er pore bare: bare-ta shesh porjonto thake.
+    jodi st4is_mask_prefix(523, 3, 0, 2) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(523, 3, 0, 3) != 1 { ok = 0; }
+    // Bare-er pore scoped bondho: bare-er fol fire ashe.
+    jodi st4is_mask_prefix(36262, 5, 0, 1) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(36262, 5, 0, 2) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(36262, 5, 0, 3) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(36262, 5, 0, 4) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(36262, 5, 0, 5) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: bare directive group-er bhitore atke thake,
+// baire chhoray na. Pasapashi group-eo chhoray na.
+onirapod kaj st4is_check_bare_atke() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Plain group-er bhitore (?i): bondhe muche jay.
+    jodi st4is_mask_prefix(132, 3, 0, 1) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(132, 3, 0, 2) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(132, 3, 0, 3) != 0 { ok = 0; }
+    // Baire (?i), bhitore (?-i): bondhe baire-r i fire.
+    jodi st4is_mask_prefix(3142, 4, 0, 2) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(3142, 4, 0, 3) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(3142, 4, 0, 4) != 1 { ok = 0; }
+    jodi st4is_chalao_prefix(3142, 4, 0, 4) != 17 { ok = 0; }
+    // Pasapashi group: prothom-er bare ditiyo-te jay na.
+    jodi st4is_mask_prefix(132132, 6, 0, 3) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(132132, 6, 0, 4) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(132132, 6, 0, 5) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(132132, 6, 0, 6) != 0 { ok = 0; }
+    // Scoped group-er bhitore bare (?-i): bondhe shuru mask.
+    jodi st4is_mask_prefix(542, 3, 0, 1) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(542, 3, 0, 2) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(542, 3, 0, 3) != 0 { ok = 0; }
+    // (?s:...) bhitore bare (?i) tarpor (?-i): bondhe shuru.
+    jodi st4is_mask_prefix(83742, 5, 0, 1) != 2 { ok = 0; }
+    jodi st4is_mask_prefix(83742, 5, 0, 2) != 3 { ok = 0; }
+    jodi st4is_mask_prefix(83742, 5, 0, 3) != 3 { ok = 0; }
+    jodi st4is_mask_prefix(83742, 5, 0, 4) != 2 { ok = 0; }
+    jodi st4is_mask_prefix(83742, 5, 0, 5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: nested group -- prottek bondhe thik tar kholar
+// somoy-er mask fire, LIFO krome. Restore stack-er bhitore
+// joma mask gulo alada alada dekha jay.
+onirapod kaj st4is_check_nested() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // (?i: (?-i: ...) ...) : 1, 0, 1, 0.
+    jodi st4is_mask_prefix(5622, 4, 0, 1) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(5622, 4, 0, 2) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(5622, 4, 0, 3) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(5622, 4, 0, 4) != 0 { ok = 0; }
+    jodi st4is_chalao_prefix(5622, 4, 0, 2) != 4112 { ok = 0; }
+    jodi st4is_govirota_prefix(5622, 4, 0, 2) != 2 { ok = 0; }
+    // (?i: plain (?-i) ...) : 1, 1, 0, 1, 0.
+    jodi st4is_mask_prefix(51422, 5, 0, 2) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(51422, 5, 0, 3) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(51422, 5, 0, 4) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(51422, 5, 0, 5) != 0 { ok = 0; }
+    // Plain-er bhitore scoped: bondhe plain-er mask, tarpor
+    // plain bondhe shuru mask.
+    jodi st4is_mask_prefix(1522, 4, 0, 2) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(1522, 4, 0, 3) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(1522, 4, 0, 4) != 0 { ok = 0; }
+    // Shuru m (4): (?s: (?i: (?-i: ...) ...) ...) mask krom
+    // 6, 7, 6, 7, 6, 4. Prottek bondhe alada joma mask.
+    jodi st4is_mask_prefix(856222, 6, 4, 1) != 6 { ok = 0; }
+    jodi st4is_mask_prefix(856222, 6, 4, 2) != 7 { ok = 0; }
+    jodi st4is_mask_prefix(856222, 6, 4, 3) != 6 { ok = 0; }
+    jodi st4is_mask_prefix(856222, 6, 4, 4) != 7 { ok = 0; }
+    jodi st4is_mask_prefix(856222, 6, 4, 5) != 6 { ok = 0; }
+    jodi st4is_mask_prefix(856222, 6, 4, 6) != 4 { ok = 0; }
+    dhoro majher_stack: songkhya = st4is_stack_prefix(856222, 6, 4, 3);
+    jodi st4is_stack_restore_up(majher_stack, 0) != 7 { ok = 0; }
+    jodi st4is_stack_restore_up(majher_stack, 1) != 6 { ok = 0; }
+    jodi st4is_stack_restore_up(majher_stack, 2) != 4 { ok = 0; }
+    jodi st4is_sorbochcho_govirota(856222, 6, 4) != 3 { ok = 0; }
+    jodi st4is_sorbochcho_govirota(5852, 4, 0) != 3 { ok = 0; }
+    jodi st4is_sorbochcho_govirota(343, 3, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: alternation restore kore na. Scoped group-er
+// bhitore alternation-er duto dik-ei i, baire nai. Bare
+// directive alternation periye chole, kintu group bondhe
+// muche jay.
+onirapod kaj st4is_check_alternation() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // (?i: a alternation b) alternation c : 1, 1, 0, 0.
+    jodi st4is_mask_prefix(5929, 4, 0, 1) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(5929, 4, 0, 2) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(5929, 4, 0, 3) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(5929, 4, 0, 4) != 0 { ok = 0; }
+    // (a alternation (?i) b alternation c) d : bare porer
+    // shakha-teo chole, bondher pore chole na.
+    jodi st4is_mask_prefix(19392, 5, 0, 2) != 0 { ok = 0; }
+    jodi st4is_mask_prefix(19392, 5, 0, 3) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(19392, 5, 0, 4) != 1 { ok = 0; }
+    jodi st4is_mask_prefix(19392, 5, 0, 5) != 0 { ok = 0; }
+    // Shobcheye baire (?i) a alternation b : dutoi i.
+    jodi st4is_mask_prefix(39, 2, 0, 2) != 1 { ok = 0; }
+    // Alternation stack chhoye na.
+    jodi st4is_stack_prefix(5929, 4, 0, 2) != st4is_stack_prefix(5929, 4, 0, 1) { ok = 0; }
+    jodi st4is_govirota_prefix(19392, 5, 0, 4) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: oboidho krom -- mela-na bondho, khola group
+// theke jawa, ajana ongko, lomba bhul, govirota sima.
+onirapod kaj st4is_check_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4is_krom_boidho_kina(0, 0) != 1 { ok = 0; }
+    jodi st4is_shesh_mask(0, 0, 5) != 5 { ok = 0; }
+    jodi st4is_krom_boidho_kina(52, 2) != 1 { ok = 0; }
+    jodi st4is_krom_boidho_kina(52, 3) != 0 { ok = 0; }
+    jodi st4is_krom_boidho_kina(52, 1) != 0 { ok = 0; }
+    jodi st4is_krom_boidho_kina(50, 2) != 0 { ok = 0; }
+    jodi st4is_krom_boidho_kina(5, 0) != 0 { ok = 0; }
+    jodi st4is_krom_boidho_kina(0 - 52, 2) != 0 { ok = 0; }
+    jodi st4is_ongko(5929, 4, 0) != 5 { ok = 0; }
+    jodi st4is_ongko(5929, 4, 3) != 9 { ok = 0; }
+    jodi st4is_ongko(5929, 4, 4) != 0 - 1 { ok = 0; }
+    jodi st4is_dosh_ghat(0) != 1 { ok = 0; }
+    jodi st4is_dosh_ghat(4) != 10000 { ok = 0; }
+    jodi st4is_dosh_ghat(19) != 0 - 1 { ok = 0; }
+    // Mela-na bondho: prothomei bondho, ba bondho beshi.
+    jodi st4is_chalao_prefix(2, 1, 0, 1) != 0 - 1 { ok = 0; }
+    jodi st4is_chalao_prefix(522, 3, 0, 2) != 16 { ok = 0; }
+    jodi st4is_chalao_prefix(522, 3, 0, 3) != 0 - 1 { ok = 0; }
+    jodi st4is_krom_shompurno_kina(522, 3, 0) != 0 { ok = 0; }
+    jodi st4is_sorbochcho_govirota(522, 3, 0) != 0 - 1 { ok = 0; }
+    // Khola group theke gele prefix thik, puro krom oboidho.
+    jodi st4is_mask_prefix(5, 1, 0, 1) != 1 { ok = 0; }
+    jodi st4is_chalao_puro(5, 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4is_shesh_mask(51, 2, 0) != 0 - 1 { ok = 0; }
+    jodi st4is_krom_shompurno_kina(51, 2, 0) != 0 { ok = 0; }
+    jodi st4is_krom_shompurno_kina(52, 2, 0) != 1 { ok = 0; }
+    jodi st4is_sorbochcho_govirota(51, 2, 0) != 2 { ok = 0; }
+    // Gona ar shuru mask riner baire.
+    jodi st4is_chalao_prefix(52, 2, 0, 3) != 0 - 1 { ok = 0; }
+    jodi st4is_chalao_prefix(52, 2, 0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4is_chalao_prefix(52, 2, 16, 2) != 0 - 1 { ok = 0; }
+    jodi st4is_mask_prefix(52, 2, 0 - 1, 2) != 0 - 1 { ok = 0; }
+    // Aat stor khola jay, nobom khola oboidho. Aat khola ar
+    // aat bondho shompurno.
+    jodi st4is_govirota_prefix(11111111, 8, 0, 8) != 8 { ok = 0; }
+    jodi st4is_chalao_prefix(111111111, 9, 0, 9) != 0 - 1 { ok = 0; }
+    jodi st4is_krom_shompurno_kina(1111111122222222, 16, 0) != 1 { ok = 0; }
+    jodi st4is_shesh_mask(1111111122222222, 16, 9) != 9 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: horof mil diye scope-er fol -- scoped-er
+// bhitore boro-chhoto mile, baire mile na, bare-er pore
+// mile, (?-i) er pore mile na. Dot s diye ek-i jachai.
+onirapod kaj st4is_check_horof() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4is_horof_fold(65) != 97 { ok = 0; }
+    jodi st4is_horof_fold(97) != 97 { ok = 0; }
+    jodi st4is_horof_fold(90) != 122 { ok = 0; }
+    jodi st4is_horof_fold(48) != 0 - 1 { ok = 0; }
+    jodi st4is_horof_mile_kina(0, 65, 65) != 1 { ok = 0; }
+    jodi st4is_horof_mile_kina(0, 65, 97) != 0 { ok = 0; }
+    jodi st4is_horof_mile_kina(1, 65, 97) != 1 { ok = 0; }
+    jodi st4is_horof_mile_kina(1, 97, 65) != 1 { ok = 0; }
+    jodi st4is_horof_mile_kina(1, 65, 98) != 0 { ok = 0; }
+    jodi st4is_horof_mile_kina(14, 65, 97) != 0 { ok = 0; }
+    jodi st4is_horof_mile_kina(16, 65, 97) != 0 - 1 { ok = 0; }
+    // (?i:...) bhitore mile, bondher pore mile na.
+    dhoro scoped_mask: songkhya = st4is_mask_prefix(52, 2, 0, 1);
+    dhoro pore_mask: songkhya = st4is_mask_prefix(52, 2, 0, 2);
+    jodi st4is_horof_mile_kina(scoped_mask, 75, 107) != 1 { ok = 0; }
+    jodi st4is_horof_mile_kina(pore_mask, 75, 107) != 0 { ok = 0; }
+    // (?i) er pore mile, (?-i) er pore mile na.
+    dhoro bare_mask: songkhya = st4is_mask_prefix(34, 2, 0, 1);
+    dhoro bondho_mask: songkhya = st4is_mask_prefix(34, 2, 0, 2);
+    jodi st4is_horof_mile_kina(bare_mask, 75, 107) != 1 { ok = 0; }
+    jodi st4is_horof_mile_kina(bondho_mask, 75, 107) != 0 { ok = 0; }
+    // Group-er bhitore bare (?i): bhitore mile, baire na.
+    dhoro bhitore_mask: songkhya = st4is_mask_prefix(132, 3, 0, 2);
+    dhoro baire_mask: songkhya = st4is_mask_prefix(132, 3, 0, 3);
+    jodi st4is_horof_mile_kina(bhitore_mask, 75, 107) != 1 { ok = 0; }
+    jodi st4is_horof_mile_kina(baire_mask, 75, 107) != 0 { ok = 0; }
+    // Dot: (?s:...) bhitore newline mile, baire mile na.
+    dhoro s_mask: songkhya = st4is_mask_prefix(82, 2, 0, 1);
+    dhoro s_pore: songkhya = st4is_mask_prefix(82, 2, 0, 2);
+    jodi st4is_dot_mile_kina(s_mask, 1) != 1 { ok = 0; }
+    jodi st4is_dot_mile_kina(s_pore, 1) != 0 { ok = 0; }
+    jodi st4is_dot_mile_kina(s_pore, 0) != 1 { ok = 0; }
+    jodi st4is_dot_mile_kina(s_mask, 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 12: shob shuru mask ghure dekha -- scoped bondhe
+// hubhu shuru mask, plain group-e bare atke thake, nested
+// scoped-o shuru mask-ei fire, bare jora ulto kaj kore.
+onirapod kaj st4is_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano mask: songkhya = 0;
+    jotokkhon mask <= 15 {
+        jodi st4is_shesh_mask(52, 2, mask) != mask { ok = 0; }
+        jodi st4is_shesh_mask(62, 2, mask) != mask { ok = 0; }
+        jodi st4is_shesh_mask(82, 2, mask) != mask { ok = 0; }
+        jodi st4is_shesh_mask(132, 3, mask) != mask { ok = 0; }
+        jodi st4is_shesh_mask(142, 3, mask) != mask { ok = 0; }
+        jodi st4is_shesh_mask(5622, 4, mask) != mask { ok = 0; }
+        jodi st4is_shesh_mask(5929, 4, mask) != mask { ok = 0; }
+        jodi st4is_mask_prefix(52, 2, mask, 1) != st4is_chalu(mask, 1) { ok = 0; }
+        jodi st4is_mask_prefix(62, 2, mask, 1) != st4is_bondho(mask, 1) { ok = 0; }
+        jodi st4is_shesh_mask(34, 2, mask) != st4is_bondho(mask, 1) { ok = 0; }
+        jodi st4is_shesh_mask(43, 2, mask) != st4is_chalu(mask, 1) { ok = 0; }
+        dhoro stack_code: songkhya = st4is_stack_push(st4is_stack_khali(), mask);
+        jodi st4is_stack_top(stack_code) != mask { ok = 0; }
+        jodi st4is_stack_pop(stack_code) != 1 { ok = 0; }
+        mask = mask + 1;
+    }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_inline_scope() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4is_check_mask();
+    passed = passed + st4is_check_stack();
+    passed = passed + st4is_check_obostha();
+    passed = passed + st4is_check_ghotona();
+    passed = passed + st4is_check_bare();
+    passed = passed + st4is_check_scoped();
+    passed = passed + st4is_check_bare_atke();
+    passed = passed + st4is_check_nested();
+    passed = passed + st4is_check_alternation();
+    passed = passed + st4is_check_oboidho();
+    passed = passed + st4is_check_horof();
+    passed = passed + st4is_check_ghure();
+    jodi passed == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

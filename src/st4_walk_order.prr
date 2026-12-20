@@ -1,0 +1,1257 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_walk_order.prr -- Step 4 selftest: walk order determinism,
+// sorted merge, and directory entry ordering model (Banglish
+// keywords, pure arithmetic only, no real directory is read).
+//
+// The problem: readdir order is unspecified by the OS, and a
+// parallel walk finishes directories in arrival order, so plain
+// walk output order is not deterministic. It may repeat on one
+// unchanged filesystem with one thread, but that is luck, not a
+// guarantee. Determinism comes only from imposing an order:
+// sort each directory's entries before descending, buffer and
+// sort all results, or let each worker produce a sorted run and
+// merge the runs. Without a merge step, a sorted mode must
+// serialize the walk, which is what ripgrep does for --sort.
+//
+// Order modes: 0 os order (unspecified), 1 path ascending,
+// 2 path descending (--sortr), 3 dirs first within each dir,
+// 4 files first within each dir. Entry kinds match walk.prr:
+// 1 file, 2 dir, 3 other. Traversal: 0 depth-first pre-order,
+// 1 breadth-first, 2 depth-first post-order. Sort keys come in
+// two flavours that genuinely differ: 0 component tuple order
+// (what sorted-entry depth-first descent yields) and 1 full
+// path string order (what a global string sort yields). They
+// diverge on "a.txt" versus "a/b": string order puts the dot
+// byte 46 before the slash byte 47, so the file comes first,
+// while component order compares "a" with "a.txt", the prefix
+// wins, and the directory contents come first. A model that
+// confuses the two keys claims sorted output it does not have.
+//
+// Names are modelled by an abstract total-order key; pack3
+// builds such a key from the first three name bytes for the
+// checks, with zero padding so a prefix name sorts first.
+// Production compares full name bytes; equal pack3 keys only
+// mean the first three bytes agree. Byte order is used, never
+// locale order and never natural number order: uppercase sorts
+// before lowercase, and "file10" sorts before "file2".
+//
+// Merge stability: equal keys take from the left run first, and
+// the tie source must be source order (root order or run index),
+// never arrival time, because arrival time is exactly the
+// nondeterminism being removed.
+// All helpers carry the st4wo_ prefix; entry is st4_walk_order.
+
+// ---- codes and validity ----
+
+onirapod kaj st4wo_mode_os() -> songkhya { ferot 0; }
+onirapod kaj st4wo_mode_path() -> songkhya { ferot 1; }
+onirapod kaj st4wo_mode_path_desc() -> songkhya { ferot 2; }
+onirapod kaj st4wo_mode_dirs_first() -> songkhya { ferot 3; }
+onirapod kaj st4wo_mode_files_first() -> songkhya { ferot 4; }
+
+onirapod kaj st4wo_trav_dfs_pre() -> songkhya { ferot 0; }
+onirapod kaj st4wo_trav_bfs() -> songkhya { ferot 1; }
+onirapod kaj st4wo_trav_dfs_post() -> songkhya { ferot 2; }
+
+onirapod kaj st4wo_kind_file() -> songkhya { ferot 1; }
+onirapod kaj st4wo_kind_dir() -> songkhya { ferot 2; }
+onirapod kaj st4wo_kind_other() -> songkhya { ferot 3; }
+
+onirapod kaj st4wo_key_component() -> songkhya { ferot 0; }
+onirapod kaj st4wo_key_string() -> songkhya { ferot 1; }
+
+onirapod kaj st4wo_mode_ok(mode: songkhya) -> songkhya {
+    jodi mode < 0 { ferot 0; }
+    jodi mode > 4 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4wo_trav_ok(trav: songkhya) -> songkhya {
+    jodi trav < 0 { ferot 0; }
+    jodi trav > 2 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4wo_kind_ok(kind: songkhya) -> songkhya {
+    jodi kind < 1 { ferot 0; }
+    jodi kind > 3 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4wo_key_kind_ok(key_kind: songkhya) -> songkhya {
+    jodi key_kind < 0 { ferot 0; }
+    jodi key_kind > 1 { ferot 0; }
+    ferot 1;
+}
+
+// Thread counts the model accepts: 1 to 256.
+onirapod kaj st4wo_threads_ok(threads: songkhya) -> songkhya {
+    jodi threads < 1 { ferot 0; }
+    jodi threads > 256 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4wo_flag_ok(flag: songkhya) -> songkhya {
+    jodi flag < 0 { ferot 0; }
+    jodi flag > 1 { ferot 0; }
+    ferot 1;
+}
+
+// ---- determinism verdicts ----
+
+// Guaranteed deterministic order exists only in a sorted mode.
+// OS order is unspecified even with one thread.
+onirapod kaj st4wo_guaranteed(mode: songkhya) -> songkhya {
+    jodi st4wo_mode_ok(mode) == 0 { ferot 0; }
+    jodi mode == st4wo_mode_os() { ferot 0; }
+    ferot 1;
+}
+
+// Repeatable in practice is weaker: sorted modes always repeat,
+// OS order repeats only single-threaded on an unchanged tree.
+// Returns 1 repeatable, 0 not, -1 invalid input.
+onirapod kaj st4wo_repeatable(mode: songkhya, threads: songkhya, unchanged: songkhya) -> songkhya {
+    jodi st4wo_mode_ok(mode) == 0 { ferot 0 - 1; }
+    jodi st4wo_threads_ok(threads) == 0 { ferot 0 - 1; }
+    jodi st4wo_flag_ok(unchanged) == 0 { ferot 0 - 1; }
+    jodi st4wo_guaranteed(mode) == 1 { ferot 1; }
+    jodi threads == 1 {
+        jodi unchanged == 1 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Full output verdict: 2 guaranteed deterministic, 1 repeatable
+// only, 0 nondeterministic, -1 invalid. A sorted parallel walk
+// keeps its guarantee only with a sorted merge or by serializing;
+// otherwise arrival order leaks into the output.
+onirapod kaj st4wo_output_verdict(mode: songkhya, threads: songkhya, merge_ready: songkhya, serialize: songkhya, unchanged: songkhya) -> songkhya {
+    jodi st4wo_mode_ok(mode) == 0 { ferot 0 - 1; }
+    jodi st4wo_threads_ok(threads) == 0 { ferot 0 - 1; }
+    jodi st4wo_flag_ok(merge_ready) == 0 { ferot 0 - 1; }
+    jodi st4wo_flag_ok(serialize) == 0 { ferot 0 - 1; }
+    jodi st4wo_flag_ok(unchanged) == 0 { ferot 0 - 1; }
+    jodi mode == st4wo_mode_os() {
+        jodi threads == 1 {
+            jodi unchanged == 1 { ferot 1; }
+        }
+        ferot 0;
+    }
+    jodi threads == 1 { ferot 2; }
+    jodi merge_ready == 1 { ferot 2; }
+    jodi serialize == 1 { ferot 2; }
+    ferot 0;
+}
+
+// A sorted mode must serialize when no merge step exists.
+onirapod kaj st4wo_must_serialize(mode: songkhya, merge_ready: songkhya) -> songkhya {
+    jodi st4wo_mode_ok(mode) == 0 { ferot 0 - 1; }
+    jodi st4wo_flag_ok(merge_ready) == 0 { ferot 0 - 1; }
+    jodi mode == st4wo_mode_os() { ferot 0; }
+    jodi merge_ready == 1 { ferot 0; }
+    ferot 1;
+}
+
+// ---- strategy selection ----
+
+// Strategy: 0 stream in OS order, 1 sort each dir's entries and
+// descend depth-first, 2 buffer everything and sort globally,
+// 3 sorted merge of per-worker runs, -1 invalid. Single thread
+// path order by component tuple is exactly strategy 1; full
+// string order cannot be produced by descent alone, because of
+// the dot-versus-slash divergence, so it needs strategy 2.
+// Dirs-first and files-first are per-directory orders, so one
+// thread needs only strategy 1 whatever the name key is. With
+// several workers every sorted mode uses strategy 3, where the
+// merge key carries the same per-component rank and name data.
+onirapod kaj st4wo_strategy(mode: songkhya, threads: songkhya, key_kind: songkhya) -> songkhya {
+    jodi st4wo_mode_ok(mode) == 0 { ferot 0 - 1; }
+    jodi st4wo_threads_ok(threads) == 0 { ferot 0 - 1; }
+    jodi st4wo_key_kind_ok(key_kind) == 0 { ferot 0 - 1; }
+    jodi mode == st4wo_mode_os() { ferot 0; }
+    jodi threads > 1 { ferot 3; }
+    jodi mode == st4wo_mode_dirs_first() { ferot 1; }
+    jodi mode == st4wo_mode_files_first() { ferot 1; }
+    jodi key_kind == st4wo_key_string() { ferot 2; }
+    ferot 1;
+}
+
+// Entries held back by a strategy: streaming holds none, sorted
+// descent holds one directory's entries, global sort holds all,
+// merge holds one head per run. -1 on invalid input.
+onirapod kaj st4wo_buffer_entries(strategy: songkhya, total: songkhya, runs: songkhya, largest_dir: songkhya) -> songkhya {
+    jodi strategy < 0 { ferot 0 - 1; }
+    jodi strategy > 3 { ferot 0 - 1; }
+    jodi total < 0 { ferot 0 - 1; }
+    jodi runs < 0 { ferot 0 - 1; }
+    jodi largest_dir < 0 { ferot 0 - 1; }
+    jodi largest_dir > total { ferot 0 - 1; }
+    jodi strategy == 0 { ferot 0; }
+    jodi strategy == 1 { ferot largest_dir; }
+    jodi strategy == 2 { ferot total; }
+    jodi runs < 1 { ferot 0 - 1; }
+    ferot runs;
+}
+
+// Whether buffering and sorting all results alone can produce
+// the mode. Path modes yes; dirs-first and files-first are
+// per-directory orders, and a global kind sort would change
+// their meaning, so no. OS order has nothing to reproduce.
+onirapod kaj st4wo_global_sort_suffices(mode: songkhya) -> songkhya {
+    jodi mode == st4wo_mode_path() { ferot 1; }
+    jodi mode == st4wo_mode_path_desc() { ferot 1; }
+    ferot 0;
+}
+
+// Sorted modes need each directory's entries sorted before the
+// walk proceeds, in every traversal shape.
+onirapod kaj st4wo_dir_sort_needed(mode: songkhya, trav: songkhya) -> songkhya {
+    jodi st4wo_mode_ok(mode) == 0 { ferot 0 - 1; }
+    jodi st4wo_trav_ok(trav) == 0 { ferot 0 - 1; }
+    jodi mode == st4wo_mode_os() { ferot 0; }
+    ferot 1;
+}
+
+// ---- name bytes and packed keys ----
+
+onirapod kaj st4wo_byte_ok(bait: songkhya) -> songkhya {
+    jodi bait < 0 { ferot 0; }
+    jodi bait > 255 { ferot 0; }
+    ferot 1;
+}
+
+// A byte that may appear inside one directory entry name:
+// nonzero, in range, and not the slash separator 47.
+onirapod kaj st4wo_name_byte_ok(bait: songkhya) -> songkhya {
+    jodi bait < 1 { ferot 0; }
+    jodi bait > 255 { ferot 0; }
+    jodi bait == 47 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4wo_dot_byte() -> songkhya { ferot 46; }
+onirapod kaj st4wo_slash_byte() -> songkhya { ferot 47; }
+
+// Pack three name bytes into one order key. Zero padding is
+// allowed only at the end, so a prefix name packs smaller than
+// every name it prefixes. Invalid padding returns -1.
+onirapod kaj st4wo_pack3(b0: songkhya, b1: songkhya, b2: songkhya) -> songkhya {
+    jodi st4wo_byte_ok(b0) == 0 { ferot 0 - 1; }
+    jodi st4wo_byte_ok(b1) == 0 { ferot 0 - 1; }
+    jodi st4wo_byte_ok(b2) == 0 { ferot 0 - 1; }
+    jodi b0 == 0 {
+        jodi b1 != 0 { ferot 0 - 1; }
+        jodi b2 != 0 { ferot 0 - 1; }
+    }
+    jodi b1 == 0 {
+        jodi b2 != 0 { ferot 0 - 1; }
+    }
+    ferot b0 * 65536 + b1 * 256 + b2;
+}
+
+onirapod kaj st4wo_key_ok(kunci: songkhya) -> songkhya {
+    jodi kunci < 0 { ferot 0; }
+    jodi kunci > 16777215 { ferot 0; }
+    ferot 1;
+}
+
+// Sentinel head key for an exhausted merge run: one past the
+// largest real key, so it loses every comparison.
+onirapod kaj st4wo_exhausted_key() -> songkhya { ferot 16777216; }
+
+onirapod kaj st4wo_head_key_ok(kunci: songkhya) -> songkhya {
+    jodi kunci < 0 { ferot 0; }
+    jodi kunci > st4wo_exhausted_key() { ferot 0; }
+    ferot 1;
+}
+
+// One byte back from a packed key, position 0 to 2.
+onirapod kaj st4wo_key_byte(kunci: songkhya, pos: songkhya) -> songkhya {
+    jodi st4wo_key_ok(kunci) == 0 { ferot 0 - 1; }
+    jodi pos == 0 { ferot kunci / 65536; }
+    jodi pos == 1 { ferot kunci / 256 % 256; }
+    jodi pos == 2 { ferot kunci % 256; }
+    ferot 0 - 1;
+}
+
+// Name length implied by a packed key, 0 to 3.
+onirapod kaj st4wo_key_len(kunci: songkhya) -> songkhya {
+    jodi st4wo_key_ok(kunci) == 0 { ferot 0 - 1; }
+    jodi st4wo_key_byte(kunci, 0) == 0 { ferot 0; }
+    jodi st4wo_key_byte(kunci, 1) == 0 { ferot 1; }
+    jodi st4wo_key_byte(kunci, 2) == 0 { ferot 2; }
+    ferot 3;
+}
+
+// Byte comparison: -1, 0, 1, or 2 when a byte is outside range.
+onirapod kaj st4wo_byte_cmp(a_bait: songkhya, b_bait: songkhya) -> songkhya {
+    jodi st4wo_byte_ok(a_bait) == 0 { ferot 2; }
+    jodi st4wo_byte_ok(b_bait) == 0 { ferot 2; }
+    jodi a_bait < b_bait { ferot 0 - 1; }
+    jodi b_bait < a_bait { ferot 1; }
+    ferot 0;
+}
+
+// Packed key comparison, same return convention.
+onirapod kaj st4wo_key_cmp(a_key: songkhya, b_key: songkhya) -> songkhya {
+    jodi st4wo_key_ok(a_key) == 0 { ferot 2; }
+    jodi st4wo_key_ok(b_key) == 0 { ferot 2; }
+    jodi a_key < b_key { ferot 0 - 1; }
+    jodi b_key < a_key { ferot 1; }
+    ferot 0;
+}
+
+// ASCII case fold, named only to show byte order differs from
+// folded order: uppercase folds down by 32, everything else
+// stays. Sorted walk order uses raw bytes, not this.
+onirapod kaj st4wo_fold_byte(bait: songkhya) -> songkhya {
+    jodi st4wo_byte_ok(bait) == 0 { ferot 0 - 1; }
+    jodi bait >= 65 {
+        jodi bait <= 90 { ferot bait + 32; }
+    }
+    ferot bait;
+}
+
+onirapod kaj st4wo_fold_key(kunci: songkhya) -> songkhya {
+    jodi st4wo_key_ok(kunci) == 0 { ferot 0 - 1; }
+    ferot st4wo_pack3(st4wo_fold_byte(st4wo_key_byte(kunci, 0)), st4wo_fold_byte(st4wo_key_byte(kunci, 1)), st4wo_fold_byte(st4wo_key_byte(kunci, 2)));
+}
+
+// Empty names and the dot entries are skipped by the walk;
+// every other name, hidden or not, is a real entry here.
+onirapod kaj st4wo_skip_dot(len: songkhya, b0: songkhya, b1: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 1; }
+    jodi len == 0 { ferot 1; }
+    jodi len == 1 {
+        jodi b0 == st4wo_dot_byte() { ferot 1; }
+        ferot 0;
+    }
+    jodi len == 2 {
+        jodi b0 == st4wo_dot_byte() {
+            jodi b1 == st4wo_dot_byte() { ferot 1; }
+        }
+        ferot 0;
+    }
+    ferot 0;
+}
+
+// Hidden means a leading dot on a real name; the dot entries
+// themselves are skipped, not hidden. Hidden filtering is a
+// separate layer from ordering.
+onirapod kaj st4wo_hidden(len: songkhya, b0: songkhya, b1: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 1; }
+    jodi b0 != st4wo_dot_byte() { ferot 0; }
+    jodi len <= 1 { ferot 0; }
+    jodi len == 2 {
+        jodi b1 == st4wo_dot_byte() { ferot 0; }
+    }
+    ferot 1;
+}
+
+// ---- entry ordering within a directory ----
+
+// Rank of an entry kind under a mode. Path modes interleave
+// kinds by name alone, so every rank is 0. Dirs-first and
+// files-first rank their favoured kind 0 and other kinds last.
+// -1 on invalid mode or kind.
+onirapod kaj st4wo_kind_rank(mode: songkhya, kind: songkhya) -> songkhya {
+    jodi st4wo_mode_ok(mode) == 0 { ferot 0 - 1; }
+    jodi st4wo_kind_ok(kind) == 0 { ferot 0 - 1; }
+    jodi mode == st4wo_mode_dirs_first() {
+        jodi kind == st4wo_kind_dir() { ferot 0; }
+        jodi kind == st4wo_kind_file() { ferot 1; }
+        ferot 2;
+    }
+    jodi mode == st4wo_mode_files_first() {
+        jodi kind == st4wo_kind_file() { ferot 0; }
+        jodi kind == st4wo_kind_dir() { ferot 1; }
+        ferot 2;
+    }
+    ferot 0;
+}
+
+// Entry comparison under a mode: rank first, then name key,
+// with descending path mode reversing the name comparison.
+// OS mode defines no order, so it returns the sentinel 2,
+// as does any invalid input.
+onirapod kaj st4wo_entry_cmp(mode: songkhya, kind_a: songkhya, key_a: songkhya, kind_b: songkhya, key_b: songkhya) -> songkhya {
+    jodi st4wo_mode_ok(mode) == 0 { ferot 2; }
+    jodi st4wo_kind_ok(kind_a) == 0 { ferot 2; }
+    jodi st4wo_kind_ok(kind_b) == 0 { ferot 2; }
+    jodi st4wo_key_ok(key_a) == 0 { ferot 2; }
+    jodi st4wo_key_ok(key_b) == 0 { ferot 2; }
+    jodi mode == st4wo_mode_os() { ferot 2; }
+    dhoro rank_a: songkhya = st4wo_kind_rank(mode, kind_a);
+    dhoro rank_b: songkhya = st4wo_kind_rank(mode, kind_b);
+    jodi rank_a < rank_b { ferot 0 - 1; }
+    jodi rank_b < rank_a { ferot 1; }
+    dhoro fol: songkhya = st4wo_key_cmp(key_a, key_b);
+    jodi mode == st4wo_mode_path_desc() { ferot fol * (0 - 1); }
+    ferot fol;
+}
+
+onirapod kaj st4wo_entry_before(mode: songkhya, kind_a: songkhya, key_a: songkhya, kind_b: songkhya, key_b: songkhya) -> songkhya {
+    jodi st4wo_entry_cmp(mode, kind_a, key_a, kind_b, key_b) == 0 - 1 { ferot 1; }
+    ferot 0;
+}
+
+// ---- ties and stability ----
+
+// Tie-break sources: 0 arrival time, 1 root order, 2 run index,
+// 3 full path. Only source-order ties are deterministic;
+// arrival time must never break a tie. -1 on invalid source.
+onirapod kaj st4wo_tie_source_ok(source: songkhya) -> songkhya {
+    jodi source == 0 { ferot 0; }
+    jodi source >= 1 {
+        jodi source <= 3 { ferot 1; }
+    }
+    ferot 0 - 1;
+}
+
+// Merge choice between two run heads: 1 take the left head,
+// 0 take the right head, -1 invalid. Equal keys take the
+// left head when its source order is not later, which is the
+// stability rule that keeps duplicate paths deterministic.
+onirapod kaj st4wo_pick_left(cmp: songkhya, seq_a: songkhya, seq_b: songkhya) -> songkhya {
+    jodi cmp < 0 - 1 { ferot 0 - 1; }
+    jodi cmp > 1 { ferot 0 - 1; }
+    jodi seq_a < 0 { ferot 0 - 1; }
+    jodi seq_b < 0 { ferot 0 - 1; }
+    jodi cmp < 0 { ferot 1; }
+    jodi cmp > 0 { ferot 0; }
+    jodi seq_a <= seq_b { ferot 1; }
+    ferot 0;
+}
+
+// ---- sorted merge arithmetic ----
+
+onirapod kaj st4wo_merge_len(len_a: songkhya, len_b: songkhya) -> songkhya {
+    jodi len_a < 0 { ferot 0 - 1; }
+    jodi len_b < 0 { ferot 0 - 1; }
+    ferot len_a + len_b;
+}
+
+// Comparison bounds for merging two sorted runs. Worst case
+// interleaves until one run has a single element left; best
+// case exhausts the shorter run first and copies the rest.
+onirapod kaj st4wo_merge_cmp_worst(len_a: songkhya, len_b: songkhya) -> songkhya {
+    jodi len_a < 0 { ferot 0 - 1; }
+    jodi len_b < 0 { ferot 0 - 1; }
+    jodi len_a == 0 { ferot 0; }
+    jodi len_b == 0 { ferot 0; }
+    ferot len_a + len_b - 1;
+}
+
+onirapod kaj st4wo_merge_cmp_best(len_a: songkhya, len_b: songkhya) -> songkhya {
+    jodi len_a < 0 { ferot 0 - 1; }
+    jodi len_b < 0 { ferot 0 - 1; }
+    jodi len_a == 0 { ferot 0; }
+    jodi len_b == 0 { ferot 0; }
+    jodi len_a < len_b { ferot len_a; }
+    ferot len_b;
+}
+
+onirapod kaj st4wo_merge_cmp_in_range(len_a: songkhya, len_b: songkhya, cmps: songkhya) -> songkhya {
+    jodi st4wo_merge_cmp_best(len_a, len_b) < 0 { ferot 0 - 1; }
+    jodi cmps < st4wo_merge_cmp_best(len_a, len_b) { ferot 0; }
+    jodi cmps > st4wo_merge_cmp_worst(len_a, len_b) { ferot 0; }
+    ferot 1;
+}
+
+// Smallest exponent whose power of two reaches the value;
+// -1 below 1. Drives merge passes and heap depth estimates.
+onirapod kaj st4wo_ceil_log2(value: songkhya) -> songkhya {
+    jodi value < 1 { ferot 0 - 1; }
+    dhoro bodlano power: songkhya = 1;
+    dhoro bodlano exponent: songkhya = 0;
+    jotokkhon power < value {
+        power = power * 2;
+        exponent = exponent + 1;
+    }
+    ferot exponent;
+}
+
+// Pairwise merge passes needed to reduce runs to one.
+onirapod kaj st4wo_merge_passes(runs: songkhya) -> songkhya {
+    ferot st4wo_ceil_log2(runs);
+}
+
+// Heap-based k-way merge comparison estimate: each output
+// element sifts through about ceil_log2(runs) levels. One run
+// needs no comparisons at all.
+onirapod kaj st4wo_kway_cmp_estimate(total: songkhya, runs: songkhya) -> songkhya {
+    jodi total < 0 { ferot 0 - 1; }
+    jodi runs < 1 { ferot 0 - 1; }
+    jodi runs == 1 { ferot 0; }
+    ferot total * st4wo_ceil_log2(runs);
+}
+
+// Entries a merge holds back versus a global sort of the same
+// total: one head per run instead of every entry.
+onirapod kaj st4wo_buffer_saved(total: songkhya, runs: songkhya) -> songkhya {
+    jodi total < 0 { ferot 0 - 1; }
+    jodi runs < 1 { ferot 0 - 1; }
+    jodi runs > total { ferot 0 - 1; }
+    ferot total - runs;
+}
+
+// Runs that actually take part: empty worker runs drop away,
+// and there can never be more runs than workers or entries.
+onirapod kaj st4wo_effective_runs(threads: songkhya, nonempty: songkhya) -> songkhya {
+    jodi st4wo_threads_ok(threads) == 0 { ferot 0 - 1; }
+    jodi nonempty < 0 { ferot 0 - 1; }
+    jodi nonempty > threads { ferot 0 - 1; }
+    ferot nonempty;
+}
+
+onirapod kaj st4wo_runs_for(total: songkhya, threads: songkhya) -> songkhya {
+    jodi total < 0 { ferot 0 - 1; }
+    jodi st4wo_threads_ok(threads) == 0 { ferot 0 - 1; }
+    jodi total < threads { ferot total; }
+    ferot threads;
+}
+
+// One merge step from remaining counts and the head comparison:
+// 1 take from run A, 0 take from run B, -1 both exhausted,
+// 2 invalid. Equal heads take from A, the stability rule.
+onirapod kaj st4wo_merge_next(rem_a: songkhya, rem_b: songkhya, cmp: songkhya) -> songkhya {
+    jodi rem_a < 0 { ferot 2; }
+    jodi rem_b < 0 { ferot 2; }
+    jodi cmp < 0 - 1 { ferot 2; }
+    jodi cmp > 1 { ferot 2; }
+    jodi rem_a == 0 {
+        jodi rem_b == 0 { ferot 0 - 1; }
+        ferot 0;
+    }
+    jodi rem_b == 0 { ferot 1; }
+    jodi cmp <= 0 { ferot 1; }
+    ferot 0;
+}
+
+// Element access for the small fixed-size simulations below.
+onirapod kaj st4wo_at2(idx: songkhya, x0: songkhya, x1: songkhya) -> songkhya {
+    jodi idx == 0 { ferot x0; }
+    jodi idx == 1 { ferot x1; }
+    ferot 0 - 1;
+}
+
+onirapod kaj st4wo_at3(idx: songkhya, x0: songkhya, x1: songkhya, x2: songkhya) -> songkhya {
+    jodi idx == 0 { ferot x0; }
+    jodi idx == 1 { ferot x1; }
+    jodi idx == 2 { ferot x2; }
+    ferot 0 - 1;
+}
+
+onirapod kaj st4wo_at4(idx: songkhya, x0: songkhya, x1: songkhya, x2: songkhya, x3: songkhya) -> songkhya {
+    jodi idx == 0 { ferot x0; }
+    jodi idx == 1 { ferot x1; }
+    jodi idx == 2 { ferot x2; }
+    jodi idx == 3 { ferot x3; }
+    ferot 0 - 1;
+}
+
+// Merge two sorted runs of two digit values each and pack the
+// output as base-16 digits. Unsorted runs or outside-range
+// values return -1: merge assumes sorted inputs, it does not
+// repair them.
+onirapod kaj st4wo_merge_code2(a0: songkhya, a1: songkhya, b0: songkhya, b1: songkhya) -> songkhya {
+    jodi a0 < 0 { ferot 0 - 1; }
+    jodi b0 < 0 { ferot 0 - 1; }
+    jodi a1 > 15 { ferot 0 - 1; }
+    jodi b1 > 15 { ferot 0 - 1; }
+    jodi a1 < a0 { ferot 0 - 1; }
+    jodi b1 < b0 { ferot 0 - 1; }
+    dhoro bodlano ia: songkhya = 0;
+    dhoro bodlano ib: songkhya = 0;
+    dhoro bodlano code: songkhya = 0;
+    dhoro bodlano step: songkhya = 0;
+    jotokkhon step < 4 {
+        dhoro bodlano cmp: songkhya = 0;
+        jodi ia < 2 {
+            jodi ib < 2 {
+                dhoro head_a: songkhya = st4wo_at2(ia, a0, a1);
+                dhoro head_b: songkhya = st4wo_at2(ib, b0, b1);
+                jodi head_a < head_b { cmp = 0 - 1; }
+                jodi head_b < head_a { cmp = 1; }
+            }
+        }
+        dhoro take_a: songkhya = st4wo_merge_next(2 - ia, 2 - ib, cmp);
+        jodi take_a == 1 {
+            code = code * 16 + st4wo_at2(ia, a0, a1);
+            ia = ia + 1;
+        }
+        jodi take_a == 0 {
+            code = code * 16 + st4wo_at2(ib, b0, b1);
+            ib = ib + 1;
+        }
+        step = step + 1;
+    }
+    ferot code;
+}
+
+// Same simulation for two sorted runs of three digit values.
+onirapod kaj st4wo_merge_code3(a0: songkhya, a1: songkhya, a2: songkhya, b0: songkhya, b1: songkhya, b2: songkhya) -> songkhya {
+    jodi a0 < 0 { ferot 0 - 1; }
+    jodi b0 < 0 { ferot 0 - 1; }
+    jodi a2 > 15 { ferot 0 - 1; }
+    jodi b2 > 15 { ferot 0 - 1; }
+    jodi a1 < a0 { ferot 0 - 1; }
+    jodi a2 < a1 { ferot 0 - 1; }
+    jodi b1 < b0 { ferot 0 - 1; }
+    jodi b2 < b1 { ferot 0 - 1; }
+    dhoro bodlano ia: songkhya = 0;
+    dhoro bodlano ib: songkhya = 0;
+    dhoro bodlano code: songkhya = 0;
+    dhoro bodlano step: songkhya = 0;
+    jotokkhon step < 6 {
+        dhoro bodlano cmp: songkhya = 0;
+        jodi ia < 3 {
+            jodi ib < 3 {
+                dhoro head_a: songkhya = st4wo_at3(ia, a0, a1, a2);
+                dhoro head_b: songkhya = st4wo_at3(ib, b0, b1, b2);
+                jodi head_a < head_b { cmp = 0 - 1; }
+                jodi head_b < head_a { cmp = 1; }
+            }
+        }
+        dhoro take_a: songkhya = st4wo_merge_next(3 - ia, 3 - ib, cmp);
+        jodi take_a == 1 {
+            code = code * 16 + st4wo_at3(ia, a0, a1, a2);
+            ia = ia + 1;
+        }
+        jodi take_a == 0 {
+            code = code * 16 + st4wo_at3(ib, b0, b1, b2);
+            ib = ib + 1;
+        }
+        step = step + 1;
+    }
+    ferot code;
+}
+
+// K-way head choice among three runs: smallest head key wins,
+// ties go to the lowest run index, exhausted runs carry the
+// sentinel key and lose. All exhausted returns -1.
+onirapod kaj st4wo_kway_pick3(k0: songkhya, k1: songkhya, k2: songkhya) -> songkhya {
+    jodi st4wo_head_key_ok(k0) == 0 { ferot 0 - 1; }
+    jodi st4wo_head_key_ok(k1) == 0 { ferot 0 - 1; }
+    jodi st4wo_head_key_ok(k2) == 0 { ferot 0 - 1; }
+    dhoro bodlano best: songkhya = 0;
+    dhoro bodlano best_key: songkhya = k0;
+    jodi k1 < best_key { best = 1; best_key = k1; }
+    jodi k2 < best_key { best = 2; best_key = k2; }
+    jodi best_key == st4wo_exhausted_key() { ferot 0 - 1; }
+    ferot best;
+}
+
+onirapod kaj st4wo_kway_pick4(k0: songkhya, k1: songkhya, k2: songkhya, k3: songkhya) -> songkhya {
+    jodi st4wo_head_key_ok(k3) == 0 { ferot 0 - 1; }
+    dhoro best3: songkhya = st4wo_kway_pick3(k0, k1, k2);
+    jodi best3 < 0 {
+        jodi k3 == st4wo_exhausted_key() { ferot 0 - 1; }
+        ferot 3;
+    }
+    dhoro best_key: songkhya = st4wo_at3(best3, k0, k1, k2);
+    jodi k3 < best_key { ferot 3; }
+    ferot best3;
+}
+
+// ---- sorting four keys: ranks, inversions, packed output ----
+
+onirapod kaj st4wo_pow16(exponent: songkhya) -> songkhya {
+    jodi exponent < 0 { ferot 0 - 1; }
+    jodi exponent > 6 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano step: songkhya = 0;
+    jotokkhon step < exponent {
+        fol = fol * 16;
+        step = step + 1;
+    }
+    ferot fol;
+}
+
+// Sorted position of the element at idx among four digit
+// values: smaller values come first, equal values keep their
+// arrival order. This is the rank that turns any arrival
+// permutation into the same deterministic output position.
+onirapod kaj st4wo_rank_at(idx: songkhya, x0: songkhya, x1: songkhya, x2: songkhya, x3: songkhya) -> songkhya {
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx > 3 { ferot 0 - 1; }
+    dhoro mine: songkhya = st4wo_at4(idx, x0, x1, x2, x3);
+    jodi mine < 0 { ferot 0 - 1; }
+    jodi mine > 15 { ferot 0 - 1; }
+    dhoro bodlano rank: songkhya = 0;
+    dhoro bodlano j: songkhya = 0;
+    jotokkhon j < 4 {
+        dhoro other: songkhya = st4wo_at4(j, x0, x1, x2, x3);
+        jodi other < 0 { ferot 0 - 1; }
+        jodi other > 15 { ferot 0 - 1; }
+        jodi other < mine { rank = rank + 1; }
+        jodi other == mine {
+            jodi j < idx { rank = rank + 1; }
+        }
+        j = j + 1;
+    }
+    ferot rank;
+}
+
+// Packed ascending order of four digit values. Every arrival
+// permutation of the same values packs to the same code.
+onirapod kaj st4wo_sorted_code4(x0: songkhya, x1: songkhya, x2: songkhya, x3: songkhya) -> songkhya {
+    dhoro bodlano code: songkhya = 0;
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < 4 {
+        dhoro rank: songkhya = st4wo_rank_at(idx, x0, x1, x2, x3);
+        jodi rank < 0 { ferot 0 - 1; }
+        code = code + st4wo_at4(idx, x0, x1, x2, x3) * st4wo_pow16(3 - rank);
+        idx = idx + 1;
+    }
+    ferot code;
+}
+
+// Packed descending order, distinct values only; duplicates
+// return -1 because descending stability needs source order,
+// which digit values alone do not carry.
+onirapod kaj st4wo_desc_code4(x0: songkhya, x1: songkhya, x2: songkhya, x3: songkhya) -> songkhya {
+    dhoro bodlano code: songkhya = 0;
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < 4 {
+        dhoro mine: songkhya = st4wo_at4(idx, x0, x1, x2, x3);
+        jodi mine < 0 { ferot 0 - 1; }
+        jodi mine > 15 { ferot 0 - 1; }
+        dhoro bodlano greater: songkhya = 0;
+        dhoro bodlano j: songkhya = 0;
+        jotokkhon j < 4 {
+            dhoro other: songkhya = st4wo_at4(j, x0, x1, x2, x3);
+            jodi other > mine { greater = greater + 1; }
+            jodi other == mine {
+                jodi j != idx { ferot 0 - 1; }
+            }
+            j = j + 1;
+        }
+        code = code + mine * st4wo_pow16(3 - greater);
+        idx = idx + 1;
+    }
+    ferot code;
+}
+
+// Inversions among four keys: pairs that stand in the wrong
+// relative order. Zero means sorted; six means fully reversed;
+// the count is also the adjacent swaps a bubble sort needs.
+onirapod kaj st4wo_inversions4(x0: songkhya, x1: songkhya, x2: songkhya, x3: songkhya) -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    jodi x0 > x1 { gona = gona + 1; }
+    jodi x0 > x2 { gona = gona + 1; }
+    jodi x0 > x3 { gona = gona + 1; }
+    jodi x1 > x2 { gona = gona + 1; }
+    jodi x1 > x3 { gona = gona + 1; }
+    jodi x2 > x3 { gona = gona + 1; }
+    ferot gona;
+}
+
+onirapod kaj st4wo_sorted4(x0: songkhya, x1: songkhya, x2: songkhya, x3: songkhya) -> songkhya {
+    jodi st4wo_inversions4(x0, x1, x2, x3) == 0 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4wo_reverse_sorted4(x0: songkhya, x1: songkhya, x2: songkhya, x3: songkhya) -> songkhya {
+    jodi x0 >= x1 {
+        jodi x1 >= x2 {
+            jodi x2 >= x3 { ferot 1; }
+        }
+    }
+    ferot 0;
+}
+
+// ---- traversal shape ----
+
+// Parent emitted before its children: pre-order and
+// breadth-first yes, post-order no. -1 on invalid traversal.
+onirapod kaj st4wo_parent_first(trav: songkhya) -> songkhya {
+    jodi st4wo_trav_ok(trav) == 0 { ferot 0 - 1; }
+    jodi trav == st4wo_trav_dfs_post() { ferot 0; }
+    ferot 1;
+}
+
+// Depth-first shapes descend into a directory as soon as it is
+// met; breadth-first queues it behind the current level.
+onirapod kaj st4wo_descend_now(trav: songkhya) -> songkhya {
+    jodi st4wo_trav_ok(trav) == 0 { ferot 0 - 1; }
+    jodi trav == st4wo_trav_bfs() { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4wo_queue_needed(trav: songkhya) -> songkhya {
+    jodi st4wo_trav_ok(trav) == 0 { ferot 0 - 1; }
+    jodi trav == st4wo_trav_bfs() { ferot 1; }
+    ferot 0;
+}
+
+// Breadth-first visit comparison: shallower depth first, then
+// the sorted sibling key. Sentinel 2 on invalid input.
+onirapod kaj st4wo_bfs_cmp(depth_a: songkhya, key_a: songkhya, depth_b: songkhya, key_b: songkhya) -> songkhya {
+    jodi depth_a < 0 { ferot 2; }
+    jodi depth_b < 0 { ferot 2; }
+    jodi st4wo_key_ok(key_a) == 0 { ferot 2; }
+    jodi st4wo_key_ok(key_b) == 0 { ferot 2; }
+    jodi depth_a < depth_b { ferot 0 - 1; }
+    jodi depth_b < depth_a { ferot 1; }
+    ferot st4wo_key_cmp(key_a, key_b);
+}
+
+// Depth from separator count inside a relative path: the root
+// itself is depth 0, a top entry depth 1, its child depth 2.
+onirapod kaj st4wo_depth_of(separators: songkhya, is_root: songkhya) -> songkhya {
+    jodi separators < 0 { ferot 0 - 1; }
+    jodi st4wo_flag_ok(is_root) == 0 { ferot 0 - 1; }
+    jodi is_root == 1 { ferot 0; }
+    ferot separators + 1;
+}
+
+onirapod kaj st4wo_child_depth(parent_depth: songkhya) -> songkhya {
+    jodi parent_depth < 0 { ferot 0 - 1; }
+    ferot parent_depth + 1;
+}
+
+// Depth limit gate; limit -1 means unlimited in this model.
+onirapod kaj st4wo_depth_ok(depth: songkhya, limit: songkhya) -> songkhya {
+    jodi depth < 0 { ferot 0 - 1; }
+    jodi limit == 0 - 1 { ferot 1; }
+    jodi limit < 0 { ferot 0 - 1; }
+    jodi depth <= limit { ferot 1; }
+    ferot 0;
+}
+
+// ---- checks ----
+
+// Check 1: mode, traversal, kind, key-kind, thread codes.
+onirapod kaj st4wo_check_codes() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4wo_mode_os() != 0 { ok = 0; }
+    jodi st4wo_mode_path() != 1 { ok = 0; }
+    jodi st4wo_mode_path_desc() != 2 { ok = 0; }
+    jodi st4wo_mode_dirs_first() != 3 { ok = 0; }
+    jodi st4wo_mode_files_first() != 4 { ok = 0; }
+    jodi st4wo_mode_ok(0) != 1 { ok = 0; }
+    jodi st4wo_mode_ok(4) != 1 { ok = 0; }
+    jodi st4wo_mode_ok(5) != 0 { ok = 0; }
+    jodi st4wo_mode_ok(0 - 1) != 0 { ok = 0; }
+    jodi st4wo_trav_ok(0) != 1 { ok = 0; }
+    jodi st4wo_trav_ok(2) != 1 { ok = 0; }
+    jodi st4wo_trav_ok(3) != 0 { ok = 0; }
+    jodi st4wo_kind_ok(1) != 1 { ok = 0; }
+    jodi st4wo_kind_ok(2) != 1 { ok = 0; }
+    jodi st4wo_kind_ok(3) != 1 { ok = 0; }
+    jodi st4wo_kind_ok(0) != 0 { ok = 0; }
+    jodi st4wo_kind_ok(4) != 0 { ok = 0; }
+    jodi st4wo_key_kind_ok(0) != 1 { ok = 0; }
+    jodi st4wo_key_kind_ok(1) != 1 { ok = 0; }
+    jodi st4wo_key_kind_ok(2) != 0 { ok = 0; }
+    jodi st4wo_threads_ok(1) != 1 { ok = 0; }
+    jodi st4wo_threads_ok(256) != 1 { ok = 0; }
+    jodi st4wo_threads_ok(0) != 0 { ok = 0; }
+    jodi st4wo_threads_ok(257) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: determinism verdicts -- OS order never guaranteed,
+// sorted parallel needs merge or serialization.
+onirapod kaj st4wo_check_determinism() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4wo_guaranteed(0) != 0 { ok = 0; }
+    jodi st4wo_guaranteed(1) != 1 { ok = 0; }
+    jodi st4wo_guaranteed(2) != 1 { ok = 0; }
+    jodi st4wo_guaranteed(3) != 1 { ok = 0; }
+    jodi st4wo_guaranteed(4) != 1 { ok = 0; }
+    jodi st4wo_guaranteed(9) != 0 { ok = 0; }
+    jodi st4wo_repeatable(0, 1, 1) != 1 { ok = 0; }
+    jodi st4wo_repeatable(0, 1, 0) != 0 { ok = 0; }
+    jodi st4wo_repeatable(0, 4, 1) != 0 { ok = 0; }
+    jodi st4wo_repeatable(1, 4, 0) != 1 { ok = 0; }
+    jodi st4wo_repeatable(1, 0, 1) != 0 - 1 { ok = 0; }
+    jodi st4wo_output_verdict(0, 1, 0, 0, 1) != 1 { ok = 0; }
+    jodi st4wo_output_verdict(0, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4wo_output_verdict(0, 8, 1, 1, 1) != 0 { ok = 0; }
+    jodi st4wo_output_verdict(1, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4wo_output_verdict(1, 8, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4wo_output_verdict(1, 8, 0, 1, 0) != 2 { ok = 0; }
+    jodi st4wo_output_verdict(1, 8, 0, 0, 1) != 0 { ok = 0; }
+    jodi st4wo_output_verdict(2, 8, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4wo_output_verdict(3, 8, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4wo_output_verdict(9, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4wo_output_verdict(1, 8, 2, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4wo_must_serialize(0, 0) != 0 { ok = 0; }
+    jodi st4wo_must_serialize(1, 0) != 1 { ok = 0; }
+    jodi st4wo_must_serialize(1, 1) != 0 { ok = 0; }
+    jodi st4wo_must_serialize(4, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: strategy selection and buffer accounting.
+onirapod kaj st4wo_check_strategy() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4wo_strategy(0, 1, 0) != 0 { ok = 0; }
+    jodi st4wo_strategy(0, 8, 1) != 0 { ok = 0; }
+    jodi st4wo_strategy(1, 1, 0) != 1 { ok = 0; }
+    jodi st4wo_strategy(1, 1, 1) != 2 { ok = 0; }
+    jodi st4wo_strategy(2, 1, 0) != 1 { ok = 0; }
+    jodi st4wo_strategy(2, 1, 1) != 2 { ok = 0; }
+    jodi st4wo_strategy(3, 1, 1) != 1 { ok = 0; }
+    jodi st4wo_strategy(4, 1, 1) != 1 { ok = 0; }
+    jodi st4wo_strategy(1, 8, 0) != 3 { ok = 0; }
+    jodi st4wo_strategy(1, 8, 1) != 3 { ok = 0; }
+    jodi st4wo_strategy(3, 8, 0) != 3 { ok = 0; }
+    jodi st4wo_strategy(9, 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4wo_strategy(1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4wo_strategy(1, 1, 2) != 0 - 1 { ok = 0; }
+    jodi st4wo_buffer_entries(0, 1000, 8, 40) != 0 { ok = 0; }
+    jodi st4wo_buffer_entries(1, 1000, 8, 40) != 40 { ok = 0; }
+    jodi st4wo_buffer_entries(2, 1000, 8, 40) != 1000 { ok = 0; }
+    jodi st4wo_buffer_entries(3, 1000, 8, 40) != 8 { ok = 0; }
+    jodi st4wo_buffer_entries(3, 1000, 0, 40) != 0 - 1 { ok = 0; }
+    jodi st4wo_buffer_entries(1, 10, 8, 40) != 0 - 1 { ok = 0; }
+    jodi st4wo_global_sort_suffices(1) != 1 { ok = 0; }
+    jodi st4wo_global_sort_suffices(2) != 1 { ok = 0; }
+    jodi st4wo_global_sort_suffices(3) != 0 { ok = 0; }
+    jodi st4wo_global_sort_suffices(4) != 0 { ok = 0; }
+    jodi st4wo_global_sort_suffices(0) != 0 { ok = 0; }
+    jodi st4wo_dir_sort_needed(1, 0) != 1 { ok = 0; }
+    jodi st4wo_dir_sort_needed(3, 1) != 1 { ok = 0; }
+    jodi st4wo_dir_sort_needed(0, 0) != 0 { ok = 0; }
+    jodi st4wo_dir_sort_needed(1, 9) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: packed name keys -- prefix, case, digits, dot and
+// slash divergence between string and component order.
+onirapod kaj st4wo_check_name_keys() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro key_a: songkhya = st4wo_pack3(97, 0, 0);
+    dhoro key_aa: songkhya = st4wo_pack3(97, 97, 0);
+    dhoro key_b: songkhya = st4wo_pack3(98, 0, 0);
+    jodi st4wo_key_cmp(key_a, key_aa) != 0 - 1 { ok = 0; }
+    jodi st4wo_key_cmp(key_aa, key_a) != 1 { ok = 0; }
+    jodi st4wo_key_cmp(key_aa, key_b) != 0 - 1 { ok = 0; }
+    jodi st4wo_key_cmp(key_a, key_a) != 0 { ok = 0; }
+    jodi st4wo_pack3(0, 0, 0) != 0 { ok = 0; }
+    jodi st4wo_pack3(0, 97, 0) != 0 - 1 { ok = 0; }
+    jodi st4wo_pack3(97, 0, 98) != 0 - 1 { ok = 0; }
+    jodi st4wo_pack3(256, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4wo_key_len(key_a) != 1 { ok = 0; }
+    jodi st4wo_key_len(key_aa) != 2 { ok = 0; }
+    jodi st4wo_key_len(st4wo_pack3(97, 98, 99)) != 3 { ok = 0; }
+    jodi st4wo_key_byte(st4wo_pack3(97, 98, 99), 1) != 98 { ok = 0; }
+    jodi st4wo_key_byte(st4wo_pack3(97, 98, 99), 3) != 0 - 1 { ok = 0; }
+    // Uppercase Z byte 90 sorts before lowercase a byte 97.
+    jodi st4wo_byte_cmp(90, 97) != 0 - 1 { ok = 0; }
+    jodi st4wo_key_cmp(st4wo_pack3(90, 101, 98), st4wo_pack3(97, 112, 112)) != 0 - 1 { ok = 0; }
+    // Folded order would reverse that pair; byte order must not.
+    jodi st4wo_key_cmp(st4wo_fold_key(st4wo_pack3(90, 101, 98)), st4wo_fold_key(st4wo_pack3(97, 112, 112))) != 1 { ok = 0; }
+    jodi st4wo_fold_byte(65) != 97 { ok = 0; }
+    jodi st4wo_fold_byte(90) != 122 { ok = 0; }
+    jodi st4wo_fold_byte(97) != 97 { ok = 0; }
+    jodi st4wo_fold_byte(46) != 46 { ok = 0; }
+    // No natural number order: file1 packs before file2.
+    jodi st4wo_key_cmp(st4wo_pack3(102, 105, 49), st4wo_pack3(102, 105, 50)) != 0 - 1 { ok = 0; }
+    // Hidden dot names sort before plain names in byte order.
+    jodi st4wo_key_cmp(st4wo_pack3(46, 103, 105), st4wo_pack3(97, 0, 0)) != 0 - 1 { ok = 0; }
+    // String order: a.txt before a/b because dot 46 precedes
+    // slash 47. Component order: dir a before file a.txt.
+    jodi st4wo_key_cmp(st4wo_pack3(97, 46, 116), st4wo_pack3(97, 47, 98)) != 0 - 1 { ok = 0; }
+    jodi st4wo_key_cmp(st4wo_pack3(97, 0, 0), st4wo_pack3(97, 46, 116)) != 0 - 1 { ok = 0; }
+    jodi st4wo_dot_byte() != 46 { ok = 0; }
+    jodi st4wo_slash_byte() != 47 { ok = 0; }
+    jodi st4wo_name_byte_ok(97) != 1 { ok = 0; }
+    jodi st4wo_name_byte_ok(47) != 0 { ok = 0; }
+    jodi st4wo_name_byte_ok(0) != 0 { ok = 0; }
+    jodi st4wo_key_ok(16777215) != 1 { ok = 0; }
+    jodi st4wo_key_ok(16777216) != 0 { ok = 0; }
+    jodi st4wo_head_key_ok(16777216) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: dot entries skipped, hidden names recognised.
+onirapod kaj st4wo_check_dot_hidden() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4wo_skip_dot(0, 0, 0) != 1 { ok = 0; }
+    jodi st4wo_skip_dot(1, 46, 0) != 1 { ok = 0; }
+    jodi st4wo_skip_dot(2, 46, 46) != 1 { ok = 0; }
+    jodi st4wo_skip_dot(1, 97, 0) != 0 { ok = 0; }
+    jodi st4wo_skip_dot(2, 46, 97) != 0 { ok = 0; }
+    jodi st4wo_skip_dot(4, 46, 103) != 0 { ok = 0; }
+    jodi st4wo_skip_dot(0 - 1, 46, 46) != 0 - 1 { ok = 0; }
+    jodi st4wo_hidden(4, 46, 103) != 1 { ok = 0; }
+    jodi st4wo_hidden(2, 46, 97) != 1 { ok = 0; }
+    jodi st4wo_hidden(3, 46, 46) != 1 { ok = 0; }
+    jodi st4wo_hidden(1, 46, 0) != 0 { ok = 0; }
+    jodi st4wo_hidden(2, 46, 46) != 0 { ok = 0; }
+    jodi st4wo_hidden(3, 97, 98) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: entry ordering per mode -- interleaved path order,
+// reversed descending, dirs-first, files-first, OS sentinel.
+onirapod kaj st4wo_check_entry_order() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro key_a: songkhya = st4wo_pack3(97, 0, 0);
+    dhoro key_m: songkhya = st4wo_pack3(109, 0, 0);
+    dhoro key_z: songkhya = st4wo_pack3(122, 0, 0);
+    // Path mode interleaves kinds by name alone.
+    jodi st4wo_entry_cmp(1, 2, key_a, 1, key_z) != 0 - 1 { ok = 0; }
+    jodi st4wo_entry_cmp(1, 1, key_z, 2, key_a) != 1 { ok = 0; }
+    jodi st4wo_entry_cmp(1, 1, key_m, 2, key_m) != 0 { ok = 0; }
+    // Descending is the exact reverse, equality stays equality.
+    jodi st4wo_entry_cmp(2, 2, key_a, 1, key_z) != 1 { ok = 0; }
+    jodi st4wo_entry_cmp(2, 1, key_z, 2, key_a) != 0 - 1 { ok = 0; }
+    jodi st4wo_entry_cmp(2, 1, key_m, 2, key_m) != 0 { ok = 0; }
+    // Dirs first: a late-named dir still precedes an early file.
+    jodi st4wo_entry_cmp(3, 2, key_z, 1, key_a) != 0 - 1 { ok = 0; }
+    jodi st4wo_entry_cmp(3, 1, key_a, 2, key_z) != 1 { ok = 0; }
+    jodi st4wo_entry_cmp(3, 2, key_a, 2, key_z) != 0 - 1 { ok = 0; }
+    jodi st4wo_entry_cmp(3, 3, key_a, 1, key_z) != 1 { ok = 0; }
+    // Files first mirrors it.
+    jodi st4wo_entry_cmp(4, 1, key_z, 2, key_a) != 0 - 1 { ok = 0; }
+    jodi st4wo_entry_cmp(4, 2, key_a, 1, key_z) != 1 { ok = 0; }
+    jodi st4wo_entry_cmp(4, 3, key_a, 2, key_z) != 1 { ok = 0; }
+    jodi st4wo_kind_rank(3, 2) != 0 { ok = 0; }
+    jodi st4wo_kind_rank(3, 1) != 1 { ok = 0; }
+    jodi st4wo_kind_rank(3, 3) != 2 { ok = 0; }
+    jodi st4wo_kind_rank(4, 1) != 0 { ok = 0; }
+    jodi st4wo_kind_rank(4, 2) != 1 { ok = 0; }
+    jodi st4wo_kind_rank(1, 2) != 0 { ok = 0; }
+    jodi st4wo_kind_rank(9, 1) != 0 - 1 { ok = 0; }
+    // OS mode and invalid inputs return the sentinel.
+    jodi st4wo_entry_cmp(0, 1, key_a, 1, key_z) != 2 { ok = 0; }
+    jodi st4wo_entry_cmp(9, 1, key_a, 1, key_z) != 2 { ok = 0; }
+    jodi st4wo_entry_cmp(1, 9, key_a, 1, key_z) != 2 { ok = 0; }
+    jodi st4wo_entry_cmp(1, 1, 0 - 1, 1, key_z) != 2 { ok = 0; }
+    jodi st4wo_entry_before(1, 1, key_a, 1, key_z) != 1 { ok = 0; }
+    jodi st4wo_entry_before(1, 1, key_z, 1, key_a) != 0 { ok = 0; }
+    jodi st4wo_entry_before(0, 1, key_a, 1, key_z) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: tie sources and stable merge choice.
+onirapod kaj st4wo_check_ties() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4wo_tie_source_ok(0) != 0 { ok = 0; }
+    jodi st4wo_tie_source_ok(1) != 1 { ok = 0; }
+    jodi st4wo_tie_source_ok(2) != 1 { ok = 0; }
+    jodi st4wo_tie_source_ok(3) != 1 { ok = 0; }
+    jodi st4wo_tie_source_ok(4) != 0 - 1 { ok = 0; }
+    jodi st4wo_pick_left(0 - 1, 5, 1) != 1 { ok = 0; }
+    jodi st4wo_pick_left(1, 1, 5) != 0 { ok = 0; }
+    jodi st4wo_pick_left(0, 1, 2) != 1 { ok = 0; }
+    jodi st4wo_pick_left(0, 2, 2) != 1 { ok = 0; }
+    jodi st4wo_pick_left(0, 3, 2) != 0 { ok = 0; }
+    jodi st4wo_pick_left(2, 1, 2) != 0 - 1 { ok = 0; }
+    jodi st4wo_pick_left(0, 0 - 1, 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: merge lengths, comparison bounds, passes, buffers.
+onirapod kaj st4wo_check_merge_bounds() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4wo_merge_len(3, 4) != 7 { ok = 0; }
+    jodi st4wo_merge_len(0, 0) != 0 { ok = 0; }
+    jodi st4wo_merge_len(0 - 1, 4) != 0 - 1 { ok = 0; }
+    jodi st4wo_merge_cmp_worst(3, 4) != 6 { ok = 0; }
+    jodi st4wo_merge_cmp_worst(1, 1) != 1 { ok = 0; }
+    jodi st4wo_merge_cmp_worst(0, 4) != 0 { ok = 0; }
+    jodi st4wo_merge_cmp_best(3, 4) != 3 { ok = 0; }
+    jodi st4wo_merge_cmp_best(4, 3) != 3 { ok = 0; }
+    jodi st4wo_merge_cmp_best(0, 4) != 0 { ok = 0; }
+    jodi st4wo_merge_cmp_in_range(3, 4, 3) != 1 { ok = 0; }
+    jodi st4wo_merge_cmp_in_range(3, 4, 6) != 1 { ok = 0; }
+    jodi st4wo_merge_cmp_in_range(3, 4, 2) != 0 { ok = 0; }
+    jodi st4wo_merge_cmp_in_range(3, 4, 7) != 0 { ok = 0; }
+    jodi st4wo_ceil_log2(1) != 0 { ok = 0; }
+    jodi st4wo_ceil_log2(2) != 1 { ok = 0; }
+    jodi st4wo_ceil_log2(3) != 2 { ok = 0; }
+    jodi st4wo_ceil_log2(4) != 2 { ok = 0; }
+    jodi st4wo_ceil_log2(5) != 3 { ok = 0; }
+    jodi st4wo_ceil_log2(8) != 3 { ok = 0; }
+    jodi st4wo_ceil_log2(9) != 4 { ok = 0; }
+    jodi st4wo_ceil_log2(0) != 0 - 1 { ok = 0; }
+    jodi st4wo_merge_passes(1) != 0 { ok = 0; }
+    jodi st4wo_merge_passes(8) != 3 { ok = 0; }
+    jodi st4wo_kway_cmp_estimate(1000, 1) != 0 { ok = 0; }
+    jodi st4wo_kway_cmp_estimate(1000, 2) != 1000 { ok = 0; }
+    jodi st4wo_kway_cmp_estimate(1000, 8) != 3000 { ok = 0; }
+    jodi st4wo_kway_cmp_estimate(1000, 0) != 0 - 1 { ok = 0; }
+    jodi st4wo_buffer_saved(1000, 8) != 992 { ok = 0; }
+    jodi st4wo_buffer_saved(8, 8) != 0 { ok = 0; }
+    jodi st4wo_buffer_saved(4, 8) != 0 - 1 { ok = 0; }
+    jodi st4wo_effective_runs(8, 5) != 5 { ok = 0; }
+    jodi st4wo_effective_runs(8, 0) != 0 { ok = 0; }
+    jodi st4wo_effective_runs(8, 9) != 0 - 1 { ok = 0; }
+    jodi st4wo_runs_for(1000, 8) != 8 { ok = 0; }
+    jodi st4wo_runs_for(3, 8) != 3 { ok = 0; }
+    jodi st4wo_runs_for(0, 8) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: merge step state machine, including exhaustion.
+onirapod kaj st4wo_check_merge_next() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4wo_merge_next(2, 2, 0 - 1) != 1 { ok = 0; }
+    jodi st4wo_merge_next(2, 2, 1) != 0 { ok = 0; }
+    jodi st4wo_merge_next(2, 2, 0) != 1 { ok = 0; }
+    jodi st4wo_merge_next(0, 2, 0 - 1) != 0 { ok = 0; }
+    jodi st4wo_merge_next(2, 0, 1) != 1 { ok = 0; }
+    jodi st4wo_merge_next(0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4wo_merge_next(0 - 1, 2, 0) != 2 { ok = 0; }
+    jodi st4wo_merge_next(2, 2, 2) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: simulated merges. Different partitions of the same
+// values into sorted runs merge to the identical output code,
+// which is the determinism the parallel walk relies on.
+onirapod kaj st4wo_check_merge_sim() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro expect2: songkhya = 4660;
+    jodi st4wo_merge_code2(1, 4, 2, 3) != expect2 { ok = 0; }
+    jodi st4wo_merge_code2(1, 2, 3, 4) != expect2 { ok = 0; }
+    jodi st4wo_merge_code2(1, 3, 2, 4) != expect2 { ok = 0; }
+    jodi st4wo_merge_code2(3, 4, 1, 2) != expect2 { ok = 0; }
+    jodi st4wo_merge_code2(2, 2, 2, 3) != 8739 { ok = 0; }
+    jodi st4wo_merge_code2(4, 1, 2, 3) != 0 - 1 { ok = 0; }
+    jodi st4wo_merge_code2(1, 4, 3, 2) != 0 - 1 { ok = 0; }
+    jodi st4wo_merge_code2(1, 16, 2, 3) != 0 - 1 { ok = 0; }
+    dhoro expect3: songkhya = 1193046;
+    jodi st4wo_merge_code3(1, 3, 5, 2, 4, 6) != expect3 { ok = 0; }
+    jodi st4wo_merge_code3(1, 2, 3, 4, 5, 6) != expect3 { ok = 0; }
+    jodi st4wo_merge_code3(1, 2, 6, 3, 4, 5) != expect3 { ok = 0; }
+    jodi st4wo_merge_code3(4, 5, 6, 1, 2, 3) != expect3 { ok = 0; }
+    jodi st4wo_merge_code3(1, 5, 3, 2, 4, 6) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: k-way head choice, ties, exhausted sentinel.
+onirapod kaj st4wo_check_kway_pick() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro done: songkhya = st4wo_exhausted_key();
+    jodi st4wo_kway_pick3(5, 3, 9) != 1 { ok = 0; }
+    jodi st4wo_kway_pick3(3, 5, 9) != 0 { ok = 0; }
+    jodi st4wo_kway_pick3(9, 5, 3) != 2 { ok = 0; }
+    jodi st4wo_kway_pick3(3, 3, 9) != 0 { ok = 0; }
+    jodi st4wo_kway_pick3(9, 3, 3) != 1 { ok = 0; }
+    jodi st4wo_kway_pick3(done, 3, 9) != 1 { ok = 0; }
+    jodi st4wo_kway_pick3(done, done, 9) != 2 { ok = 0; }
+    jodi st4wo_kway_pick3(done, done, done) != 0 - 1 { ok = 0; }
+    jodi st4wo_kway_pick3(0 - 1, 3, 9) != 0 - 1 { ok = 0; }
+    jodi st4wo_kway_pick4(9, 8, 7, 6) != 3 { ok = 0; }
+    jodi st4wo_kway_pick4(6, 7, 8, 9) != 0 { ok = 0; }
+    jodi st4wo_kway_pick4(6, 6, 6, 6) != 0 { ok = 0; }
+    jodi st4wo_kway_pick4(done, done, done, 4) != 3 { ok = 0; }
+    jodi st4wo_kway_pick4(done, done, done, done) != 0 - 1 { ok = 0; }
+    jodi st4wo_kway_pick4(5, 9, 9, 5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 12: ranks and packed sorted output. Every arrival
+// permutation of the same values lands in the same positions.
+onirapod kaj st4wo_check_rank_sort() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro expect: songkhya = 4660;
+    jodi st4wo_sorted_code4(1, 2, 3, 4) != expect { ok = 0; }
+    jodi st4wo_sorted_code4(4, 3, 2, 1) != expect { ok = 0; }
+    jodi st4wo_sorted_code4(3, 1, 4, 2) != expect { ok = 0; }
+    jodi st4wo_sorted_code4(2, 4, 1, 3) != expect { ok = 0; }
+    jodi st4wo_sorted_code4(4, 1, 3, 2) != expect { ok = 0; }
+    jodi st4wo_sorted_code4(2, 1, 4, 3) != expect { ok = 0; }
+    jodi st4wo_sorted_code4(2, 2, 1, 3) != 4643 { ok = 0; }
+    jodi st4wo_sorted_code4(1, 2, 16, 4) != 0 - 1 { ok = 0; }
+    jodi st4wo_desc_code4(1, 2, 3, 4) != 17185 { ok = 0; }
+    jodi st4wo_desc_code4(4, 3, 2, 1) != 17185 { ok = 0; }
+    jodi st4wo_desc_code4(3, 1, 4, 2) != 17185 { ok = 0; }
+    jodi st4wo_desc_code4(2, 2, 1, 3) != 0 - 1 { ok = 0; }
+    jodi st4wo_rank_at(0, 4, 3, 2, 1) != 3 { ok = 0; }
+    jodi st4wo_rank_at(3, 4, 3, 2, 1) != 0 { ok = 0; }
+    jodi st4wo_rank_at(0, 2, 2, 1, 3) != 1 { ok = 0; }
+    jodi st4wo_rank_at(1, 2, 2, 1, 3) != 2 { ok = 0; }
+    jodi st4wo_rank_at(4, 1, 2, 3, 4) != 0 - 1 { ok = 0; }
+    dhoro bodlano idx: songkhya = 0;
+    dhoro bodlano rank_sum: songkhya = 0;
+    jotokkhon idx < 4 {
+        rank_sum = rank_sum + st4wo_rank_at(idx, 3, 1, 4, 2);
+        idx = idx + 1;
+    }
+    jodi rank_sum != 6 { ok = 0; }
+    ferot ok;
+}
+
+// Check 13: inversions, sorted and reverse-sorted detection.
+onirapod kaj st4wo_check_inversions() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4wo_inversions4(1, 2, 3, 4) != 0 { ok = 0; }
+    jodi st4wo_inversions4(4, 3, 2, 1) != 6 { ok = 0; }
+    jodi st4wo_inversions4(2, 1, 3, 4) != 1 { ok = 0; }
+    jodi st4wo_inversions4(3, 1, 4, 2) != 3 { ok = 0; }
+    jodi st4wo_inversions4(2, 2, 1, 3) != 2 { ok = 0; }
+    jodi st4wo_sorted4(1, 2, 2, 4) != 1 { ok = 0; }
+    jodi st4wo_sorted4(1, 3, 2, 4) != 0 { ok = 0; }
+    jodi st4wo_reverse_sorted4(4, 3, 2, 1) != 1 { ok = 0; }
+    jodi st4wo_reverse_sorted4(4, 4, 2, 1) != 1 { ok = 0; }
+    jodi st4wo_reverse_sorted4(1, 2, 3, 4) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 14: traversal shape, breadth-first order, depth gates.
+onirapod kaj st4wo_check_traversal() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro key_a: songkhya = st4wo_pack3(97, 0, 0);
+    dhoro key_z: songkhya = st4wo_pack3(122, 0, 0);
+    jodi st4wo_parent_first(0) != 1 { ok = 0; }
+    jodi st4wo_parent_first(1) != 1 { ok = 0; }
+    jodi st4wo_parent_first(2) != 0 { ok = 0; }
+    jodi st4wo_parent_first(9) != 0 - 1 { ok = 0; }
+    jodi st4wo_descend_now(0) != 1 { ok = 0; }
+    jodi st4wo_descend_now(2) != 1 { ok = 0; }
+    jodi st4wo_descend_now(1) != 0 { ok = 0; }
+    jodi st4wo_queue_needed(1) != 1 { ok = 0; }
+    jodi st4wo_queue_needed(0) != 0 { ok = 0; }
+    // Breadth-first: a shallow late name precedes a deep early
+    // name; at equal depth the sorted key decides.
+    jodi st4wo_bfs_cmp(1, key_z, 2, key_a) != 0 - 1 { ok = 0; }
+    jodi st4wo_bfs_cmp(2, key_a, 1, key_z) != 1 { ok = 0; }
+    jodi st4wo_bfs_cmp(2, key_a, 2, key_z) != 0 - 1 { ok = 0; }
+    jodi st4wo_bfs_cmp(2, key_z, 2, key_a) != 1 { ok = 0; }
+    jodi st4wo_bfs_cmp(0 - 1, key_a, 2, key_z) != 2 { ok = 0; }
+    jodi st4wo_depth_of(0, 1) != 0 { ok = 0; }
+    jodi st4wo_depth_of(0, 0) != 1 { ok = 0; }
+    jodi st4wo_depth_of(1, 0) != 2 { ok = 0; }
+    jodi st4wo_depth_of(3, 0) != 4 { ok = 0; }
+    jodi st4wo_child_depth(0) != 1 { ok = 0; }
+    jodi st4wo_child_depth(2) != 3 { ok = 0; }
+    jodi st4wo_depth_ok(3, 3) != 1 { ok = 0; }
+    jodi st4wo_depth_ok(4, 3) != 0 { ok = 0; }
+    jodi st4wo_depth_ok(99, 0 - 1) != 1 { ok = 0; }
+    jodi st4wo_depth_ok(1, 0 - 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Entry: 1 only when every check passes.
+onirapod kaj st4_walk_order() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4wo_check_codes();
+    passed = passed + st4wo_check_determinism();
+    passed = passed + st4wo_check_strategy();
+    passed = passed + st4wo_check_name_keys();
+    passed = passed + st4wo_check_dot_hidden();
+    passed = passed + st4wo_check_entry_order();
+    passed = passed + st4wo_check_ties();
+    passed = passed + st4wo_check_merge_bounds();
+    passed = passed + st4wo_check_merge_next();
+    passed = passed + st4wo_check_merge_sim();
+    passed = passed + st4wo_check_kway_pick();
+    passed = passed + st4wo_check_rank_sort();
+    passed = passed + st4wo_check_inversions();
+    passed = passed + st4wo_check_traversal();
+    jodi passed == 14 {
+        ferot 1;
+    }
+    ferot 0;
+}

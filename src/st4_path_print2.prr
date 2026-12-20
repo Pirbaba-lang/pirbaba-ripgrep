@@ -1,0 +1,1092 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_path_print2.prr -- Step 4 selftest: printed path prefix
+// suppression, path separator replacement, and the separator
+// after a printed path (Banglish model, pure arithmetic).
+//
+// Mul niyom gulo:
+//   Implicit cwd walk theke asha path-e leading dot-slash
+//   chhapa hoy na: dot-slash src/main.rs chhapa hoy
+//   src/main.rs hishebe. Kintu user nije dot ba dot-slash
+//   argument dile shei prefix thake, karon user jeta likheche
+//   output-e shetai dekha uchit. Parent prefix, absolute
+//   path, hidden nam, ar path-er majher dot component kokhono
+//   kata hoy na. Shudhu ekta leading dot-slash-i kata hoy,
+//   ebong kata hole jeno khali ba absolute-looking path na
+//   hoy sheta rakha hoy.
+//   --path-separator shudhu chhapa path-er separator byte
+//   bodlay. Default Unix-e slash (47), Windows-e back-slash
+//   (92). Man hote hobe thik ek byte; khali man ba dui byte
+//   man oboidho. Bodli ek-er-bodole-ek, tai chhapa lomba
+//   kokhono bare na: lomba holo ashol lomba biyog kata
+//   prefix. File khola, sort, ignore matching, pattern, ar
+//   match content-e ei bodli lage na; shudhu chhapa path-e
+//   lage. Path-er pore bosha field separator (match-e colon,
+//   context-e dash, heading ba files-e newline, null mode-e
+//   NUL) alada jinis ebong path separator diye bodlay na.
+//   Unix-e shudhu slash separator; nam-er bhitore thaka
+//   back-slash sadharan byte. Windows-e slash ar back-slash
+//   duitai separator, tai duitai bodlay.
+//
+// Source code: implicit cwd walk 0, explicit dot ba dot-slash
+// argument 1, explicit onno relative argument 2, explicit
+// absolute argument 3, stdin 4.
+// Platform code: Unix 0, Windows 1.
+// Terminator mode: match colon 0, context dash 1, heading
+// newline 2, null-terminated path 3, files newline 4,
+// files null 5, count colon 6, vimgrep colon 7.
+// Shob helper-er prefix st4pp_; entry st4_path_print2.
+
+// Oboidho foler chinno, biyog diye banano.
+onirapod kaj st4pp_neg_one() -> songkhya {
+    dhoro z: songkhya = 0;
+    ferot z - 1;
+}
+
+// Byte man gulo.
+onirapod kaj st4pp_byte_dot() -> songkhya { ferot 46; }
+onirapod kaj st4pp_byte_slash() -> songkhya { ferot 47; }
+onirapod kaj st4pp_byte_backslash() -> songkhya { ferot 92; }
+onirapod kaj st4pp_byte_colon() -> songkhya { ferot 58; }
+onirapod kaj st4pp_byte_dash() -> songkhya { ferot 45; }
+onirapod kaj st4pp_byte_newline() -> songkhya { ferot 10; }
+onirapod kaj st4pp_byte_nul() -> songkhya { ferot 0; }
+
+// Source code boidho kina.
+onirapod kaj st4pp_source_ok(source: songkhya) -> songkhya {
+    jodi source < 0 { ferot 0; }
+    jodi source > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Platform code boidho kina.
+onirapod kaj st4pp_platform_ok(platform: songkhya) -> songkhya {
+    jodi platform < 0 { ferot 0; }
+    jodi platform > 1 { ferot 0; }
+    ferot 1;
+}
+
+// Separator byte boidho kina. NUL path terminator-er jonno
+// alada, newline ar carriage return rekha bhenge dey, tai
+// ei model-e tintei oboidho. Baki ek byte man, space, tab,
+// dash, colon, ba boro raw byte-o cholte pare,
+// jodio kichu man poray bibhranti toiri kore.
+onirapod kaj st4pp_sep_byte_ok(sep: songkhya) -> songkhya {
+    jodi sep < 1 { ferot 0; }
+    jodi sep > 255 { ferot 0; }
+    jodi sep == 10 { ferot 0; }
+    jodi sep == 13 { ferot 0; }
+    ferot 1;
+}
+
+// --path-separator-er man boidho kina: thik ek byte hote
+// hobe. Khali man, dui slash, ba dui byte-er unicode horof
+// ei byte model-e oboidho, karon bodli ek-er-bodole-ek
+// rakha-i ei flag-er kaj.
+onirapod kaj st4pp_sep_value_ok(value_len: songkhya, sep: songkhya) -> songkhya {
+    jodi value_len != 1 { ferot 0; }
+    ferot st4pp_sep_byte_ok(sep);
+}
+
+// Platform onujayi default separator.
+onirapod kaj st4pp_default_sep(platform: songkhya) -> songkhya {
+    jodi platform == 0 { ferot st4pp_byte_slash(); }
+    jodi platform == 1 { ferot st4pp_byte_backslash(); }
+    ferot st4pp_neg_one();
+}
+
+// Karjokor separator: flag na dile platform default, dile
+// deya man. Oboidho platform, given man, ba separator hole
+// oboidho fol.
+onirapod kaj st4pp_effective_sep(given: songkhya, sep: songkhya, platform: songkhya) -> songkhya {
+    jodi st4pp_platform_ok(platform) == 0 { ferot st4pp_neg_one(); }
+    jodi given == 0 { ferot st4pp_default_sep(platform); }
+    jodi given != 1 { ferot st4pp_neg_one(); }
+    jodi st4pp_sep_byte_ok(sep) == 0 { ferot st4pp_neg_one(); }
+    ferot sep;
+}
+
+// Flag barbar dile shesh man-i jite. Notun man na dile
+// ager man thake.
+onirapod kaj st4pp_sep_resolve(old_sep: songkhya, new_sep: songkhya, new_given: songkhya) -> songkhya {
+    jodi st4pp_sep_byte_ok(old_sep) == 0 { ferot st4pp_neg_one(); }
+    jodi new_given == 0 { ferot old_sep; }
+    jodi new_given != 1 { ferot st4pp_neg_one(); }
+    jodi st4pp_sep_byte_ok(new_sep) == 0 { ferot st4pp_neg_one(); }
+    ferot new_sep;
+}
+
+// Config file-er man age, command line-er man pore: command
+// line dile shetai jite, na dile config, tao na dile
+// platform default.
+onirapod kaj st4pp_sep_precedence(config_sep: songkhya, config_given: songkhya, cli_sep: songkhya, cli_given: songkhya, platform: songkhya) -> songkhya {
+    jodi st4pp_platform_ok(platform) == 0 { ferot st4pp_neg_one(); }
+    jodi cli_given == 1 {
+        jodi st4pp_sep_byte_ok(cli_sep) == 0 { ferot st4pp_neg_one(); }
+        ferot cli_sep;
+    }
+    jodi cli_given != 0 { ferot st4pp_neg_one(); }
+    jodi config_given == 1 {
+        jodi st4pp_sep_byte_ok(config_sep) == 0 { ferot st4pp_neg_one(); }
+        ferot config_sep;
+    }
+    jodi config_given != 0 { ferot st4pp_neg_one(); }
+    ferot st4pp_default_sep(platform);
+}
+
+// Separator niye sotorkota code: porishkar 0, colon field
+// separator-er shathe mile jay 1, dash context separator-er
+// shathe mile jay 2, dot extension bole bhul hoy 3, space
+// ba tab chokhe pore na 4, okkhor ba ongko component-er
+// shathe mishe jay 5, non-ASCII raw byte 6, onno
+// punctuation 7. Sotorkota mane oboidho noy; user chaile
+// colon ba dash-o separator hote pare.
+onirapod kaj st4pp_sep_warning(sep: songkhya) -> songkhya {
+    jodi st4pp_sep_byte_ok(sep) == 0 { ferot st4pp_neg_one(); }
+    jodi sep == st4pp_byte_slash() { ferot 0; }
+    jodi sep == st4pp_byte_backslash() { ferot 0; }
+    jodi sep == 124 { ferot 0; }
+    jodi sep == st4pp_byte_colon() { ferot 1; }
+    jodi sep == st4pp_byte_dash() { ferot 2; }
+    jodi sep == st4pp_byte_dot() { ferot 3; }
+    jodi sep == 9 { ferot 4; }
+    jodi sep == 32 { ferot 4; }
+    jodi sep > 47 {
+        jodi sep < 58 { ferot 5; }
+    }
+    jodi sep > 64 {
+        jodi sep < 91 { ferot 5; }
+    }
+    jodi sep > 96 {
+        jodi sep < 123 { ferot 5; }
+    }
+    jodi sep > 127 { ferot 6; }
+    ferot 7;
+}
+
+// Chhapa path onno ashol path-er shathe mile jete pare
+// kina. Unix-e slash chara pray shob byte-i file nam-e
+// thakte pare, tai slash chara onno separator dile
+// a-slash-b ar nam-er bhitore shei byte thaka file ek
+// rokom dekhate pare. Windows-e slash ar back-slash duitai
+// separator bole nam-e thakte pare na.
+onirapod kaj st4pp_collision_risk(sep: songkhya, platform: songkhya) -> songkhya {
+    jodi st4pp_sep_byte_ok(sep) == 0 { ferot st4pp_neg_one(); }
+    jodi st4pp_platform_ok(platform) == 0 { ferot st4pp_neg_one(); }
+    jodi sep == st4pp_byte_slash() { ferot 0; }
+    jodi platform == 1 {
+        jodi sep == st4pp_byte_backslash() { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Separator bodli kothay lage. Scope code: chhapa path 0
+// hole lage; file khola 1, sort krom 2, ignore ba glob
+// matching 3, match content 4, ar diagnostic-e deya ashol
+// path 5 hole lage na. Oboidho scope hole oboidho fol.
+onirapod kaj st4pp_sep_applies(scope: songkhya) -> songkhya {
+    jodi scope < 0 { ferot st4pp_neg_one(); }
+    jodi scope > 5 { ferot st4pp_neg_one(); }
+    jodi scope == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Prefix kata-o shudhu chhapa path-ei hoy. File khulte
+// ashol path-i lagbe, sort ar matching-o ashol path diyei
+// hobe, tai scope niyom separator-er motoi.
+onirapod kaj st4pp_strip_applies(scope: songkhya) -> songkhya {
+    ferot st4pp_sep_applies(scope);
+}
+
+// Buffer theke ek byte poro.
+onirapod kaj st4pp_byte_poro(buf: songkhya, obosthan: songkhya) -> songkhya {
+    dhoro bodlano bait: songkhya = 0;
+    onirapod {
+        bait = poro8(buf, obosthan);
+    }
+    ferot bait;
+}
+
+// Buffer-e ek byte lekho.
+onirapod kaj st4pp_byte_lekho(buf: songkhya, obosthan: songkhya, bait: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, obosthan, bait);
+    }
+    ferot 1;
+}
+
+// Path dot-slash diye shuru kina. Chhoto path hole noy,
+// oboidho lomba ba khali buffer-e lomba thakle oboidho fol.
+onirapod kaj st4pp_starts_dot_slash(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot st4pp_neg_one(); }
+    jodi lomba > 0 {
+        jodi buf == 0 { ferot st4pp_neg_one(); }
+    }
+    jodi lomba < 2 { ferot 0; }
+    jodi st4pp_byte_poro(buf, 0) != st4pp_byte_dot() { ferot 0; }
+    jodi st4pp_byte_poro(buf, 1) != st4pp_byte_slash() { ferot 0; }
+    ferot 1;
+}
+
+// Path absolute kina, orthat slash diye shuru kina.
+onirapod kaj st4pp_is_absolute(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot st4pp_neg_one(); }
+    jodi lomba == 0 { ferot 0; }
+    jodi buf == 0 { ferot st4pp_neg_one(); }
+    jodi st4pp_byte_poro(buf, 0) == st4pp_byte_slash() { ferot 1; }
+    ferot 0;
+}
+
+// Path-er dhoron code: khali 0, shudhu dot 1, shudhu
+// dot-slash 2, shudhu dot-dot 3, parent prefix 4, absolute
+// 5, dot-slash prefix shoho nam 6, hidden nam 7, sadharan
+// relative 8. Majhe dot component thaka relative path-o 8,
+// karon shei dot leading prefix noy.
+onirapod kaj st4pp_path_kind(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot st4pp_neg_one(); }
+    jodi lomba == 0 { ferot 0; }
+    jodi buf == 0 { ferot st4pp_neg_one(); }
+    jodi lomba == 1 {
+        jodi st4pp_byte_poro(buf, 0) == st4pp_byte_dot() { ferot 1; }
+    }
+    jodi lomba == 2 {
+        jodi st4pp_starts_dot_slash(buf, lomba) == 1 { ferot 2; }
+        jodi st4pp_byte_poro(buf, 0) == st4pp_byte_dot() {
+            jodi st4pp_byte_poro(buf, 1) == st4pp_byte_dot() { ferot 3; }
+        }
+    }
+    jodi lomba > 2 {
+        jodi st4pp_byte_poro(buf, 0) == st4pp_byte_dot() {
+            jodi st4pp_byte_poro(buf, 1) == st4pp_byte_dot() {
+                jodi st4pp_byte_poro(buf, 2) == st4pp_byte_slash() { ferot 4; }
+            }
+        }
+    }
+    jodi st4pp_is_absolute(buf, lomba) == 1 { ferot 5; }
+    jodi st4pp_starts_dot_slash(buf, lomba) == 1 { ferot 6; }
+    jodi st4pp_byte_poro(buf, 0) == st4pp_byte_dot() { ferot 7; }
+    ferot 8;
+}
+
+// Koy byte prefix kata hobe. Shudhu implicit cwd walk-e,
+// thik ekta leading dot-slash, ebong katar pore kichu
+// thakle. Tritiyo byte slash hole kata hoy na, karon
+// dot-slash-slash-a katle slash-a hoye absolute dekhabe.
+// Dot-slash-dot-slash-a katle ekbar-i kata hoy, baki
+// dot-slash-a thake. Explicit argument, parent, absolute,
+// hidden, stdin: kichui kata hoy na.
+onirapod kaj st4pp_strip_len(buf: songkhya, lomba: songkhya, source: songkhya) -> songkhya {
+    jodi st4pp_source_ok(source) == 0 { ferot st4pp_neg_one(); }
+    jodi lomba < 0 { ferot st4pp_neg_one(); }
+    jodi lomba > 0 {
+        jodi buf == 0 { ferot st4pp_neg_one(); }
+    }
+    jodi source != 0 { ferot 0; }
+    jodi lomba < 3 { ferot 0; }
+    jodi st4pp_starts_dot_slash(buf, lomba) != 1 { ferot 0; }
+    jodi st4pp_byte_poro(buf, 2) == st4pp_byte_slash() { ferot 0; }
+    ferot 2;
+}
+
+// Chhapa path-er lomba: ashol lomba biyog kata prefix.
+// Separator bodli lomba bodlay na.
+onirapod kaj st4pp_printed_len(lomba: songkhya, strip: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot st4pp_neg_one(); }
+    jodi strip < 0 { ferot st4pp_neg_one(); }
+    jodi strip > lomba { ferot st4pp_neg_one(); }
+    ferot lomba - strip;
+}
+
+// Ekta byte separator kina, platform onujayi.
+onirapod kaj st4pp_is_sep_byte(bait: songkhya, platform: songkhya) -> songkhya {
+    jodi st4pp_platform_ok(platform) == 0 { ferot st4pp_neg_one(); }
+    jodi bait == st4pp_byte_slash() { ferot 1; }
+    jodi platform == 1 {
+        jodi bait == st4pp_byte_backslash() { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Chhapa ongshe koyta separator bodlabe. Kata prefix-er
+// slash gona hoy na, karon sheta chhapay ashe na.
+onirapod kaj st4pp_replaced_count(buf: songkhya, lomba: songkhya, source: songkhya, platform: songkhya) -> songkhya {
+    jodi st4pp_platform_ok(platform) == 0 { ferot st4pp_neg_one(); }
+    dhoro strip: songkhya = st4pp_strip_len(buf, lomba, source);
+    jodi strip < 0 { ferot st4pp_neg_one(); }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = strip;
+    jotokkhon i < lomba {
+        jodi st4pp_is_sep_byte(st4pp_byte_poro(buf, i), platform) == 1 {
+            gona = gona + 1;
+        }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Chhapa path-e component koyta. Separator-er cheye ek
+// beshi; sheshe separator thakle shesh khali component-o
+// gona hoy. Khali chhapa path-e component nai.
+onirapod kaj st4pp_component_count(buf: songkhya, lomba: songkhya, source: songkhya, platform: songkhya) -> songkhya {
+    dhoro strip: songkhya = st4pp_strip_len(buf, lomba, source);
+    jodi strip < 0 { ferot st4pp_neg_one(); }
+    jodi st4pp_printed_len(lomba, strip) == 0 { ferot 0; }
+    dhoro gona: songkhya = st4pp_replaced_count(buf, lomba, source, platform);
+    jodi gona < 0 { ferot st4pp_neg_one(); }
+    ferot gona + 1;
+}
+
+// Ashol path theke chhapa path banao: proyojon hole
+// leading dot-slash kata, tarpor prottek separator byte-er
+// bodole nirbachito separator. Baki byte hubohu thake:
+// hidden dot, parent dot, nam-er colon, Unix-e nam-er
+// back-slash, porpor slash, shesher slash. Ashol buffer
+// bodlano hoy na. Oboidho input hole kichu na likhei
+// oboidho fol, jate ordhek lekha output na thake.
+// Caller-ke output-e ontoto chhapa lomba jayga rakhte hobe.
+onirapod kaj st4pp_transform(out_buf: songkhya, in_buf: songkhya, lomba: songkhya, source: songkhya, sep: songkhya, platform: songkhya) -> songkhya {
+    jodi st4pp_source_ok(source) == 0 { ferot st4pp_neg_one(); }
+    jodi st4pp_platform_ok(platform) == 0 { ferot st4pp_neg_one(); }
+    jodi st4pp_sep_byte_ok(sep) == 0 { ferot st4pp_neg_one(); }
+    jodi lomba < 0 { ferot st4pp_neg_one(); }
+    jodi lomba > 0 {
+        jodi in_buf == 0 { ferot st4pp_neg_one(); }
+        jodi out_buf == 0 { ferot st4pp_neg_one(); }
+    }
+    dhoro strip: songkhya = st4pp_strip_len(in_buf, lomba, source);
+    jodi strip < 0 { ferot st4pp_neg_one(); }
+    dhoro bodlano i: songkhya = strip;
+    dhoro bodlano o: songkhya = 0;
+    jotokkhon i < lomba {
+        dhoro bait: songkhya = st4pp_byte_poro(in_buf, i);
+        jodi st4pp_is_sep_byte(bait, platform) == 1 {
+            bait = sep;
+        }
+        dhoro bodlano x: songkhya = st4pp_byte_lekho(out_buf, o, bait);
+        x = x + 0;
+        i = i + 1;
+        o = o + 1;
+    }
+    ferot o;
+}
+
+// Dui buffer hubohu soman kina, lomba shoho.
+onirapod kaj st4pp_buf_eq(a_buf: songkhya, a_lomba: songkhya, b_buf: songkhya, b_lomba: songkhya) -> songkhya {
+    jodi a_lomba < 0 { ferot 0; }
+    jodi b_lomba < 0 { ferot 0; }
+    jodi a_lomba != b_lomba { ferot 0; }
+    jodi a_lomba > 0 {
+        jodi a_buf == 0 { ferot 0; }
+        jodi b_buf == 0 { ferot 0; }
+    }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < a_lomba {
+        jodi st4pp_byte_poro(a_buf, i) != st4pp_byte_poro(b_buf, i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Terminator mode boidho kina.
+onirapod kaj st4pp_term_mode_ok(mode: songkhya) -> songkhya {
+    jodi mode < 0 { ferot 0; }
+    jodi mode > 7 { ferot 0; }
+    ferot 1;
+}
+
+// Chhapa path-er pore bosha byte. Match, count, vimgrep-e
+// colon; context rekha-y dash; heading ar files talika-y
+// newline; null mode-e NUL, jate nam-e newline thakleo
+// path alada kora jay. Ei byte path separator diye kokhono
+// bodlay na, separator colon holeo pore colon-i boshe.
+onirapod kaj st4pp_term_byte(mode: songkhya) -> songkhya {
+    jodi mode == 0 { ferot st4pp_byte_colon(); }
+    jodi mode == 1 { ferot st4pp_byte_dash(); }
+    jodi mode == 2 { ferot st4pp_byte_newline(); }
+    jodi mode == 3 { ferot st4pp_byte_nul(); }
+    jodi mode == 4 { ferot st4pp_byte_newline(); }
+    jodi mode == 5 { ferot st4pp_byte_nul(); }
+    jodi mode == 6 { ferot st4pp_byte_colon(); }
+    jodi mode == 7 { ferot st4pp_byte_colon(); }
+    ferot st4pp_neg_one();
+}
+
+// Terminator NUL kina.
+onirapod kaj st4pp_term_is_null(mode: songkhya) -> songkhya {
+    jodi st4pp_term_mode_ok(mode) == 0 { ferot st4pp_neg_one(); }
+    jodi st4pp_term_byte(mode) == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Chhapa path-er sheshe terminator boshao, notun lomba
+// ferot dao. Oboidho mode ba lomba hole kichu lekha hoy na.
+onirapod kaj st4pp_append_term(out_buf: songkhya, out_lomba: songkhya, mode: songkhya) -> songkhya {
+    jodi st4pp_term_mode_ok(mode) == 0 { ferot st4pp_neg_one(); }
+    jodi out_lomba < 0 { ferot st4pp_neg_one(); }
+    jodi out_buf == 0 { ferot st4pp_neg_one(); }
+    dhoro bodlano x: songkhya = st4pp_byte_lekho(out_buf, out_lomba, st4pp_term_byte(mode));
+    x = x + 0;
+    ferot out_lomba + 1;
+}
+
+// Output buffer-e koto jayga lagbe: chhapa path jog ek
+// terminator byte. Er pore C string hishebe NUL lagle
+// caller aro ek byte rakhbe; null mode-e terminator nijei
+// shei NUL.
+onirapod kaj st4pp_capacity_needed(lomba: songkhya, strip: songkhya, mode: songkhya) -> songkhya {
+    jodi st4pp_term_mode_ok(mode) == 0 { ferot st4pp_neg_one(); }
+    dhoro printed: songkhya = st4pp_printed_len(lomba, strip);
+    jodi printed < 0 { ferot st4pp_neg_one(); }
+    ferot printed + 1;
+}
+
+// Doshomik ongko koyta. Rekha number, column, ba count
+// chhapate lage. Shunno-r ek ongko.
+onirapod kaj st4pp_digits(man: songkhya) -> songkhya {
+    jodi man < 0 { ferot st4pp_neg_one(); }
+    dhoro bodlano baki: songkhya = man;
+    dhoro bodlano gona: songkhya = 1;
+    jotokkhon baki > 9 {
+        baki = baki / 10;
+        gona = gona + 1;
+    }
+    ferot gona;
+}
+
+// Puro prefix-er lomba: chhapa path, terminator, tarpor
+// mode onujayi rekha number, column, ba count ebong tar
+// porer colon ba dash. Heading ar files-e shudhu path ar
+// terminator. Vimgrep-e rekha ar column duitai. Count
+// mode-e line_no jaygay count boshe, shunno-o cholbe.
+onirapod kaj st4pp_prefix_len(lomba: songkhya, strip: songkhya, mode: songkhya, line_no: songkhya, col_no: songkhya) -> songkhya {
+    dhoro cap: songkhya = st4pp_capacity_needed(lomba, strip, mode);
+    jodi cap < 0 { ferot st4pp_neg_one(); }
+    jodi mode == 2 { ferot cap; }
+    jodi mode == 4 { ferot cap; }
+    jodi mode == 5 { ferot cap; }
+    jodi mode == 6 {
+        jodi line_no < 0 { ferot st4pp_neg_one(); }
+        ferot cap + st4pp_digits(line_no) + 1;
+    }
+    jodi line_no < 1 { ferot st4pp_neg_one(); }
+    jodi mode == 7 {
+        jodi col_no < 1 { ferot st4pp_neg_one(); }
+        dhoro bodlano total: songkhya = cap + st4pp_digits(line_no);
+        total = total + 1;
+        total = total + st4pp_digits(col_no);
+        ferot total + 1;
+    }
+    ferot cap + st4pp_digits(line_no) + 1;
+}
+
+// Flag nam-er lomba: dui dash shoho path-separator.
+onirapod kaj st4pp_flag_name_len() -> songkhya {
+    ferot 16;
+}
+
+// Flag nam-er byte obosthan onujayi.
+onirapod kaj st4pp_flag_name_byte(obosthan: songkhya) -> songkhya {
+    jodi obosthan == 0 { ferot 45; }
+    jodi obosthan == 1 { ferot 45; }
+    jodi obosthan == 2 { ferot 112; }
+    jodi obosthan == 3 { ferot 97; }
+    jodi obosthan == 4 { ferot 116; }
+    jodi obosthan == 5 { ferot 104; }
+    jodi obosthan == 6 { ferot 45; }
+    jodi obosthan == 7 { ferot 115; }
+    jodi obosthan == 8 { ferot 101; }
+    jodi obosthan == 9 { ferot 112; }
+    jodi obosthan == 10 { ferot 97; }
+    jodi obosthan == 11 { ferot 114; }
+    jodi obosthan == 12 { ferot 97; }
+    jodi obosthan == 13 { ferot 116; }
+    jodi obosthan == 14 { ferot 111; }
+    jodi obosthan == 15 { ferot 114; }
+    ferot st4pp_neg_one();
+}
+
+// Argument-er shuru flag nam-er shathe mile kina.
+onirapod kaj st4pp_flag_name_prefix(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < st4pp_flag_name_len() { ferot 0; }
+    jodi buf == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < st4pp_flag_name_len() {
+        jodi st4pp_byte_poro(buf, i) != st4pp_flag_name_byte(i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Argument-er roop: shudhu flag nam hole man porer
+// argument-e, roop 1. Nam-er pore soman chinno thakle man
+// eki argument-e, roop 2. Onno kichu hole 0; songkhipto
+// roop ba nam-er pore onno horof thakle-o 0.
+onirapod kaj st4pp_flag_form(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot st4pp_neg_one(); }
+    jodi lomba > 0 {
+        jodi buf == 0 { ferot st4pp_neg_one(); }
+    }
+    jodi st4pp_flag_name_prefix(buf, lomba) == 0 { ferot 0; }
+    jodi lomba == st4pp_flag_name_len() { ferot 1; }
+    jodi st4pp_byte_poro(buf, st4pp_flag_name_len()) == 61 { ferot 2; }
+    ferot 0;
+}
+
+// Soman chinno roop-e man-er lomba. Nam ar soman chinno
+// bad diye baki ongsho-i man; khali man-er lomba shunno.
+onirapod kaj st4pp_eq_value_len(lomba: songkhya) -> songkhya {
+    jodi lomba < 17 { ferot st4pp_neg_one(); }
+    ferot lomba - 17;
+}
+
+// Soman chinno roop-er man boidho kina: thik ek byte.
+onirapod kaj st4pp_eq_value_ok(buf: songkhya, lomba: songkhya) -> songkhya {
+    jodi st4pp_flag_form(buf, lomba) != 2 { ferot 0; }
+    jodi st4pp_eq_value_len(lomba) != 1 { ferot 0; }
+    ferot st4pp_sep_byte_ok(st4pp_byte_poro(buf, 17));
+}
+
+// ---- check fixture ----
+// Ek buffer-e onek namuna path, nirdishto ghore. Ghor gulo:
+// 0 dot-slash src/main.rs (13), 32 src/main.rs (11),
+// 64 dot-slash a/b (5), 80 a/b (3), 96 parent a/b (6),
+// 112 slash a/b (4), 128 hidden/a (9), 144 dot-slash
+// dot-slash a (5), 160 dot-slash-slash a (4), 176 a//b/
+// (5), 192 a back-slash b slash c (5), 208 stdin chinno
+// (7), 224 dot (1), 232 dot-slash (2), 240 dot-dot (2),
+// 248 parent slash (3), 256 a/dot/b (5), 272 dot-slash
+// a//b/ (7), 288 src back-slash main.rs (11), 304 a
+// back-slash b (3), 312 dot back-slash a back-slash b (5),
+// 320 a pipe b, 328 a colon b, 336 a dash b, 344 a dot b,
+// 352 a space b, 360 flag nam (16), 384 flag soman slash
+// (18), 408 flag soman khali (17), 432 flag soman dui
+// slash (19), 456 flag nam-er pore x (17), 480 a
+// back-slash b back-slash c, 488 a back-slash b pipe c,
+// 496 a/b/c, 504 a pipe b pipe c, 512 parent back-slash
+// a back-slash b (6), 520 back-slash a back-slash b (4),
+// 528 hidden back-slash a (9), 544 a dui back-slash b
+// back-slash (5). Buffer ontoto 576 byte lagbe.
+
+onirapod kaj st4pp_put2(buf: songkhya, b0: songkhya, b1: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = st4pp_byte_lekho(buf, 0, b0);
+    x = st4pp_byte_lekho(buf, 1, b1);
+    ferot x;
+}
+
+onirapod kaj st4pp_put3(buf: songkhya, b0: songkhya, b1: songkhya, b2: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = st4pp_byte_lekho(buf, 0, b0);
+    x = st4pp_byte_lekho(buf, 1, b1);
+    x = st4pp_byte_lekho(buf, 2, b2);
+    ferot x;
+}
+
+onirapod kaj st4pp_put5(buf: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, b3: songkhya, b4: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = st4pp_byte_lekho(buf, 0, b0);
+    x = st4pp_byte_lekho(buf, 1, b1);
+    x = st4pp_byte_lekho(buf, 2, b2);
+    x = st4pp_byte_lekho(buf, 3, b3);
+    x = st4pp_byte_lekho(buf, 4, b4);
+    ferot x;
+}
+
+// Flag nam onno ghore copy koro.
+onirapod kaj st4pp_copy_flag_name(dst: songkhya, src: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    jotokkhon i < st4pp_flag_name_len() {
+        x = st4pp_byte_lekho(dst, i, st4pp_byte_poro(src, i));
+        i = i + 1;
+    }
+    ferot x;
+}
+
+onirapod kaj st4pp_fixture(buf: songkhya) -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    x = st4pp_put5(buf + 0, 46, 47, 115, 114, 99);
+    x = st4pp_put5(buf + 5, 47, 109, 97, 105, 110);
+    x = st4pp_put3(buf + 10, 46, 114, 115);
+    x = st4pp_put5(buf + 32, 115, 114, 99, 47, 109);
+    x = st4pp_put5(buf + 37, 97, 105, 110, 46, 114);
+    x = st4pp_byte_lekho(buf, 42, 115);
+    x = st4pp_put5(buf + 64, 46, 47, 97, 47, 98);
+    x = st4pp_put3(buf + 80, 97, 47, 98);
+    x = st4pp_put5(buf + 96, 46, 46, 47, 97, 47);
+    x = st4pp_byte_lekho(buf, 101, 98);
+    x = st4pp_put3(buf + 112, 47, 97, 47);
+    x = st4pp_byte_lekho(buf, 115, 98);
+    x = st4pp_put5(buf + 128, 46, 104, 105, 100, 100);
+    x = st4pp_put3(buf + 133, 101, 110, 47);
+    x = st4pp_byte_lekho(buf, 136, 97);
+    x = st4pp_put5(buf + 144, 46, 47, 46, 47, 97);
+    x = st4pp_put3(buf + 160, 46, 47, 47);
+    x = st4pp_byte_lekho(buf, 163, 97);
+    x = st4pp_put5(buf + 176, 97, 47, 47, 98, 47);
+    x = st4pp_put5(buf + 192, 97, 92, 98, 47, 99);
+    x = st4pp_put5(buf + 208, 60, 115, 116, 100, 105);
+    x = st4pp_put2(buf + 213, 110, 62);
+    x = st4pp_byte_lekho(buf, 224, 46);
+    x = st4pp_put2(buf + 232, 46, 47);
+    x = st4pp_put2(buf + 240, 46, 46);
+    x = st4pp_put3(buf + 248, 46, 46, 47);
+    x = st4pp_put5(buf + 256, 97, 47, 46, 47, 98);
+    x = st4pp_put5(buf + 272, 46, 47, 97, 47, 47);
+    x = st4pp_put2(buf + 277, 98, 47);
+    x = st4pp_put5(buf + 288, 115, 114, 99, 92, 109);
+    x = st4pp_put5(buf + 293, 97, 105, 110, 46, 114);
+    x = st4pp_byte_lekho(buf, 298, 115);
+    x = st4pp_put3(buf + 304, 97, 92, 98);
+    x = st4pp_put5(buf + 312, 46, 92, 97, 92, 98);
+    x = st4pp_put3(buf + 320, 97, 124, 98);
+    x = st4pp_put3(buf + 328, 97, 58, 98);
+    x = st4pp_put3(buf + 336, 97, 45, 98);
+    x = st4pp_put3(buf + 344, 97, 46, 98);
+    x = st4pp_put3(buf + 352, 97, 32, 98);
+    x = st4pp_put5(buf + 360, 45, 45, 112, 97, 116);
+    x = st4pp_put5(buf + 365, 104, 45, 115, 101, 112);
+    x = st4pp_put5(buf + 370, 97, 114, 97, 116, 111);
+    x = st4pp_byte_lekho(buf, 375, 114);
+    x = st4pp_copy_flag_name(buf + 384, buf + 360);
+    x = st4pp_put2(buf + 400, 61, 47);
+    x = st4pp_copy_flag_name(buf + 408, buf + 360);
+    x = st4pp_byte_lekho(buf, 424, 61);
+    x = st4pp_copy_flag_name(buf + 432, buf + 360);
+    x = st4pp_put3(buf + 448, 61, 47, 47);
+    x = st4pp_copy_flag_name(buf + 456, buf + 360);
+    x = st4pp_byte_lekho(buf, 472, 120);
+    x = st4pp_put5(buf + 480, 97, 92, 98, 92, 99);
+    x = st4pp_put5(buf + 488, 97, 92, 98, 124, 99);
+    x = st4pp_put5(buf + 496, 97, 47, 98, 47, 99);
+    x = st4pp_put5(buf + 504, 97, 124, 98, 124, 99);
+    x = st4pp_put5(buf + 512, 46, 46, 92, 97, 92);
+    x = st4pp_byte_lekho(buf, 517, 98);
+    x = st4pp_put3(buf + 520, 92, 97, 92);
+    x = st4pp_byte_lekho(buf, 523, 98);
+    x = st4pp_put5(buf + 528, 46, 104, 105, 100, 100);
+    x = st4pp_put3(buf + 533, 101, 110, 92);
+    x = st4pp_byte_lekho(buf, 536, 97);
+    x = st4pp_put5(buf + 544, 97, 92, 92, 98, 92);
+    ferot x;
+}
+
+// Check 1: byte man, source, platform, separator boidhota,
+// default, shesh man jeta, config bonam command line.
+onirapod kaj st4pp_check_sep_config() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pp_byte_dot() != 46 { ok = 0; }
+    jodi st4pp_byte_slash() != 47 { ok = 0; }
+    jodi st4pp_byte_backslash() != 92 { ok = 0; }
+    jodi st4pp_byte_colon() != 58 { ok = 0; }
+    jodi st4pp_byte_dash() != 45 { ok = 0; }
+    jodi st4pp_source_ok(0) != 1 { ok = 0; }
+    jodi st4pp_source_ok(4) != 1 { ok = 0; }
+    jodi st4pp_source_ok(5) != 0 { ok = 0; }
+    jodi st4pp_source_ok(st4pp_neg_one()) != 0 { ok = 0; }
+    jodi st4pp_platform_ok(0) != 1 { ok = 0; }
+    jodi st4pp_platform_ok(1) != 1 { ok = 0; }
+    jodi st4pp_platform_ok(2) != 0 { ok = 0; }
+    jodi st4pp_sep_byte_ok(47) != 1 { ok = 0; }
+    jodi st4pp_sep_byte_ok(92) != 1 { ok = 0; }
+    jodi st4pp_sep_byte_ok(124) != 1 { ok = 0; }
+    jodi st4pp_sep_byte_ok(32) != 1 { ok = 0; }
+    jodi st4pp_sep_byte_ok(9) != 1 { ok = 0; }
+    jodi st4pp_sep_byte_ok(45) != 1 { ok = 0; }
+    jodi st4pp_sep_byte_ok(200) != 1 { ok = 0; }
+    jodi st4pp_sep_byte_ok(255) != 1 { ok = 0; }
+    jodi st4pp_sep_byte_ok(0) != 0 { ok = 0; }
+    jodi st4pp_sep_byte_ok(10) != 0 { ok = 0; }
+    jodi st4pp_sep_byte_ok(13) != 0 { ok = 0; }
+    jodi st4pp_sep_byte_ok(256) != 0 { ok = 0; }
+    jodi st4pp_sep_byte_ok(st4pp_neg_one()) != 0 { ok = 0; }
+    jodi st4pp_sep_value_ok(1, 47) != 1 { ok = 0; }
+    jodi st4pp_sep_value_ok(0, 47) != 0 { ok = 0; }
+    jodi st4pp_sep_value_ok(2, 47) != 0 { ok = 0; }
+    jodi st4pp_sep_value_ok(1, 0) != 0 { ok = 0; }
+    jodi st4pp_default_sep(0) != 47 { ok = 0; }
+    jodi st4pp_default_sep(1) != 92 { ok = 0; }
+    jodi st4pp_default_sep(2) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_effective_sep(0, 0, 0) != 47 { ok = 0; }
+    jodi st4pp_effective_sep(0, 0, 1) != 92 { ok = 0; }
+    jodi st4pp_effective_sep(1, 47, 1) != 47 { ok = 0; }
+    jodi st4pp_effective_sep(1, 92, 0) != 92 { ok = 0; }
+    jodi st4pp_effective_sep(1, 124, 0) != 124 { ok = 0; }
+    jodi st4pp_effective_sep(1, 0, 0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_effective_sep(2, 47, 0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_effective_sep(0, 0, 9) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_sep_resolve(47, 92, 1) != 92 { ok = 0; }
+    jodi st4pp_sep_resolve(92, 47, 1) != 47 { ok = 0; }
+    jodi st4pp_sep_resolve(92, 0, 0) != 92 { ok = 0; }
+    jodi st4pp_sep_resolve(47, 10, 1) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_sep_precedence(92, 1, 124, 1, 0) != 124 { ok = 0; }
+    jodi st4pp_sep_precedence(92, 1, 0, 0, 0) != 92 { ok = 0; }
+    jodi st4pp_sep_precedence(0, 0, 0, 0, 0) != 47 { ok = 0; }
+    jodi st4pp_sep_precedence(0, 0, 0, 0, 1) != 92 { ok = 0; }
+    jodi st4pp_sep_precedence(92, 1, 10, 1, 0) != st4pp_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: flag nam chena, soman chinno roop, khali ba
+// lomba man batil, songkhipto roop nai.
+onirapod kaj st4pp_check_flag_parse() -> songkhya {
+    dhoro fix: songkhya = boraddo(576);
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano x: songkhya = st4pp_fixture(fix);
+    x = x + 0;
+    jodi st4pp_flag_name_len() != 16 { ok = 0; }
+    jodi st4pp_flag_name_byte(0) != 45 { ok = 0; }
+    jodi st4pp_flag_name_byte(2) != 112 { ok = 0; }
+    jodi st4pp_flag_name_byte(6) != 45 { ok = 0; }
+    jodi st4pp_flag_name_byte(15) != 114 { ok = 0; }
+    jodi st4pp_flag_name_byte(16) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_flag_form(fix + 360, 16) != 1 { ok = 0; }
+    jodi st4pp_flag_form(fix + 384, 18) != 2 { ok = 0; }
+    jodi st4pp_flag_form(fix + 408, 17) != 2 { ok = 0; }
+    jodi st4pp_flag_form(fix + 432, 19) != 2 { ok = 0; }
+    jodi st4pp_flag_form(fix + 456, 17) != 0 { ok = 0; }
+    jodi st4pp_flag_form(fix + 360, 15) != 0 { ok = 0; }
+    jodi st4pp_flag_form(fix + 360, 0) != 0 { ok = 0; }
+    jodi st4pp_flag_form(fix + 64, 5) != 0 { ok = 0; }
+    jodi st4pp_eq_value_len(18) != 1 { ok = 0; }
+    jodi st4pp_eq_value_len(17) != 0 { ok = 0; }
+    jodi st4pp_eq_value_len(19) != 2 { ok = 0; }
+    jodi st4pp_eq_value_len(16) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_eq_value_ok(fix + 384, 18) != 1 { ok = 0; }
+    jodi st4pp_eq_value_ok(fix + 408, 17) != 0 { ok = 0; }
+    jodi st4pp_eq_value_ok(fix + 432, 19) != 0 { ok = 0; }
+    jodi st4pp_eq_value_ok(fix + 360, 16) != 0 { ok = 0; }
+    // Porer argument-e dash man: dash diye shuru holeo man-i.
+    jodi st4pp_sep_value_ok(1, 45) != 1 { ok = 0; }
+    jodi st4pp_sep_value_ok(2, 45) != 0 { ok = 0; }
+    mukto(fix);
+    ferot ok;
+}
+
+// Check 3: path dhoron ar prefix katar siddhanto. Shudhu
+// implicit walk-e ekta dot-slash kate; baki shob thake.
+onirapod kaj st4pp_check_strip_decision() -> songkhya {
+    dhoro fix: songkhya = boraddo(576);
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano x: songkhya = st4pp_fixture(fix);
+    x = x + 0;
+    jodi st4pp_starts_dot_slash(fix + 0, 13) != 1 { ok = 0; }
+    jodi st4pp_starts_dot_slash(fix + 32, 11) != 0 { ok = 0; }
+    jodi st4pp_starts_dot_slash(fix + 96, 6) != 0 { ok = 0; }
+    jodi st4pp_starts_dot_slash(fix + 224, 1) != 0 { ok = 0; }
+    jodi st4pp_is_absolute(fix + 112, 4) != 1 { ok = 0; }
+    jodi st4pp_is_absolute(fix + 64, 5) != 0 { ok = 0; }
+    jodi st4pp_path_kind(fix + 0, 0) != 0 { ok = 0; }
+    jodi st4pp_path_kind(fix + 224, 1) != 1 { ok = 0; }
+    jodi st4pp_path_kind(fix + 232, 2) != 2 { ok = 0; }
+    jodi st4pp_path_kind(fix + 240, 2) != 3 { ok = 0; }
+    jodi st4pp_path_kind(fix + 96, 6) != 4 { ok = 0; }
+    jodi st4pp_path_kind(fix + 112, 4) != 5 { ok = 0; }
+    jodi st4pp_path_kind(fix + 64, 5) != 6 { ok = 0; }
+    jodi st4pp_path_kind(fix + 128, 9) != 7 { ok = 0; }
+    jodi st4pp_path_kind(fix + 32, 11) != 8 { ok = 0; }
+    jodi st4pp_path_kind(fix + 256, 5) != 8 { ok = 0; }
+    jodi st4pp_path_kind(fix + 208, 7) != 8 { ok = 0; }
+    jodi st4pp_strip_len(fix + 0, 13, 0) != 2 { ok = 0; }
+    jodi st4pp_strip_len(fix + 64, 5, 0) != 2 { ok = 0; }
+    jodi st4pp_strip_len(fix + 272, 7, 0) != 2 { ok = 0; }
+    jodi st4pp_strip_len(fix + 144, 5, 0) != 2 { ok = 0; }
+    jodi st4pp_strip_len(fix + 0, 13, 1) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 64, 5, 2) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 64, 5, 3) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 64, 5, 4) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 96, 6, 0) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 112, 4, 0) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 128, 9, 0) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 256, 5, 0) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 208, 7, 4) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 224, 1, 0) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 232, 2, 0) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 240, 2, 0) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 248, 3, 0) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 160, 4, 0) != 0 { ok = 0; }
+    jodi st4pp_strip_len(fix + 64, 5, 9) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_printed_len(13, 2) != 11 { ok = 0; }
+    jodi st4pp_printed_len(5, 0) != 5 { ok = 0; }
+    jodi st4pp_printed_len(5, 6) != st4pp_neg_one() { ok = 0; }
+    mukto(fix);
+    ferot ok;
+}
+
+// Check 4: default slash-e chhapa path. Implicit-e prefix
+// kate, explicit-e thake, baki shob hubohu.
+onirapod kaj st4pp_check_print_default() -> songkhya {
+    dhoro fix: songkhya = boraddo(576);
+    dhoro out_buf: songkhya = boraddo(128);
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano x: songkhya = st4pp_fixture(fix);
+    x = x + 0;
+    dhoro bodlano n: songkhya = st4pp_transform(out_buf, fix + 0, 13, 0, 47, 0);
+    jodi n != 11 { ok = 0; }
+    jodi st4pp_buf_eq(out_buf, n, fix + 32, 11) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 0, 13, 1, 47, 0);
+    jodi n != 13 { ok = 0; }
+    jodi st4pp_buf_eq(out_buf, n, fix + 0, 13) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 64, 5, 0, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 80, 3) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 64, 5, 1, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 64, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 96, 6, 0, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 96, 6) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 112, 4, 3, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 112, 4) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 128, 9, 0, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 128, 9) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 144, 5, 0, 47, 0);
+    jodi n != 3 { ok = 0; }
+    jodi st4pp_buf_eq(out_buf, n, fix + 146, 3) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 160, 4, 0, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 160, 4) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 256, 5, 0, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 256, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 224, 1, 1, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 224, 1) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 232, 2, 0, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 232, 2) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 208, 7, 4, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 208, 7) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 176, 5, 2, 47, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 176, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 64, 0, 0, 47, 0);
+    jodi n != 0 { ok = 0; }
+    mukto(out_buf);
+    mukto(fix);
+    ferot ok;
+}
+
+// Check 5: separator bodli. Back-slash, pipe, colon, dash,
+// dot, space; explicit prefix-er slash-o bodlay, kata
+// prefix-er slash chhapay ashe na; porpor ar shesher slash
+// prottekei bodlay; lomba bodlay na.
+onirapod kaj st4pp_check_sep_replace() -> songkhya {
+    dhoro fix: songkhya = boraddo(576);
+    dhoro out_buf: songkhya = boraddo(128);
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano x: songkhya = st4pp_fixture(fix);
+    x = x + 0;
+    dhoro bodlano n: songkhya = st4pp_transform(out_buf, fix + 0, 13, 0, 92, 0);
+    jodi n != 11 { ok = 0; }
+    jodi st4pp_buf_eq(out_buf, n, fix + 288, 11) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 64, 5, 0, 92, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 304, 3) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 64, 5, 1, 92, 0);
+    jodi n != 5 { ok = 0; }
+    jodi st4pp_buf_eq(out_buf, n, fix + 312, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 80, 3, 2, 124, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 320, 3) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 80, 3, 2, 58, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 328, 3) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 80, 3, 2, 45, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 336, 3) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 80, 3, 2, 46, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 344, 3) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 80, 3, 2, 32, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 352, 3) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 96, 6, 2, 92, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 512, 6) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 112, 4, 3, 92, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 520, 4) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 128, 9, 0, 92, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 528, 9) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 176, 5, 2, 92, 0);
+    jodi n != 5 { ok = 0; }
+    jodi st4pp_buf_eq(out_buf, n, fix + 544, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 272, 7, 0, 92, 0);
+    jodi n != 5 { ok = 0; }
+    jodi st4pp_buf_eq(out_buf, n, fix + 544, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 208, 7, 4, 92, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 208, 7) != 1 { ok = 0; }
+    mukto(out_buf);
+    mukto(fix);
+    ferot ok;
+}
+
+// Check 6: Unix bonam Windows separator byte. Unix-e nam-er
+// back-slash thake, Windows-e duitai bodlay. Windows
+// default back-slash, slash chaile slash-i ashe.
+onirapod kaj st4pp_check_platform_sep() -> songkhya {
+    dhoro fix: songkhya = boraddo(576);
+    dhoro out_buf: songkhya = boraddo(128);
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano x: songkhya = st4pp_fixture(fix);
+    x = x + 0;
+    jodi st4pp_is_sep_byte(47, 0) != 1 { ok = 0; }
+    jodi st4pp_is_sep_byte(92, 0) != 0 { ok = 0; }
+    jodi st4pp_is_sep_byte(47, 1) != 1 { ok = 0; }
+    jodi st4pp_is_sep_byte(92, 1) != 1 { ok = 0; }
+    jodi st4pp_is_sep_byte(97, 1) != 0 { ok = 0; }
+    jodi st4pp_is_sep_byte(47, 2) != st4pp_neg_one() { ok = 0; }
+    dhoro bodlano n: songkhya = st4pp_transform(out_buf, fix + 192, 5, 2, 124, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 488, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 192, 5, 2, 92, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 480, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 192, 5, 2, 47, 1);
+    jodi st4pp_buf_eq(out_buf, n, fix + 496, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 192, 5, 2, 124, 1);
+    jodi st4pp_buf_eq(out_buf, n, fix + 504, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 192, 5, 2, st4pp_effective_sep(0, 0, 1), 1);
+    jodi st4pp_buf_eq(out_buf, n, fix + 480, 5) != 1 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 192, 5, 2, st4pp_effective_sep(1, 47, 1), 1);
+    jodi st4pp_buf_eq(out_buf, n, fix + 496, 5) != 1 { ok = 0; }
+    mukto(out_buf);
+    mukto(fix);
+    ferot ok;
+}
+
+// Check 7: path-er porer terminator. Mode onujayi colon,
+// dash, newline, NUL; path separator colon holeo terminator
+// colon-i thake. Prefix lomba ar capacity hisab.
+onirapod kaj st4pp_check_terminator() -> songkhya {
+    dhoro fix: songkhya = boraddo(576);
+    dhoro out_buf: songkhya = boraddo(128);
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano x: songkhya = st4pp_fixture(fix);
+    x = x + 0;
+    jodi st4pp_term_byte(0) != 58 { ok = 0; }
+    jodi st4pp_term_byte(1) != 45 { ok = 0; }
+    jodi st4pp_term_byte(2) != 10 { ok = 0; }
+    jodi st4pp_term_byte(3) != 0 { ok = 0; }
+    jodi st4pp_term_byte(4) != 10 { ok = 0; }
+    jodi st4pp_term_byte(5) != 0 { ok = 0; }
+    jodi st4pp_term_byte(6) != 58 { ok = 0; }
+    jodi st4pp_term_byte(7) != 58 { ok = 0; }
+    jodi st4pp_term_byte(8) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_term_is_null(3) != 1 { ok = 0; }
+    jodi st4pp_term_is_null(5) != 1 { ok = 0; }
+    jodi st4pp_term_is_null(0) != 0 { ok = 0; }
+    jodi st4pp_term_is_null(9) != st4pp_neg_one() { ok = 0; }
+    dhoro bodlano n: songkhya = st4pp_transform(out_buf, fix + 64, 5, 0, 58, 0);
+    jodi st4pp_buf_eq(out_buf, n, fix + 328, 3) != 1 { ok = 0; }
+    n = st4pp_append_term(out_buf, n, 0);
+    jodi n != 4 { ok = 0; }
+    jodi st4pp_byte_poro(out_buf, 3) != 58 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 64, 5, 0, 45, 0);
+    n = st4pp_append_term(out_buf, n, 1);
+    jodi n != 4 { ok = 0; }
+    jodi st4pp_byte_poro(out_buf, 3) != 45 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 64, 5, 0, 92, 0);
+    n = st4pp_append_term(out_buf, n, 2);
+    jodi st4pp_byte_poro(out_buf, 3) != 10 { ok = 0; }
+    n = st4pp_transform(out_buf, fix + 64, 5, 0, 92, 0);
+    n = st4pp_append_term(out_buf, n, 3);
+    jodi n != 4 { ok = 0; }
+    jodi st4pp_byte_poro(out_buf, 3) != 0 { ok = 0; }
+    jodi st4pp_capacity_needed(13, 2, 0) != 12 { ok = 0; }
+    jodi st4pp_capacity_needed(5, 0, 2) != 6 { ok = 0; }
+    jodi st4pp_capacity_needed(5, 2, 9) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_digits(0) != 1 { ok = 0; }
+    jodi st4pp_digits(9) != 1 { ok = 0; }
+    jodi st4pp_digits(10) != 2 { ok = 0; }
+    jodi st4pp_digits(1234) != 4 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 0, 7, 0) != 14 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 1, 42, 0) != 15 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 2, 0, 0) != 12 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 3, 7, 0) != 14 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 4, 0, 0) != 12 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 5, 0, 0) != 12 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 6, 0, 0) != 14 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 6, 100, 0) != 16 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 7, 7, 3) != 16 { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 0, 0, 0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_prefix_len(13, 2, 7, 7, 0) != st4pp_neg_one() { ok = 0; }
+    mukto(out_buf);
+    mukto(fix);
+    ferot ok;
+}
+
+// Check 8: gona, sotorkota, collision, scope, oporibortito
+// ashol path, dubar chalale eki fol, ar oboidho input-e
+// output-e haat pore na.
+onirapod kaj st4pp_check_invariants() -> songkhya {
+    dhoro fix: songkhya = boraddo(576);
+    dhoro out_buf: songkhya = boraddo(128);
+    dhoro out2: songkhya = boraddo(128);
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano x: songkhya = st4pp_fixture(fix);
+    x = x + 0;
+    jodi st4pp_replaced_count(fix + 0, 13, 0, 0) != 1 { ok = 0; }
+    jodi st4pp_replaced_count(fix + 0, 13, 1, 0) != 2 { ok = 0; }
+    jodi st4pp_replaced_count(fix + 176, 5, 2, 0) != 3 { ok = 0; }
+    jodi st4pp_replaced_count(fix + 192, 5, 2, 0) != 1 { ok = 0; }
+    jodi st4pp_replaced_count(fix + 192, 5, 2, 1) != 2 { ok = 0; }
+    jodi st4pp_replaced_count(fix + 208, 7, 4, 0) != 0 { ok = 0; }
+    jodi st4pp_component_count(fix + 0, 13, 0, 0) != 2 { ok = 0; }
+    jodi st4pp_component_count(fix + 0, 13, 1, 0) != 3 { ok = 0; }
+    jodi st4pp_component_count(fix + 176, 5, 2, 0) != 4 { ok = 0; }
+    jodi st4pp_component_count(fix + 112, 4, 3, 0) != 3 { ok = 0; }
+    jodi st4pp_component_count(fix + 64, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pp_sep_warning(47) != 0 { ok = 0; }
+    jodi st4pp_sep_warning(92) != 0 { ok = 0; }
+    jodi st4pp_sep_warning(124) != 0 { ok = 0; }
+    jodi st4pp_sep_warning(58) != 1 { ok = 0; }
+    jodi st4pp_sep_warning(45) != 2 { ok = 0; }
+    jodi st4pp_sep_warning(46) != 3 { ok = 0; }
+    jodi st4pp_sep_warning(32) != 4 { ok = 0; }
+    jodi st4pp_sep_warning(9) != 4 { ok = 0; }
+    jodi st4pp_sep_warning(97) != 5 { ok = 0; }
+    jodi st4pp_sep_warning(53) != 5 { ok = 0; }
+    jodi st4pp_sep_warning(200) != 6 { ok = 0; }
+    jodi st4pp_sep_warning(95) != 7 { ok = 0; }
+    jodi st4pp_sep_warning(0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_collision_risk(47, 0) != 0 { ok = 0; }
+    jodi st4pp_collision_risk(92, 0) != 1 { ok = 0; }
+    jodi st4pp_collision_risk(124, 0) != 1 { ok = 0; }
+    jodi st4pp_collision_risk(92, 1) != 0 { ok = 0; }
+    jodi st4pp_collision_risk(47, 1) != 0 { ok = 0; }
+    jodi st4pp_collision_risk(124, 1) != 1 { ok = 0; }
+    jodi st4pp_sep_applies(0) != 1 { ok = 0; }
+    jodi st4pp_sep_applies(1) != 0 { ok = 0; }
+    jodi st4pp_sep_applies(2) != 0 { ok = 0; }
+    jodi st4pp_sep_applies(3) != 0 { ok = 0; }
+    jodi st4pp_sep_applies(4) != 0 { ok = 0; }
+    jodi st4pp_sep_applies(5) != 0 { ok = 0; }
+    jodi st4pp_sep_applies(6) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_strip_applies(0) != 1 { ok = 0; }
+    jodi st4pp_strip_applies(1) != 0 { ok = 0; }
+    dhoro bodlano n: songkhya = st4pp_transform(out_buf, fix + 0, 13, 0, 92, 0);
+    jodi st4pp_buf_eq(fix + 0, 13, fix + 0, 13) != 1 { ok = 0; }
+    jodi st4pp_byte_poro(fix, 1) != 47 { ok = 0; }
+    jodi st4pp_byte_poro(fix, 5) != 47 { ok = 0; }
+    dhoro bodlano n2: songkhya = st4pp_transform(out2, out_buf, n, 2, 92, 0);
+    jodi n2 != n { ok = 0; }
+    jodi st4pp_buf_eq(out2, n2, out_buf, n) != 1 { ok = 0; }
+    n2 = st4pp_transform(out2, out_buf, n, 2, 47, 0);
+    jodi st4pp_buf_eq(out2, n2, out_buf, n) != 1 { ok = 0; }
+    x = st4pp_byte_lekho(out_buf, 0, 33);
+    jodi st4pp_transform(out_buf, fix + 64, 5, 9, 47, 0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_byte_poro(out_buf, 0) != 33 { ok = 0; }
+    jodi st4pp_transform(out_buf, fix + 64, 5, 0, 0, 0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_transform(out_buf, fix + 64, 5, 0, 10, 0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_transform(out_buf, fix + 64, 5, 0, 47, 2) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_transform(out_buf, fix + 64, st4pp_neg_one(), 0, 47, 0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_transform(out_buf, 0, 5, 0, 47, 0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_transform(0, fix + 64, 5, 0, 47, 0) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_byte_poro(out_buf, 0) != 33 { ok = 0; }
+    jodi st4pp_append_term(out_buf, 3, 9) != st4pp_neg_one() { ok = 0; }
+    jodi st4pp_buf_eq(out_buf, 3, out_buf, 4) != 0 { ok = 0; }
+    mukto(out2);
+    mukto(out_buf);
+    mukto(fix);
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_path_print2() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4pp_check_sep_config();
+    passed = passed + st4pp_check_flag_parse();
+    passed = passed + st4pp_check_strip_decision();
+    passed = passed + st4pp_check_print_default();
+    passed = passed + st4pp_check_sep_replace();
+    passed = passed + st4pp_check_platform_sep();
+    passed = passed + st4pp_check_terminator();
+    passed = passed + st4pp_check_invariants();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

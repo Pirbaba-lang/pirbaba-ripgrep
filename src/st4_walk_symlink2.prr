@@ -1,0 +1,1233 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_walk_symlink2.prr -- Step four walk model: symlink diamond
+// and loop detection with a visited inode set (Banglish comments,
+// English identifiers). Pure arithmetic decision model only. No real
+// filesystem, stat call, symlink, or directory is touched here.
+//
+// The central distinction this module exists to keep straight:
+//
+//   LOOP: the target directory is an ANCESTOR of the path currently
+//   being walked. Descending would revisit a directory that is
+//   still open above us, and then its children, and then the link
+//   again, forever. A loop must always be pruned, under every
+//   policy, even for an explicitly named path, even when the table
+//   is full. It is reported as an error and warned about once.
+//
+//   DIAMOND: the same directory is reached again through a second
+//   path, but the first visit has already finished and been popped
+//   off the ancestor stack. Nothing can recurse forever here. The
+//   only question is policy. Under the ancestor-only policy the
+//   directory is walked again, so matches under it can be printed
+//   twice, once per path that reaches it. Under the global visited
+//   policy the second arrival is pruned as a diamond, so each real
+//   directory is searched once no matter how many links name it.
+//   A diamond prune is not an error and needs no warning.
+//
+// A single visited set with two states carries both answers. An
+// entry marked ancestor means the directory is open on the current
+// stack, so meeting it again is a loop. An entry marked done means
+// the directory was fully walked and closed, so meeting it again
+// is a diamond. Exit therefore does not delete the entry. Exit
+// moves it from ancestor to done. Deleting on exit would forget
+// diamonds. Keeping it ancestor forever would call every diamond
+// a loop. The state transition is the whole design.
+//
+// Identity is the device and inode pair, plus the entry kind.
+// Inode alone is not identity, because two filesystems can both
+// have an inode with the same number. Device alone is not identity
+// either, because one filesystem holds many directories. Kind is
+// part of the key in this model so a file and a directory that
+// somehow present the same pair, for example after inode reuse,
+// are not confused with each other. A generation number, when the
+// platform provides one, refines identity further. Generation zero
+// means unknown and matches any generation. Two different known
+// generations mean the inode was recycled and the entries differ.
+//
+// Buffer layout: cap slots, each slot is sixty four bytes, eight
+// eight-byte fields in this order.
+//   field zero: device, negative one when the slot is empty
+//   field one: inode
+//   field two: kind, dir or file
+//   field three: state, empty or ancestor or done
+//   field four: descents, times actually descended or searched
+//   field five: hits, times met again after the first descent
+//   field six: first path id, the path that first reached it
+//   field seven: stack depth while ancestor, negative one when done
+//
+// Kind codes: dir is one, file is two.
+// State codes: empty is zero, ancestor is one, done is two.
+// Policy codes: ancestor-only is zero, global visited is one.
+// Action codes returned by enter and decide:
+//   action one: descend into the directory
+//   action two: search the file
+//   action three: skip, filesystem loop through an ancestor
+//   action four: skip, diamond already visited under global policy
+//   action five: skip, symlink not followed
+//   action six: skip, broken symlink, reported as an error
+//   action seven: skip, beyond the maximum depth
+//   action eight: skip, other kind such as fifo or socket
+//   action nine: skip, visited table full, cannot track safely
+//   action ten: skip, broken symlink, silent because not followed
+//   negative one: invalid input
+//
+// Entry kinds for the decide function:
+//   entry zero: real directory
+//   entry one: symlink to a directory
+//   entry two: real file
+//   entry three: symlink to a file
+//   entry four: broken symlink
+//   entry five: other kind, not a symlink
+//   entry six: symlink to some other kind
+//
+// Decision precedence in decide, highest first. Invalid input is
+// rejected before anything else. A broken symlink is settled next,
+// because there is no target identity to check for loops. Other
+// kinds are skipped because opening a fifo can block forever. The
+// follow gate comes before loop and diamond checks, because when
+// links are not followed the target is never resolved, so its
+// identity is unknown and no loop verdict is even possible. An
+// explicitly named symlink passes the follow gate, since naming a
+// path is itself the instruction to search it, but explicit naming
+// never overrides a loop. Depth is checked before loop and diamond
+// because an entry beyond the depth limit is not entered at all.
+// Loop is checked before diamond because an ancestor hit is the
+// dangerous case and the two hits are mutually exclusive anyway.
+//
+// Table full is a safety case, not a licence to descend blind. If
+// a new directory cannot be recorded, descending untracked could
+// walk a loop forever, so enter returns the full action and the
+// caller prunes with an error. Known entries still classify
+// correctly on a full table, because lookup happens before any
+// attempt to insert. The growth helpers tell the caller when to
+// enlarge the table before that point is reached.
+//
+// Symlink chains are bounded separately. Resolving a chain of
+// links is allowed up to the hop limit and refused beyond it,
+// which is the kernel style loop guard for link to link to link
+// chains that never reach a real directory at all. A self link
+// burns hops until the limit stops it.
+//
+// All helper names carry the st4ws_ prefix. The entry point is
+// st4_walk_symlink2 and returns one only when every check passes.
+
+// ---- constants ----
+
+onirapod kaj st4ws_cap() -> songkhya {
+    ferot 32;
+}
+
+onirapod kaj st4ws_slot_bytes() -> songkhya {
+    ferot 64;
+}
+
+onirapod kaj st4ws_max_hops() -> songkhya {
+    ferot 40;
+}
+
+onirapod kaj st4ws_policy_ancestor_only() -> songkhya {
+    ferot 0;
+}
+
+onirapod kaj st4ws_policy_global() -> songkhya {
+    ferot 1;
+}
+
+onirapod kaj st4ws_kind_dir() -> songkhya {
+    ferot 1;
+}
+
+onirapod kaj st4ws_kind_file() -> songkhya {
+    ferot 2;
+}
+
+onirapod kaj st4ws_state_empty() -> songkhya {
+    ferot 0;
+}
+
+onirapod kaj st4ws_state_ancestor() -> songkhya {
+    ferot 1;
+}
+
+onirapod kaj st4ws_state_done() -> songkhya {
+    ferot 2;
+}
+
+// ---- validation and identity ----
+
+onirapod kaj st4ws_flag_ok(v: songkhya) -> songkhya {
+    jodi v == 0 { ferot 1; }
+    jodi v == 1 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4ws_policy_ok(policy: songkhya) -> songkhya {
+    jodi policy == st4ws_policy_ancestor_only() { ferot 1; }
+    jodi policy == st4ws_policy_global() { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4ws_kind_ok(kind: songkhya) -> songkhya {
+    jodi kind == st4ws_kind_dir() { ferot 1; }
+    jodi kind == st4ws_kind_file() { ferot 1; }
+    ferot 0;
+}
+
+// A usable identity needs a non-negative device, an inode of at
+// least one, and a known kind. Inode zero is never a real entry.
+onirapod kaj st4ws_identity_ok(dev: songkhya, ino: songkhya, kind: songkhya) -> songkhya {
+    jodi dev < 0 { ferot 0; }
+    jodi ino < 1 { ferot 0; }
+    jodi st4ws_kind_ok(kind) != 1 { ferot 0; }
+    ferot 1;
+}
+
+// Same real object or not. Returns one for same, zero for
+// different, negative one for invalid input. Generation zero is
+// unknown and acts as a wildcard. Two known generations that
+// differ mean inode reuse, so the objects are different even
+// though device and inode agree.
+onirapod kaj st4ws_same_identity(dev_a: songkhya, ino_a: songkhya, gen_a: songkhya, dev_b: songkhya, ino_b: songkhya, gen_b: songkhya) -> songkhya {
+    jodi dev_a < 0 { ferot 0 - 1; }
+    jodi dev_b < 0 { ferot 0 - 1; }
+    jodi ino_a < 1 { ferot 0 - 1; }
+    jodi ino_b < 1 { ferot 0 - 1; }
+    jodi gen_a < 0 { ferot 0 - 1; }
+    jodi gen_b < 0 { ferot 0 - 1; }
+    jodi dev_a != dev_b { ferot 0; }
+    jodi ino_a != ino_b { ferot 0; }
+    jodi gen_a > 0 {
+        jodi gen_b > 0 {
+            jodi gen_a != gen_b { ferot 0; }
+        }
+    }
+    ferot 1;
+}
+
+// Identity changed between the check and the descent, the race
+// where a path is swapped for a different directory in between.
+// The caller must re-run the loop check on the new identity.
+onirapod kaj st4ws_identity_changed(dev_a: songkhya, ino_a: songkhya, dev_b: songkhya, ino_b: songkhya) -> songkhya {
+    dhoro bodlano same: songkhya = st4ws_same_identity(dev_a, ino_a, 0, dev_b, ino_b, 0);
+    jodi same < 0 { ferot 0 - 1; }
+    jodi same == 1 { ferot 0; }
+    ferot 1;
+}
+
+// ---- hash, probing, and growth arithmetic ----
+
+// Bucket for a future hash table version of the set. Device and
+// inode are reduced first so large values cannot overflow the
+// mixing multiplication. Same inode on another device should
+// usually land in another bucket, which is why device is mixed
+// in with the larger multiplier.
+onirapod kaj st4ws_hash(dev: songkhya, ino: songkhya, cap: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi dev < 0 { ferot 0 - 1; }
+    jodi ino < 1 { ferot 0 - 1; }
+    dhoro bodlano d: songkhya = dev % cap;
+    dhoro bodlano n: songkhya = ino % cap;
+    dhoro bodlano h: songkhya = d * 31;
+    h = h + n * 17;
+    ferot h % cap;
+}
+
+// Next probe slot with wraparound, for open addressing.
+onirapod kaj st4ws_probe_next(idx: songkhya, cap: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx >= cap { ferot 0 - 1; }
+    dhoro bodlano nxt: songkhya = idx + 1;
+    jodi nxt == cap { ferot 0; }
+    ferot nxt;
+}
+
+// Grow before the table is full, at three quarters load, so the
+// full action stays a last resort rather than the normal path.
+onirapod kaj st4ws_grow_needed(used: songkhya, cap: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi used < 0 { ferot 0 - 1; }
+    jodi used > cap { ferot 0 - 1; }
+    dhoro bodlano lhs: songkhya = used * 4;
+    dhoro bodlano rhs: songkhya = cap * 3;
+    jodi lhs >= rhs { ferot 1; }
+    ferot 0;
+}
+
+// Double the capacity, capped at the ceiling so a hostile tree
+// cannot force unbounded memory growth through endless links.
+onirapod kaj st4ws_next_cap(cap: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi cap > 512 { ferot 1024; }
+    ferot cap * 2;
+}
+
+onirapod kaj st4ws_load_percent(used: songkhya, cap: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi used < 0 { ferot 0 - 1; }
+    jodi used > cap { ferot 0 - 1; }
+    dhoro bodlano scaled: songkhya = used * 100;
+    ferot scaled / cap;
+}
+
+// ---- symlink chain hops ----
+
+// One when the chain may still be followed, zero when the hop
+// limit is exceeded and the chain is treated as a loop, negative
+// one for invalid input. Exactly at the limit is still allowed.
+onirapod kaj st4ws_hops_ok(hops: songkhya) -> songkhya {
+    jodi hops < 0 { ferot 0 - 1; }
+    jodi hops > st4ws_max_hops() { ferot 0; }
+    ferot 1;
+}
+
+// ---- depth arithmetic ----
+
+// A symlink entry sits at its own depth and its children sit one
+// level below, exactly like a real directory. Following a link
+// does not add a bonus level, otherwise depth limits would depend
+// on how many links were crossed rather than tree shape.
+onirapod kaj st4ws_child_depth(depth: songkhya, is_symlink: songkhya) -> songkhya {
+    jodi depth < 0 { ferot 0 - 1; }
+    jodi st4ws_flag_ok(is_symlink) != 1 { ferot 0 - 1; }
+    ferot depth + 1;
+}
+
+// Maximum depth of negative one means unlimited. An entry exactly
+// at the maximum depth is allowed. One level deeper is not.
+onirapod kaj st4ws_depth_allows(depth: songkhya, max_depth: songkhya) -> songkhya {
+    jodi depth < 0 { ferot 0 - 1; }
+    jodi max_depth < 0 - 1 { ferot 0 - 1; }
+    jodi max_depth < 0 { ferot 1; }
+    jodi depth > max_depth { ferot 0; }
+    ferot 1;
+}
+
+// ---- buffer field access ----
+
+onirapod kaj st4ws_get(buf: songkhya, idx: songkhya, field: songkhya) -> songkhya {
+    jodi idx < 0 { ferot 0 - 999; }
+    jodi idx >= st4ws_cap() { ferot 0 - 999; }
+    jodi field < 0 { ferot 0 - 999; }
+    jodi field > 7 { ferot 0 - 999; }
+    dhoro bodlano v: songkhya = 0;
+    dhoro bodlano off: songkhya = idx * st4ws_slot_bytes();
+    off = off + field * 8;
+    onirapod {
+        v = poro64(buf, off);
+    }
+    ferot v;
+}
+
+onirapod kaj st4ws_set(buf: songkhya, idx: songkhya, field: songkhya, val: songkhya) -> songkhya {
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx >= st4ws_cap() { ferot 0 - 1; }
+    jodi field < 0 { ferot 0 - 1; }
+    jodi field > 7 { ferot 0 - 1; }
+    dhoro bodlano off: songkhya = idx * st4ws_slot_bytes();
+    off = off + field * 8;
+    onirapod {
+        lekho64(buf, off, val);
+    }
+    ferot 1;
+}
+
+onirapod kaj st4ws_dev_at(buf: songkhya, idx: songkhya) -> songkhya {
+    ferot st4ws_get(buf, idx, 0);
+}
+
+onirapod kaj st4ws_ino_at(buf: songkhya, idx: songkhya) -> songkhya {
+    ferot st4ws_get(buf, idx, 1);
+}
+
+onirapod kaj st4ws_kind_at(buf: songkhya, idx: songkhya) -> songkhya {
+    ferot st4ws_get(buf, idx, 2);
+}
+
+onirapod kaj st4ws_state_at(buf: songkhya, idx: songkhya) -> songkhya {
+    ferot st4ws_get(buf, idx, 3);
+}
+
+onirapod kaj st4ws_descents_at(buf: songkhya, idx: songkhya) -> songkhya {
+    ferot st4ws_get(buf, idx, 4);
+}
+
+onirapod kaj st4ws_hits_at(buf: songkhya, idx: songkhya) -> songkhya {
+    ferot st4ws_get(buf, idx, 5);
+}
+
+onirapod kaj st4ws_first_path_at(buf: songkhya, idx: songkhya) -> songkhya {
+    ferot st4ws_get(buf, idx, 6);
+}
+
+onirapod kaj st4ws_stack_at(buf: songkhya, idx: songkhya) -> songkhya {
+    ferot st4ws_get(buf, idx, 7);
+}
+
+// Clear one slot back to the empty marker values.
+onirapod kaj st4ws_clear_slot(buf: songkhya, idx: songkhya) -> songkhya {
+    st4ws_set(buf, idx, 0, 0 - 1);
+    st4ws_set(buf, idx, 1, 0 - 1);
+    st4ws_set(buf, idx, 2, 0);
+    st4ws_set(buf, idx, 3, st4ws_state_empty());
+    st4ws_set(buf, idx, 4, 0);
+    st4ws_set(buf, idx, 5, 0);
+    st4ws_set(buf, idx, 6, 0 - 1);
+    st4ws_set(buf, idx, 7, 0 - 1);
+    ferot 1;
+}
+
+onirapod kaj st4ws_init(buf: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < st4ws_cap() {
+        st4ws_clear_slot(buf, i);
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// ---- set queries ----
+
+onirapod kaj st4ws_count_state(buf: songkhya, state: songkhya) -> songkhya {
+    jodi state < 0 { ferot 0 - 1; }
+    jodi state > 2 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    jotokkhon i < st4ws_cap() {
+        jodi st4ws_state_at(buf, i) == state {
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    ferot n;
+}
+
+onirapod kaj st4ws_used(buf: songkhya) -> songkhya {
+    dhoro bodlano empty: songkhya = st4ws_count_state(buf, st4ws_state_empty());
+    ferot st4ws_cap() - empty;
+}
+
+onirapod kaj st4ws_ancestor_gona(buf: songkhya) -> songkhya {
+    ferot st4ws_count_state(buf, st4ws_state_ancestor());
+}
+
+onirapod kaj st4ws_done_gona(buf: songkhya) -> songkhya {
+    ferot st4ws_count_state(buf, st4ws_state_done());
+}
+
+onirapod kaj st4ws_count_kind(buf: songkhya, kind: songkhya) -> songkhya {
+    jodi st4ws_kind_ok(kind) != 1 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    jotokkhon i < st4ws_cap() {
+        jodi st4ws_state_at(buf, i) >= 1 {
+            jodi st4ws_kind_at(buf, i) == kind {
+                n = n + 1;
+            }
+        }
+        i = i + 1;
+    }
+    ferot n;
+}
+
+// Slot index of an identity, or negative one when absent or the
+// identity itself is invalid. All three key parts must match.
+onirapod kaj st4ws_find(buf: songkhya, dev: songkhya, ino: songkhya, kind: songkhya) -> songkhya {
+    jodi st4ws_identity_ok(dev, ino, kind) != 1 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < st4ws_cap() {
+        jodi st4ws_state_at(buf, i) >= 1 {
+            jodi st4ws_dev_at(buf, i) == dev {
+                jodi st4ws_ino_at(buf, i) == ino {
+                    jodi st4ws_kind_at(buf, i) == kind {
+                        ferot i;
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+onirapod kaj st4ws_free_slot(buf: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < st4ws_cap() {
+        jodi st4ws_state_at(buf, i) == st4ws_state_empty() {
+            ferot i;
+        }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// State of an identity: empty when absent, ancestor or done when
+// present, negative one when the identity is invalid.
+onirapod kaj st4ws_state_of(buf: songkhya, dev: songkhya, ino: songkhya, kind: songkhya) -> songkhya {
+    jodi st4ws_identity_ok(dev, ino, kind) != 1 { ferot 0 - 1; }
+    dhoro bodlano idx: songkhya = st4ws_find(buf, dev, ino, kind);
+    jodi idx < 0 { ferot st4ws_state_empty(); }
+    ferot st4ws_state_at(buf, idx);
+}
+
+onirapod kaj st4ws_descents_of(buf: songkhya, dev: songkhya, ino: songkhya, kind: songkhya) -> songkhya {
+    dhoro bodlano idx: songkhya = st4ws_find(buf, dev, ino, kind);
+    jodi idx < 0 { ferot 0 - 1; }
+    ferot st4ws_descents_at(buf, idx);
+}
+
+onirapod kaj st4ws_hits_of(buf: songkhya, dev: songkhya, ino: songkhya, kind: songkhya) -> songkhya {
+    dhoro bodlano idx: songkhya = st4ws_find(buf, dev, ino, kind);
+    jodi idx < 0 { ferot 0 - 1; }
+    ferot st4ws_hits_at(buf, idx);
+}
+
+onirapod kaj st4ws_first_path_of(buf: songkhya, dev: songkhya, ino: songkhya, kind: songkhya) -> songkhya {
+    dhoro bodlano idx: songkhya = st4ws_find(buf, dev, ino, kind);
+    jodi idx < 0 { ferot 0 - 1; }
+    ferot st4ws_first_path_at(buf, idx);
+}
+
+// How many ancestors sit deeper than the given depth. Exit is
+// only legal when this is zero, meaning the entry being closed
+// is the innermost open directory.
+onirapod kaj st4ws_deeper_ancestors(buf: songkhya, depth: songkhya) -> songkhya {
+    jodi depth < 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    jotokkhon i < st4ws_cap() {
+        jodi st4ws_state_at(buf, i) == st4ws_state_ancestor() {
+            jodi st4ws_stack_at(buf, i) > depth {
+                n = n + 1;
+            }
+        }
+        i = i + 1;
+    }
+    ferot n;
+}
+
+// ---- table invariants ----
+
+// One when every slot is well formed: empty slots carry the empty
+// markers, live slots carry a valid identity, at least one
+// descent, a first path, a stack depth exactly when ancestor,
+// no duplicate identity anywhere, and no two ancestors claiming
+// the same stack depth. Zero when any invariant is broken.
+onirapod kaj st4ws_validate_table(buf: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano j: songkhya = 0;
+    dhoro bodlano state: songkhya = 0;
+    jotokkhon i < st4ws_cap() {
+        state = st4ws_state_at(buf, i);
+        jodi state < 0 { ferot 0; }
+        jodi state > 2 { ferot 0; }
+        jodi state == st4ws_state_empty() {
+            jodi st4ws_dev_at(buf, i) != 0 - 1 { ferot 0; }
+            jodi st4ws_kind_at(buf, i) != 0 { ferot 0; }
+            jodi st4ws_stack_at(buf, i) != 0 - 1 { ferot 0; }
+        }
+        jodi state >= 1 {
+            jodi st4ws_identity_ok(st4ws_dev_at(buf, i), st4ws_ino_at(buf, i), st4ws_kind_at(buf, i)) != 1 { ferot 0; }
+            jodi st4ws_descents_at(buf, i) < 1 { ferot 0; }
+            jodi st4ws_hits_at(buf, i) < 0 { ferot 0; }
+            jodi st4ws_first_path_at(buf, i) < 0 { ferot 0; }
+            jodi state == st4ws_state_ancestor() {
+                jodi st4ws_stack_at(buf, i) < 0 { ferot 0; }
+            }
+            jodi state == st4ws_state_done() {
+                jodi st4ws_stack_at(buf, i) != 0 - 1 { ferot 0; }
+            }
+            j = i + 1;
+            jotokkhon j < st4ws_cap() {
+                jodi st4ws_state_at(buf, j) >= 1 {
+                    jodi st4ws_dev_at(buf, j) == st4ws_dev_at(buf, i) {
+                        jodi st4ws_ino_at(buf, j) == st4ws_ino_at(buf, i) {
+                            jodi st4ws_kind_at(buf, j) == st4ws_kind_at(buf, i) {
+                                ferot 0;
+                            }
+                        }
+                    }
+                    jodi state == st4ws_state_ancestor() {
+                        jodi st4ws_state_at(buf, j) == st4ws_state_ancestor() {
+                            jodi st4ws_stack_at(buf, j) == st4ws_stack_at(buf, i) {
+                                ferot 0;
+                            }
+                        }
+                    }
+                }
+                j = j + 1;
+            }
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// ---- enter and exit, the heart of the model ----
+
+onirapod kaj st4ws_action_for_kind(kind: songkhya) -> songkhya {
+    jodi kind == st4ws_kind_dir() { ferot 1; }
+    jodi kind == st4ws_kind_file() { ferot 2; }
+    ferot 0 - 1;
+}
+
+// Arrive at an identity through some path. The return value is
+// an action code. Lookup happens first, so a known ancestor is
+// a loop and a known done entry is a diamond even on a full
+// table. Every repeat arrival bumps the hit count, including a
+// re-descent under the ancestor-only policy, while the descent
+// count only moves when the walk really goes in again. The first
+// path id is never overwritten, so a report can name the path
+// that reached the directory first. A brand new identity is
+// recorded as ancestor at the given stack depth. When no slot
+// is free the full action is returned and nothing is recorded,
+// because descending untracked could loop forever.
+onirapod kaj st4ws_enter(buf: songkhya, dev: songkhya, ino: songkhya, kind: songkhya, policy: songkhya, path_id: songkhya, depth: songkhya) -> songkhya {
+    jodi st4ws_identity_ok(dev, ino, kind) != 1 { ferot 0 - 1; }
+    jodi st4ws_policy_ok(policy) != 1 { ferot 0 - 1; }
+    jodi path_id < 0 { ferot 0 - 1; }
+    jodi depth < 0 { ferot 0 - 1; }
+    dhoro bodlano idx: songkhya = st4ws_find(buf, dev, ino, kind);
+    jodi idx >= 0 {
+        st4ws_set(buf, idx, 5, st4ws_hits_at(buf, idx) + 1);
+        jodi st4ws_state_at(buf, idx) == st4ws_state_ancestor() {
+            ferot 3;
+        }
+        jodi policy == st4ws_policy_global() {
+            ferot 4;
+        }
+        st4ws_set(buf, idx, 3, st4ws_state_ancestor());
+        st4ws_set(buf, idx, 4, st4ws_descents_at(buf, idx) + 1);
+        st4ws_set(buf, idx, 7, depth);
+        ferot st4ws_action_for_kind(kind);
+    }
+    dhoro bodlano slot: songkhya = st4ws_free_slot(buf);
+    jodi slot < 0 { ferot 9; }
+    st4ws_set(buf, slot, 0, dev);
+    st4ws_set(buf, slot, 1, ino);
+    st4ws_set(buf, slot, 2, kind);
+    st4ws_set(buf, slot, 3, st4ws_state_ancestor());
+    st4ws_set(buf, slot, 4, 1);
+    st4ws_set(buf, slot, 5, 0);
+    st4ws_set(buf, slot, 6, path_id);
+    st4ws_set(buf, slot, 7, depth);
+    ferot st4ws_action_for_kind(kind);
+}
+
+// Leave an identity after walking it. The entry moves from
+// ancestor to done and keeps its counts, which is what makes a
+// later arrival a diamond instead of a loop. Returns one on a
+// clean exit, zero when the identity is absent or already done,
+// and negative one for invalid input or broken stack discipline.
+// Stack discipline means the depth must match the recorded stack
+// depth and no deeper ancestor may still be open. A refused exit
+// leaves the table unchanged.
+onirapod kaj st4ws_exit(buf: songkhya, dev: songkhya, ino: songkhya, kind: songkhya, depth: songkhya) -> songkhya {
+    jodi st4ws_identity_ok(dev, ino, kind) != 1 { ferot 0 - 1; }
+    jodi depth < 0 { ferot 0 - 1; }
+    dhoro bodlano idx: songkhya = st4ws_find(buf, dev, ino, kind);
+    jodi idx < 0 { ferot 0; }
+    jodi st4ws_state_at(buf, idx) != st4ws_state_ancestor() { ferot 0; }
+    jodi st4ws_stack_at(buf, idx) != depth { ferot 0 - 1; }
+    jodi st4ws_deeper_ancestors(buf, depth) > 0 { ferot 0 - 1; }
+    st4ws_set(buf, idx, 3, st4ws_state_done());
+    st4ws_set(buf, idx, 7, 0 - 1);
+    ferot 1;
+}
+
+// Forget a done entry entirely, freeing its slot. Forgetting an
+// ancestor is refused, because that would blind loop detection
+// for a directory that is still open. Returns one when an entry
+// was removed, zero when absent, negative one when refused or
+// the identity is invalid.
+onirapod kaj st4ws_forget(buf: songkhya, dev: songkhya, ino: songkhya, kind: songkhya) -> songkhya {
+    jodi st4ws_identity_ok(dev, ino, kind) != 1 { ferot 0 - 1; }
+    dhoro bodlano idx: songkhya = st4ws_find(buf, dev, ino, kind);
+    jodi idx < 0 { ferot 0; }
+    jodi st4ws_state_at(buf, idx) == st4ws_state_ancestor() { ferot 0 - 1; }
+    st4ws_clear_slot(buf, idx);
+    ferot 1;
+}
+
+// Drop every done entry, keep every ancestor. This is the reset
+// between roots when diamonds should not carry across roots,
+// while a root still being walked stays protected. Returns how
+// many entries were dropped.
+onirapod kaj st4ws_clear_done(buf: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano n: songkhya = 0;
+    jotokkhon i < st4ws_cap() {
+        jodi st4ws_state_at(buf, i) == st4ws_state_done() {
+            st4ws_clear_slot(buf, i);
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+    ferot n;
+}
+
+// Between two search roots. Refused while any ancestor is open,
+// because the previous root has not unwound and its stack is
+// still live. Keeping the set means the next root can diamond
+// against the previous one under the global policy. Clearing
+// means each root starts with a fresh memory. Returns entries
+// dropped, zero when keeping, negative one when refused.
+onirapod kaj st4ws_between_roots(buf: songkhya, keep: songkhya) -> songkhya {
+    jodi st4ws_flag_ok(keep) != 1 { ferot 0 - 1; }
+    jodi st4ws_ancestor_gona(buf) > 0 { ferot 0 - 1; }
+    jodi keep == 1 { ferot 0; }
+    ferot st4ws_clear_done(buf);
+}
+
+// ---- the pure decision function ----
+
+// Decide one directory entry before touching the set. The caller
+// supplies whether the resolved identity is an ancestor hit or a
+// done hit, which cannot both be true. Precedence follows the
+// order documented at the top of the file.
+onirapod kaj st4ws_decide(entry: songkhya, follow: songkhya, explicit: songkhya, ancestor_hit: songkhya, done_hit: songkhya, policy: songkhya, depth: songkhya, max_depth: songkhya) -> songkhya {
+    jodi entry < 0 { ferot 0 - 1; }
+    jodi entry > 6 { ferot 0 - 1; }
+    jodi st4ws_flag_ok(follow) != 1 { ferot 0 - 1; }
+    jodi st4ws_flag_ok(explicit) != 1 { ferot 0 - 1; }
+    jodi st4ws_flag_ok(ancestor_hit) != 1 { ferot 0 - 1; }
+    jodi st4ws_flag_ok(done_hit) != 1 { ferot 0 - 1; }
+    jodi st4ws_policy_ok(policy) != 1 { ferot 0 - 1; }
+    jodi depth < 0 { ferot 0 - 1; }
+    jodi max_depth < 0 - 1 { ferot 0 - 1; }
+    jodi ancestor_hit == 1 {
+        jodi done_hit == 1 { ferot 0 - 1; }
+    }
+    jodi entry == 4 {
+        jodi explicit == 1 { ferot 6; }
+        jodi follow == 1 { ferot 6; }
+        ferot 10;
+    }
+    jodi entry == 5 { ferot 8; }
+    jodi entry == 6 {
+        jodi follow == 0 {
+            jodi explicit == 0 { ferot 5; }
+        }
+        ferot 8;
+    }
+    jodi entry == 1 {
+        jodi follow == 0 {
+            jodi explicit == 0 { ferot 5; }
+        }
+    }
+    jodi entry == 3 {
+        jodi follow == 0 {
+            jodi explicit == 0 { ferot 5; }
+        }
+    }
+    jodi st4ws_depth_allows(depth, max_depth) != 1 { ferot 7; }
+    jodi ancestor_hit == 1 { ferot 3; }
+    jodi done_hit == 1 {
+        jodi policy == st4ws_policy_global() { ferot 4; }
+    }
+    jodi entry == 0 { ferot 1; }
+    jodi entry == 1 { ferot 1; }
+    ferot 2;
+}
+
+// ---- errors, warnings, exit code ----
+
+// Which actions count as errors for the final exit code. A loop,
+// a reported broken link, and a full table are errors. A diamond
+// prune, a link not followed, a depth prune, another kind, and a
+// silent broken link are normal walking outcomes.
+onirapod kaj st4ws_error_of_action(action: songkhya) -> songkhya {
+    jodi action < 1 { ferot 0 - 1; }
+    jodi action > 10 { ferot 0 - 1; }
+    jodi action == 3 { ferot 1; }
+    jodi action == 6 { ferot 1; }
+    jodi action == 9 { ferot 1; }
+    ferot 0;
+}
+
+// Warn once per problem identity. The caller passes the hit
+// count from before this arrival, so the first loop through a
+// given ancestor warns and repeats stay quiet. Diamond prunes
+// never warn, because nothing went wrong.
+onirapod kaj st4ws_warn_of_action(action: songkhya, hits_before: songkhya) -> songkhya {
+    jodi action < 1 { ferot 0 - 1; }
+    jodi action > 10 { ferot 0 - 1; }
+    jodi hits_before < 0 { ferot 0 - 1; }
+    jodi hits_before > 0 { ferot 0; }
+    jodi action == 3 { ferot 1; }
+    jodi action == 6 { ferot 1; }
+    jodi action == 9 { ferot 1; }
+    ferot 0;
+}
+
+// Search exit code. Any error dominates, then matches, then the
+// plain no-match result. A loop pruned in one corner therefore
+// still reports error even when other corners matched.
+onirapod kaj st4ws_exit_code(matches: songkhya, had_error: songkhya) -> songkhya {
+    jodi matches < 0 { ferot 0 - 1; }
+    jodi st4ws_flag_ok(had_error) != 1 { ferot 0 - 1; }
+    jodi had_error == 1 { ferot 2; }
+    jodi matches > 0 { ferot 0; }
+    ferot 1;
+}
+
+// Duplicate output risk. Only the ancestor-only policy can print
+// the same file twice through a diamond. The global policy pays
+// memory for the set and buys single reporting.
+onirapod kaj st4ws_duplicate_risk(policy: songkhya, diamond_seen: songkhya) -> songkhya {
+    jodi st4ws_policy_ok(policy) != 1 { ferot 0 - 1; }
+    jodi st4ws_flag_ok(diamond_seen) != 1 { ferot 0 - 1; }
+    jodi diamond_seen == 0 { ferot 0; }
+    jodi policy == st4ws_policy_global() { ferot 0; }
+    ferot 1;
+}
+
+// ---- checks ----
+
+// Check one: empty table, first descent, exit to done.
+onirapod kaj st4ws_check_basic(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st4ws_init(buf);
+    jodi st4ws_used(buf) != 0 { ok = 0; }
+    jodi st4ws_count_state(buf, st4ws_state_empty()) != st4ws_cap() { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    jodi st4ws_state_of(buf, 10, 100, st4ws_kind_dir()) != st4ws_state_empty() { ok = 0; }
+    jodi st4ws_descents_of(buf, 10, 100, st4ws_kind_dir()) != 0 - 1 { ok = 0; }
+    jodi st4ws_enter(buf, 10, 100, st4ws_kind_dir(), st4ws_policy_ancestor_only(), 7, 0) != 1 { ok = 0; }
+    jodi st4ws_state_of(buf, 10, 100, st4ws_kind_dir()) != st4ws_state_ancestor() { ok = 0; }
+    jodi st4ws_descents_of(buf, 10, 100, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_hits_of(buf, 10, 100, st4ws_kind_dir()) != 0 { ok = 0; }
+    jodi st4ws_first_path_of(buf, 10, 100, st4ws_kind_dir()) != 7 { ok = 0; }
+    jodi st4ws_used(buf) != 1 { ok = 0; }
+    jodi st4ws_ancestor_gona(buf) != 1 { ok = 0; }
+    jodi st4ws_done_gona(buf) != 0 { ok = 0; }
+    jodi st4ws_exit(buf, 10, 100, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_state_of(buf, 10, 100, st4ws_kind_dir()) != st4ws_state_done() { ok = 0; }
+    jodi st4ws_done_gona(buf) != 1 { ok = 0; }
+    jodi st4ws_ancestor_gona(buf) != 0 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check two: identity needs device, inode, and kind together,
+// and generation refines it when known.
+onirapod kaj st4ws_check_identity(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ws_same_identity(10, 100, 0, 10, 100, 0) != 1 { ok = 0; }
+    jodi st4ws_same_identity(10, 100, 0, 11, 100, 0) != 0 { ok = 0; }
+    jodi st4ws_same_identity(10, 100, 0, 10, 101, 0) != 0 { ok = 0; }
+    jodi st4ws_same_identity(10, 100, 5, 10, 100, 5) != 1 { ok = 0; }
+    jodi st4ws_same_identity(10, 100, 5, 10, 100, 6) != 0 { ok = 0; }
+    jodi st4ws_same_identity(10, 100, 5, 10, 100, 0) != 1 { ok = 0; }
+    jodi st4ws_same_identity(10, 100, 0, 10, 100, 6) != 1 { ok = 0; }
+    jodi st4ws_same_identity(0 - 1, 100, 0, 10, 100, 0) != 0 - 1 { ok = 0; }
+    jodi st4ws_same_identity(10, 0, 0, 10, 100, 0) != 0 - 1 { ok = 0; }
+    jodi st4ws_same_identity(10, 100, 0 - 1, 10, 100, 0) != 0 - 1 { ok = 0; }
+    jodi st4ws_identity_changed(10, 100, 10, 100) != 0 { ok = 0; }
+    jodi st4ws_identity_changed(10, 100, 10, 101) != 1 { ok = 0; }
+    jodi st4ws_identity_changed(10, 100, 11, 100) != 1 { ok = 0; }
+    st4ws_init(buf);
+    jodi st4ws_enter(buf, 10, 100, st4ws_kind_dir(), 0, 1, 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 11, 100, st4ws_kind_dir(), 0, 2, 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 10, 101, st4ws_kind_dir(), 0, 3, 2) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 10, 100, st4ws_kind_file(), 0, 4, 3) != 2 { ok = 0; }
+    jodi st4ws_used(buf) != 4 { ok = 0; }
+    jodi st4ws_count_kind(buf, st4ws_kind_dir()) != 3 { ok = 0; }
+    jodi st4ws_count_kind(buf, st4ws_kind_file()) != 1 { ok = 0; }
+    jodi st4ws_count_kind(buf, 3) != 0 - 1 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 10, 100, st4ws_kind_file(), 3) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 10, 101, st4ws_kind_dir(), 2) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 11, 100, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 10, 100, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_done_gona(buf) != 4 { ok = 0; }
+    ferot ok;
+}
+
+// Check three: a link back to an open ancestor is a loop, hits
+// are counted, descents do not move, and after the ancestor
+// closes the same directory may be entered again.
+onirapod kaj st4ws_check_loop(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st4ws_init(buf);
+    jodi st4ws_enter(buf, 1, 2, st4ws_kind_dir(), 0, 10, 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 3, st4ws_kind_dir(), 0, 11, 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 2, st4ws_kind_dir(), 0, 12, 2) != 3 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 3, st4ws_kind_dir(), 0, 13, 2) != 3 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 2, st4ws_kind_dir(), 1, 14, 2) != 3 { ok = 0; }
+    jodi st4ws_descents_of(buf, 1, 2, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_hits_of(buf, 1, 2, st4ws_kind_dir()) != 2 { ok = 0; }
+    jodi st4ws_hits_of(buf, 1, 3, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_used(buf) != 2 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 3, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 2, st4ws_kind_dir(), 0, 15, 1) != 3 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 2, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 2, st4ws_kind_dir(), 0, 16, 0) != 1 { ok = 0; }
+    jodi st4ws_descents_of(buf, 1, 2, st4ws_kind_dir()) != 2 { ok = 0; }
+    jodi st4ws_hits_of(buf, 1, 2, st4ws_kind_dir()) != 4 { ok = 0; }
+    jodi st4ws_first_path_of(buf, 1, 2, st4ws_kind_dir()) != 10 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 2, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check four: diamond under the ancestor-only policy. The shared
+// directory closes after the left branch, so the right branch
+// walks it again and duplicate output is possible.
+onirapod kaj st4ws_check_diamond_ancestor(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st4ws_init(buf);
+    jodi st4ws_enter(buf, 1, 10, st4ws_kind_dir(), 0, 20, 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 11, st4ws_kind_dir(), 0, 21, 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 12, st4ws_kind_dir(), 0, 22, 2) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 12, st4ws_kind_dir(), 2) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 11, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 13, st4ws_kind_dir(), 0, 23, 1) != 1 { ok = 0; }
+    jodi st4ws_state_of(buf, 1, 12, st4ws_kind_dir()) != st4ws_state_done() { ok = 0; }
+    jodi st4ws_enter(buf, 1, 12, st4ws_kind_dir(), 0, 24, 2) != 1 { ok = 0; }
+    jodi st4ws_descents_of(buf, 1, 12, st4ws_kind_dir()) != 2 { ok = 0; }
+    jodi st4ws_hits_of(buf, 1, 12, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_first_path_of(buf, 1, 12, st4ws_kind_dir()) != 22 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 12, st4ws_kind_dir(), 2) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 13, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 10, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_used(buf) != 4 { ok = 0; }
+    jodi st4ws_done_gona(buf) != 4 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    jodi st4ws_duplicate_risk(0, 1) != 1 { ok = 0; }
+    jodi st4ws_duplicate_risk(0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check five: the same diamond under the global policy. The
+// second arrival is pruned, descents stay at one, and the prune
+// is neither an error nor a warning.
+onirapod kaj st4ws_check_diamond_global(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st4ws_init(buf);
+    jodi st4ws_enter(buf, 1, 10, st4ws_kind_dir(), 1, 20, 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 11, st4ws_kind_dir(), 1, 21, 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 12, st4ws_kind_dir(), 1, 22, 2) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 12, st4ws_kind_dir(), 2) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 11, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 13, st4ws_kind_dir(), 1, 23, 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 12, st4ws_kind_dir(), 1, 24, 2) != 4 { ok = 0; }
+    jodi st4ws_enter(buf, 1, 12, st4ws_kind_dir(), 1, 25, 2) != 4 { ok = 0; }
+    jodi st4ws_descents_of(buf, 1, 12, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_hits_of(buf, 1, 12, st4ws_kind_dir()) != 2 { ok = 0; }
+    jodi st4ws_state_of(buf, 1, 12, st4ws_kind_dir()) != st4ws_state_done() { ok = 0; }
+    jodi st4ws_exit(buf, 1, 13, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 1, 10, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    jodi st4ws_duplicate_risk(1, 1) != 0 { ok = 0; }
+    jodi st4ws_error_of_action(4) != 0 { ok = 0; }
+    jodi st4ws_warn_of_action(4, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check six: loop and diamond in one tree. The shared directory
+// links to the root, to its parent, and to itself while open,
+// then is reached again as a diamond from the other branch and
+// links upward again from there.
+onirapod kaj st4ws_check_combined(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st4ws_init(buf);
+    jodi st4ws_enter(buf, 2, 20, st4ws_kind_dir(), 0, 30, 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 2, 21, st4ws_kind_dir(), 0, 31, 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 2, 22, st4ws_kind_dir(), 0, 32, 2) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 2, 20, st4ws_kind_dir(), 0, 33, 3) != 3 { ok = 0; }
+    jodi st4ws_enter(buf, 2, 21, st4ws_kind_dir(), 0, 34, 3) != 3 { ok = 0; }
+    jodi st4ws_enter(buf, 2, 22, st4ws_kind_dir(), 0, 35, 3) != 3 { ok = 0; }
+    jodi st4ws_ancestor_gona(buf) != 3 { ok = 0; }
+    jodi st4ws_exit(buf, 2, 22, st4ws_kind_dir(), 2) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 2, 21, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 2, 23, st4ws_kind_dir(), 0, 36, 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 2, 22, st4ws_kind_dir(), 0, 37, 2) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 2, 23, st4ws_kind_dir(), 0, 38, 3) != 3 { ok = 0; }
+    jodi st4ws_enter(buf, 2, 20, st4ws_kind_dir(), 0, 39, 3) != 3 { ok = 0; }
+    jodi st4ws_exit(buf, 2, 22, st4ws_kind_dir(), 2) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 2, 23, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 2, 20, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_descents_of(buf, 2, 22, st4ws_kind_dir()) != 2 { ok = 0; }
+    jodi st4ws_descents_of(buf, 2, 20, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_hits_of(buf, 2, 20, st4ws_kind_dir()) != 2 { ok = 0; }
+    jodi st4ws_hits_of(buf, 2, 21, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_hits_of(buf, 2, 22, st4ws_kind_dir()) != 2 { ok = 0; }
+    jodi st4ws_hits_of(buf, 2, 23, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_done_gona(buf) != 4 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check seven: stack discipline, forget rules, clearing done
+// entries, and the between-roots guard.
+onirapod kaj st4ws_check_stack(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st4ws_init(buf);
+    jodi st4ws_enter(buf, 3, 30, st4ws_kind_dir(), 0, 40, 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 3, 31, st4ws_kind_dir(), 0, 41, 1) != 1 { ok = 0; }
+    jodi st4ws_deeper_ancestors(buf, 0) != 1 { ok = 0; }
+    jodi st4ws_deeper_ancestors(buf, 1) != 0 { ok = 0; }
+    jodi st4ws_deeper_ancestors(buf, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_exit(buf, 3, 30, st4ws_kind_dir(), 0) != 0 - 1 { ok = 0; }
+    jodi st4ws_state_of(buf, 3, 30, st4ws_kind_dir()) != st4ws_state_ancestor() { ok = 0; }
+    jodi st4ws_exit(buf, 3, 31, st4ws_kind_dir(), 0) != 0 - 1 { ok = 0; }
+    jodi st4ws_exit(buf, 3, 31, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 3, 31, st4ws_kind_dir(), 1) != 0 { ok = 0; }
+    jodi st4ws_exit(buf, 3, 99, st4ws_kind_dir(), 1) != 0 { ok = 0; }
+    jodi st4ws_forget(buf, 3, 30, st4ws_kind_dir()) != 0 - 1 { ok = 0; }
+    jodi st4ws_forget(buf, 3, 31, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_forget(buf, 3, 31, st4ws_kind_dir()) != 0 { ok = 0; }
+    jodi st4ws_used(buf) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 3, 32, st4ws_kind_dir(), 0, 42, 1) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 3, 32, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_clear_done(buf) != 1 { ok = 0; }
+    jodi st4ws_state_of(buf, 3, 30, st4ws_kind_dir()) != st4ws_state_ancestor() { ok = 0; }
+    jodi st4ws_used(buf) != 1 { ok = 0; }
+    jodi st4ws_between_roots(buf, 0) != 0 - 1 { ok = 0; }
+    jodi st4ws_between_roots(buf, 2) != 0 - 1 { ok = 0; }
+    jodi st4ws_exit(buf, 3, 30, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_between_roots(buf, 0) != 1 { ok = 0; }
+    jodi st4ws_used(buf) != 0 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 3, 40, st4ws_kind_dir(), 0, 43, 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 3, 41, st4ws_kind_dir(), 0, 44, 0) != 1 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 0 { ok = 0; }
+    st4ws_init(buf);
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check eight: a full table still classifies known ancestors as
+// loops and known done entries as diamonds, refuses new entries
+// with the full action, and accepts again after a slot frees.
+onirapod kaj st4ws_check_full(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    st4ws_init(buf);
+    jotokkhon i < st4ws_cap() {
+        jodi st4ws_enter(buf, 7, i + 1000, st4ws_kind_dir(), 0, i, i) != 1 { ok = 0; }
+        i = i + 1;
+    }
+    jodi st4ws_used(buf) != st4ws_cap() { ok = 0; }
+    jodi st4ws_free_slot(buf) != 0 - 1 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 7, 2000, st4ws_kind_dir(), 0, 90, 32) != 9 { ok = 0; }
+    jodi st4ws_used(buf) != st4ws_cap() { ok = 0; }
+    jodi st4ws_state_of(buf, 7, 2000, st4ws_kind_dir()) != st4ws_state_empty() { ok = 0; }
+    jodi st4ws_enter(buf, 7, 1000, st4ws_kind_dir(), 0, 91, 32) != 3 { ok = 0; }
+    jodi st4ws_exit(buf, 7, 1031, st4ws_kind_dir(), 31) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 7, 1031, st4ws_kind_dir(), 1, 92, 31) != 4 { ok = 0; }
+    jodi st4ws_enter(buf, 7, 2000, st4ws_kind_dir(), 0, 93, 31) != 9 { ok = 0; }
+    jodi st4ws_forget(buf, 7, 1031, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_used(buf) != 31 { ok = 0; }
+    jodi st4ws_enter(buf, 7, 2000, st4ws_kind_dir(), 0, 94, 31) != 1 { ok = 0; }
+    jodi st4ws_used(buf) != st4ws_cap() { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    jodi st4ws_error_of_action(9) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check nine: the decide precedence matrix.
+onirapod kaj st4ws_check_decide() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ws_decide(0, 0, 0, 0, 0, 0, 0, 0 - 1) != 1 { ok = 0; }
+    jodi st4ws_decide(1, 0, 0, 0, 0, 0, 1, 0 - 1) != 5 { ok = 0; }
+    jodi st4ws_decide(1, 0, 0, 1, 0, 0, 1, 0 - 1) != 5 { ok = 0; }
+    jodi st4ws_decide(1, 1, 0, 1, 0, 0, 1, 0 - 1) != 3 { ok = 0; }
+    jodi st4ws_decide(1, 0, 1, 1, 0, 0, 0, 0 - 1) != 3 { ok = 0; }
+    jodi st4ws_decide(1, 0, 1, 0, 0, 0, 0, 0 - 1) != 1 { ok = 0; }
+    jodi st4ws_decide(1, 1, 0, 0, 1, 1, 1, 0 - 1) != 4 { ok = 0; }
+    jodi st4ws_decide(1, 1, 0, 0, 1, 0, 1, 0 - 1) != 1 { ok = 0; }
+    jodi st4ws_decide(0, 0, 0, 0, 1, 1, 1, 0 - 1) != 4 { ok = 0; }
+    jodi st4ws_decide(0, 0, 0, 0, 1, 0, 1, 0 - 1) != 1 { ok = 0; }
+    jodi st4ws_decide(0, 0, 0, 1, 0, 0, 1, 0 - 1) != 3 { ok = 0; }
+    jodi st4ws_decide(2, 0, 0, 0, 0, 0, 1, 0 - 1) != 2 { ok = 0; }
+    jodi st4ws_decide(3, 0, 0, 0, 0, 0, 1, 0 - 1) != 5 { ok = 0; }
+    jodi st4ws_decide(3, 0, 1, 0, 0, 0, 0, 0 - 1) != 2 { ok = 0; }
+    jodi st4ws_decide(3, 1, 0, 0, 1, 1, 1, 0 - 1) != 4 { ok = 0; }
+    jodi st4ws_decide(3, 1, 0, 0, 1, 0, 1, 0 - 1) != 2 { ok = 0; }
+    jodi st4ws_decide(3, 1, 0, 1, 0, 0, 1, 0 - 1) != 3 { ok = 0; }
+    jodi st4ws_decide(2, 0, 0, 0, 0, 0, 3, 2) != 7 { ok = 0; }
+    jodi st4ws_decide(1, 1, 0, 1, 0, 0, 3, 2) != 7 { ok = 0; }
+    jodi st4ws_decide(0, 0, 0, 0, 0, 0, 2, 2) != 1 { ok = 0; }
+    jodi st4ws_decide(0, 0, 1, 0, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ws_decide(0, 0, 0, 0, 0, 0, 1, 0) != 7 { ok = 0; }
+    jodi st4ws_decide(4, 0, 1, 0, 0, 0, 0, 0 - 1) != 6 { ok = 0; }
+    jodi st4ws_decide(4, 1, 0, 0, 0, 0, 1, 0 - 1) != 6 { ok = 0; }
+    jodi st4ws_decide(4, 0, 0, 0, 0, 0, 1, 0 - 1) != 10 { ok = 0; }
+    jodi st4ws_decide(4, 0, 1, 0, 0, 0, 5, 2) != 6 { ok = 0; }
+    jodi st4ws_decide(5, 1, 1, 0, 0, 0, 1, 0 - 1) != 8 { ok = 0; }
+    jodi st4ws_decide(6, 0, 0, 0, 0, 0, 1, 0 - 1) != 5 { ok = 0; }
+    jodi st4ws_decide(6, 1, 0, 0, 0, 0, 1, 0 - 1) != 8 { ok = 0; }
+    jodi st4ws_decide(6, 0, 1, 0, 0, 0, 0, 0 - 1) != 8 { ok = 0; }
+    jodi st4ws_decide(7, 0, 0, 0, 0, 0, 0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_decide(0 - 1, 0, 0, 0, 0, 0, 0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_decide(0, 2, 0, 0, 0, 0, 0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_decide(0, 0, 2, 0, 0, 0, 0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_decide(0, 0, 0, 1, 1, 0, 0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_decide(0, 0, 0, 0, 0, 2, 0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_decide(0, 0, 0, 0, 0, 0, 0 - 1, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_decide(0, 0, 0, 0, 0, 0, 0, 0 - 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check ten: hops, hash buckets, probing, growth, load, depth
+// helpers, error and warning mapping, and the exit code.
+onirapod kaj st4ws_check_arithmetic() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ws_hops_ok(0) != 1 { ok = 0; }
+    jodi st4ws_hops_ok(1) != 1 { ok = 0; }
+    jodi st4ws_hops_ok(40) != 1 { ok = 0; }
+    jodi st4ws_hops_ok(41) != 0 { ok = 0; }
+    jodi st4ws_hops_ok(100) != 0 { ok = 0; }
+    jodi st4ws_hops_ok(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_hash(10, 100, 32) != 26 { ok = 0; }
+    jodi st4ws_hash(11, 100, 32) != 25 { ok = 0; }
+    jodi st4ws_hash(10, 101, 32) != 11 { ok = 0; }
+    jodi st4ws_hash(10, 100, 32) != st4ws_hash(10, 100, 32) { ok = 0; }
+    jodi st4ws_hash(0, 1, 32) != 17 { ok = 0; }
+    jodi st4ws_hash(10, 100, 0) != 0 - 1 { ok = 0; }
+    jodi st4ws_hash(0 - 1, 100, 32) != 0 - 1 { ok = 0; }
+    jodi st4ws_hash(10, 0, 32) != 0 - 1 { ok = 0; }
+    jodi st4ws_probe_next(0, 32) != 1 { ok = 0; }
+    jodi st4ws_probe_next(30, 32) != 31 { ok = 0; }
+    jodi st4ws_probe_next(31, 32) != 0 { ok = 0; }
+    jodi st4ws_probe_next(32, 32) != 0 - 1 { ok = 0; }
+    jodi st4ws_probe_next(0 - 1, 32) != 0 - 1 { ok = 0; }
+    jodi st4ws_grow_needed(0, 32) != 0 { ok = 0; }
+    jodi st4ws_grow_needed(23, 32) != 0 { ok = 0; }
+    jodi st4ws_grow_needed(24, 32) != 1 { ok = 0; }
+    jodi st4ws_grow_needed(32, 32) != 1 { ok = 0; }
+    jodi st4ws_grow_needed(33, 32) != 0 - 1 { ok = 0; }
+    jodi st4ws_next_cap(32) != 64 { ok = 0; }
+    jodi st4ws_next_cap(512) != 1024 { ok = 0; }
+    jodi st4ws_next_cap(513) != 1024 { ok = 0; }
+    jodi st4ws_next_cap(1024) != 1024 { ok = 0; }
+    jodi st4ws_next_cap(0) != 0 - 1 { ok = 0; }
+    jodi st4ws_load_percent(0, 32) != 0 { ok = 0; }
+    jodi st4ws_load_percent(16, 32) != 50 { ok = 0; }
+    jodi st4ws_load_percent(32, 32) != 100 { ok = 0; }
+    jodi st4ws_load_percent(1, 3) != 33 { ok = 0; }
+    jodi st4ws_load_percent(4, 3) != 0 - 1 { ok = 0; }
+    jodi st4ws_child_depth(2, 1) != 3 { ok = 0; }
+    jodi st4ws_child_depth(2, 0) != 3 { ok = 0; }
+    jodi st4ws_child_depth(0, 1) != 1 { ok = 0; }
+    jodi st4ws_child_depth(2, 2) != 0 - 1 { ok = 0; }
+    jodi st4ws_depth_allows(0, 0) != 1 { ok = 0; }
+    jodi st4ws_depth_allows(1, 0) != 0 { ok = 0; }
+    jodi st4ws_depth_allows(99, 0 - 1) != 1 { ok = 0; }
+    jodi st4ws_depth_allows(0 - 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4ws_error_of_action(1) != 0 { ok = 0; }
+    jodi st4ws_error_of_action(2) != 0 { ok = 0; }
+    jodi st4ws_error_of_action(3) != 1 { ok = 0; }
+    jodi st4ws_error_of_action(5) != 0 { ok = 0; }
+    jodi st4ws_error_of_action(6) != 1 { ok = 0; }
+    jodi st4ws_error_of_action(7) != 0 { ok = 0; }
+    jodi st4ws_error_of_action(8) != 0 { ok = 0; }
+    jodi st4ws_error_of_action(10) != 0 { ok = 0; }
+    jodi st4ws_error_of_action(0) != 0 - 1 { ok = 0; }
+    jodi st4ws_error_of_action(11) != 0 - 1 { ok = 0; }
+    jodi st4ws_warn_of_action(3, 0) != 1 { ok = 0; }
+    jodi st4ws_warn_of_action(3, 1) != 0 { ok = 0; }
+    jodi st4ws_warn_of_action(6, 0) != 1 { ok = 0; }
+    jodi st4ws_warn_of_action(9, 0) != 1 { ok = 0; }
+    jodi st4ws_warn_of_action(4, 0) != 0 { ok = 0; }
+    jodi st4ws_warn_of_action(3, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_exit_code(5, 0) != 0 { ok = 0; }
+    jodi st4ws_exit_code(0, 0) != 1 { ok = 0; }
+    jodi st4ws_exit_code(5, 1) != 2 { ok = 0; }
+    jodi st4ws_exit_code(0, 1) != 2 { ok = 0; }
+    jodi st4ws_exit_code(0 - 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4ws_exit_code(0, 2) != 0 - 1 { ok = 0; }
+    jodi st4ws_duplicate_risk(2, 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check eleven: diamonds across separate search roots, with the
+// set kept and with the set cleared between roots.
+onirapod kaj st4ws_check_roots(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st4ws_init(buf);
+    jodi st4ws_enter(buf, 4, 40, st4ws_kind_dir(), 1, 50, 0) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 4, 40, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_between_roots(buf, 1) != 0 { ok = 0; }
+    jodi st4ws_used(buf) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 4, 40, st4ws_kind_dir(), 1, 51, 0) != 4 { ok = 0; }
+    jodi st4ws_descents_of(buf, 4, 40, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_hits_of(buf, 4, 40, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_between_roots(buf, 0) != 1 { ok = 0; }
+    jodi st4ws_used(buf) != 0 { ok = 0; }
+    jodi st4ws_enter(buf, 4, 40, st4ws_kind_dir(), 1, 52, 0) != 1 { ok = 0; }
+    jodi st4ws_descents_of(buf, 4, 40, st4ws_kind_dir()) != 1 { ok = 0; }
+    jodi st4ws_hits_of(buf, 4, 40, st4ws_kind_dir()) != 0 { ok = 0; }
+    jodi st4ws_first_path_of(buf, 4, 40, st4ws_kind_dir()) != 52 { ok = 0; }
+    jodi st4ws_exit(buf, 4, 40, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 4, 40, st4ws_kind_dir(), 0, 53, 0) != 1 { ok = 0; }
+    jodi st4ws_descents_of(buf, 4, 40, st4ws_kind_dir()) != 2 { ok = 0; }
+    jodi st4ws_exit(buf, 4, 40, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check twelve: file diamonds, a file met again while still
+// being searched, kind separation, and invalid input leaving
+// the table untouched.
+onirapod kaj st4ws_check_file_invalid(buf: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st4ws_init(buf);
+    jodi st4ws_enter(buf, 5, 49, st4ws_kind_dir(), 0, 60, 0) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 50, st4ws_kind_file(), 0, 61, 1) != 2 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 50, st4ws_kind_file(), 0, 62, 1) != 3 { ok = 0; }
+    jodi st4ws_exit(buf, 5, 50, st4ws_kind_file(), 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 50, st4ws_kind_file(), 1, 63, 1) != 4 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 50, st4ws_kind_file(), 0, 64, 1) != 2 { ok = 0; }
+    jodi st4ws_descents_of(buf, 5, 50, st4ws_kind_file()) != 2 { ok = 0; }
+    jodi st4ws_hits_of(buf, 5, 50, st4ws_kind_file()) != 3 { ok = 0; }
+    jodi st4ws_exit(buf, 5, 50, st4ws_kind_file(), 1) != 1 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 50, st4ws_kind_dir(), 0, 65, 1) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 5, 50, st4ws_kind_dir(), 1) != 1 { ok = 0; }
+    jodi st4ws_exit(buf, 5, 49, st4ws_kind_dir(), 0) != 1 { ok = 0; }
+    jodi st4ws_used(buf) != 3 { ok = 0; }
+    jodi st4ws_enter(buf, 0 - 1, 60, st4ws_kind_dir(), 0, 66, 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 0, st4ws_kind_dir(), 0, 66, 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 60, 3, 0, 66, 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 60, st4ws_kind_dir(), 2, 66, 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 60, st4ws_kind_dir(), 0, 0 - 1, 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_enter(buf, 5, 60, st4ws_kind_dir(), 0, 66, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_used(buf) != 3 { ok = 0; }
+    jodi st4ws_exit(buf, 5, 50, st4ws_kind_file(), 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_forget(buf, 5, 77, st4ws_kind_dir()) != 0 { ok = 0; }
+    jodi st4ws_forget(buf, 0 - 1, 77, st4ws_kind_dir()) != 0 - 1 { ok = 0; }
+    jodi st4ws_state_of(buf, 0 - 1, 50, st4ws_kind_file()) != 0 - 1 { ok = 0; }
+    jodi st4ws_get(buf, 0 - 1, 0) != 0 - 999 { ok = 0; }
+    jodi st4ws_get(buf, 0, 8) != 0 - 999 { ok = 0; }
+    jodi st4ws_set(buf, 0, 8, 1) != 0 - 1 { ok = 0; }
+    jodi st4ws_validate_table(buf) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Entry: one only when every check passes.
+onirapod kaj st4_walk_symlink2() -> songkhya {
+    dhoro bodlano buf: songkhya = boraddo(4096);
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4ws_check_basic(buf);
+    passed = passed + st4ws_check_identity(buf);
+    passed = passed + st4ws_check_loop(buf);
+    passed = passed + st4ws_check_diamond_ancestor(buf);
+    passed = passed + st4ws_check_diamond_global(buf);
+    passed = passed + st4ws_check_combined(buf);
+    passed = passed + st4ws_check_stack(buf);
+    passed = passed + st4ws_check_full(buf);
+    passed = passed + st4ws_check_decide();
+    passed = passed + st4ws_check_arithmetic();
+    passed = passed + st4ws_check_roots(buf);
+    passed = passed + st4ws_check_file_invalid(buf);
+    mukto(buf);
+    jodi passed == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

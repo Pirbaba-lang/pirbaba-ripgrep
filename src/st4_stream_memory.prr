@@ -1,0 +1,719 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_stream_memory.prr -- Step 4 selftest: simito sriti
+// (bounded memory) hisab-er gonit model (Banglish). Streaming
+// search-e puro file sriti-te ana hoy na: ekbare kebol ek tukro
+// (chunk), ager tukro theke bohon kora angshik rekha (carry) ar
+// beronor output buffer thake, shathe chhoto reserve. Prottek
+// ongsho-r alada sorbochcho sima (cap) ache, tai file ba rekha
+// jotoi boro hok, mot hisab budget-er moddhei atke thake.
+// Budget theke cap bhag: tukro budget-er 16 bhager 1, output-o
+// 16 bhager 1, bohon ordhek, reserve 128 bhager 1. Prottek cap
+// sorbonimno ar sorbochcho simay atkano, tai budget barleo cap
+// ek simar beshi bare na, ar budget khub chhoto hole sorbonimno
+// cap-guloi budget periye jay bole shei budget-e cholbe na.
+// Boro rekha niyom: rekha buffer 16384 bait theke shuru, dorkar
+// hole dugun kore bare (amortized, opochoy dorkar-er kom), kintu
+// bohon cap peroy na. Cap perono rekha-te siddhanto: puro rekha
+// na lagle khanda khanda (segment) kore chalano hoy, puro lagle
+// ar onumoti thakle spill file-e jay, na hole simito rekhe
+// baad/truncate chinno diye theme jay -- kokhonoi osim sriti noy.
+// Boro rekha shesh hole buffer sathe sathe chhoto hoy na: byabohar
+// dharon-er 8 bhager 1 ba kom hole ek dhap ordhek hoy (hysteresis),
+// tai bar bar boro-chhoto howar thrash hoy na.
+// Shob helper-er prefix: st4sy_ (st4_stream_memory chara, entry).
+// Sudhu jog-biyog-gun-bhag gonit, kono bitwise kaj nai.
+
+// Default budget: proti kormi (worker) 1048576 bait (1 MiB).
+onirapod kaj st4sy_budget_default() -> songkhya {
+    ferot 1048576;
+}
+
+// Shob kormi mile global budget: 8388608 bait (8 MiB).
+onirapod kaj st4sy_global_budget() -> songkhya {
+    ferot 8388608;
+}
+
+// Spill file-e sorbochcho kototuku jete pare: 67108864 bait.
+onirapod kaj st4sy_spill_sorbochcho() -> songkhya {
+    ferot 67108864;
+}
+
+// Sorbonimno budget jate cap-gulo budget-e dhore: sorbonimno
+// tukro 4096, bohon 16384, output 4096, reserve 512, mot 25088.
+onirapod kaj st4sy_sorbonimno_budget() -> songkhya {
+    ferot 4096 + 16384 + 4096 + 512;
+}
+
+// Man-ke nimno-uchcho simar moddhe atkano. Simai ulta hole -1.
+onirapod kaj st4sy_sima_atkao(man: songkhya, nimno: songkhya, uchcho: songkhya) -> songkhya {
+    jodi uchcho < nimno { ferot 0 - 1; }
+    jodi man < nimno { ferot nimno; }
+    jodi uchcho < man { ferot uchcho; }
+    ferot man;
+}
+
+// Dui man-er chhoto-ta.
+onirapod kaj st4sy_chhoto(a: songkhya, b: songkhya) -> songkhya {
+    jodi b < a { ferot b; }
+    ferot a;
+}
+
+// Dui man-er boro-ta.
+onirapod kaj st4sy_boro(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < b { ferot b; }
+    ferot a;
+}
+
+// Uporer dike bhag (ceiling): mot-ke bhajok akarer tukro-te
+// bhagle koy tukro. Mot 0 hole 0, oboidho hole -1.
+onirapod kaj st4sy_upor_bhag(mot: songkhya, bhajok: songkhya) -> songkhya {
+    jodi bhajok < 1 { ferot 0 - 1; }
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi mot == 0 { ferot 0; }
+    ferot (mot - 1) / bhajok + 1;
+}
+
+// Budget cholbe kina: sorbonimno budget-er kom hole cholbe na,
+// karon sorbonimno cap-guloi shei budget periye jabe.
+onirapod kaj st4sy_budget_thik_kina(budget: songkhya) -> songkhya {
+    jodi budget < st4sy_sorbonimno_budget() { ferot 0; }
+    ferot 1;
+}
+
+// Tukro (chunk) cap: budget-er 16 bhager 1, 4096 theke 262144.
+onirapod kaj st4sy_tukro_cap(budget: songkhya) -> songkhya {
+    jodi budget < 1 { ferot 0 - 1; }
+    ferot st4sy_sima_atkao(budget / 16, 4096, 262144);
+}
+
+// Output cap: budget-er 16 bhager 1, 4096 theke 131072.
+onirapod kaj st4sy_output_cap(budget: songkhya) -> songkhya {
+    jodi budget < 1 { ferot 0 - 1; }
+    ferot st4sy_sima_atkao(budget / 16, 4096, 131072);
+}
+
+// Bohon (carry / rekha buffer) cap: budget-er ordhek,
+// 16384 theke 524288. Boro rekha ekhanei atke jay.
+onirapod kaj st4sy_bohon_cap(budget: songkhya) -> songkhya {
+    jodi budget < 1 { ferot 0 - 1; }
+    ferot st4sy_sima_atkao(budget / 2, 16384, 524288);
+}
+
+// Reserve cap: budget-er 128 bhager 1, 512 theke 65536.
+// Pattern, obostha ar chhoto hisab-er jonno rakha jayga.
+onirapod kaj st4sy_reserve_cap(budget: songkhya) -> songkhya {
+    jodi budget < 1 { ferot 0 - 1; }
+    ferot st4sy_sima_atkao(budget / 128, 512, 65536);
+}
+
+// Mot cap: tukro, bohon, output ar reserve mile. Eta-i sorbochcho
+// hisab; ashol byabohar kokhono er beshi hote parbe na.
+onirapod kaj st4sy_mot_cap(budget: songkhya) -> songkhya {
+    jodi budget < 1 { ferot 0 - 1; }
+    ferot st4sy_tukro_cap(budget) + st4sy_bohon_cap(budget) + st4sy_output_cap(budget) + st4sy_reserve_cap(budget);
+}
+
+// Matha baki (headroom): budget theke mot cap baad. Rinattok hole
+// budget cholbe na, karon sorbonimno cap-i budget periye geche.
+onirapod kaj st4sy_mathabaki(budget: songkhya) -> songkhya {
+    jodi budget < 1 { ferot 0 - 1; }
+    ferot budget - st4sy_mot_cap(budget);
+}
+
+// Ei budget-e kaj cholbe kina: mot cap budget-e dhorlei 1.
+onirapod kaj st4sy_cholbe_kina(budget: songkhya) -> songkhya {
+    jodi budget < 1 { ferot 0 - 1; }
+    jodi st4sy_mot_cap(budget) <= budget { ferot 1; }
+    ferot 0;
+}
+
+// Shirsho (peak) hisab: ekhon tukro, bohon ar output-e kototuku
+// bhora ache, shathe reserve. Kono ongsho tar cap perole hisab
+// bhul, -1. Budget na cholle-o -1.
+onirapod kaj st4sy_shirsho(budget: songkhya, tukro_bhora: songkhya, bohon_bhora: songkhya, output_bhora: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi tukro_bhora < 0 { ferot 0 - 1; }
+    jodi st4sy_tukro_cap(budget) < tukro_bhora { ferot 0 - 1; }
+    jodi bohon_bhora < 0 { ferot 0 - 1; }
+    jodi st4sy_bohon_cap(budget) < bohon_bhora { ferot 0 - 1; }
+    jodi output_bhora < 0 { ferot 0 - 1; }
+    jodi st4sy_output_cap(budget) < output_bhora { ferot 0 - 1; }
+    ferot tukro_bhora + bohon_bhora + output_bhora + st4sy_reserve_cap(budget);
+}
+
+// Shirsho hisab-er por budget-e kototuku jayga baki.
+onirapod kaj st4sy_baki_jayga(budget: songkhya, tukro_bhora: songkhya, bohon_bhora: songkhya, output_bhora: songkhya) -> songkhya {
+    dhoro shirsho: songkhya = st4sy_shirsho(budget, tukro_bhora, bohon_bhora, output_bhora);
+    jodi shirsho < 0 { ferot 0 - 1; }
+    ferot budget - shirsho;
+}
+
+// Byabohar hajar bhage (permille): shirsho budget-er kototuku.
+onirapod kaj st4sy_byabohar_hajar(budget: songkhya, tukro_bhora: songkhya, bohon_bhora: songkhya, output_bhora: songkhya) -> songkhya {
+    dhoro shirsho: songkhya = st4sy_shirsho(budget, tukro_bhora, bohon_bhora, output_bhora);
+    jodi shirsho < 0 { ferot 0 - 1; }
+    ferot shirsho * 1000 / budget;
+}
+
+// Output flush sima: output cap-er 4 bhager 3 bhag. Bhora ekhane
+// pouchale flush kore jayga khali korte hoy.
+onirapod kaj st4sy_flush_sima(budget: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    ferot st4sy_output_cap(budget) * 3 / 4;
+}
+
+// Output ekhon flush lagbe kina.
+onirapod kaj st4sy_flush_age_kina(budget: songkhya, output_bhora: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi output_bhora < 0 { ferot 0 - 1; }
+    jodi st4sy_output_cap(budget) < output_bhora { ferot 0 - 1; }
+    jodi st4sy_flush_sima(budget) <= output_bhora { ferot 1; }
+    ferot 0;
+}
+
+// Poroborti tukro kototuku porte onumoti: chaowa, tukro cap ar
+// baki jayga -- tin-er chhoto-ta. Baki jayga 4096-er kom hole 0,
+// mane age flush ba spill kore jayga khali korte hobe (chap).
+onirapod kaj st4sy_porha_onumoti(budget: songkhya, ekhon_shirsho: songkhya, chaowa: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi ekhon_shirsho < 0 { ferot 0 - 1; }
+    jodi budget < ekhon_shirsho { ferot 0 - 1; }
+    jodi chaowa < 1 { ferot 0; }
+    dhoro baki: songkhya = budget - ekhon_shirsho;
+    jodi baki < 4096 { ferot 0; }
+    ferot st4sy_chhoto(st4sy_chhoto(chaowa, st4sy_tukro_cap(budget)), baki);
+}
+
+// Chap (backpressure) siddhanto: 0 porha choluk, 1 age output
+// flush, 2 jayga nai bole shrink ba spill-er opekkha. Flush age,
+// karon sheta jayga khali kore porha abar chalu korte pare.
+onirapod kaj st4sy_chap_siddhanto(budget: songkhya, ekhon_shirsho: songkhya, output_bhora: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi ekhon_shirsho < 0 { ferot 0 - 1; }
+    jodi budget < ekhon_shirsho { ferot 0 - 1; }
+    dhoro flush: songkhya = st4sy_flush_age_kina(budget, output_bhora);
+    jodi flush < 0 { ferot 0 - 1; }
+    jodi flush == 1 { ferot 1; }
+    jodi budget - ekhon_shirsho < 4096 { ferot 2; }
+    ferot 0;
+}
+
+// Rekha buffer dharon dorkar onujayi: 16384 theke dugun kore
+// bare, kintu bohon cap-e atke jay. Dorkar cap perole dharon
+// cap-i thake, baki-ta spill ba khanda siddhanto-te jay.
+onirapod kaj st4sy_rekha_dharon(budget: songkhya, dorkar: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi dorkar < 0 { ferot 0 - 1; }
+    dhoro cap: songkhya = st4sy_bohon_cap(budget);
+    dhoro lokkho: songkhya = st4sy_chhoto(dorkar, cap);
+    dhoro bodlano dharon: songkhya = 16384;
+    jodi cap < dharon { dharon = cap; }
+    jotokkhon dharon < lokkho {
+        dharon = dharon * 2;
+    }
+    jodi cap < dharon { dharon = cap; }
+    ferot dharon;
+}
+
+// Dharon pouchate koybar dugun korte holo (bardhon dhap).
+onirapod kaj st4sy_bardhon_dhap(budget: songkhya, dorkar: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi dorkar < 0 { ferot 0 - 1; }
+    dhoro cap: songkhya = st4sy_bohon_cap(budget);
+    dhoro lokkho: songkhya = st4sy_chhoto(dorkar, cap);
+    dhoro bodlano dharon: songkhya = 16384;
+    dhoro bodlano dhap: songkhya = 0;
+    jodi cap < dharon { dharon = cap; }
+    jotokkhon dharon < lokkho {
+        dharon = dharon * 2;
+        dhap = dhap + 1;
+    }
+    ferot dhap;
+}
+
+// Ek dhap bardhon: dorkar ekhon dharon-e dhorle bodlay na, na
+// dhorle ekbar dugun (cap-e atkano). Caller loop kore, tai
+// prottek bardhon-e ager data copy-r khoroch amortized hoy.
+onirapod kaj st4sy_poroborti_dharon(budget: songkhya, ekhon: songkhya, dorkar: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi ekhon < 1 { ferot 0 - 1; }
+    jodi dorkar < 0 { ferot 0 - 1; }
+    dhoro cap: songkhya = st4sy_bohon_cap(budget);
+    jodi cap < ekhon { ferot 0 - 1; }
+    jodi dorkar <= ekhon { ferot ekhon; }
+    jodi cap <= ekhon { ferot cap; }
+    dhoro dugun: songkhya = ekhon * 2;
+    jodi cap < dugun { ferot cap; }
+    ferot dugun;
+}
+
+// Dharon-er opochoy: dharon theke ashol lomba baad.
+onirapod kaj st4sy_opochoy(dharon: songkhya, lomba: songkhya) -> songkhya {
+    jodi dharon < 1 { ferot 0 - 1; }
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi dharon < lomba { ferot 0 - 1; }
+    ferot dharon - lomba;
+}
+
+// Opochoy hajar bhage (permille).
+onirapod kaj st4sy_opochoy_hajar(dharon: songkhya, lomba: songkhya) -> songkhya {
+    dhoro opochoy: songkhya = st4sy_opochoy(dharon, lomba);
+    jodi opochoy < 0 { ferot 0 - 1; }
+    ferot opochoy * 1000 / dharon;
+}
+
+// Shrink niyom (hysteresis): dharon mejhe (65536 ba cap, chhoto-ta)
+// porjonto namle ar name na. Byabohar dharon-er 8 bhager 1 ba kom
+// hole ek dhap ordhek hoy, nahole dharon thake -- tai boro rekha
+// por por ele bar bar boro-chhoto howar thrash hoy na.
+onirapod kaj st4sy_shrink_dharon(budget: songkhya, ekhon: songkhya, lomba: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi ekhon < 1 { ferot 0 - 1; }
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi ekhon < lomba { ferot 0 - 1; }
+    dhoro cap: songkhya = st4sy_bohon_cap(budget);
+    jodi cap < ekhon { ferot 0 - 1; }
+    dhoro mejhe: songkhya = st4sy_chhoto(65536, cap);
+    jodi ekhon <= mejhe { ferot ekhon; }
+    jodi ekhon < lomba * 8 { ferot ekhon; }
+    dhoro ordhek: songkhya = ekhon / 2;
+    jodi ordhek < mejhe { ferot mejhe; }
+    ferot ordhek;
+}
+
+// Bohon hisab-e kototuku dhora hobe: bohon cap porjonto-i.
+onirapod kaj st4sy_bohon_hisab(budget: songkhya, bohon: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi bohon < 0 { ferot 0 - 1; }
+    ferot st4sy_chhoto(bohon, st4sy_bohon_cap(budget));
+}
+
+// Bohon cap periye kototuku upche gelo: sheta-i spill ba khanda
+// kore samlate hobe, sriti-te dhora hobe na.
+onirapod kaj st4sy_bohon_upche(budget: songkhya, bohon: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi bohon <= st4sy_bohon_cap(budget) { ferot 0; }
+    ferot bohon - st4sy_bohon_cap(budget);
+}
+
+// Spill bait: rekha-r cap-perono ongsho.
+onirapod kaj st4sy_spill_bait(budget: songkhya, dorkar: songkhya) -> songkhya {
+    ferot st4sy_bohon_upche(budget, dorkar);
+}
+
+// Spill koy tukro-te likhte hobe: tukro cap akarer tukro.
+onirapod kaj st4sy_spill_tukro(budget: songkhya, dorkar: songkhya) -> songkhya {
+    dhoro bait: songkhya = st4sy_spill_bait(budget, dorkar);
+    jodi bait < 0 { ferot 0 - 1; }
+    ferot st4sy_upor_bhag(bait, st4sy_tukro_cap(budget));
+}
+
+// Spill disk sima-r moddhe ache kina.
+onirapod kaj st4sy_spill_cholbe_kina(budget: songkhya, dorkar: songkhya) -> songkhya {
+    dhoro bait: songkhya = st4sy_spill_bait(budget, dorkar);
+    jodi bait < 0 { ferot 0 - 1; }
+    jodi bait <= st4sy_spill_sorbochcho() { ferot 1; }
+    ferot 0;
+}
+
+// Boro rekha siddhanto: 0 sriti-tei hobe, 1 khanda khanda kore
+// chalao (puro rekha lage na), 2 spill file-e rakho (puro lage,
+// onumoti ache, disk sima-r moddhe), 3 simito rekhe baad chinno
+// diye theme jao. Kono pothei sriti cap peroy na.
+onirapod kaj st4sy_siddhanto(budget: songkhya, dorkar: songkhya, puro_lagbe: songkhya, spill_onumoti: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi dorkar <= st4sy_bohon_cap(budget) { ferot 0; }
+    jodi puro_lagbe != 1 { ferot 1; }
+    jodi spill_onumoti == 1 {
+        jodi st4sy_spill_cholbe_kina(budget, dorkar) == 1 { ferot 2; }
+    }
+    ferot 3;
+}
+
+// Khanda karjokor akar: tukro theke overlap (pattern-er lej)
+// baad. Overlap tukro-r soman ba beshi hole egono jay na, -1.
+onirapod kaj st4sy_khanda_akar(tukro: songkhya, overlap: songkhya) -> songkhya {
+    jodi tukro < 4096 { ferot 0 - 1; }
+    jodi overlap < 0 { ferot 0 - 1; }
+    jodi tukro <= overlap { ferot 0 - 1; }
+    ferot tukro - overlap;
+}
+
+// Boro rekha koy khanda-te chalate hobe.
+onirapod kaj st4sy_khanda_gona(dorkar: songkhya, tukro: songkhya, overlap: songkhya) -> songkhya {
+    dhoro akar: songkhya = st4sy_khanda_akar(tukro, overlap);
+    jodi akar < 0 { ferot 0 - 1; }
+    ferot st4sy_upor_bhag(dorkar, akar);
+}
+
+// Mot output koybar flush hobe, shesh angshik flush shoho.
+onirapod kaj st4sy_output_flush_gona(budget: songkhya, mot_output: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    ferot st4sy_upor_bhag(mot_output, st4sy_flush_sima(budget));
+}
+
+// Shob kormi mile mot sriti hisab: proti kormi mot cap kore.
+onirapod kaj st4sy_kormi_mot_sriti(budget: songkhya, kormi: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    jodi kormi < 1 { ferot 0 - 1; }
+    ferot kormi * st4sy_mot_cap(budget);
+}
+
+// Global budget-e sorbochcho koy kormi cholbe. Er beshi kormi
+// chaile cap sorbonimno-r niche namano hobe na, kormi kombe.
+onirapod kaj st4sy_kormi_sorbochcho(budget: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    ferot st4sy_global_budget() / st4sy_mot_cap(budget);
+}
+
+// Ei koy kormi global budget-e dhorbe kina.
+onirapod kaj st4sy_global_cholbe_kina(budget: songkhya, kormi: songkhya) -> songkhya {
+    dhoro mot: songkhya = st4sy_kormi_mot_sriti(budget, kormi);
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi mot <= st4sy_global_budget() { ferot 1; }
+    ferot 0;
+}
+
+// Chalano model shirsho: rekha lomba jai hok, tukro cap, rekha
+// dharon (cap-e atkano), output cap ar reserve mile hisab.
+// Rekha osim boro holeo eta mot cap peroy na.
+onirapod kaj st4sy_chalano_shirsho(budget: songkhya, rekha: songkhya) -> songkhya {
+    dhoro dharon: songkhya = st4sy_rekha_dharon(budget, rekha);
+    jodi dharon < 0 { ferot 0 - 1; }
+    ferot st4sy_tukro_cap(budget) + dharon + st4sy_output_cap(budget) + st4sy_reserve_cap(budget);
+}
+
+// Chalano model dhap: rekha-ta koy tukro-te asbe.
+onirapod kaj st4sy_chalano_dhap(budget: songkhya, rekha: songkhya) -> songkhya {
+    jodi st4sy_budget_thik_kina(budget) != 1 { ferot 0 - 1; }
+    ferot st4sy_upor_bhag(rekha, st4sy_tukro_cap(budget));
+}
+
+// Check 1: cap bhag -- default, chhoto, boro budget, sorbonimno
+// budget pranto, ar cap sorbochcho simay atkano.
+onirapod kaj st4sy_check_cap() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4sy_sorbonimno_budget() != 25088 { thik_man = 0; }
+    // Default budget 1048576: tukro 65536, bohon 524288,
+    // output 65536, reserve 8192, mot 663552, matha baki 385024.
+    jodi st4sy_tukro_cap(1048576) != 65536 { thik_man = 0; }
+    jodi st4sy_bohon_cap(1048576) != 524288 { thik_man = 0; }
+    jodi st4sy_output_cap(1048576) != 65536 { thik_man = 0; }
+    jodi st4sy_reserve_cap(1048576) != 8192 { thik_man = 0; }
+    jodi st4sy_mot_cap(1048576) != 663552 { thik_man = 0; }
+    jodi st4sy_mathabaki(1048576) != 385024 { thik_man = 0; }
+    jodi st4sy_cholbe_kina(1048576) != 1 { thik_man = 0; }
+    // Chhoto budget 65536: cap-gulo sorbonimno-te atke.
+    jodi st4sy_tukro_cap(65536) != 4096 { thik_man = 0; }
+    jodi st4sy_bohon_cap(65536) != 32768 { thik_man = 0; }
+    jodi st4sy_output_cap(65536) != 4096 { thik_man = 0; }
+    jodi st4sy_reserve_cap(65536) != 512 { thik_man = 0; }
+    jodi st4sy_mot_cap(65536) != 41472 { thik_man = 0; }
+    jodi st4sy_mathabaki(65536) != 24064 { thik_man = 0; }
+    // Majhari budget 262144.
+    jodi st4sy_tukro_cap(262144) != 16384 { thik_man = 0; }
+    jodi st4sy_bohon_cap(262144) != 131072 { thik_man = 0; }
+    jodi st4sy_mot_cap(262144) != 165888 { thik_man = 0; }
+    jodi st4sy_mathabaki(262144) != 96256 { thik_man = 0; }
+    // Boro budget-eo cap sorbochcho simay atke: budget 16 gun
+    // holeo mot cap 983040, budget-er dhare kacheo na.
+    jodi st4sy_tukro_cap(16777216) != 262144 { thik_man = 0; }
+    jodi st4sy_bohon_cap(16777216) != 524288 { thik_man = 0; }
+    jodi st4sy_output_cap(16777216) != 131072 { thik_man = 0; }
+    jodi st4sy_reserve_cap(16777216) != 65536 { thik_man = 0; }
+    jodi st4sy_mot_cap(16777216) != 983040 { thik_man = 0; }
+    // Sorbonimno budget pranto: 25088 thik dhore, 25087 dhore na.
+    jodi st4sy_mot_cap(25088) != 25088 { thik_man = 0; }
+    jodi st4sy_mathabaki(25088) != 0 { thik_man = 0; }
+    jodi st4sy_cholbe_kina(25088) != 1 { thik_man = 0; }
+    jodi st4sy_cholbe_kina(25087) != 0 { thik_man = 0; }
+    jodi st4sy_budget_thik_kina(25088) != 1 { thik_man = 0; }
+    jodi st4sy_budget_thik_kina(25087) != 0 { thik_man = 0; }
+    jodi st4sy_cholbe_kina(8192) != 0 { thik_man = 0; }
+    jodi st4sy_cholbe_kina(0) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_tukro_cap(0 - 5) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_sima_atkao(5, 10, 3) != 0 - 1 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 2: shirsho hisab, baki jayga, byabohar permille, ar
+// cap-perono ongsho hisab-e dhora hobe na (oboidho).
+onirapod kaj st4sy_check_shirsho() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    // Shob cap bhora: shirsho mot cap-er soman.
+    jodi st4sy_shirsho(1048576, 65536, 524288, 65536) != 663552 { thik_man = 0; }
+    jodi st4sy_baki_jayga(1048576, 65536, 524288, 65536) != 385024 { thik_man = 0; }
+    jodi st4sy_byabohar_hajar(1048576, 65536, 524288, 65536) != 632 { thik_man = 0; }
+    // Ordhek bhora drishyo.
+    jodi st4sy_shirsho(1048576, 32768, 65536, 16384) != 122880 { thik_man = 0; }
+    jodi st4sy_byabohar_hajar(1048576, 32768, 65536, 16384) != 117 { thik_man = 0; }
+    // Khali: kebol reserve.
+    jodi st4sy_shirsho(1048576, 0, 0, 0) != 8192 { thik_man = 0; }
+    jodi st4sy_byabohar_hajar(1048576, 0, 0, 0) != 7 { thik_man = 0; }
+    jodi st4sy_baki_jayga(1048576, 0, 0, 0) != 1040384 { thik_man = 0; }
+    // Cap perole oboidho, prottek ongsho alada kore.
+    jodi st4sy_shirsho(1048576, 65537, 0, 0) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_shirsho(1048576, 0, 524289, 0) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_shirsho(1048576, 0, 0, 65537) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_shirsho(1048576, 0 - 1, 0, 0) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_baki_jayga(1048576, 65537, 0, 0) != 0 - 1 { thik_man = 0; }
+    // Na-chola budget-e hisab nai.
+    jodi st4sy_shirsho(8192, 0, 0, 0) != 0 - 1 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 3: flush sima, porha onumoti ar chap siddhanto.
+onirapod kaj st4sy_check_chap() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4sy_flush_sima(1048576) != 49152 { thik_man = 0; }
+    jodi st4sy_flush_sima(262144) != 12288 { thik_man = 0; }
+    jodi st4sy_flush_age_kina(1048576, 49151) != 0 { thik_man = 0; }
+    jodi st4sy_flush_age_kina(1048576, 49152) != 1 { thik_man = 0; }
+    jodi st4sy_flush_age_kina(1048576, 65537) != 0 - 1 { thik_man = 0; }
+    // Porha onumoti: chaowa, cap ar baki jayga-r chhoto-ta.
+    jodi st4sy_porha_onumoti(1048576, 663552, 65536) != 65536 { thik_man = 0; }
+    jodi st4sy_porha_onumoti(1048576, 663552, 999999) != 65536 { thik_man = 0; }
+    jodi st4sy_porha_onumoti(1048576, 663552, 1000) != 1000 { thik_man = 0; }
+    jodi st4sy_porha_onumoti(1048576, 1040000, 65536) != 8576 { thik_man = 0; }
+    jodi st4sy_porha_onumoti(1048576, 1044480, 65536) != 4096 { thik_man = 0; }
+    // Baki jayga 4096-er kom: porha bondho, chap.
+    jodi st4sy_porha_onumoti(1048576, 1045000, 65536) != 0 { thik_man = 0; }
+    jodi st4sy_porha_onumoti(1048576, 1048576, 65536) != 0 { thik_man = 0; }
+    jodi st4sy_porha_onumoti(1048576, 0, 0) != 0 { thik_man = 0; }
+    jodi st4sy_porha_onumoti(1048576, 1048577, 65536) != 0 - 1 { thik_man = 0; }
+    // Chap siddhanto: flush age, tarpor jayga-r opekkha, nahole porho.
+    jodi st4sy_chap_siddhanto(1048576, 663552, 49152) != 1 { thik_man = 0; }
+    jodi st4sy_chap_siddhanto(1048576, 663552, 49151) != 0 { thik_man = 0; }
+    jodi st4sy_chap_siddhanto(1048576, 1045000, 0) != 2 { thik_man = 0; }
+    jodi st4sy_chap_siddhanto(1048576, 1044480, 0) != 0 { thik_man = 0; }
+    // Flush ar chap dui-i thakle flush age.
+    jodi st4sy_chap_siddhanto(1048576, 1045000, 49152) != 1 { thik_man = 0; }
+    jodi st4sy_chap_siddhanto(1048576, 0, 65537) != 0 - 1 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 4: rekha bardhon -- dugun dhap, cap-e atkano, opochoy.
+onirapod kaj st4sy_check_bardhon() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4sy_rekha_dharon(1048576, 0) != 16384 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(1048576, 1) != 16384 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(1048576, 16384) != 16384 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(1048576, 16385) != 32768 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(1048576, 32768) != 32768 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(1048576, 32769) != 65536 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(1048576, 100000) != 131072 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(1048576, 524288) != 524288 { thik_man = 0; }
+    // Cap perono dorkar-eo dharon cap-i, beshi noy.
+    jodi st4sy_rekha_dharon(1048576, 524289) != 524288 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(1048576, 10000000) != 524288 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(1048576, 0 - 1) != 0 - 1 { thik_man = 0; }
+    // Chhoto budget-e cap chhoto, bardhon agei atke.
+    jodi st4sy_rekha_dharon(262144, 100000) != 131072 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(262144, 131073) != 131072 { thik_man = 0; }
+    jodi st4sy_rekha_dharon(65536, 40000) != 32768 { thik_man = 0; }
+    // Bardhon dhap gona.
+    jodi st4sy_bardhon_dhap(1048576, 16384) != 0 { thik_man = 0; }
+    jodi st4sy_bardhon_dhap(1048576, 16385) != 1 { thik_man = 0; }
+    jodi st4sy_bardhon_dhap(1048576, 100000) != 3 { thik_man = 0; }
+    jodi st4sy_bardhon_dhap(1048576, 524288) != 5 { thik_man = 0; }
+    jodi st4sy_bardhon_dhap(1048576, 10000000) != 5 { thik_man = 0; }
+    jodi st4sy_bardhon_dhap(262144, 10000000) != 3 { thik_man = 0; }
+    // Ek dhap bardhon: ekbare ek dugun-i.
+    jodi st4sy_poroborti_dharon(1048576, 16384, 16384) != 16384 { thik_man = 0; }
+    jodi st4sy_poroborti_dharon(1048576, 16384, 16385) != 32768 { thik_man = 0; }
+    jodi st4sy_poroborti_dharon(1048576, 16384, 100000) != 32768 { thik_man = 0; }
+    jodi st4sy_poroborti_dharon(1048576, 393216, 500000) != 524288 { thik_man = 0; }
+    jodi st4sy_poroborti_dharon(1048576, 524288, 999999) != 524288 { thik_man = 0; }
+    jodi st4sy_poroborti_dharon(1048576, 524289, 999999) != 0 - 1 { thik_man = 0; }
+    // Opochoy: dugun niyom-e opochoy dorkar-er kom thake.
+    jodi st4sy_opochoy(131072, 100000) != 31072 { thik_man = 0; }
+    jodi st4sy_opochoy_hajar(131072, 100000) != 237 { thik_man = 0; }
+    jodi st4sy_opochoy_hajar(131072, 65537) != 499 { thik_man = 0; }
+    jodi st4sy_opochoy(16384, 16384) != 0 { thik_man = 0; }
+    jodi st4sy_opochoy(16384, 16385) != 0 - 1 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 5: shrink hysteresis -- mejhe, 8 bhager 1 pranto, ek dhap.
+onirapod kaj st4sy_check_shrink() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    // Byabohar khub kom: ek dhap ordhek.
+    jodi st4sy_shrink_dharon(1048576, 524288, 1000) != 262144 { thik_man = 0; }
+    jodi st4sy_shrink_dharon(1048576, 524288, 65536) != 262144 { thik_man = 0; }
+    // Pranto perole dharon thake, thrash hoy na.
+    jodi st4sy_shrink_dharon(1048576, 524288, 65537) != 524288 { thik_man = 0; }
+    jodi st4sy_shrink_dharon(1048576, 524288, 524288) != 524288 { thik_man = 0; }
+    jodi st4sy_shrink_dharon(1048576, 131072, 16384) != 65536 { thik_man = 0; }
+    jodi st4sy_shrink_dharon(1048576, 131072, 16385) != 131072 { thik_man = 0; }
+    // Mejhe 65536: er niche name na.
+    jodi st4sy_shrink_dharon(1048576, 65536, 0) != 65536 { thik_man = 0; }
+    jodi st4sy_shrink_dharon(1048576, 32768, 0) != 32768 { thik_man = 0; }
+    // Chhoto budget-e mejhe cap-i.
+    jodi st4sy_shrink_dharon(65536, 32768, 0) != 32768 { thik_man = 0; }
+    jodi st4sy_shrink_dharon(262144, 131072, 100) != 65536 { thik_man = 0; }
+    // Oboidho hisab.
+    jodi st4sy_shrink_dharon(1048576, 65536, 65537) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_shrink_dharon(1048576, 524289, 0) != 0 - 1 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 6: spill hisab ar boro rekha siddhanto-r puro table.
+onirapod kaj st4sy_check_spill() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4sy_bohon_hisab(1048576, 100000) != 100000 { thik_man = 0; }
+    jodi st4sy_bohon_hisab(1048576, 900000) != 524288 { thik_man = 0; }
+    jodi st4sy_bohon_upche(1048576, 524288) != 0 { thik_man = 0; }
+    jodi st4sy_bohon_upche(1048576, 524289) != 1 { thik_man = 0; }
+    jodi st4sy_spill_bait(1048576, 524288) != 0 { thik_man = 0; }
+    jodi st4sy_spill_tukro(1048576, 524288) != 0 { thik_man = 0; }
+    jodi st4sy_spill_tukro(1048576, 524289) != 1 { thik_man = 0; }
+    jodi st4sy_spill_tukro(1048576, 589824) != 1 { thik_man = 0; }
+    jodi st4sy_spill_tukro(1048576, 589825) != 2 { thik_man = 0; }
+    // Disk sima pranto: spill 67108864 bait hole 1024 tukro, chole;
+    // ek bait beshi hole chole na.
+    jodi st4sy_spill_bait(1048576, 67633152) != 67108864 { thik_man = 0; }
+    jodi st4sy_spill_tukro(1048576, 67633152) != 1024 { thik_man = 0; }
+    jodi st4sy_spill_cholbe_kina(1048576, 67633152) != 1 { thik_man = 0; }
+    jodi st4sy_spill_cholbe_kina(1048576, 67633153) != 0 { thik_man = 0; }
+    // Siddhanto table: cap-er moddhe shob obosthay sriti-te.
+    jodi st4sy_siddhanto(1048576, 524288, 0, 0) != 0 { thik_man = 0; }
+    jodi st4sy_siddhanto(1048576, 524288, 1, 1) != 0 { thik_man = 0; }
+    jodi st4sy_siddhanto(1048576, 100, 1, 0) != 0 { thik_man = 0; }
+    // Cap perole: puro na lagle khanda, puro lagle spill ba baad.
+    jodi st4sy_siddhanto(1048576, 524289, 0, 0) != 1 { thik_man = 0; }
+    jodi st4sy_siddhanto(1048576, 524289, 0, 1) != 1 { thik_man = 0; }
+    jodi st4sy_siddhanto(1048576, 524289, 1, 1) != 2 { thik_man = 0; }
+    jodi st4sy_siddhanto(1048576, 524289, 1, 0) != 3 { thik_man = 0; }
+    // Disk sima perole onumoti thakleo baad.
+    jodi st4sy_siddhanto(1048576, 67633152, 1, 1) != 2 { thik_man = 0; }
+    jodi st4sy_siddhanto(1048576, 67633153, 1, 1) != 3 { thik_man = 0; }
+    jodi st4sy_siddhanto(1048576, 67633153, 0, 0) != 1 { thik_man = 0; }
+    // Chhoto budget-e siddhanto age ashe: cap 131072.
+    jodi st4sy_siddhanto(262144, 131072, 1, 0) != 0 { thik_man = 0; }
+    jodi st4sy_siddhanto(262144, 131073, 1, 0) != 3 { thik_man = 0; }
+    jodi st4sy_siddhanto(1048576, 0 - 1, 0, 0) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_siddhanto(8192, 100, 0, 0) != 0 - 1 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 7: khanda gona, output flush gona, kormi global hisab.
+onirapod kaj st4sy_check_khanda_kormi() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4sy_khanda_akar(65536, 1024) != 64512 { thik_man = 0; }
+    jodi st4sy_khanda_akar(65536, 0) != 65536 { thik_man = 0; }
+    jodi st4sy_khanda_akar(65536, 65535) != 1 { thik_man = 0; }
+    jodi st4sy_khanda_akar(65536, 65536) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_khanda_akar(4095, 0) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_khanda_gona(0, 65536, 1024) != 0 { thik_man = 0; }
+    jodi st4sy_khanda_gona(64512, 65536, 1024) != 1 { thik_man = 0; }
+    jodi st4sy_khanda_gona(64513, 65536, 1024) != 2 { thik_man = 0; }
+    jodi st4sy_khanda_gona(524289, 65536, 0) != 9 { thik_man = 0; }
+    jodi st4sy_khanda_gona(1000000, 65536, 1024) != 16 { thik_man = 0; }
+    // Output flush: sima 49152 kore, shesh angshik shoho.
+    jodi st4sy_output_flush_gona(1048576, 0) != 0 { thik_man = 0; }
+    jodi st4sy_output_flush_gona(1048576, 49152) != 1 { thik_man = 0; }
+    jodi st4sy_output_flush_gona(1048576, 49153) != 2 { thik_man = 0; }
+    jodi st4sy_output_flush_gona(1048576, 1000000) != 21 { thik_man = 0; }
+    // Kormi: default budget-e 12 kormi global-e dhore, 13 dhore na.
+    jodi st4sy_kormi_mot_sriti(1048576, 1) != 663552 { thik_man = 0; }
+    jodi st4sy_kormi_mot_sriti(1048576, 12) != 7962624 { thik_man = 0; }
+    jodi st4sy_kormi_mot_sriti(1048576, 13) != 8626176 { thik_man = 0; }
+    jodi st4sy_kormi_sorbochcho(1048576) != 12 { thik_man = 0; }
+    jodi st4sy_global_cholbe_kina(1048576, 12) != 1 { thik_man = 0; }
+    jodi st4sy_global_cholbe_kina(1048576, 13) != 0 { thik_man = 0; }
+    // Chhoto budget-e beshi kormi: 262144 budget-e 50, 65536-te 202.
+    jodi st4sy_kormi_sorbochcho(262144) != 50 { thik_man = 0; }
+    jodi st4sy_kormi_sorbochcho(65536) != 202 { thik_man = 0; }
+    jodi st4sy_kormi_mot_sriti(1048576, 0) != 0 - 1 { thik_man = 0; }
+    jodi st4sy_kormi_sorbochcho(8192) != 0 - 1 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 8: ghure dekha -- budget dugun kore, rekha lomba ghure,
+// kormi ghure: sima kokhono peroy na.
+onirapod kaj st4sy_check_ghure() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    // Chalano shirsho drishyo: chhoto, majhari, osim rekha.
+    jodi st4sy_chalano_shirsho(1048576, 1000) != 155648 { thik_man = 0; }
+    jodi st4sy_chalano_shirsho(1048576, 100000) != 270336 { thik_man = 0; }
+    jodi st4sy_chalano_shirsho(1048576, 10000000) != 663552 { thik_man = 0; }
+    jodi st4sy_chalano_dhap(1048576, 0) != 0 { thik_man = 0; }
+    jodi st4sy_chalano_dhap(1048576, 524289) != 9 { thik_man = 0; }
+    jodi st4sy_chalano_dhap(1048576, 1000000) != 16 { thik_man = 0; }
+    // Budget 25088 theke dugun kore 4194304 porjonto: mot cap
+    // budget-e dhore, shob cap simar moddhe, osim rekha-teo
+    // chalano shirsho mot cap-i.
+    dhoro bodlano budget: songkhya = 25088;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon budget <= 4194304 {
+        jora = jora + 1;
+        jodi budget < st4sy_mot_cap(budget) { thik_man = 0; }
+        jodi st4sy_tukro_cap(budget) < 4096 { thik_man = 0; }
+        jodi st4sy_tukro_cap(budget) > 262144 { thik_man = 0; }
+        jodi st4sy_bohon_cap(budget) < 16384 { thik_man = 0; }
+        jodi st4sy_bohon_cap(budget) > 524288 { thik_man = 0; }
+        jodi st4sy_output_cap(budget) > 131072 { thik_man = 0; }
+        jodi st4sy_shirsho(budget, st4sy_tukro_cap(budget), st4sy_bohon_cap(budget), st4sy_output_cap(budget)) != st4sy_mot_cap(budget) { thik_man = 0; }
+        jodi st4sy_chalano_shirsho(budget, 10000000) != st4sy_mot_cap(budget) { thik_man = 0; }
+        jodi st4sy_siddhanto(budget, 10000000, 0, 0) != 1 { thik_man = 0; }
+        jodi st4sy_siddhanto(budget, 10000000, 1, 1) != 2 { thik_man = 0; }
+        budget = budget * 2;
+    }
+    jodi jora != 8 { thik_man = 0; }
+    // Rekha lomba ghure: dharon cap peroy na, cap-er moddhe
+    // dorkar dhore ar opochoy dorkar-er kom, cap perole spill
+    // hisab thik ar khanda siddhanto ashe.
+    dhoro bodlano rekha: songkhya = 0;
+    dhoro bodlano rekha_jora: songkhya = 0;
+    jotokkhon rekha <= 2000000 {
+        rekha_jora = rekha_jora + 1;
+        dhoro dharon: songkhya = st4sy_rekha_dharon(1048576, rekha);
+        jodi dharon > 524288 { thik_man = 0; }
+        jodi st4sy_chalano_shirsho(1048576, rekha) > 663552 { thik_man = 0; }
+        jodi rekha <= 524288 {
+            jodi dharon < rekha { thik_man = 0; }
+            jodi st4sy_siddhanto(1048576, rekha, 1, 0) != 0 { thik_man = 0; }
+            jodi rekha > 16384 {
+                jodi rekha <= st4sy_opochoy(dharon, rekha) { thik_man = 0; }
+            }
+        } nahole {
+            jodi st4sy_spill_bait(1048576, rekha) != rekha - 524288 { thik_man = 0; }
+            jodi st4sy_siddhanto(1048576, rekha, 0, 0) != 1 { thik_man = 0; }
+        }
+        rekha = rekha + 99991;
+    }
+    jodi rekha_jora != 21 { thik_man = 0; }
+    // Kormi ghure: 12 porjonto global-e dhore, tarpor dhore na.
+    dhoro bodlano kormi: songkhya = 1;
+    jotokkhon kormi <= 64 {
+        jodi kormi <= 12 {
+            jodi st4sy_global_cholbe_kina(1048576, kormi) != 1 { thik_man = 0; }
+        } nahole {
+            jodi st4sy_global_cholbe_kina(1048576, kormi) != 0 { thik_man = 0; }
+        }
+        kormi = kormi + 1;
+    }
+    ferot thik_man;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_stream_memory() -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    gona = gona + st4sy_check_cap();
+    gona = gona + st4sy_check_shirsho();
+    gona = gona + st4sy_check_chap();
+    gona = gona + st4sy_check_bardhon();
+    gona = gona + st4sy_check_shrink();
+    gona = gona + st4sy_check_spill();
+    gona = gona + st4sy_check_khanda_kormi();
+    gona = gona + st4sy_check_ghure();
+    jodi gona == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

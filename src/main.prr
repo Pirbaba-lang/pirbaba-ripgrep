@@ -224,7 +224,7 @@ onirapod kaj out_num(g: songkhya, n: songkhya) -> songkhya {
   ferot out_num_rec(g, n);
 }
 onirapod kaj help_chhapao() -> songkhya {
-  dhoro a: songkhya = chhapao_line("pirbaba-ripgrep — ripgrep clone in Pirbaba Banglish (Step 3)");
+  dhoro a: songkhya = chhapao_line("pirbaba-ripgrep — ripgrep clone in Pirbaba Banglish (Step 4)");
   dhoro b: songkhya = chhapao_line("Usage: pirbaba-ripgrep [OPTIONS] PATTERN [PATH...]");
   dhoro c: songkhya = chhapao_line("  -n line numbers  -i ignore case  -S smart case  -F fixed string");
   dhoro d: songkhya = chhapao_line("  -c count  -l files-with-matches  -w word  -x line  -v invert  -o only-matching");
@@ -236,6 +236,8 @@ onirapod kaj help_chhapao() -> songkhya {
   dhoro f5: songkhya = chhapao_line("  --files  --color WHEN  --colors SPEC  -U/--multiline  -P/--pcre2");
   dhoro f6: songkhya = chhapao_line("  -a/--text  --binary  -z/--search-zip  --pre CMD  --encoding ENC");
   dhoro f7: songkhya = chhapao_line("  --stats  --heading  --vimgrep  -q/--quiet  --max-depth N");
+  dhoro f8: songkhya = chhapao_line("  --engine auto|default|pcre2 --auto-hybrid-regex  --generate complete-bash|complete-zsh|complete-fish|man");
+  dhoro f9: songkhya = chhapao_line("  --hyperlink-format FMT|none  --trim/--no-trim");
   dhoro h: songkhya = chhapao_line("No PATH: search stdin. Directory: recursive, gitignore respected,");
   dhoro i2: songkhya = chhapao_line("hidden+binary skipped. Exit: 0 match, 1 no match, 2 error.");
   ferot 0;
@@ -1436,6 +1438,82 @@ onirapod kaj output_mode_clear(g: songkhya) -> songkhya {
   dhoro e: songkhya = g_set(g, 384, 0);
   ferot 0;
 }
+
+onirapod kaj err_store(g: songkhya, kind: songkhya, p: songkhya, len: songkhya) -> songkhya {
+  dhoro a: songkhya = g_set(g, 968, kind);
+  dhoro b: songkhya = g_set(g, 976, dup_bytes(p, len));
+  dhoro c: songkhya = g_set(g, 984, len);
+  ferot 0 - 1;
+}
+onirapod kaj hyperlink_validate(g: songkhya, p: songkhya, len: songkhya) -> songkhya {
+  // {path} {line} {column} {host} {wslprefix} chara onno placeholder bhul
+  dhoro bodlano i: songkhya = 0;
+  dhoro bodlano has_path: songkhya = 0;
+  jotokkhon i < len {
+    dhoro c: songkhya = byte_at(p, i);
+    jodi c == 123 {
+      dhoro bodlano j: songkhya = i + 1;
+      dhoro bodlano closed: songkhya = 0;
+      jotokkhon j < len {
+        jodi byte_at(p, j) == 125 { closed = 1; j = len; }
+        nahole { j = j + 1; }
+      }
+      jodi closed == 0 { ferot err_store(g, 3, p + i, len - i); }
+      dhoro bodlano e: songkhya = i + 1;
+      jotokkhon byte_at(p, e) != 125 { e = e + 1; }
+      dhoro nlen: songkhya = e - i - 1;
+      dhoro bodlano known: songkhya = 0;
+      jodi bytes_eq(p + i + 1, nlen, "path") == 1 { known = 1; has_path = 1; }
+      jodi bytes_eq(p + i + 1, nlen, "line") == 1 { known = 1; }
+      jodi bytes_eq(p + i + 1, nlen, "column") == 1 { known = 1; }
+      jodi bytes_eq(p + i + 1, nlen, "host") == 1 { known = 1; }
+      jodi bytes_eq(p + i + 1, nlen, "wslprefix") == 1 { known = 1; }
+      jodi known == 0 { ferot err_store(g, 3, p + i + 1, nlen); }
+      i = e + 1;
+    } nahole {
+      jodi c == 125 { ferot err_store(g, 3, p + i, 1); }
+      i = i + 1;
+    }
+  }
+  jodi has_path == 0 { ferot err_store(g, 3, p, len); }
+  ferot 0;
+}
+onirapod kaj hyperlink_write(g: songkhya, lineno: songkhya, col: songkhya) -> songkhya {
+  // OSC 8 shuru + template substitution ({path}/{line}/{column})
+  dhoro fmt: songkhya = g_get(g, 952);
+  dhoro flen: songkhya = g_get(g, 960);
+  dhoro h0: songkhya = out_char(g, 27);
+  dhoro h1: songkhya = out_write(g, lekha_ptr("]8;;"), 4);
+  dhoro bodlano i: songkhya = 0;
+  jotokkhon i < flen {
+    dhoro c: songkhya = byte_at(fmt, i);
+    jodi c == 123 {
+      dhoro bodlano e: songkhya = i + 1;
+      jotokkhon byte_at(fmt, e) != 125 { e = e + 1; }
+      dhoro nlen: songkhya = e - i - 1;
+      jodi bytes_eq(fmt + i + 1, nlen, "path") == 1 {
+        dhoro w1: songkhya = out_write(g, g_get(g, 296), g_get(g, 304));
+      }
+      jodi bytes_eq(fmt + i + 1, nlen, "line") == 1 {
+        dhoro bodlano ln: songkhya = lineno;
+        jodi ln < 1 { ln = 1; }
+        dhoro w2: songkhya = out_num(g, ln);
+      }
+      jodi bytes_eq(fmt + i + 1, nlen, "column") == 1 {
+        dhoro bodlano cl: songkhya = col + 1;
+        jodi cl < 1 { cl = 1; }
+        dhoro w3: songkhya = out_num(g, cl);
+      }
+      i = e + 1;
+    } nahole {
+      dhoro w4: songkhya = out_write(g, fmt + i, 1);
+      i = i + 1;
+    }
+  }
+  dhoro h3a: songkhya = out_char(g, 27);
+  dhoro h3: songkhya = out_char(g, 92);
+  ferot 0;
+}
 onirapod kaj apply_value(g: songkhya, kind: songkhya, p: songkhya, len: songkhya) -> songkhya {
   jodi kind == 65 { ferot set_value_flag(g, 65, parse_num(p, len, 0)); }
   jodi kind == 66 { ferot set_value_flag(g, 66, parse_num(p, len, 0)); }
@@ -1600,6 +1678,44 @@ onirapod kaj apply_value(g: songkhya, kind: songkhya, p: songkhya, len: songkhya
     }
     ferot 0;
   }
+  jodi kind == 214 {
+    // --engine auto|default|pcre2 (Step 4; hybrid = --auto-hybrid-regex)
+    jodi bytes_eq(p, len, "auto") == 1 { dhoro se1: songkhya = g_set(g, 936, 0); dhoro se1b: songkhya = g_set(g, 528, 0); ferot 0; }
+    jodi bytes_eq(p, len, "default") == 1 { dhoro se2: songkhya = g_set(g, 936, 1); dhoro se3: songkhya = g_set(g, 528, 0); ferot 0; }
+    jodi bytes_eq(p, len, "pcre2") == 1 { dhoro se4: songkhya = g_set(g, 936, 2); dhoro se5: songkhya = g_set(g, 528, 1); ferot 0; }
+    ferot err_store(g, 1, p, len);
+  }
+  jodi kind == 215 {
+    // --generate complete-bash|complete-zsh|complete-fish|man (Step 4)
+    jodi bytes_eq(p, len, "complete-bash") == 1 { dhoro sg1: songkhya = g_set(g, 944, 1); ferot 0; }
+    jodi bytes_eq(p, len, "complete-zsh") == 1 { dhoro sg2: songkhya = g_set(g, 944, 2); ferot 0; }
+    jodi bytes_eq(p, len, "complete-fish") == 1 { dhoro sg3: songkhya = g_set(g, 944, 3); ferot 0; }
+    jodi bytes_eq(p, len, "man") == 1 { dhoro sg4: songkhya = g_set(g, 944, 4); ferot 0; }
+    ferot err_store(g, 2, p, len);
+  }
+  jodi kind == 216 {
+    // --hyperlink-format FMT|none|default|file|vscode (Step 4)
+    jodi bytes_eq(p, len, "none") == 1 { dhoro sh1: songkhya = g_set(g, 952, 0); dhoro sh2: songkhya = g_set(g, 960, 0); ferot 0; }
+    jodi bytes_eq(p, len, "default") == 1 {
+      dhoro sh5: songkhya = g_set(g, 952, dup_bytes(lekha_ptr("file://{path}"), 13));
+      dhoro sh6: songkhya = g_set(g, 960, 13);
+      ferot 0;
+    }
+    jodi bytes_eq(p, len, "file") == 1 {
+      dhoro sh7: songkhya = g_set(g, 952, dup_bytes(lekha_ptr("file://{path}"), 13));
+      dhoro sh8: songkhya = g_set(g, 960, 13);
+      ferot 0;
+    }
+    jodi bytes_eq(p, len, "vscode") == 1 {
+      dhoro sh9: songkhya = g_set(g, 952, dup_bytes(lekha_ptr("vscode://file{path}:{line}:{column}"), 35));
+      dhoro sh10: songkhya = g_set(g, 960, 35);
+      ferot 0;
+    }
+    jodi hyperlink_validate(g, p, len) < 0 { ferot 0 - 1; }
+    dhoro sh3: songkhya = g_set(g, 952, dup_bytes(p, len));
+    dhoro sh4: songkhya = g_set(g, 960, len);
+    ferot 0;
+  }
   ferot 0 - 1;
 }
 onirapod kaj long_value_kind(p: songkhya, len: songkhya) -> songkhya {
@@ -1628,6 +1744,9 @@ onirapod kaj long_value_kind(p: songkhya, len: songkhya) -> songkhya {
   jodi bytes_eq(p, len, "--ignore-file") == 1 { ferot 211; }
   jodi bytes_eq(p, len, "--type-add") == 1 { ferot 212; }
   jodi bytes_eq(p, len, "--type-clear") == 1 { ferot 213; }
+  jodi bytes_eq(p, len, "--engine") == 1 { ferot 214; }
+  jodi bytes_eq(p, len, "--generate") == 1 { ferot 215; }
+  jodi bytes_eq(p, len, "--hyperlink-format") == 1 { ferot 216; }
   ferot 0;
 }
 onirapod kaj apply_long_bool(g: songkhya, p: songkhya, len: songkhya) -> songkhya {
@@ -1703,7 +1822,10 @@ onirapod kaj apply_long_bool(g: songkhya, p: songkhya, len: songkhya) -> songkhy
   }
   jodi bytes_eq(p, len, "--text") == 1 { dhoro s13: songkhya = g_set(g, 512, 1); ferot 1; }
   jodi bytes_eq(p, len, "--binary") == 1 { dhoro s14: songkhya = g_set(g, 520, 1); ferot 1; }
-  jodi bytes_eq(p, len, "--pcre2") == 1 { dhoro s15: songkhya = g_set(g, 528, 1); ferot 1; }
+  jodi bytes_eq(p, len, "--pcre2") == 1 { dhoro s15: songkhya = g_set(g, 528, 1); dhoro s15b: songkhya = g_set(g, 936, 2); ferot 1; }
+  jodi bytes_eq(p, len, "--no-pcre2") == 1 { dhoro s15c: songkhya = g_set(g, 528, 0); dhoro s15d: songkhya = g_set(g, 936, 1); ferot 1; }
+  jodi bytes_eq(p, len, "--auto-hybrid-regex") == 1 { dhoro s15e: songkhya = g_set(g, 528, 1); dhoro s15f: songkhya = g_set(g, 936, 3); ferot 1; }
+  jodi bytes_eq(p, len, "--no-auto-hybrid-regex") == 1 { dhoro s15g: songkhya = g_set(g, 528, 0); dhoro s15h: songkhya = g_set(g, 936, 1); ferot 1; }
   jodi bytes_eq(p, len, "--stats") == 1 { dhoro s16: songkhya = g_set(g, 504, 1); ferot 1; }
   jodi bytes_eq(p, len, "--heading") == 1 { dhoro s17: songkhya = g_set(g, 480, 1); ferot 1; }
   jodi bytes_eq(p, len, "--no-heading") == 1 { dhoro s18: songkhya = g_set(g, 480, 0); ferot 1; }
@@ -1727,7 +1849,8 @@ onirapod kaj apply_long_bool(g: songkhya, p: songkhya, len: songkhya) -> songkhy
   jodi bytes_eq(p, len, "--no-ignore-global") == 1 { dhoro s32: songkhya = g_set(g, 800, 1); ferot 1; }
   jodi bytes_eq(p, len, "--no-ignore-parent") == 1 { dhoro s33: songkhya = g_set(g, 808, 1); ferot 1; }
   jodi bytes_eq(p, len, "--no-config") == 1 { ferot 1; }
-  jodi bytes_eq(p, len, "--trim") == 1 { ferot 1; }
+  jodi bytes_eq(p, len, "--trim") == 1 { dhoro st9: songkhya = g_set(g, 928, 1); ferot 1; }
+  jodi bytes_eq(p, len, "--no-trim") == 1 { dhoro st10: songkhya = g_set(g, 928, 0); ferot 1; }
   ferot 0;
 }
 onirapod kaj is_value_flag(c: songkhya) -> songkhya {
@@ -1795,7 +1918,7 @@ onirapod kaj apply_short_bool(g: songkhya, c: songkhya) -> songkhya {
     dhoro f3: songkhya = flag_set(g, 256);
     ferot 1;
   }
-  jodi c == 80 { dhoro s4: songkhya = g_set(g, 528, 1); ferot 1; }
+  jodi c == 80 { dhoro s4: songkhya = g_set(g, 528, 1); dhoro s4b: songkhya = g_set(g, 936, 2); ferot 1; }
   jodi c == 85 { dhoro s5: songkhya = g_set(g, 400, 1); ferot 1; }
   jodi c == 97 { dhoro s6: songkhya = g_set(g, 512, 1); ferot 1; }
   jodi c == 122 { dhoro s7: songkhya = g_set(g, 568, 1); ferot 1; }
@@ -1902,6 +2025,7 @@ onirapod kaj process_tokens(g: songkhya, src: songkhya, start: songkhya, count: 
   }
   jodi g_get(g, 440) > 0 { ferot count; }
   jodi g_get(g, 408) == 1 { ferot count; }
+  jodi g_get(g, 944) > 0 { ferot count; }
   ferot 0 - 1;
 }
 onirapod kaj load_config(g: songkhya) -> songkhya {
@@ -2682,9 +2806,18 @@ onirapod kaj print_prefix2(g: songkhya, lineno: songkhya, is_match: songkhya, co
   jodi g_get(g, 488) == 2 { show_path = 0; }
   jodi g_get(g, 480) == 1 { show_path = 0; }
   jodi show_path == 1 {
+    jodi g_get(g, 960) > 0 {
+      dhoro hw: songkhya = hyperlink_write(g, lineno, col);
+    }
     jodi color_on(g) == 1 { dhoro ca2: songkhya = out_ansi(g, g_get(g, 760), 0); }
     dhoro a: songkhya = out_write(g, g_get(g, 296), g_get(g, 304));
     jodi color_on(g) == 1 { dhoro cb2: songkhya = out_reset(g); }
+    jodi g_get(g, 960) > 0 {
+      dhoro h4a: songkhya = out_char(g, 27);
+      dhoro h4: songkhya = out_write(g, lekha_ptr("]8;;"), 4);
+      dhoro h5: songkhya = out_char(g, 27);
+      dhoro h6: songkhya = out_char(g, 92);
+    }
     dhoro b: songkhya = out_char(g, sep);
   }
   jodi flag_ache(g, 1) == 1 {
@@ -2793,6 +2926,24 @@ onirapod kaj print_line(g: songkhya, lineno: songkhya, buf: songkhya, pos: songk
         col = g_get(g_get(g, 288), 0);
       }
     }
+  }
+  jodi g_get(g, 928) == 1 {
+    // --trim: agrer space/tab baad (Step 4, age no-op chilo)
+    dhoro bodlano skip: songkhya = 0;
+    dhoro bodlano trimming2: songkhya = 1;
+    jotokkhon trimming2 == 1 {
+      jodi skip >= llen { trimming2 = 0; }
+      jodi trimming2 == 1 {
+        dhoro tb: songkhya = byte_at(buf, pos + skip);
+        jodi tb == 32 { skip = skip + 1; }
+        jodi tb == 9 { skip = skip + 1; }
+        jodi tb != 32 {
+          jodi tb != 9 { trimming2 = 0; }
+        }
+      }
+    }
+    pos = pos + skip;
+    llen = llen - skip;
   }
   jodi g_get(g, 496) == 1 {
     jodi is_match == 1 {
@@ -4255,6 +4406,44 @@ onirapod kaj pcre2_unsupported(g: songkhya) -> songkhya {
   }
   ferot 0;
 }
+onirapod kaj generate_chhapao(g: songkhya) -> songkhya {
+  // Step 4: --generate complete-bash|complete-zsh|complete-fish|man
+  dhoro kind: songkhya = g_get(g, 944);
+  jodi kind == 1 {
+    dhoro a1: songkhya = chhapao_line("_pirbaba_ripgrep() {");
+    dhoro a2: songkhya = chhapao_line("  local cur; cur=${COMP_WORDS[COMP_CWORD]}");
+    dhoro a3: songkhya = chhapao_line("  COMPREPLY=( $(compgen -W \"--help --version --line-number --ignore-case --smart-case --fixed-strings --count --files-with-matches --word-regexp --line-regexp --invert-match --only-matching --hidden --no-ignore --follow --json --column --byte-offset --files --multiline --pcre2 --stats --heading --vimgrep --quiet --trim --engine --generate --hyperlink-format --threads --type --type-not --type-list --replace --regexp --file --glob --iglob --sort --sortr --color --colors --max-count --max-depth --max-columns --encoding --pre --search-zip --text --binary --crlf --null --context --after-context --before-context\" -- \"$cur\") )");
+    dhoro a4: songkhya = chhapao_line("}");
+    dhoro a5: songkhya = chhapao_line("complete -F _pirbaba_ripgrep pirbaba-ripgrep prg");
+    ferot 0;
+  }
+  jodi kind == 2 {
+    dhoro b1: songkhya = chhapao_line("#compdef pirbaba-ripgrep prg");
+    dhoro b2: songkhya = chhapao_line("_arguments \"--help[show help]\" \"--version[show version]\" \"--engine[engine]:engine:(auto default pcre2)\" \"--generate[generate]:kind:(complete-bash complete-zsh complete-fish man)\" \"--hyperlink-format[format]:format:\" \"--trim[trim leading whitespace]\" \"*:path:_files\"");
+    ferot 0;
+  }
+  jodi kind == 3 {
+    dhoro c1: songkhya = chhapao_line("complete -c pirbaba-ripgrep -l help -d \"Show help\"");
+    dhoro c2: songkhya = chhapao_line("complete -c pirbaba-ripgrep -l engine -r -a \"auto default pcre2\" -d \"Regex engine\"");
+    dhoro c3: songkhya = chhapao_line("complete -c pirbaba-ripgrep -l generate -r -a \"complete-bash complete-zsh complete-fish man\" -d \"Generate completion or man page\"");
+    dhoro c4: songkhya = chhapao_line("complete -c pirbaba-ripgrep -l trim -d \"Trim leading whitespace\"");
+    dhoro c5: songkhya = chhapao_line("complete -c pirbaba-ripgrep -l hyperlink-format -r -d \"Hyperlink format\"");
+    ferot 0;
+  }
+  jodi kind == 4 {
+    dhoro d1: songkhya = chhapao_line(".TH PIRBABA-RIPGREP 1");
+    dhoro d2: songkhya = chhapao_line(".SH NAME");
+    dhoro d3: songkhya = chhapao_line("pirbaba-ripgrep \- ripgrep clone in Pirbaba Banglish");
+    dhoro d4: songkhya = chhapao_line(".SH SYNOPSIS");
+    dhoro d5: songkhya = chhapao_line(".B pirbaba-ripgrep [OPTIONS] PATTERN [PATH...]");
+    dhoro d6: songkhya = chhapao_line(".SH OPTIONS");
+    dhoro d7: songkhya = chhapao_line("See --help. Step 4 adds --engine, --generate, --hyperlink-format and real --trim.");
+    dhoro d8: songkhya = chhapao_line(".SH EXIT STATUS");
+    dhoro d9: songkhya = chhapao_line("0 match, 1 no match, 2 error.");
+    ferot 0;
+  }
+  ferot 2;
+}
 onirapod kaj mul_asol() -> songkhya {
   dhoro g: songkhya = boraddo(8192);
   dhoro bodlano k: songkhya = 0;
@@ -4274,13 +4463,32 @@ onirapod kaj mul_asol() -> songkhya {
   jodi pat_idx == 0 - 3 { ferot selftest_chalao(); }
   jodi pat_idx == 0 - 4 { ferot type_list_print(g); }
   jodi pat_idx == 0 - 6 {
-    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.3.0 (Step 3)");
+    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.4.0 (Step 4)");
     ferot 0;
   }
   jodi pat_idx < 0 {
+    jodi g_get(g, 968) == 1 {
+      dhoro e1a: songkhya = truti_lekho(lekha_ptr("pirbaba-ripgrep: invalid value '"), 32);
+      dhoro e1b: songkhya = truti_lekho(g_get(g, 976), g_get(g, 984));
+      dhoro e1c: songkhya = truti_lekho(lekha_ptr("' for '--engine': expected auto, default or pcre2\n"), 50);
+      ferot 2;
+    }
+    jodi g_get(g, 968) == 2 {
+      dhoro e2a: songkhya = truti_lekho(lekha_ptr("pirbaba-ripgrep: invalid value '"), 32);
+      dhoro e2b: songkhya = truti_lekho(g_get(g, 976), g_get(g, 984));
+      dhoro e2c: songkhya = truti_lekho(lekha_ptr("' for '--generate': expected complete-bash, complete-zsh, complete-fish or man\n"), 79);
+      ferot 2;
+    }
+    jodi g_get(g, 968) == 3 {
+      dhoro e3a: songkhya = truti_lekho(lekha_ptr("pirbaba-ripgrep: unknown hyperlink placeholder '"), 48);
+      dhoro e3b: songkhya = truti_lekho(g_get(g, 976), g_get(g, 984));
+      dhoro e3c: songkhya = truti_lekho(lekha_ptr("'\n"), 2);
+      ferot 2;
+    }
     dhoro e: songkhya = bhul_chhapao_line("pirbaba-ripgrep: usage error, try --help");
     ferot 2;
   }
+  jodi g_get(g, 944) > 0 { ferot generate_chhapao(g); }
   jodi g_get(g, 352) == 1 {
     dhoro bodlano json_conflict: songkhya = 0;
     jodi flag_ache(g, 8) == 1 { json_conflict = 1; }

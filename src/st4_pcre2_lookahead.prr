@@ -1,0 +1,667 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_pcre2_lookahead.prr -- Step 4 (PCRE2) selftest:
+// lookahead / lookbehind header detection and classification
+// in pattern bytes, plus a zero-width assertion semantics
+// model on sample strings. Pure arithmetic model only; the
+// real PCRE2 engine is not called here.
+//
+// Dharon (kind) code, decided by the header bytes alone:
+//   0 = not a lookaround start at this position
+//   1 = positive lookahead   (?=...)   next bytes must match
+//   2 = negative lookahead   (?!...)   next bytes must not match
+//   3 = positive lookbehind  (?<=...)  previous bytes must match
+//   4 = negative lookbehind  (?<!...)  previous bytes must not match
+//   5 = (?...) group of another sort: (?:...) non-capturing,
+//       (?i) inline flags, (?<name>...) / (?P<name>...) named
+//       group, (?P=name) backreference, (?#...) comment, etc.
+//       Note (?<name> is NOT lookbehind: after (?< only = or !
+//       make it one, a name letter makes it a named group.
+//   6 = truncated header at end of pattern: (? or (?< with the
+//       deciding byte missing (a compile error in real PCRE2)
+//  -1 = invalid position or length input
+//
+// A '(' that is escaped (\() or inside a character class
+// ([(?=] matches one of those four bytes literally) is not a
+// header at all and classifies as 0. An even run of backslashes
+// before '(' leaves it a real header; an odd run escapes it.
+//
+// Zero-width semantics: the assertion tests the bytes ahead of
+// (lookahead) or behind (lookbehind) the cursor, but the cursor
+// does not move and the inner bytes are not part of the reported
+// match. foo(?=bar) on "foobar" reports [0,3), not [0,6);
+// (?<=foo)bar reports [3,6), the foo is only a condition. At the
+// text edges the inner literal cannot match, so positive forms
+// fail and negative forms pass: at position 0 (?<!foo) passes
+// and (?<=foo) fails; at end of text (?!bar) passes, (?=bar)
+// fails. The inner subpattern is modelled here as a literal
+// byte string; in real PCRE2 it is a full subpattern (and a
+// lookbehind inner must have bounded length). Captures inside
+// an assertion and assertion atomicity are not modelled.
+//
+// These constructs need PCRE2 (-P): the default NFA engine
+// rejects lookaround at compile time. needs_pcre2 below is the
+// detection half of that gate: any kind 1..4 header present
+// means the pattern cannot run on the default engine.
+//
+// Encoded ints: sample patterns / texts / literals are packed
+// base-128, first byte most significant, code built as
+// code = code * 128 + byte. ASCII bytes are below 128, and
+// 9 packed bytes stay inside signed 64-bit range, so lomba
+// (length) is at most 9 in this model. Byte extraction is
+// division and remainder by powers of 128; no bitwise work.
+// Byte values used: '(' 40, ')' 41, '?' 63, '=' 61, '!' 33,
+// '<' 60, '[' 91, ']' 93, caret 94, backslash 92.
+//
+// Shob helper-er prefix: st4pl_ (entry st4_pcre2_lookahead).
+
+// 128 to the n for n in 0..8; 128 to the 9 would overflow signed 64-bit.
+onirapod kaj st4pl_pow128(n: songkhya) -> songkhya {
+    jodi n < 0 { ferot 0 - 1; }
+    jodi n > 8 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < n {
+        fol = fol * 128;
+        dhap = dhap + 1;
+    }
+    ferot fol;
+}
+
+// Encoded length boidho kina: 0..9 ASCII bytes.
+onirapod kaj st4pl_lomba_boidho(lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot 0; }
+    jodi lomba > 9 { ferot 0; }
+    ferot 1;
+}
+
+// Byte at idx of a base-128 packed code, or -1 if out of range.
+onirapod kaj st4pl_byte_at(code: songkhya, lomba: songkhya, idx: songkhya) -> songkhya {
+    jodi st4pl_lomba_boidho(lomba) == 0 { ferot 0 - 1; }
+    jodi code < 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx >= lomba { ferot 0 - 1; }
+    dhoro bhajok: songkhya = st4pl_pow128(lomba - 1 - idx);
+    ferot (code / bhajok) % 128;
+}
+
+// Dharon 1..4 (a real lookaround) kina.
+onirapod kaj st4pl_boidho_dharon(dharon: songkhya) -> songkhya {
+    jodi dharon < 1 { ferot 0; }
+    jodi dharon > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Samne takay kina: lookahead kinds 1 and 2.
+onirapod kaj st4pl_samne_kina(dharon: songkhya) -> songkhya {
+    jodi dharon == 1 { ferot 1; }
+    jodi dharon == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Positive kina: inner must match, kinds 1 and 3.
+onirapod kaj st4pl_hya_kina(dharon: songkhya) -> songkhya {
+    jodi dharon == 1 { ferot 1; }
+    jodi dharon == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Header byte count: (?= and (?! are 3, (?<= and (?<! are 4.
+// The inner subpattern starts right after the header.
+onirapod kaj st4pl_header_lomba(dharon: songkhya) -> songkhya {
+    jodi st4pl_boidho_dharon(dharon) == 0 { ferot 0 - 1; }
+    jodi st4pl_samne_kina(dharon) == 1 { ferot 3; }
+    ferot 4;
+}
+
+// Consecutive backslashes immediately before pos.
+onirapod kaj st4pl_backslash_run(code: songkhya, lomba: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano run: songkhya = 0;
+    dhoro bodlano idx: songkhya = pos - 1;
+    dhoro bodlano cholche: songkhya = 1;
+    jotokkhon cholche == 1 {
+        jodi idx < 0 { cholche = 0; }
+        jodi cholche == 1 {
+            jodi st4pl_byte_at(code, lomba, idx) != 92 { cholche = 0; }
+        }
+        jodi cholche == 1 {
+            run = run + 1;
+            idx = idx - 1;
+        }
+    }
+    ferot run;
+}
+
+// Byte at pos escaped kina: odd backslash run before it.
+onirapod kaj st4pl_escaped_kina(code: songkhya, lomba: songkhya, pos: songkhya) -> songkhya {
+    jodi st4pl_backslash_run(code, lomba, pos) % 2 == 1 { ferot 1; }
+    ferot 0;
+}
+
+// A ']' at idx closes the class opened at shuru kina. A ']'
+// first in the class, or first after bracket-caret, is a literal member:
+// []a] and bracket-caret-]a] stay open at that ']', close at the later one.
+onirapod kaj st4pl_class_bondho_kina(code: songkhya, lomba: songkhya, shuru: songkhya, idx: songkhya) -> songkhya {
+    jodi idx == shuru + 1 { ferot 0; }
+    jodi idx == shuru + 2 {
+        jodi st4pl_byte_at(code, lomba, shuru + 1) == 94 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Position pos inside a [...] character class kina, scanning
+// the bytes before it. Escaped bytes (\[ \] \() open and close
+// nothing. Unclosed class: everything after '[' is inside.
+onirapod kaj st4pl_in_class_kina(code: songkhya, lomba: songkhya, pos: songkhya) -> songkhya {
+    dhoro bodlano bhitore: songkhya = 0;
+    dhoro bodlano shuru: songkhya = 0 - 1;
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < pos {
+        dhoro bodlano dhap: songkhya = 1;
+        dhoro byte_man: songkhya = st4pl_byte_at(code, lomba, idx);
+        jodi byte_man == 92 { dhap = 2; }
+        jodi byte_man != 92 {
+            jodi bhitore == 0 {
+                jodi byte_man == 91 {
+                    bhitore = 1;
+                    shuru = idx;
+                }
+            }
+            jodi bhitore == 1 {
+                jodi byte_man == 93 {
+                    jodi st4pl_class_bondho_kina(code, lomba, shuru, idx) == 1 {
+                        bhitore = 0;
+                    }
+                }
+            }
+        }
+        idx = idx + dhap;
+    }
+    ferot bhitore;
+}
+
+// Classification of the group starting at pos (see code table
+// in the header). Only an unescaped '(' outside a class can
+// start a header; the bytes after (? decide the kind.
+onirapod kaj st4pl_class_at(code: songkhya, lomba: songkhya, pos: songkhya) -> songkhya {
+    jodi st4pl_lomba_boidho(lomba) == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi pos >= lomba { ferot 0 - 1; }
+    jodi st4pl_byte_at(code, lomba, pos) != 40 { ferot 0; }
+    jodi st4pl_escaped_kina(code, lomba, pos) == 1 { ferot 0; }
+    jodi st4pl_in_class_kina(code, lomba, pos) == 1 { ferot 0; }
+    jodi pos + 1 >= lomba { ferot 0; }
+    jodi st4pl_byte_at(code, lomba, pos + 1) != 63 { ferot 0; }
+    jodi pos + 2 >= lomba { ferot 6; }
+    dhoro tritiyo: songkhya = st4pl_byte_at(code, lomba, pos + 2);
+    jodi tritiyo == 61 { ferot 1; }
+    jodi tritiyo == 33 { ferot 2; }
+    jodi tritiyo != 60 { ferot 5; }
+    jodi pos + 3 >= lomba { ferot 6; }
+    dhoro choturtho: songkhya = st4pl_byte_at(code, lomba, pos + 3);
+    jodi choturtho == 61 { ferot 3; }
+    jodi choturtho == 33 { ferot 4; }
+    ferot 5;
+}
+
+// How many headers of one kind the pattern holds. Nested
+// headers count too: (?=(?=a)) holds two positive lookaheads.
+// Escaped and in-class lookalikes never count.
+onirapod kaj st4pl_count_kind(code: songkhya, lomba: songkhya, dharon: songkhya) -> songkhya {
+    jodi st4pl_boidho_dharon(dharon) == 0 { ferot 0 - 1; }
+    jodi st4pl_lomba_boidho(lomba) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos < lomba {
+        jodi st4pl_class_at(code, lomba, pos) == dharon { gona = gona + 1; }
+        pos = pos + 1;
+    }
+    ferot gona;
+}
+
+// Total lookaround headers of all four kinds, or -1.
+onirapod kaj st4pl_count_all(code: songkhya, lomba: songkhya) -> songkhya {
+    jodi st4pl_lomba_boidho(lomba) == 0 { ferot 0 - 1; }
+    dhoro bodlano mot: songkhya = 0;
+    mot = mot + st4pl_count_kind(code, lomba, 1);
+    mot = mot + st4pl_count_kind(code, lomba, 2);
+    mot = mot + st4pl_count_kind(code, lomba, 3);
+    mot = mot + st4pl_count_kind(code, lomba, 4);
+    ferot mot;
+}
+
+// First position of a header of this kind: -1 if none,
+// -2 if the kind or length input is invalid.
+onirapod kaj st4pl_first_pos(code: songkhya, lomba: songkhya, dharon: songkhya) -> songkhya {
+    jodi st4pl_boidho_dharon(dharon) == 0 { ferot 0 - 2; }
+    jodi st4pl_lomba_boidho(lomba) == 0 { ferot 0 - 2; }
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos < lomba {
+        jodi st4pl_class_at(code, lomba, pos) == dharon { ferot pos; }
+        pos = pos + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Pattern needs PCRE2 (-P) kina: any lookaround header at all.
+// Other (?...) groups (kind 5) do not by themselves force -P
+// in this model; truncated headers (6) are compile errors,
+// reported by class_at, not silently run anywhere.
+onirapod kaj st4pl_needs_pcre2(code: songkhya, lomba: songkhya) -> songkhya {
+    jodi st4pl_count_all(code, lomba) > 0 { ferot 1; }
+    jodi st4pl_count_all(code, lomba) == 0 { ferot 0; }
+    ferot 0 - 1;
+}
+
+// Literal lit matches text starting exactly at obosthan kina.
+// Running past the end of text is a plain non-match (0); an
+// empty literal matches at every valid position, ends included.
+// Invalid lengths or position give -1.
+onirapod kaj st4pl_literal_at(text: songkhya, text_lomba: songkhya, obosthan: songkhya, lit: songkhya, lit_lomba: songkhya) -> songkhya {
+    jodi st4pl_lomba_boidho(text_lomba) == 0 { ferot 0 - 1; }
+    jodi st4pl_lomba_boidho(lit_lomba) == 0 { ferot 0 - 1; }
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi obosthan > text_lomba { ferot 0 - 1; }
+    jodi obosthan + lit_lomba > text_lomba { ferot 0; }
+    dhoro bodlano mileche: songkhya = 1;
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < lit_lomba {
+        jodi st4pl_byte_at(text, text_lomba, obosthan + idx) != st4pl_byte_at(lit, lit_lomba, idx) {
+            mileche = 0;
+        }
+        idx = idx + 1;
+    }
+    ferot mileche;
+}
+
+// Literal lit matches text ending exactly at obosthan kina,
+// the lookbehind inner test. Not enough bytes before the
+// cursor is a plain non-match (0), never a wrap or a clamp.
+onirapod kaj st4pl_literal_before(text: songkhya, text_lomba: songkhya, obosthan: songkhya, lit: songkhya, lit_lomba: songkhya) -> songkhya {
+    jodi st4pl_lomba_boidho(text_lomba) == 0 { ferot 0 - 1; }
+    jodi st4pl_lomba_boidho(lit_lomba) == 0 { ferot 0 - 1; }
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi obosthan > text_lomba { ferot 0 - 1; }
+    jodi lit_lomba > obosthan { ferot 0; }
+    ferot st4pl_literal_at(text, text_lomba, obosthan - lit_lomba, lit, lit_lomba);
+}
+
+// Assertion of this kind with literal inner passes at obosthan
+// kina: lookahead tests literal_at, lookbehind literal_before,
+// positive needs a match, negative needs a non-match (edge
+// positions included, where the inner cannot match). Invalid
+// kind, lengths, or position give -1, never a guessed pass.
+onirapod kaj st4pl_assert_at(dharon: songkhya, text: songkhya, text_lomba: songkhya, obosthan: songkhya, lit: songkhya, lit_lomba: songkhya) -> songkhya {
+    jodi st4pl_boidho_dharon(dharon) == 0 { ferot 0 - 1; }
+    jodi st4pl_lomba_boidho(text_lomba) == 0 { ferot 0 - 1; }
+    jodi st4pl_lomba_boidho(lit_lomba) == 0 { ferot 0 - 1; }
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi obosthan > text_lomba { ferot 0 - 1; }
+    dhoro bodlano mileche: songkhya = 0;
+    jodi st4pl_samne_kina(dharon) == 1 {
+        mileche = st4pl_literal_at(text, text_lomba, obosthan, lit, lit_lomba);
+    }
+    jodi st4pl_samne_kina(dharon) == 0 {
+        mileche = st4pl_literal_before(text, text_lomba, obosthan, lit, lit_lomba);
+    }
+    jodi st4pl_hya_kina(dharon) == 1 { ferot mileche; }
+    ferot 1 - mileche;
+}
+
+// Cursor after the assertion: unchanged, zero-width. Invalid
+// kind gives -1 because then there is no assertion at all.
+onirapod kaj st4pl_cursor_pore(obosthan: songkhya, dharon: songkhya) -> songkhya {
+    jodi st4pl_boidho_dharon(dharon) == 0 { ferot 0 - 1; }
+    jodi obosthan < 0 { ferot 0 - 1; }
+    ferot obosthan;
+}
+
+// Reported match end: main match start plus its own length.
+// The inner length is validated but never added, whichever
+// side the assertion sits on. Invalid input gives -1.
+onirapod kaj st4pl_report_shesh(shuru: songkhya, mul_lomba: songkhya, dharon: songkhya, bhitore_lomba: songkhya) -> songkhya {
+    jodi st4pl_boidho_dharon(dharon) == 0 { ferot 0 - 1; }
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi mul_lomba < 0 { ferot 0 - 1; }
+    jodi bhitore_lomba < 0 { ferot 0 - 1; }
+    ferot shuru + mul_lomba;
+}
+
+// How many cursor positions (0..text_lomba) the assertion
+// passes at, or -1 on invalid input.
+onirapod kaj st4pl_count_assert(dharon: songkhya, text: songkhya, text_lomba: songkhya, lit: songkhya, lit_lomba: songkhya) -> songkhya {
+    jodi st4pl_boidho_dharon(dharon) == 0 { ferot 0 - 1; }
+    jodi st4pl_lomba_boidho(text_lomba) == 0 { ferot 0 - 1; }
+    jodi st4pl_lomba_boidho(lit_lomba) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano obosthan: songkhya = 0;
+    jotokkhon obosthan <= text_lomba {
+        jodi st4pl_assert_at(dharon, text, text_lomba, obosthan, lit, lit_lomba) == 1 {
+            gona = gona + 1;
+        }
+        obosthan = obosthan + 1;
+    }
+    ferot gona;
+}
+
+// First cursor position the assertion passes at: -1 if none,
+// -2 on invalid input.
+onirapod kaj st4pl_first_assert(dharon: songkhya, text: songkhya, text_lomba: songkhya, lit: songkhya, lit_lomba: songkhya) -> songkhya {
+    jodi st4pl_boidho_dharon(dharon) == 0 { ferot 0 - 2; }
+    jodi st4pl_lomba_boidho(text_lomba) == 0 { ferot 0 - 2; }
+    jodi st4pl_lomba_boidho(lit_lomba) == 0 { ferot 0 - 2; }
+    dhoro bodlano obosthan: songkhya = 0;
+    jotokkhon obosthan <= text_lomba {
+        jodi st4pl_assert_at(dharon, text, text_lomba, obosthan, lit, lit_lomba) == 1 {
+            ferot obosthan;
+        }
+        obosthan = obosthan + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Check 1: base-128 packing -- powers, byte extraction from
+// "(?=bar)" (178103105648937, lomba 7) and "foobar"
+// (3534724051186, lomba 6), range rejects.
+onirapod kaj st4pl_check_byte() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pl_pow128(0) != 1 { ok = 0; }
+    jodi st4pl_pow128(1) != 128 { ok = 0; }
+    jodi st4pl_pow128(2) != 16384 { ok = 0; }
+    jodi st4pl_pow128(8) != 72057594037927936 { ok = 0; }
+    jodi st4pl_pow128(9) != 0 - 1 { ok = 0; }
+    jodi st4pl_pow128(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4pl_byte_at(178103105648937, 7, 0) != 40 { ok = 0; }
+    jodi st4pl_byte_at(178103105648937, 7, 1) != 63 { ok = 0; }
+    jodi st4pl_byte_at(178103105648937, 7, 2) != 61 { ok = 0; }
+    jodi st4pl_byte_at(178103105648937, 7, 3) != 98 { ok = 0; }
+    jodi st4pl_byte_at(178103105648937, 7, 6) != 41 { ok = 0; }
+    jodi st4pl_byte_at(3534724051186, 6, 0) != 102 { ok = 0; }
+    jodi st4pl_byte_at(3534724051186, 6, 5) != 114 { ok = 0; }
+    jodi st4pl_byte_at(3534724051186, 6, 6) != 0 - 1 { ok = 0; }
+    jodi st4pl_byte_at(3534724051186, 6, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4pl_byte_at(3534724051186, 10, 0) != 0 - 1 { ok = 0; }
+    jodi st4pl_byte_at(0, 0, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: the four headers classify, with direction, polarity
+// and header length. "(?=bar)" 178103105648937/7,
+// "(?!bar)" 178095589456169/7, "(?<=foo)" 22797153241659305/8,
+// "(?<!foo)" 22797145725466537/8, "f(?=bar)" 57598998354622761/8
+// (header at 1), "(?<=f)bar" 2918035614785384690/9 (header at 0,
+// main text after it), "(?<!f)bar" 2918034652712710386/9.
+onirapod kaj st4pl_check_classify() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pl_class_at(178103105648937, 7, 0) != 1 { ok = 0; }
+    jodi st4pl_class_at(178095589456169, 7, 0) != 2 { ok = 0; }
+    jodi st4pl_class_at(22797153241659305, 8, 0) != 3 { ok = 0; }
+    jodi st4pl_class_at(22797145725466537, 8, 0) != 4 { ok = 0; }
+    jodi st4pl_class_at(57598998354622761, 8, 1) != 1 { ok = 0; }
+    jodi st4pl_class_at(57598998354622761, 8, 0) != 0 { ok = 0; }
+    jodi st4pl_class_at(2918035614785384690, 9, 0) != 3 { ok = 0; }
+    jodi st4pl_class_at(2918034652712710386, 9, 0) != 4 { ok = 0; }
+    jodi st4pl_class_at(178103105648937, 7, 3) != 0 { ok = 0; }
+    jodi st4pl_samne_kina(1) + st4pl_samne_kina(2) != 2 { ok = 0; }
+    jodi st4pl_samne_kina(3) + st4pl_samne_kina(4) != 0 { ok = 0; }
+    jodi st4pl_hya_kina(1) + st4pl_hya_kina(3) != 2 { ok = 0; }
+    jodi st4pl_hya_kina(2) + st4pl_hya_kina(4) != 0 { ok = 0; }
+    jodi st4pl_header_lomba(1) != 3 { ok = 0; }
+    jodi st4pl_header_lomba(2) != 3 { ok = 0; }
+    jodi st4pl_header_lomba(3) != 4 { ok = 0; }
+    jodi st4pl_header_lomba(4) != 4 { ok = 0; }
+    jodi st4pl_header_lomba(0) != 0 - 1 { ok = 0; }
+    jodi st4pl_header_lomba(5) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: lookalike groups are kind 5 or 0, never lookaround.
+// "(foo)" 10953160617/5 capturing, "(?:foo)" 178102308960169/7,
+// "(?i)foo" 178114797352943/7, "(?<n>foo)" 2918037287803287465/9
+// named (not lookbehind), "(?P=x)" 1391469755433/6 backreference,
+// "(?#c)" 10870124969/5 comment, "foo" 1685487/3 plain,
+// "foo(" 215742376/4 lone '(' at end, "(?" 5183/2 and
+// "(?<" 663484/3 truncated headers.
+onirapod kaj st4pl_check_lookalike() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pl_class_at(10953160617, 5, 0) != 0 { ok = 0; }
+    jodi st4pl_class_at(178102308960169, 7, 0) != 5 { ok = 0; }
+    jodi st4pl_class_at(178114797352943, 7, 0) != 5 { ok = 0; }
+    jodi st4pl_class_at(2918037287803287465, 9, 0) != 5 { ok = 0; }
+    jodi st4pl_class_at(1391469755433, 6, 0) != 5 { ok = 0; }
+    jodi st4pl_class_at(10870124969, 5, 0) != 5 { ok = 0; }
+    jodi st4pl_class_at(1685487, 3, 0) != 0 { ok = 0; }
+    jodi st4pl_class_at(1685487, 3, 2) != 0 { ok = 0; }
+    jodi st4pl_class_at(215742376, 4, 3) != 0 { ok = 0; }
+    jodi st4pl_class_at(5183, 2, 0) != 6 { ok = 0; }
+    jodi st4pl_class_at(663484, 3, 0) != 6 { ok = 0; }
+    jodi st4pl_class_at(5183, 2, 2) != 0 - 1 { ok = 0; }
+    jodi st4pl_class_at(5183, 2, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4pl_class_at(5183, 10, 0) != 0 - 1 { ok = 0; }
+    jodi st4pl_count_all(178102308960169, 7) != 0 { ok = 0; }
+    jodi st4pl_count_all(2918037287803287465, 9) != 0 { ok = 0; }
+    jodi st4pl_needs_pcre2(178114797352943, 7) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: escaped and in-class '(' is literal text.
+// "\((?=x)" 406005539109929/7: '(' at 1 escaped (0), real
+// header at 2 (1). "\\(?=x)" 407792245505065/7: even backslash
+// run, header at 2 is real. "[(?=]" 24512552669/5 and
+// "[(?<=]" 3137606721245/6: all inside class, no header.
+// "[a](?=b)" 51658262599135529/8: header at 3 after class.
+// "[]a](?=b)" 6610025219957420329/9: first ']' is a member,
+// class closes at 3, header at 4. "\[(?=a)" 407757885763753/7:
+// escaped '[' opens no class, header at 2 is real.
+onirapod kaj st4pl_check_escaped_class() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pl_backslash_run(406005539109929, 7, 1) != 1 { ok = 0; }
+    jodi st4pl_backslash_run(407792245505065, 7, 2) != 2 { ok = 0; }
+    jodi st4pl_escaped_kina(406005539109929, 7, 1) != 1 { ok = 0; }
+    jodi st4pl_escaped_kina(407792245505065, 7, 2) != 0 { ok = 0; }
+    jodi st4pl_class_at(406005539109929, 7, 1) != 0 { ok = 0; }
+    jodi st4pl_class_at(406005539109929, 7, 2) != 1 { ok = 0; }
+    jodi st4pl_class_at(407792245505065, 7, 2) != 1 { ok = 0; }
+    jodi st4pl_in_class_kina(24512552669, 5, 1) != 1 { ok = 0; }
+    jodi st4pl_class_at(24512552669, 5, 1) != 0 { ok = 0; }
+    jodi st4pl_count_all(24512552669, 5) != 0 { ok = 0; }
+    jodi st4pl_class_at(3137606721245, 6, 1) != 0 { ok = 0; }
+    jodi st4pl_count_all(3137606721245, 6) != 0 { ok = 0; }
+    jodi st4pl_in_class_kina(51658262599135529, 8, 3) != 0 { ok = 0; }
+    jodi st4pl_class_at(51658262599135529, 8, 3) != 1 { ok = 0; }
+    jodi st4pl_in_class_kina(6610025219957420329, 9, 2) != 1 { ok = 0; }
+    jodi st4pl_class_at(6610025219957420329, 9, 4) != 1 { ok = 0; }
+    jodi st4pl_in_class_kina(407757885763753, 7, 2) != 0 { ok = 0; }
+    jodi st4pl_class_at(407757885763753, 7, 2) != 1 { ok = 0; }
+    jodi st4pl_needs_pcre2(24512552669, 5) != 0 { ok = 0; }
+    jodi st4pl_needs_pcre2(407757885763753, 7) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: counting, first position, -P gate. "(?=(?=a))"
+// 2918039280850326697/9 nests two positive lookaheads;
+// "f(?=bar)" header at 1; "(?<=foo)" one kind 3, no kind 4;
+// "foo" none at all.
+onirapod kaj st4pl_check_count() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pl_count_kind(2918039280850326697, 9, 1) != 2 { ok = 0; }
+    jodi st4pl_count_all(2918039280850326697, 9) != 2 { ok = 0; }
+    jodi st4pl_first_pos(2918039280850326697, 9, 1) != 0 { ok = 0; }
+    jodi st4pl_first_pos(2918039280850326697, 9, 2) != 0 - 1 { ok = 0; }
+    jodi st4pl_count_kind(57598998354622761, 8, 1) != 1 { ok = 0; }
+    jodi st4pl_first_pos(57598998354622761, 8, 1) != 1 { ok = 0; }
+    jodi st4pl_count_kind(22797153241659305, 8, 3) != 1 { ok = 0; }
+    jodi st4pl_count_kind(22797153241659305, 8, 4) != 0 { ok = 0; }
+    jodi st4pl_count_kind(22797145725466537, 8, 4) != 1 { ok = 0; }
+    jodi st4pl_count_all(1685487, 3) != 0 { ok = 0; }
+    jodi st4pl_first_pos(1685487, 3, 1) != 0 - 1 { ok = 0; }
+    jodi st4pl_needs_pcre2(2918039280850326697, 9) != 1 { ok = 0; }
+    jodi st4pl_needs_pcre2(22797145725466537, 8) != 1 { ok = 0; }
+    jodi st4pl_needs_pcre2(1685487, 3) != 0 { ok = 0; }
+    jodi st4pl_count_kind(1685487, 3, 0) != 0 - 1 { ok = 0; }
+    jodi st4pl_count_kind(1685487, 3, 5) != 0 - 1 { ok = 0; }
+    jodi st4pl_first_pos(1685487, 3, 9) != 0 - 2 { ok = 0; }
+    jodi st4pl_needs_pcre2(1685487, 10) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: literal primitives. Texts "foobar" 3534724051186/6,
+// literals "foo" 1685487/3, "bar" 1618162/3, "baz" 1618170/3,
+// empty 0/0. Past-the-end is 0, invalid position is -1.
+onirapod kaj st4pl_check_literal() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pl_literal_at(3534724051186, 6, 0, 1685487, 3) != 1 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 3, 1618162, 3) != 1 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 3, 1618170, 3) != 0 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 0, 1618162, 3) != 0 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 4, 1618162, 3) != 0 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 6, 1618162, 3) != 0 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 6, 0, 0) != 1 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 7, 1618162, 3) != 0 - 1 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 0 - 1, 1618162, 3) != 0 - 1 { ok = 0; }
+    jodi st4pl_literal_before(3534724051186, 6, 3, 1685487, 3) != 1 { ok = 0; }
+    jodi st4pl_literal_before(3534724051186, 6, 6, 1618162, 3) != 1 { ok = 0; }
+    jodi st4pl_literal_before(3534724051186, 6, 3, 1618162, 3) != 0 { ok = 0; }
+    jodi st4pl_literal_before(3534724051186, 6, 2, 1685487, 3) != 0 { ok = 0; }
+    jodi st4pl_literal_before(3534724051186, 6, 0, 1685487, 3) != 0 { ok = 0; }
+    jodi st4pl_literal_before(3534724051186, 6, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pl_literal_before(3534724051186, 6, 7, 1685487, 3) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: lookahead semantics. "foobar" 3534724051186/6 vs
+// "foobaz" 3534724051194/6 at cursor 3, inner "bar" 1618162/3;
+// end-of-text edge; "123px" 13259044984/5 inner "px" 14456/2
+// at 3 (digits(?=px) shape); "aaaa" 205025505/4 inner "aa"
+// 12513/2 passes at 0,1,2 only.
+onirapod kaj st4pl_check_lookahead() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pl_assert_at(1, 3534724051186, 6, 3, 1618162, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(2, 3534724051186, 6, 3, 1618162, 3) != 0 { ok = 0; }
+    jodi st4pl_assert_at(1, 3534724051194, 6, 3, 1618162, 3) != 0 { ok = 0; }
+    jodi st4pl_assert_at(2, 3534724051194, 6, 3, 1618162, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(1, 3534724051186, 6, 0, 1685487, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(1, 3534724051186, 6, 6, 1618162, 3) != 0 { ok = 0; }
+    jodi st4pl_assert_at(2, 3534724051186, 6, 6, 1618162, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(1, 13259044984, 5, 3, 14456, 2) != 1 { ok = 0; }
+    jodi st4pl_assert_at(2, 13259044984, 5, 3, 14456, 2) != 0 { ok = 0; }
+    jodi st4pl_count_assert(1, 205025505, 4, 12513, 2) != 3 { ok = 0; }
+    jodi st4pl_first_assert(1, 205025505, 4, 12513, 2) != 0 { ok = 0; }
+    jodi st4pl_count_assert(2, 205025505, 4, 12513, 2) != 2 { ok = 0; }
+    jodi st4pl_first_assert(2, 205025505, 4, 12513, 2) != 3 { ok = 0; }
+    // "aabaa" 26243281121/5, inner "a" 97/1: (?=a) at 0,1,3,4.
+    jodi st4pl_count_assert(1, 26243281121, 5, 97, 1) != 4 { ok = 0; }
+    jodi st4pl_count_assert(2, 26243281121, 5, 97, 1) != 2 { ok = 0; }
+    jodi st4pl_first_assert(2, 26243281121, 5, 97, 1) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: lookbehind semantics. "foobar" at cursor 3, inner
+// "foo" 1685487/3; "quxbar" 3914310660338/6 at 3 (qux before
+// bar, not foo); start-of-text edge; end cursor 6 inner "bar";
+// "aaaa" inner "aa" passes at 2,3,4, negative at 0,1.
+onirapod kaj st4pl_check_lookbehind() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pl_assert_at(3, 3534724051186, 6, 3, 1685487, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(4, 3534724051186, 6, 3, 1685487, 3) != 0 { ok = 0; }
+    jodi st4pl_assert_at(3, 3914310660338, 6, 3, 1685487, 3) != 0 { ok = 0; }
+    jodi st4pl_assert_at(4, 3914310660338, 6, 3, 1685487, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(3, 3534724051186, 6, 0, 1685487, 3) != 0 { ok = 0; }
+    jodi st4pl_assert_at(4, 3534724051186, 6, 0, 1685487, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(3, 3534724051186, 6, 6, 1618162, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(4, 3534724051186, 6, 6, 1618162, 3) != 0 { ok = 0; }
+    jodi st4pl_assert_at(3, 3534724051186, 6, 2, 1685487, 3) != 0 { ok = 0; }
+    jodi st4pl_count_assert(3, 205025505, 4, 12513, 2) != 3 { ok = 0; }
+    jodi st4pl_first_assert(3, 205025505, 4, 12513, 2) != 2 { ok = 0; }
+    jodi st4pl_count_assert(4, 205025505, 4, 12513, 2) != 2 { ok = 0; }
+    jodi st4pl_first_assert(4, 205025505, 4, 12513, 2) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: zero-width and reported span. Cursor never moves,
+// inner length never joins the report. Combined shapes:
+// foo(?=bar) on "foobar": main "foo" at 0, assertion at 3,
+// report [0,3). (?<=foo)bar: assertion at 3, main "bar" at 3,
+// report [3,6). Stacked assertions at one cursor all test the
+// same position.
+onirapod kaj st4pl_check_zero_width() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano dharon: songkhya = 1;
+    jotokkhon dharon <= 4 {
+        jodi st4pl_cursor_pore(3, dharon) != 3 { ok = 0; }
+        jodi st4pl_cursor_pore(0, dharon) != 0 { ok = 0; }
+        jodi st4pl_report_shesh(0, 3, dharon, 3) != 3 { ok = 0; }
+        dharon = dharon + 1;
+    }
+    jodi st4pl_cursor_pore(3, 0) != 0 - 1 { ok = 0; }
+    jodi st4pl_cursor_pore(3, 5) != 0 - 1 { ok = 0; }
+    jodi st4pl_report_shesh(3, 3, 3, 3) != 6 { ok = 0; }
+    jodi st4pl_report_shesh(0, 0, 1, 10) != 0 { ok = 0; }
+    jodi st4pl_report_shesh(0, 3, 9, 3) != 0 - 1 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 0, 1685487, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(1, 3534724051186, 6, 3, 1618162, 3) != 1 { ok = 0; }
+    jodi st4pl_report_shesh(0, 3, 1, 3) != 3 { ok = 0; }
+    jodi st4pl_assert_at(3, 3534724051186, 6, 3, 1685487, 3) != 1 { ok = 0; }
+    jodi st4pl_literal_at(3534724051186, 6, 3, 1618162, 3) != 1 { ok = 0; }
+    dhoro bodlano obosthan: songkhya = 3;
+    obosthan = st4pl_cursor_pore(obosthan, 1);
+    obosthan = st4pl_cursor_pore(obosthan, 4);
+    obosthan = st4pl_cursor_pore(obosthan, 3);
+    jodi obosthan != 3 { ok = 0; }
+    // Same cursor, both directions at once: (?<=foo)(?=bar).
+    jodi st4pl_assert_at(3, 3534724051186, 6, obosthan, 1685487, 3) != 1 { ok = 0; }
+    jodi st4pl_assert_at(1, 3534724051186, 6, obosthan, 1618162, 3) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: polarity sweep, empty text / empty inner, invalid
+// inputs. Empty inner always matches, so positive forms pass
+// and negative forms fail at every cursor, edges included.
+// Empty text at cursor 0: positive fails, negative passes.
+// Invalid kind or cursor is -1, never inverted into a pass.
+onirapod kaj st4pl_check_polarity_edge() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano dharon: songkhya = 1;
+    jotokkhon dharon <= 4 {
+        jodi st4pl_assert_at(dharon, 3534724051186, 6, 3, 0, 0) != st4pl_hya_kina(dharon) { ok = 0; }
+        jodi st4pl_assert_at(dharon, 0, 0, 0, 97, 1) != 1 - st4pl_hya_kina(dharon) { ok = 0; }
+        dharon = dharon + 1;
+    }
+    jodi st4pl_assert_at(1, 3534724051186, 6, 6, 0, 0) != 1 { ok = 0; }
+    jodi st4pl_assert_at(2, 3534724051186, 6, 6, 0, 0) != 0 { ok = 0; }
+    jodi st4pl_assert_at(4, 3534724051186, 6, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pl_assert_at(0, 3534724051186, 6, 3, 1618162, 3) != 0 - 1 { ok = 0; }
+    jodi st4pl_assert_at(5, 3534724051186, 6, 3, 1618162, 3) != 0 - 1 { ok = 0; }
+    jodi st4pl_assert_at(2, 3534724051186, 6, 7, 1618162, 3) != 0 - 1 { ok = 0; }
+    jodi st4pl_assert_at(4, 3534724051186, 6, 0 - 1, 1685487, 3) != 0 - 1 { ok = 0; }
+    jodi st4pl_count_assert(9, 3534724051186, 6, 1618162, 3) != 0 - 1 { ok = 0; }
+    jodi st4pl_first_assert(9, 3534724051186, 6, 1618162, 3) != 0 - 2 { ok = 0; }
+    jodi st4pl_first_assert(1, 3534724051194, 6, 1618162, 3) != 0 - 1 { ok = 0; }
+    // Positive and negative of one direction partition cursors:
+    // "aaaa" inner "aa", 5 cursors, counts add to 5 both ways.
+    jodi st4pl_count_assert(1, 205025505, 4, 12513, 2) + st4pl_count_assert(2, 205025505, 4, 12513, 2) != 5 { ok = 0; }
+    jodi st4pl_count_assert(3, 205025505, 4, 12513, 2) + st4pl_count_assert(4, 205025505, 4, 12513, 2) != 5 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_pcre2_lookahead() -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    gona = gona + st4pl_check_byte();
+    gona = gona + st4pl_check_classify();
+    gona = gona + st4pl_check_lookalike();
+    gona = gona + st4pl_check_escaped_class();
+    gona = gona + st4pl_check_count();
+    gona = gona + st4pl_check_literal();
+    gona = gona + st4pl_check_lookahead();
+    gona = gona + st4pl_check_lookbehind();
+    gona = gona + st4pl_check_zero_width();
+    gona = gona + st4pl_check_polarity_edge();
+    jodi gona == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

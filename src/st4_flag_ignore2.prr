@@ -1,0 +1,1144 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_flag_ignore2.prr -- Step 4 selftest: ignore agradhikar
+// shringkhala (precedence stack) ar whitelist diye abar
+// dhukano (re-include) directory niyom-er model, Banglish,
+// shudhu songkhya diye sajano.
+//
+// Agradhikar shringkhala, upor theke niche:
+//   shobar upore global gitignore, tarpor baba-directory
+//   (parent) ignore file, tarpor sthaniyo (local, file-er
+//   nijer directory-r) ignore file, shobar niche
+//   .git/info/exclude.
+// Mane global mile gele parent, local, exclude jai boluk
+// global-er raay-i shesh. Global na milale parent-er raay,
+// parent na milale local-er, local na milale exclude-er,
+// keu na milale file khola thake. Raay soja hok ba ulto
+// (whitelist) hok, niyom eki: uporer layer-er ulto niyom
+// nicher layer-er soja niyom ke batil kore, abar uporer
+// soja niyom nicher ulto niyom keo batil kore. Whitelist
+// manei jite jawa noy, layer-er obosthan-i jite.
+//
+// Layer code: 0 nai, 1 exclude, 2 local, 3 parent,
+// 4 global. Code-er krom-i agradhikar krom.
+// Raay code: 0 mile nai, 1 baad (ignore), 2 ulto niyom
+// mileche (whitelist, phire asha).
+// File dhoron (kind) code, local ar parent layer-e:
+// 1 .gitignore, 2 .ignore, 3 .rgignore. Ek-i directory-te
+// .rgignore .ignore ke haray, .ignore .gitignore ke haray.
+// Global ar exclude ekta kore file, tader kind 0.
+// Parent layer-er bhitore kachher baba (beshi govir)
+// durer babake haray, dhoron jai hok. Ek-i file-er bhitore
+// sheshe mila line jite, tai ek-i layer, ek-i govirota,
+// ek-i dhoron hole pore asha niyom (boro krom) jite.
+//
+// Whitelist ar directory niyom, ei model-er pran:
+//   - Directory baad gele walker tar bhitore name na,
+//     chhatai (prune) kore dey. Tai baad-jawa directory-r
+//     bhitore file-er jonno ulto niyom likhleo file phire
+//     ashe na, ulto niyom joto uporer layer-ei thakuk.
+//     Age directory takei ulto niyom diye khulte hobe.
+//   - Directory khola hole bhitore file nijer niyom diye
+//     bichar hoy. Directory khola manei bhitore shob khola
+//     noy: bhitore alada soja niyom thakle file baad-i
+//     thake, jotokkhon na file-er nijer ulto niyom jite.
+//   - Directory-r bhitore jinish baad deya pattern, jemon
+//     foo tarpor slash tarpor tara, directory take baad
+//     dey na, shudhu bhitore jinish baad dey. Tai shei
+//     khetre file-er ulto niyom kaj kore, karon walker
+//     directory-te name, prottek jinish bichar kore.
+//   - Ulto dike bhitore jinish-er ulto pattern baad-jawa
+//     directory ke khole na. Khulte hole directory takei
+//     nam dhore ulto pattern lagbe, sheshe slash thakuk
+//     ba na thakuk.
+//   - Sheshe slash wala pattern shudhu directory-te lage,
+//     eki namer file-e lage na, ulto pattern holeo tai.
+//     Slash chara pattern file ar directory dutotei lage.
+//   - Majher prottek baad-jawa baba directory khulte hobe.
+//     Dui baba baad thakle ektake khulle hobe na, file-er
+//     ulto niyom diyeo hobe na. Joto baba baad, toto
+//     directory ulto niyom lagbe.
+//   - Tara pattern diye shob baad dile nested file pherate
+//     majher directory gulokeo ulto pattern diye khulte
+//     hoy, nahole walker niche namei na.
+//   - Directory kholar ulto niyom-o agradhikar shringkhala
+//     mane: global directory baad dile parent-er ulto
+//     niyom khulte pare na, parent baad dile local-er ulto
+//     pare na, local baad dile exclude-er ulto pare na.
+//     Ulto dike global ulto niyom dile niche shob soja
+//     niyom haray, directory khola thake.
+//   - Ek-i file-e ulto niyom-er pore abar soja niyom
+//     likhle directory abar baad, sheshe mila line jite.
+//   - .git directory kokhonoi khole na, ulto niyom diyeo
+//     noy, shorashori nam diye dileo noy.
+//   - Shorashori nam diye deya file ignore diye baad jay
+//     na, baad-jawa baba directory-r bhitore thakleo na,
+//     karon walker ke shekhane namte hoy na. Shorashori
+//     nam deya directory-teo nama hoy, kintu tar bhitore
+//     jinish tokhono ignore niyom diye bichar hoy.
+//   - Whitelist directory khulleo symlink directory-te
+//     nama hoy na, follow flag na dile. Khola ar follow
+//     kora alada siddhanto.
+//
+// Baba shringkhala songkhya diye sajano: prottek babar
+// shesh raay ekta kore tin-bhittik (base three) ongko,
+// 0 mile nai ba khola, 1 baad, 2 ulto niyom-e khola.
+// Shobcheye durer baba shobcheye chhoto sthan-e thake.
+// Ekta baba-o baad thakle file-er kache pouchano jay na.
+//
+// Bondho korar flag: --no-ignore shob layer bondho kore,
+// --no-ignore-vcs global ar exclude bondho kore ar
+// .gitignore dhoron bondho kore, kintu .ignore ar
+// .rgignore chole. --no-ignore-global shudhu global,
+// --no-ignore-parent shudhu parent, --no-ignore-dot
+// .ignore ar .rgignore dhoron bondho kore. Bondho layer
+// ba dhoron-er raay mile-nai hoye jay, tai tar nicher
+// layer tokhon siddhanto dite pare.
+//
+// Shob helper-er prefix st4ig_, entry st4_flag_ignore2,
+// fol 1 hole shob check thik ache.
+
+// Rinattok ek, literal bame na rekhe ber kora.
+onirapod kaj st4ig_rin_ek() -> songkhya {
+    dhoro bodlano fol: songkhya = 0;
+    fol = fol - 1;
+    ferot fol;
+}
+
+// Potaka man boidho kina: shudhu 0 ba 1.
+onirapod kaj st4ig_potaka_boidho(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 1; }
+    jodi man == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Raay code boidho kina: 0 theke 2.
+onirapod kaj st4ig_raay_boidho(raay: songkhya) -> songkhya {
+    jodi raay < 0 { ferot 0; }
+    jodi raay > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Layer code boidho kina: 0 theke 4.
+onirapod kaj st4ig_layer_boidho(layer: songkhya) -> songkhya {
+    jodi layer < 0 { ferot 0; }
+    jodi layer > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Dhoron code boidho kina: 0 theke 3.
+onirapod kaj st4ig_kind_boidho(kind: songkhya) -> songkhya {
+    jodi kind < 0 { ferot 0; }
+    jodi kind > 3 { ferot 0; }
+    ferot 1;
+}
+
+// Layer-er agradhikar krom: exclude 1, local 2, parent 3,
+// global 4, nai 0. Oboidho hole rinattok ek.
+onirapod kaj st4ig_layer_krom(layer: songkhya) -> songkhya {
+    jodi st4ig_layer_boidho(layer) == 0 { ferot st4ig_rin_ek(); }
+    ferot layer;
+}
+
+// Niyom-er gurutto man. Exclude 10, local 20 jog dhoron,
+// parent 40 jog govirota gun 4 jog dhoron, global 90.
+// Govirota 10-e atke deya hoy jate parent kokhonoi global
+// ke periye na jay, ar govirotar dhap dhoron-er bebodhan
+// theke boro bole kachher baba durer babar .rgignore keo
+// haray. Local ar parent-e dhoron 1 theke 3 lagbe, global
+// ar exclude-e dhoron 0 lagbe. Oboidho hole rinattok ek.
+onirapod kaj st4ig_gurutto(layer: songkhya, govirota: songkhya, kind: songkhya) -> songkhya {
+    dhoro bodlano atkano: songkhya = govirota;
+    jodi st4ig_layer_boidho(layer) == 0 { ferot st4ig_rin_ek(); }
+    jodi layer == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_kind_boidho(kind) == 0 { ferot st4ig_rin_ek(); }
+    jodi govirota < 0 { ferot st4ig_rin_ek(); }
+    jodi layer == 1 {
+        jodi kind != 0 { ferot st4ig_rin_ek(); }
+        ferot 10;
+    }
+    jodi layer == 4 {
+        jodi kind != 0 { ferot st4ig_rin_ek(); }
+        ferot 90;
+    }
+    jodi kind == 0 { ferot st4ig_rin_ek(); }
+    jodi layer == 2 { ferot kind + 20; }
+    jodi atkano > 10 { atkano = 10; }
+    ferot atkano * 4 + kind + 40;
+}
+
+// Ek-i file-er bhitore sheshe mila line jite: porer line
+// milale tar raay, na milale ager raay-i thake.
+onirapod kaj st4ig_shesh_line(ager_raay: songkhya, porer_raay: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(ager_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(porer_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi porer_raay != 0 { ferot porer_raay; }
+    ferot ager_raay;
+}
+
+// Niche theke upore othar ek dhap: uporer layer milale
+// tar raay boshe, na milale nicher raay-i thake.
+onirapod kaj st4ig_upore_boshao(nicher_raay: songkhya, uporer_raay: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(nicher_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(uporer_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi uporer_raay != 0 { ferot uporer_raay; }
+    ferot nicher_raay;
+}
+
+// Char layer mile shesh raay. Exclude theke shuru kore
+// local, parent, global porjonto otha hoy, tai shobcheye
+// uporer mila layer-er raay-i thake.
+onirapod kaj st4ig_churanto_raay(exclude_raay: songkhya, local_raay: songkhya, parent_raay: songkhya, global_raay: songkhya) -> songkhya {
+    dhoro bodlano fol: songkhya = 0;
+    jodi st4ig_raay_boidho(exclude_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(local_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(parent_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(global_raay) == 0 { ferot st4ig_rin_ek(); }
+    fol = st4ig_upore_boshao(fol, exclude_raay);
+    fol = st4ig_upore_boshao(fol, local_raay);
+    fol = st4ig_upore_boshao(fol, parent_raay);
+    fol = st4ig_upore_boshao(fol, global_raay);
+    ferot fol;
+}
+
+// Kon layer jitlo: 4 global, 3 parent, 2 local, 1 exclude,
+// 0 keu mile nai. Oboidho raay hole rinattok ek.
+onirapod kaj st4ig_jayi_layer(exclude_raay: songkhya, local_raay: songkhya, parent_raay: songkhya, global_raay: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(exclude_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(local_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(parent_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(global_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi global_raay != 0 { ferot 4; }
+    jodi parent_raay != 0 { ferot 3; }
+    jodi local_raay != 0 { ferot 2; }
+    jodi exclude_raay != 0 { ferot 1; }
+    ferot 0;
+}
+
+// Raay theke baad kina: soja niyom jitle 1, ulto niyom
+// jitle ba keu na milale 0, oboidho hole rinattok ek.
+onirapod kaj st4ig_baad_kina(raay: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi raay == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Ek-i directory-r tin dhoron mile raay: .gitignore,
+// tarpor .ignore, tarpor .rgignore, uporer dhoron jite.
+onirapod kaj st4ig_kind_shringkhala(git_raay: songkhya, dot_raay: songkhya, rg_raay: songkhya) -> songkhya {
+    dhoro bodlano fol: songkhya = 0;
+    jodi st4ig_raay_boidho(git_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(dot_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(rg_raay) == 0 { ferot st4ig_rin_ek(); }
+    fol = st4ig_upore_boshao(fol, git_raay);
+    fol = st4ig_upore_boshao(fol, dot_raay);
+    fol = st4ig_upore_boshao(fol, rg_raay);
+    ferot fol;
+}
+
+// Parent shringkhala: durer baba, majher baba, kachher
+// baba. Kachher baba milale tar raay-i parent layer-er
+// raay, na milale majher, tao na milale durer.
+onirapod kaj st4ig_parent_shringkhala(dur_raay: songkhya, majh_raay: songkhya, kach_raay: songkhya) -> songkhya {
+    dhoro bodlano fol: songkhya = 0;
+    jodi st4ig_raay_boidho(dur_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(majh_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(kach_raay) == 0 { ferot st4ig_rin_ek(); }
+    fol = st4ig_upore_boshao(fol, dur_raay);
+    fol = st4ig_upore_boshao(fol, majh_raay);
+    fol = st4ig_upore_boshao(fol, kach_raay);
+    ferot fol;
+}
+
+// Puro shringkhala ekshathe: global, tin baba, local-er
+// tin dhoron, exclude. Age parent ar local layer-er
+// nijer raay ber hoy, tarpor char layer-er shringkhala.
+onirapod kaj st4ig_puro_stack(global_raay: songkhya, parent_dur: songkhya, parent_majh: songkhya, parent_kach: songkhya, local_git: songkhya, local_dot: songkhya, local_rg: songkhya, exclude_raay: songkhya) -> songkhya {
+    dhoro parent_raay: songkhya = st4ig_parent_shringkhala(parent_dur, parent_majh, parent_kach);
+    dhoro local_raay: songkhya = st4ig_kind_shringkhala(local_git, local_dot, local_rg);
+    jodi parent_raay < 0 { ferot st4ig_rin_ek(); }
+    jodi local_raay < 0 { ferot st4ig_rin_ek(); }
+    ferot st4ig_churanto_raay(exclude_raay, local_raay, parent_raay, global_raay);
+}
+
+// Dui mila niyom-er moddhe ke jite: 1 prothom, 2 dwitiyo,
+// 0 puropuri soman (ager tai thake), rinattok ek oboidho.
+// Age layer, tarpor parent ba local hole govirota, tarpor
+// dhoron, sheshe line-er krom. Layer 0 mane niyom nai,
+// onno niyom thakle shetai jite.
+onirapod kaj st4ig_ke_jite(a_layer: songkhya, a_govirota: songkhya, a_kind: songkhya, a_krom: songkhya, b_layer: songkhya, b_govirota: songkhya, b_kind: songkhya, b_krom: songkhya) -> songkhya {
+    dhoro bodlano govirota_lagbe: songkhya = 0;
+    jodi st4ig_layer_boidho(a_layer) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_layer_boidho(b_layer) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_kind_boidho(a_kind) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_kind_boidho(b_kind) == 0 { ferot st4ig_rin_ek(); }
+    jodi a_govirota < 0 { ferot st4ig_rin_ek(); }
+    jodi b_govirota < 0 { ferot st4ig_rin_ek(); }
+    jodi a_krom < 0 { ferot st4ig_rin_ek(); }
+    jodi b_krom < 0 { ferot st4ig_rin_ek(); }
+    jodi a_layer == 0 {
+        jodi b_layer == 0 { ferot 0; }
+        ferot 2;
+    }
+    jodi b_layer == 0 { ferot 1; }
+    jodi b_layer < a_layer { ferot 1; }
+    jodi a_layer < b_layer { ferot 2; }
+    jodi a_layer == 2 { govirota_lagbe = 1; }
+    jodi a_layer == 3 { govirota_lagbe = 1; }
+    jodi govirota_lagbe == 1 {
+        jodi b_govirota < a_govirota { ferot 1; }
+        jodi a_govirota < b_govirota { ferot 2; }
+    }
+    jodi b_kind < a_kind { ferot 1; }
+    jodi a_kind < b_kind { ferot 2; }
+    jodi b_krom < a_krom { ferot 1; }
+    jodi a_krom < b_krom { ferot 2; }
+    ferot 0;
+}
+
+// Layer chalu kina flag onujayi. Shob bondho flag shob
+// layer bondho kore, vcs flag global ar exclude bondho
+// kore, baki flag shudhu nijer layer bondho kore.
+onirapod kaj st4ig_layer_chalu(layer: songkhya, bondho_shob: songkhya, bondho_vcs: songkhya, bondho_global: songkhya, bondho_parent: songkhya, bondho_local: songkhya, bondho_exclude: songkhya) -> songkhya {
+    jodi st4ig_layer_boidho(layer) == 0 { ferot st4ig_rin_ek(); }
+    jodi layer == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bondho_shob) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bondho_vcs) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bondho_global) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bondho_parent) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bondho_local) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bondho_exclude) == 0 { ferot st4ig_rin_ek(); }
+    jodi bondho_shob == 1 { ferot 0; }
+    jodi layer == 4 {
+        jodi bondho_global == 1 { ferot 0; }
+        jodi bondho_vcs == 1 { ferot 0; }
+    }
+    jodi layer == 1 {
+        jodi bondho_exclude == 1 { ferot 0; }
+        jodi bondho_vcs == 1 { ferot 0; }
+    }
+    jodi layer == 3 {
+        jodi bondho_parent == 1 { ferot 0; }
+    }
+    jodi layer == 2 {
+        jodi bondho_local == 1 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Dhoron chalu kina: .gitignore vcs flag-e bondho,
+// .ignore ar .rgignore dot flag-e bondho, kind 0 mane
+// global ba exclude, tader gate layer-ei hoy.
+onirapod kaj st4ig_kind_chalu(kind: songkhya, bondho_vcs: songkhya, bondho_dot: songkhya) -> songkhya {
+    jodi st4ig_kind_boidho(kind) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bondho_vcs) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bondho_dot) == 0 { ferot st4ig_rin_ek(); }
+    jodi kind == 1 {
+        jodi bondho_vcs == 1 { ferot 0; }
+    }
+    jodi kind == 2 {
+        jodi bondho_dot == 1 { ferot 0; }
+    }
+    jodi kind == 3 {
+        jodi bondho_dot == 1 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Karjokor raay: layer ba dhoron bondho thakle raay
+// mile-nai hoye jay, nahole ashol raay-i thake.
+onirapod kaj st4ig_karjokor_raay(raay: songkhya, layer_chalu: songkhya, kind_chalu: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(layer_chalu) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(kind_chalu) == 0 { ferot st4ig_rin_ek(); }
+    jodi layer_chalu == 0 { ferot 0; }
+    jodi kind_chalu == 0 { ferot 0; }
+    ferot raay;
+}
+
+// Niyom file-er pothe lage kina, govirota diye. Global ar
+// exclude repo-mool theke anchored, base repo-mool hote
+// hobe ar file repo-r bhitore thakte hobe. Parent-er base
+// repo-mool theke file-er directory-r upore, local-er
+// base thik file-er directory. Govirota bolte directory-r
+// govirota, file-er directory holo take dharon kora dir.
+onirapod kaj st4ig_prayog_kina(layer: songkhya, base_govirota: songkhya, file_dir_govirota: songkhya, repo_mul_govirota: songkhya) -> songkhya {
+    jodi st4ig_layer_boidho(layer) == 0 { ferot st4ig_rin_ek(); }
+    jodi layer == 0 { ferot st4ig_rin_ek(); }
+    jodi base_govirota < 0 { ferot st4ig_rin_ek(); }
+    jodi file_dir_govirota < 0 { ferot st4ig_rin_ek(); }
+    jodi repo_mul_govirota < 0 { ferot st4ig_rin_ek(); }
+    jodi layer == 4 {
+        jodi base_govirota != repo_mul_govirota { ferot 0; }
+        jodi file_dir_govirota < repo_mul_govirota { ferot 0; }
+        ferot 1;
+    }
+    jodi layer == 1 {
+        jodi base_govirota != repo_mul_govirota { ferot 0; }
+        jodi file_dir_govirota < repo_mul_govirota { ferot 0; }
+        ferot 1;
+    }
+    jodi layer == 3 {
+        jodi base_govirota < repo_mul_govirota { ferot 0; }
+        jodi file_dir_govirota <= base_govirota { ferot 0; }
+        ferot 1;
+    }
+    jodi base_govirota == file_dir_govirota { ferot 1; }
+    ferot 0;
+}
+
+// Base theke file-er directory koto govire: anchored
+// pattern ei sapekkho govirota diyei hishab hoy. Base
+// file-er niche hole rinattok ek.
+onirapod kaj st4ig_sapekkho_govirota(base_govirota: songkhya, file_dir_govirota: songkhya) -> songkhya {
+    jodi base_govirota < 0 { ferot st4ig_rin_ek(); }
+    jodi file_dir_govirota < 0 { ferot st4ig_rin_ek(); }
+    jodi file_dir_govirota < base_govirota { ferot st4ig_rin_ek(); }
+    ferot file_dir_govirota - base_govirota;
+}
+
+// Pattern code: 0 soja, 1 soja shudhu directory,
+// 2 ulto, 3 ulto shudhu directory, 4 soja bhitore jinish,
+// 5 ulto bhitore jinish.
+onirapod kaj st4ig_pattern_boidho(pattern: songkhya) -> songkhya {
+    jodi pattern < 0 { ferot 0; }
+    jodi pattern > 5 { ferot 0; }
+    ferot 1;
+}
+
+// Pattern ulto kina: code 2, 3, 5 hole 1.
+onirapod kaj st4ig_pattern_ulto_kina(pattern: songkhya) -> songkhya {
+    jodi st4ig_pattern_boidho(pattern) == 0 { ferot st4ig_rin_ek(); }
+    jodi pattern == 2 { ferot 1; }
+    jodi pattern == 3 { ferot 1; }
+    jodi pattern == 5 { ferot 1; }
+    ferot 0;
+}
+
+// Pattern shudhu directory-te lage kina: code 1, 3.
+onirapod kaj st4ig_pattern_dir_shudhu_kina(pattern: songkhya) -> songkhya {
+    jodi st4ig_pattern_boidho(pattern) == 0 { ferot st4ig_rin_ek(); }
+    jodi pattern == 1 { ferot 1; }
+    jodi pattern == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Pattern directory-r bhitore jinish-e lage kina, directory
+// take nije noy: code 4, 5.
+onirapod kaj st4ig_pattern_bhitore_kina(pattern: songkhya) -> songkhya {
+    jodi st4ig_pattern_boidho(pattern) == 0 { ferot st4ig_rin_ek(); }
+    jodi pattern == 4 { ferot 1; }
+    jodi pattern == 5 { ferot 1; }
+    ferot 0;
+}
+
+// Pattern theke shorashori raay. nam_mil mane pattern-er
+// nam lokkher shathe mileche, dir_kina lokkho directory
+// kina, bhitore_kina lokkho nam-deya directory-r bhitore
+// jinish kina, nije noy. Soja pattern mile baad, ulto
+// pattern mile whitelist, na milale mile-nai. Directory
+// baad gele bhitore file atke jawa alada hishab, ekhane
+// shorashori mil-i dekha hoy.
+onirapod kaj st4ig_pattern_raay(pattern: songkhya, nam_mil: songkhya, dir_kina: songkhya, bhitore_kina: songkhya) -> songkhya {
+    jodi st4ig_pattern_boidho(pattern) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(nam_mil) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(dir_kina) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bhitore_kina) == 0 { ferot st4ig_rin_ek(); }
+    jodi nam_mil == 0 { ferot 0; }
+    jodi pattern == 0 {
+        jodi bhitore_kina == 1 { ferot 0; }
+        ferot 1;
+    }
+    jodi pattern == 1 {
+        jodi bhitore_kina == 1 { ferot 0; }
+        jodi dir_kina == 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi pattern == 2 {
+        jodi bhitore_kina == 1 { ferot 0; }
+        ferot 2;
+    }
+    jodi pattern == 3 {
+        jodi bhitore_kina == 1 { ferot 0; }
+        jodi dir_kina == 0 { ferot 0; }
+        ferot 2;
+    }
+    jodi bhitore_kina == 0 { ferot 0; }
+    jodi pattern == 4 { ferot 1; }
+    ferot 2;
+}
+
+// Pattern directory take nije ki kore: baad, khola, na
+// kichui noy. Bhitore-jinish pattern directory ke chhuye
+// na, tai tar raay ekhane mile-nai.
+onirapod kaj st4ig_dir_pattern_raay(pattern: songkhya, nam_mil: songkhya) -> songkhya {
+    ferot st4ig_pattern_raay(pattern, nam_mil, 1, 0);
+}
+
+// Pattern baad-jawa directory ke khulte pare kina: shudhu
+// directory take nam dhore ulto pattern, code 2 ba 3.
+// Bhitore jinish-er ulto pattern, code 5, khulte pare na.
+onirapod kaj st4ig_dir_khola_pattern(pattern: songkhya, nam_mil: songkhya) -> songkhya {
+    jodi st4ig_pattern_boidho(pattern) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(nam_mil) == 0 { ferot st4ig_rin_ek(); }
+    jodi nam_mil == 0 { ferot 0; }
+    jodi pattern == 2 { ferot 1; }
+    jodi pattern == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Tin-er ghat, baba shringkhala ongko ber korte lage.
+onirapod kaj st4ig_tin_er_ghat(sthan: songkhya) -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    jodi sthan < 0 { ferot st4ig_rin_ek(); }
+    jotokkhon i < sthan {
+        fol = fol * 3;
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// Baba shringkhala code boidho kina: baba gona 0 theke 12,
+// code rinattok noy ar tin-er baba-gona ghat-er niche.
+onirapod kaj st4ig_shringkhala_boidho(code: songkhya, baba_gona: songkhya) -> songkhya {
+    jodi baba_gona < 0 { ferot 0; }
+    jodi baba_gona > 12 { ferot 0; }
+    jodi code < 0 { ferot 0; }
+    jodi st4ig_tin_er_ghat(baba_gona) <= code { ferot 0; }
+    ferot 1;
+}
+
+// Tin babar raay diye shringkhala code banano: durer baba
+// chhoto sthan-e, kachher baba boro sthan-e.
+onirapod kaj st4ig_shringkhala_banao(dur_raay: songkhya, majh_raay: songkhya, kach_raay: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(dur_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(majh_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_raay_boidho(kach_raay) == 0 { ferot st4ig_rin_ek(); }
+    ferot dur_raay + majh_raay * 3 + kach_raay * 9;
+}
+
+// Shringkhala code theke ek sthan-er babar raay.
+onirapod kaj st4ig_baba_raay(code: songkhya, baba_gona: songkhya, sthan: songkhya) -> songkhya {
+    jodi st4ig_shringkhala_boidho(code, baba_gona) == 0 { ferot st4ig_rin_ek(); }
+    jodi sthan < 0 { ferot st4ig_rin_ek(); }
+    jodi baba_gona <= sthan { ferot st4ig_rin_ek(); }
+    dhoro bhag: songkhya = code / st4ig_tin_er_ghat(sthan);
+    ferot bhag % 3;
+}
+
+// Koyta baba directory baad ache shringkhalay.
+onirapod kaj st4ig_baba_baad_gona(code: songkhya, baba_gona: songkhya) -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano sthan: songkhya = 0;
+    jodi st4ig_shringkhala_boidho(code, baba_gona) == 0 { ferot st4ig_rin_ek(); }
+    jotokkhon sthan < baba_gona {
+        jodi st4ig_baba_raay(code, baba_gona, sthan) == 1 {
+            gona = gona + 1;
+        }
+        sthan = sthan + 1;
+    }
+    ferot gona;
+}
+
+// Shob baba khola kina: ekta-o baad thakle 0.
+onirapod kaj st4ig_baba_khola_kina(code: songkhya, baba_gona: songkhya) -> songkhya {
+    dhoro gona: songkhya = st4ig_baba_baad_gona(code, baba_gona);
+    jodi gona < 0 { ferot st4ig_rin_ek(); }
+    jodi gona == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Prothom, mane shobcheye durer, baad baba kon sthan-e.
+// Keu baad na thakle baba_gona-i ferot, shetai chinno.
+onirapod kaj st4ig_prothom_baad_baba(code: songkhya, baba_gona: songkhya) -> songkhya {
+    dhoro bodlano fol: songkhya = baba_gona;
+    dhoro bodlano pawa: songkhya = 0;
+    dhoro bodlano sthan: songkhya = 0;
+    jodi st4ig_shringkhala_boidho(code, baba_gona) == 0 { ferot st4ig_rin_ek(); }
+    jotokkhon sthan < baba_gona {
+        jodi pawa == 0 {
+            jodi st4ig_baba_raay(code, baba_gona, sthan) == 1 {
+                fol = sthan;
+                pawa = 1;
+            }
+        }
+        sthan = sthan + 1;
+    }
+    ferot fol;
+}
+
+// Walker file-er kache pouchabe kina: shob baba khola
+// thakte hobe, ar .git-er bhitore hole kokhonoi noy.
+onirapod kaj st4ig_file_pouchabe_kina(code: songkhya, baba_gona: songkhya, git_bhitore: songkhya) -> songkhya {
+    jodi st4ig_potaka_boidho(git_bhitore) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_shringkhala_boidho(code, baba_gona) == 0 { ferot st4ig_rin_ek(); }
+    jodi git_bhitore == 1 { ferot 0; }
+    ferot st4ig_baba_khola_kina(code, baba_gona);
+}
+
+// File-er ulto niyom kaj korbe kina: ulto raay thakte
+// hobe ar walker ke file porjonto pouchate hobe. Baad
+// baba thakle ulto niyom thaka sotteo kaj kore na.
+onirapod kaj st4ig_whitelist_kaj_korbe_kina(file_raay: songkhya, code: songkhya, baba_gona: songkhya, git_bhitore: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(file_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi file_raay != 2 { ferot 0; }
+    ferot st4ig_file_pouchabe_kina(code, baba_gona, git_bhitore);
+}
+
+// File sheshe baad kina. .git-er bhitore hole baad,
+// shorashori nam deya file hole khola, baad baba thakle
+// baad, nahole file-er nijer raay-i siddhanto.
+onirapod kaj st4ig_shesh_baad(file_raay: songkhya, code: songkhya, baba_gona: songkhya, git_bhitore: songkhya, shorashori: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(file_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(git_bhitore) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(shorashori) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_shringkhala_boidho(code, baba_gona) == 0 { ferot st4ig_rin_ek(); }
+    jodi git_bhitore == 1 { ferot 1; }
+    jodi shorashori == 1 { ferot 0; }
+    jodi st4ig_baba_khola_kina(code, baba_gona) == 0 { ferot 1; }
+    ferot st4ig_baad_kina(file_raay);
+}
+
+// Baad baba khulte koyta directory ulto niyom lagbe:
+// thik koyta baba baad ache toto.
+onirapod kaj st4ig_khulte_lagbe(code: songkhya, baba_gona: songkhya) -> songkhya {
+    ferot st4ig_baba_baad_gona(code, baba_gona);
+}
+
+// Punoruddhar hobe kina: prottek baad babar jonno take
+// nam dhore khola ulto niyom lagbe. whitelist_dir_gona
+// bolte shudhu shei directory-khola ulto niyom-er gona,
+// file-er ulto niyom ekhane gona hoy na, sheta thakleo
+// baad baba khole na.
+onirapod kaj st4ig_punoruddhar_hobe_kina(code: songkhya, baba_gona: songkhya, whitelist_dir_gona: songkhya, whitelist_file_kina: songkhya) -> songkhya {
+    dhoro lagbe: songkhya = st4ig_khulte_lagbe(code, baba_gona);
+    jodi lagbe < 0 { ferot st4ig_rin_ek(); }
+    jodi whitelist_dir_gona < 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(whitelist_file_kina) == 0 { ferot st4ig_rin_ek(); }
+    jodi lagbe == 0 { ferot 1; }
+    jodi lagbe <= whitelist_dir_gona { ferot 1; }
+    ferot 0;
+}
+
+// Directory-te hantar obostha: 0 chhatai, name na,
+// 1 name, 2 name kintu bhitore jinish bachai kore,
+// 3 .git bole shokto chhatai. Directory baad thakle
+// bhitore ulto niyom thaka sotteo chhatai, karon walker
+// shei ulto niyom porjonto pouchay-i na.
+onirapod kaj st4ig_hanta_obostha(dir_raay: songkhya, bhitore_whitelist_ache: songkhya, bhitore_baad_ache: songkhya, git_bhitore: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(dir_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bhitore_whitelist_ache) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(bhitore_baad_ache) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(git_bhitore) == 0 { ferot st4ig_rin_ek(); }
+    jodi git_bhitore == 1 { ferot 3; }
+    jodi dir_raay == 1 { ferot 0; }
+    jodi bhitore_baad_ache == 1 { ferot 2; }
+    ferot 1;
+}
+
+// Shorashori nam deya directory-te nama hobe kina: baad
+// thakleo nama hoy, kintu .git hole noy.
+onirapod kaj st4ig_shorashori_dir_nama(dir_raay: songkhya, shorashori: songkhya, git_bhitore: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(dir_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(shorashori) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(git_bhitore) == 0 { ferot st4ig_rin_ek(); }
+    jodi git_bhitore == 1 { ferot 0; }
+    jodi shorashori == 1 { ferot 1; }
+    jodi dir_raay == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Symlink directory-te nama hobe kina: directory khola
+// thakte hobe, symlink hole follow flag-o lagbe, .git
+// hole kokhonoi noy. Whitelist khola manei follow noy.
+onirapod kaj st4ig_symlink_nama(dir_raay: songkhya, symlink_kina: songkhya, follow_kina: songkhya, git_bhitore: songkhya) -> songkhya {
+    jodi st4ig_raay_boidho(dir_raay) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(symlink_kina) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(follow_kina) == 0 { ferot st4ig_rin_ek(); }
+    jodi st4ig_potaka_boidho(git_bhitore) == 0 { ferot st4ig_rin_ek(); }
+    jodi git_bhitore == 1 { ferot 0; }
+    jodi dir_raay == 1 { ferot 0; }
+    jodi symlink_kina == 1 {
+        jodi follow_kina == 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Check 1: gurutto krom. Exclude shobar niche, tarpor
+// local-er tin dhoron, tarpor parent, global shobar
+// upore. Kachher baba durer babar cheye boro, govir
+// parent-o global ke peroy na.
+onirapod kaj st4ig_check_gurutto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro rin: songkhya = st4ig_rin_ek();
+    jodi st4ig_layer_krom(4) != 4 { ok = 0; }
+    jodi st4ig_layer_krom(3) != 3 { ok = 0; }
+    jodi st4ig_layer_krom(2) != 2 { ok = 0; }
+    jodi st4ig_layer_krom(1) != 1 { ok = 0; }
+    jodi st4ig_layer_krom(0) != 0 { ok = 0; }
+    jodi st4ig_gurutto(1, 0, 0) != 10 { ok = 0; }
+    jodi st4ig_gurutto(2, 5, 1) != 21 { ok = 0; }
+    jodi st4ig_gurutto(2, 5, 2) != 22 { ok = 0; }
+    jodi st4ig_gurutto(2, 5, 3) != 23 { ok = 0; }
+    jodi st4ig_gurutto(3, 0, 1) != 41 { ok = 0; }
+    jodi st4ig_gurutto(3, 0, 3) != 43 { ok = 0; }
+    jodi st4ig_gurutto(3, 1, 1) != 45 { ok = 0; }
+    jodi st4ig_gurutto(3, 1, 3) != 47 { ok = 0; }
+    jodi st4ig_gurutto(3, 2, 1) != 49 { ok = 0; }
+    jodi st4ig_gurutto(3, 10, 3) != 83 { ok = 0; }
+    jodi st4ig_gurutto(3, 100, 3) != 83 { ok = 0; }
+    jodi st4ig_gurutto(4, 0, 0) != 90 { ok = 0; }
+    jodi st4ig_gurutto(2, 5, 1) <= st4ig_gurutto(1, 0, 0) { ok = 0; }
+    jodi st4ig_gurutto(3, 0, 1) <= st4ig_gurutto(2, 5, 3) { ok = 0; }
+    jodi st4ig_gurutto(4, 0, 0) <= st4ig_gurutto(3, 100, 3) { ok = 0; }
+    jodi st4ig_gurutto(3, 1, 1) <= st4ig_gurutto(3, 0, 3) { ok = 0; }
+    jodi st4ig_gurutto(5, 0, 0) != rin { ok = 0; }
+    jodi st4ig_gurutto(0, 0, 0) != rin { ok = 0; }
+    jodi st4ig_gurutto(2, 5, 0) != rin { ok = 0; }
+    jodi st4ig_gurutto(3, 5, 4) != rin { ok = 0; }
+    jodi st4ig_gurutto(4, 0, 1) != rin { ok = 0; }
+    jodi st4ig_gurutto(3, rin, 1) != rin { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: char layer-er agradhikar jora jora kore.
+// Uporer layer soja hok ba ulto, shetai jite.
+onirapod kaj st4ig_check_shringkhala() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro rin: songkhya = st4ig_rin_ek();
+    jodi st4ig_churanto_raay(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_churanto_raay(1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_churanto_raay(2, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4ig_churanto_raay(2, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_churanto_raay(1, 2, 0, 0) != 2 { ok = 0; }
+    jodi st4ig_churanto_raay(2, 2, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_churanto_raay(1, 1, 2, 0) != 2 { ok = 0; }
+    jodi st4ig_churanto_raay(2, 2, 2, 1) != 1 { ok = 0; }
+    jodi st4ig_churanto_raay(1, 1, 1, 2) != 2 { ok = 0; }
+    jodi st4ig_jayi_layer(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_jayi_layer(1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_jayi_layer(1, 2, 0, 0) != 2 { ok = 0; }
+    jodi st4ig_jayi_layer(1, 1, 2, 0) != 3 { ok = 0; }
+    jodi st4ig_jayi_layer(1, 1, 1, 2) != 4 { ok = 0; }
+    jodi st4ig_baad_kina(1) != 1 { ok = 0; }
+    jodi st4ig_baad_kina(2) != 0 { ok = 0; }
+    jodi st4ig_baad_kina(0) != 0 { ok = 0; }
+    jodi st4ig_baad_kina(3) != rin { ok = 0; }
+    jodi st4ig_churanto_raay(0, 0, 0, 3) != rin { ok = 0; }
+    jodi st4ig_jayi_layer(0, 3, 0, 0) != rin { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: char layer-er shob 81 rokom mil ghure dekha.
+// Global jite 54 bare, parent 18, local 6, exclude 2,
+// keu noy 1. Shesh baad 40, whitelist 40, khola 1.
+onirapod kaj st4ig_check_shob_mil() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano code: songkhya = 0;
+    dhoro bodlano keu_noy: songkhya = 0;
+    dhoro bodlano exclude_jite: songkhya = 0;
+    dhoro bodlano local_jite: songkhya = 0;
+    dhoro bodlano parent_jite: songkhya = 0;
+    dhoro bodlano global_jite: songkhya = 0;
+    dhoro bodlano baad_gona: songkhya = 0;
+    dhoro bodlano ulto_gona: songkhya = 0;
+    dhoro bodlano khola_gona: songkhya = 0;
+    jotokkhon code <= 80 {
+        dhoro bodlano baki: songkhya = code;
+        dhoro exclude_raay: songkhya = baki % 3;
+        baki = baki / 3;
+        dhoro local_raay: songkhya = baki % 3;
+        baki = baki / 3;
+        dhoro parent_raay: songkhya = baki % 3;
+        baki = baki / 3;
+        dhoro global_raay: songkhya = baki % 3;
+        dhoro jayi: songkhya = st4ig_jayi_layer(exclude_raay, local_raay, parent_raay, global_raay);
+        dhoro shesh: songkhya = st4ig_churanto_raay(exclude_raay, local_raay, parent_raay, global_raay);
+        jodi jayi == 0 { keu_noy = keu_noy + 1; }
+        jodi jayi == 1 { exclude_jite = exclude_jite + 1; }
+        jodi jayi == 2 { local_jite = local_jite + 1; }
+        jodi jayi == 3 { parent_jite = parent_jite + 1; }
+        jodi jayi == 4 { global_jite = global_jite + 1; }
+        jodi shesh == 1 { baad_gona = baad_gona + 1; }
+        jodi shesh == 2 { ulto_gona = ulto_gona + 1; }
+        jodi shesh == 0 { khola_gona = khola_gona + 1; }
+        code = code + 1;
+    }
+    jodi keu_noy != 1 { ok = 0; }
+    jodi exclude_jite != 2 { ok = 0; }
+    jodi local_jite != 6 { ok = 0; }
+    jodi parent_jite != 18 { ok = 0; }
+    jodi global_jite != 54 { ok = 0; }
+    jodi baad_gona != 40 { ok = 0; }
+    jodi ulto_gona != 40 { ok = 0; }
+    jodi khola_gona != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: ek file-e shesh line, ek directory-te dhoron,
+// parent shringkhalay kachher baba, ar puro stack.
+onirapod kaj st4ig_check_bhitore_krom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano raay: songkhya = 0;
+    dhoro rin: songkhya = st4ig_rin_ek();
+    raay = st4ig_shesh_line(raay, 1);
+    jodi raay != 1 { ok = 0; }
+    raay = st4ig_shesh_line(raay, 0);
+    jodi raay != 1 { ok = 0; }
+    raay = st4ig_shesh_line(raay, 2);
+    jodi raay != 2 { ok = 0; }
+    raay = st4ig_shesh_line(raay, 1);
+    jodi raay != 1 { ok = 0; }
+    jodi st4ig_kind_shringkhala(1, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_kind_shringkhala(1, 2, 0) != 2 { ok = 0; }
+    jodi st4ig_kind_shringkhala(1, 2, 1) != 1 { ok = 0; }
+    jodi st4ig_kind_shringkhala(2, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_kind_shringkhala(0, 0, 2) != 2 { ok = 0; }
+    jodi st4ig_parent_shringkhala(1, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_parent_shringkhala(1, 2, 0) != 2 { ok = 0; }
+    jodi st4ig_parent_shringkhala(2, 1, 2) != 2 { ok = 0; }
+    jodi st4ig_parent_shringkhala(1, 2, 1) != 1 { ok = 0; }
+    jodi st4ig_puro_stack(0, 0, 0, 0, 1, 0, 0, 2) != 1 { ok = 0; }
+    jodi st4ig_puro_stack(0, 0, 1, 2, 1, 1, 1, 1) != 2 { ok = 0; }
+    jodi st4ig_puro_stack(1, 0, 0, 2, 0, 0, 2, 2) != 1 { ok = 0; }
+    jodi st4ig_puro_stack(2, 1, 1, 1, 1, 1, 1, 1) != 2 { ok = 0; }
+    jodi st4ig_puro_stack(0, 0, 0, 0, 0, 0, 0, 2) != 2 { ok = 0; }
+    jodi st4ig_puro_stack(0, 0, 0, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_shesh_line(1, 3) != rin { ok = 0; }
+    jodi st4ig_puro_stack(3, 0, 0, 0, 0, 0, 0, 0) != rin { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: pattern-er akriti. Slash wala shudhu
+// directory, slash chara dutotei, bhitore-jinish pattern
+// shudhu bhitore jinish-e, ulto pattern whitelist dey.
+onirapod kaj st4ig_check_pattern() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro rin: songkhya = st4ig_rin_ek();
+    jodi st4ig_pattern_raay(0, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_pattern_raay(0, 1, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_pattern_raay(0, 1, 0, 1) != 0 { ok = 0; }
+    jodi st4ig_pattern_raay(0, 0, 1, 0) != 0 { ok = 0; }
+    jodi st4ig_pattern_raay(1, 1, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_pattern_raay(1, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_pattern_raay(1, 1, 1, 1) != 0 { ok = 0; }
+    jodi st4ig_pattern_raay(2, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4ig_pattern_raay(2, 1, 1, 0) != 2 { ok = 0; }
+    jodi st4ig_pattern_raay(2, 1, 0, 1) != 0 { ok = 0; }
+    jodi st4ig_pattern_raay(3, 1, 1, 0) != 2 { ok = 0; }
+    jodi st4ig_pattern_raay(3, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_pattern_raay(4, 1, 0, 1) != 1 { ok = 0; }
+    jodi st4ig_pattern_raay(4, 1, 1, 1) != 1 { ok = 0; }
+    jodi st4ig_pattern_raay(4, 1, 1, 0) != 0 { ok = 0; }
+    jodi st4ig_pattern_raay(5, 1, 0, 1) != 2 { ok = 0; }
+    jodi st4ig_pattern_raay(5, 1, 1, 0) != 0 { ok = 0; }
+    jodi st4ig_pattern_ulto_kina(0) != 0 { ok = 0; }
+    jodi st4ig_pattern_ulto_kina(1) != 0 { ok = 0; }
+    jodi st4ig_pattern_ulto_kina(2) != 1 { ok = 0; }
+    jodi st4ig_pattern_ulto_kina(3) != 1 { ok = 0; }
+    jodi st4ig_pattern_ulto_kina(4) != 0 { ok = 0; }
+    jodi st4ig_pattern_ulto_kina(5) != 1 { ok = 0; }
+    jodi st4ig_pattern_dir_shudhu_kina(1) != 1 { ok = 0; }
+    jodi st4ig_pattern_dir_shudhu_kina(3) != 1 { ok = 0; }
+    jodi st4ig_pattern_dir_shudhu_kina(0) != 0 { ok = 0; }
+    jodi st4ig_pattern_dir_shudhu_kina(4) != 0 { ok = 0; }
+    jodi st4ig_pattern_bhitore_kina(4) != 1 { ok = 0; }
+    jodi st4ig_pattern_bhitore_kina(5) != 1 { ok = 0; }
+    jodi st4ig_pattern_bhitore_kina(1) != 0 { ok = 0; }
+    jodi st4ig_pattern_raay(6, 1, 1, 0) != rin { ok = 0; }
+    jodi st4ig_pattern_raay(0, 2, 1, 0) != rin { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: baba shringkhala code, baad baba gona, prothom
+// baad baba, pouchano, whitelist kaj, shesh baad. Tin
+// babar shob 27 rokom-e khola 8, atkano 19.
+onirapod kaj st4ig_check_baba_shringkhala() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano code: songkhya = 0;
+    dhoro bodlano khola_gona: songkhya = 0;
+    dhoro bodlano atkano_gona: songkhya = 0;
+    dhoro rin: songkhya = st4ig_rin_ek();
+    jodi st4ig_shringkhala_banao(1, 2, 0) != 7 { ok = 0; }
+    jodi st4ig_shringkhala_banao(0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_shringkhala_banao(2, 2, 2) != 26 { ok = 0; }
+    jodi st4ig_shringkhala_banao(1, 1, 1) != 13 { ok = 0; }
+    jodi st4ig_baba_raay(7, 3, 0) != 1 { ok = 0; }
+    jodi st4ig_baba_raay(7, 3, 1) != 2 { ok = 0; }
+    jodi st4ig_baba_raay(7, 3, 2) != 0 { ok = 0; }
+    jodi st4ig_baba_baad_gona(13, 3) != 3 { ok = 0; }
+    jodi st4ig_baba_baad_gona(7, 3) != 1 { ok = 0; }
+    jodi st4ig_baba_baad_gona(26, 3) != 0 { ok = 0; }
+    jodi st4ig_baba_khola_kina(26, 3) != 1 { ok = 0; }
+    jodi st4ig_baba_khola_kina(7, 3) != 0 { ok = 0; }
+    jodi st4ig_baba_khola_kina(0, 0) != 1 { ok = 0; }
+    jodi st4ig_prothom_baad_baba(12, 3) != 1 { ok = 0; }
+    jodi st4ig_prothom_baad_baba(26, 3) != 3 { ok = 0; }
+    jodi st4ig_prothom_baad_baba(1, 3) != 0 { ok = 0; }
+    jodi st4ig_file_pouchabe_kina(26, 3, 0) != 1 { ok = 0; }
+    jodi st4ig_file_pouchabe_kina(26, 3, 1) != 0 { ok = 0; }
+    jodi st4ig_file_pouchabe_kina(7, 3, 0) != 0 { ok = 0; }
+    jodi st4ig_whitelist_kaj_korbe_kina(2, 26, 3, 0) != 1 { ok = 0; }
+    jodi st4ig_whitelist_kaj_korbe_kina(2, 7, 3, 0) != 0 { ok = 0; }
+    jodi st4ig_whitelist_kaj_korbe_kina(1, 26, 3, 0) != 0 { ok = 0; }
+    jodi st4ig_whitelist_kaj_korbe_kina(0, 26, 3, 0) != 0 { ok = 0; }
+    jodi st4ig_shesh_baad(2, 7, 3, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_shesh_baad(2, 7, 3, 0, 1) != 0 { ok = 0; }
+    jodi st4ig_shesh_baad(1, 26, 3, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_shesh_baad(2, 26, 3, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_shesh_baad(0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_shesh_baad(2, 26, 3, 1, 1) != 1 { ok = 0; }
+    jotokkhon code <= 26 {
+        jodi st4ig_baba_khola_kina(code, 3) == 1 {
+            khola_gona = khola_gona + 1;
+        }
+        jodi st4ig_baba_khola_kina(code, 3) == 0 {
+            atkano_gona = atkano_gona + 1;
+        }
+        code = code + 1;
+    }
+    jodi khola_gona != 8 { ok = 0; }
+    jodi atkano_gona != 19 { ok = 0; }
+    jodi st4ig_baba_baad_gona(27, 3) != rin { ok = 0; }
+    jodi st4ig_baba_baad_gona(rin, 3) != rin { ok = 0; }
+    jodi st4ig_baba_baad_gona(0, 13) != rin { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: directory abar dhukano drishyo. Baad directory
+// ulto file niyom-e khole na, directory khulle khole,
+// bhitore-jinish pattern-e file ulto niyom kaj kore,
+// tara pattern-e majher directory khulte hoy, layer
+// onujayi directory khola-baad, pore abar baad, .git.
+onirapod kaj st4ig_check_dir_pherano() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano dir_raay: songkhya = 0;
+    dhoro bodlano file_raay: songkhya = 0;
+    // Directory baad, bhitore file-er ulto niyom: file
+    // phire ashe na, walker namei na.
+    dir_raay = st4ig_dir_pattern_raay(1, 1);
+    file_raay = st4ig_pattern_raay(2, 1, 0, 0);
+    jodi dir_raay != 1 { ok = 0; }
+    jodi file_raay != 2 { ok = 0; }
+    jodi st4ig_shesh_baad(file_raay, dir_raay, 1, 0, 0) != 1 { ok = 0; }
+    // Directory kei ulto niyom diye khulle file khola,
+    // kintu bhitore soja niyom thakle file baad, file-er
+    // ulto niyom sheshe jitle abar khola.
+    dir_raay = st4ig_shesh_line(dir_raay, st4ig_dir_pattern_raay(3, 1));
+    jodi dir_raay != 2 { ok = 0; }
+    jodi st4ig_shesh_baad(0, dir_raay, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_shesh_baad(1, dir_raay, 1, 0, 0) != 1 { ok = 0; }
+    file_raay = st4ig_shesh_line(1, 2);
+    jodi st4ig_shesh_baad(file_raay, dir_raay, 1, 0, 0) != 0 { ok = 0; }
+    // Bhitore jinish baad pattern directory baad dey na,
+    // tai file-er ulto niyom kaj kore.
+    dir_raay = st4ig_dir_pattern_raay(4, 1);
+    file_raay = st4ig_pattern_raay(4, 1, 0, 1);
+    jodi dir_raay != 0 { ok = 0; }
+    jodi file_raay != 1 { ok = 0; }
+    jodi st4ig_shesh_baad(file_raay, dir_raay, 1, 0, 0) != 1 { ok = 0; }
+    file_raay = st4ig_shesh_line(file_raay, 2);
+    jodi st4ig_shesh_baad(file_raay, dir_raay, 1, 0, 0) != 0 { ok = 0; }
+    // Tara diye shob baad, majher directory ulto niyom-e
+    // khola, tarpor file ulto niyom-e phire ashe. Majher
+    // directory na khulle file ulto niyom bekar.
+    dir_raay = st4ig_shesh_line(st4ig_dir_pattern_raay(0, 1), st4ig_dir_pattern_raay(2, 1));
+    jodi dir_raay != 2 { ok = 0; }
+    jodi st4ig_shesh_baad(2, dir_raay, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_shesh_baad(2, 1, 1, 0, 0) != 1 { ok = 0; }
+    // Directory khola-baad-o shringkhala mane: uporer
+    // layer-er raay-i directory-r shesh raay.
+    jodi st4ig_churanto_raay(2, 2, 2, 1) != 1 { ok = 0; }
+    jodi st4ig_hanta_obostha(st4ig_churanto_raay(2, 2, 2, 1), 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_churanto_raay(1, 1, 1, 2) != 2 { ok = 0; }
+    jodi st4ig_churanto_raay(1, 1, 2, 0) != 2 { ok = 0; }
+    jodi st4ig_churanto_raay(2, 2, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_churanto_raay(1, 2, 0, 0) != 2 { ok = 0; }
+    jodi st4ig_churanto_raay(2, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_churanto_raay(2, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4ig_churanto_raay(1, 0, 0, 0) != 1 { ok = 0; }
+    // Directory khola manei bhitore shob khola noy.
+    jodi st4ig_shesh_baad(1, 2, 1, 0, 0) != 1 { ok = 0; }
+    // Ulto niyom-er pore abar soja niyom: directory abar
+    // baad, shesh line jite. Abar ulto dile abar khola.
+    dir_raay = st4ig_shesh_line(st4ig_shesh_line(1, 2), 1);
+    jodi dir_raay != 1 { ok = 0; }
+    jodi st4ig_shesh_baad(2, dir_raay, 1, 0, 0) != 1 { ok = 0; }
+    dir_raay = st4ig_shesh_line(st4ig_shesh_line(2, 1), 2);
+    jodi st4ig_shesh_baad(0, dir_raay, 1, 0, 0) != 0 { ok = 0; }
+    // Slash wala ulto pattern file-e lage na, slash chara
+    // lage. Bhitore-jinish ulto pattern directory khole
+    // na, directory ulto pattern-i khole.
+    jodi st4ig_pattern_raay(3, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_pattern_raay(2, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4ig_dir_khola_pattern(5, 1) != 0 { ok = 0; }
+    jodi st4ig_dir_khola_pattern(3, 1) != 1 { ok = 0; }
+    jodi st4ig_dir_khola_pattern(2, 1) != 1 { ok = 0; }
+    jodi st4ig_dir_khola_pattern(4, 1) != 0 { ok = 0; }
+    jodi st4ig_dir_khola_pattern(1, 1) != 0 { ok = 0; }
+    jodi st4ig_dir_khola_pattern(3, 0) != 0 { ok = 0; }
+    jodi st4ig_dir_pattern_raay(4, 1) != 0 { ok = 0; }
+    jodi st4ig_dir_pattern_raay(1, 1) != 1 { ok = 0; }
+    jodi st4ig_dir_pattern_raay(3, 1) != 2 { ok = 0; }
+    // .git ulto niyom-eo khole na.
+    jodi st4ig_shesh_baad(2, 0, 0, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_hanta_obostha(2, 1, 0, 1) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: bondho flag ar prayog-er sima. Uporer layer
+// bondho hole nicher layer siddhanto dey. Parent repo-
+// mool-er upore jay na, local thik nijer directory,
+// global ar exclude repo-mool theke anchored.
+onirapod kaj st4ig_check_flag_sima() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano karjokor: songkhya = 0;
+    dhoro rin: songkhya = st4ig_rin_ek();
+    jodi st4ig_layer_chalu(4, 0, 0, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_layer_chalu(4, 0, 0, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(4, 0, 1, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(4, 1, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(4, 0, 0, 0, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_layer_chalu(3, 0, 0, 0, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(3, 0, 1, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_layer_chalu(3, 1, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(2, 0, 0, 0, 0, 1, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(2, 0, 1, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_layer_chalu(1, 0, 0, 0, 0, 0, 1) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(1, 0, 1, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(1, 0, 0, 1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_kind_chalu(1, 1, 0) != 0 { ok = 0; }
+    jodi st4ig_kind_chalu(1, 0, 1) != 1 { ok = 0; }
+    jodi st4ig_kind_chalu(2, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_kind_chalu(2, 0, 1) != 0 { ok = 0; }
+    jodi st4ig_kind_chalu(3, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_kind_chalu(3, 0, 1) != 0 { ok = 0; }
+    jodi st4ig_kind_chalu(0, 1, 1) != 1 { ok = 0; }
+    jodi st4ig_karjokor_raay(1, 0, 1) != 0 { ok = 0; }
+    jodi st4ig_karjokor_raay(1, 1, 0) != 0 { ok = 0; }
+    jodi st4ig_karjokor_raay(2, 1, 1) != 2 { ok = 0; }
+    jodi st4ig_karjokor_raay(0, 1, 1) != 0 { ok = 0; }
+    // Global baad chilo kintu bondho, parent ulto jite.
+    karjokor = st4ig_karjokor_raay(1, st4ig_layer_chalu(4, 0, 0, 1, 0, 0, 0), 1);
+    jodi st4ig_churanto_raay(1, 1, 2, karjokor) != 2 { ok = 0; }
+    // Parent baad chilo kintu bondho, local ulto jite.
+    karjokor = st4ig_karjokor_raay(1, st4ig_layer_chalu(3, 0, 0, 0, 1, 0, 0), 1);
+    jodi st4ig_churanto_raay(1, 2, karjokor, 0) != 2 { ok = 0; }
+    // Local baad chilo kintu bondho, exclude ulto jite.
+    karjokor = st4ig_karjokor_raay(1, st4ig_layer_chalu(2, 0, 0, 0, 0, 1, 0), 1);
+    jodi st4ig_churanto_raay(2, karjokor, 0, 0) != 2 { ok = 0; }
+    // Shob bondho hole char layer-i bondho.
+    jodi st4ig_layer_chalu(4, 1, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(3, 1, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(2, 1, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_layer_chalu(1, 1, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    // Prayog sima: repo mool govirota 2, file dir 5.
+    jodi st4ig_prayog_kina(4, 2, 5, 2) != 1 { ok = 0; }
+    jodi st4ig_prayog_kina(4, 2, 1, 2) != 0 { ok = 0; }
+    jodi st4ig_prayog_kina(1, 2, 2, 2) != 1 { ok = 0; }
+    jodi st4ig_prayog_kina(1, 3, 5, 2) != 0 { ok = 0; }
+    jodi st4ig_prayog_kina(3, 2, 5, 2) != 1 { ok = 0; }
+    jodi st4ig_prayog_kina(3, 4, 5, 2) != 1 { ok = 0; }
+    jodi st4ig_prayog_kina(3, 1, 5, 2) != 0 { ok = 0; }
+    jodi st4ig_prayog_kina(3, 5, 5, 2) != 0 { ok = 0; }
+    jodi st4ig_prayog_kina(3, 6, 5, 2) != 0 { ok = 0; }
+    jodi st4ig_prayog_kina(2, 5, 5, 2) != 1 { ok = 0; }
+    jodi st4ig_prayog_kina(2, 4, 5, 2) != 0 { ok = 0; }
+    jodi st4ig_sapekkho_govirota(2, 5) != 3 { ok = 0; }
+    jodi st4ig_sapekkho_govirota(5, 5) != 0 { ok = 0; }
+    jodi st4ig_sapekkho_govirota(6, 5) != rin { ok = 0; }
+    jodi st4ig_layer_chalu(4, 2, 0, 0, 0, 0, 0) != rin { ok = 0; }
+    jodi st4ig_prayog_kina(9, 2, 5, 2) != rin { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: hanta, shorashori directory, symlink, ar
+// punoruddhar-e koyta directory ulto niyom lagbe.
+onirapod kaj st4ig_check_hanta() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro rin: songkhya = st4ig_rin_ek();
+    jodi st4ig_hanta_obostha(1, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_hanta_obostha(1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_hanta_obostha(0, 0, 1, 0) != 2 { ok = 0; }
+    jodi st4ig_hanta_obostha(2, 0, 1, 0) != 2 { ok = 0; }
+    jodi st4ig_hanta_obostha(0, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_hanta_obostha(2, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_hanta_obostha(2, 1, 0, 1) != 3 { ok = 0; }
+    jodi st4ig_shorashori_dir_nama(1, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_shorashori_dir_nama(1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_shorashori_dir_nama(0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_shorashori_dir_nama(2, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_shorashori_dir_nama(1, 1, 1) != 0 { ok = 0; }
+    jodi st4ig_symlink_nama(0, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_symlink_nama(2, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_symlink_nama(0, 1, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_symlink_nama(0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_symlink_nama(1, 0, 1, 0) != 0 { ok = 0; }
+    jodi st4ig_symlink_nama(0, 0, 1, 1) != 0 { ok = 0; }
+    // Dui baba baad, ek baba ulto niyom-e khola: khulte
+    // lagbe 2, file ulto niyom diye hobe na.
+    jodi st4ig_khulte_lagbe(22, 3) != 2 { ok = 0; }
+    jodi st4ig_khulte_lagbe(26, 3) != 0 { ok = 0; }
+    jodi st4ig_punoruddhar_hobe_kina(22, 3, 0, 1) != 0 { ok = 0; }
+    jodi st4ig_punoruddhar_hobe_kina(22, 3, 1, 1) != 0 { ok = 0; }
+    jodi st4ig_punoruddhar_hobe_kina(22, 3, 2, 0) != 1 { ok = 0; }
+    jodi st4ig_punoruddhar_hobe_kina(22, 3, 3, 1) != 1 { ok = 0; }
+    jodi st4ig_punoruddhar_hobe_kina(26, 3, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_punoruddhar_hobe_kina(7, 3, 1, 0) != 1 { ok = 0; }
+    jodi st4ig_hanta_obostha(3, 0, 0, 0) != rin { ok = 0; }
+    jodi st4ig_punoruddhar_hobe_kina(22, 3, rin, 0) != rin { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: dui niyom-er tulona. Layer age, tarpor
+// govirota, dhoron, line krom. Global govir parent-er
+// .rgignore keo haray, parent local ke haray dhoron ar
+// krom jai hok, soman hole ager tai thake.
+onirapod kaj st4ig_check_tulona() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro rin: songkhya = st4ig_rin_ek();
+    jodi st4ig_ke_jite(4, 0, 0, 0, 3, 9, 3, 99) != 1 { ok = 0; }
+    jodi st4ig_ke_jite(3, 9, 3, 99, 4, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4ig_ke_jite(3, 2, 1, 0, 2, 5, 3, 99) != 1 { ok = 0; }
+    jodi st4ig_ke_jite(2, 5, 3, 99, 3, 2, 1, 0) != 2 { ok = 0; }
+    jodi st4ig_ke_jite(2, 5, 1, 0, 1, 0, 0, 99) != 1 { ok = 0; }
+    jodi st4ig_ke_jite(1, 0, 0, 99, 2, 5, 1, 0) != 2 { ok = 0; }
+    jodi st4ig_ke_jite(3, 2, 3, 0, 3, 2, 1, 9) != 1 { ok = 0; }
+    jodi st4ig_ke_jite(3, 2, 1, 9, 3, 2, 3, 0) != 2 { ok = 0; }
+    jodi st4ig_ke_jite(3, 3, 1, 0, 3, 2, 3, 9) != 1 { ok = 0; }
+    jodi st4ig_ke_jite(3, 2, 3, 9, 3, 3, 1, 0) != 2 { ok = 0; }
+    jodi st4ig_ke_jite(3, 2, 2, 5, 3, 2, 2, 3) != 1 { ok = 0; }
+    jodi st4ig_ke_jite(3, 2, 2, 3, 3, 2, 2, 5) != 2 { ok = 0; }
+    jodi st4ig_ke_jite(3, 2, 2, 4, 3, 2, 2, 4) != 0 { ok = 0; }
+    jodi st4ig_ke_jite(4, 0, 0, 1, 4, 0, 0, 2) != 2 { ok = 0; }
+    jodi st4ig_ke_jite(1, 0, 0, 7, 1, 0, 0, 3) != 1 { ok = 0; }
+    jodi st4ig_ke_jite(0, 0, 0, 0, 3, 2, 1, 0) != 2 { ok = 0; }
+    jodi st4ig_ke_jite(3, 2, 1, 0, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4ig_ke_jite(0, 0, 0, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4ig_ke_jite(9, 0, 0, 0, 3, 2, 1, 0) != rin { ok = 0; }
+    jodi st4ig_ke_jite(3, 2, 9, 0, 3, 2, 1, 0) != rin { ok = 0; }
+    jodi st4ig_ke_jite(3, rin, 1, 0, 3, 2, 1, 0) != rin { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_flag_ignore2() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4ig_check_gurutto();
+    passed = passed + st4ig_check_shringkhala();
+    passed = passed + st4ig_check_shob_mil();
+    passed = passed + st4ig_check_bhitore_krom();
+    passed = passed + st4ig_check_pattern();
+    passed = passed + st4ig_check_baba_shringkhala();
+    passed = passed + st4ig_check_dir_pherano();
+    passed = passed + st4ig_check_flag_sima();
+    passed = passed + st4ig_check_hanta();
+    passed = passed + st4ig_check_tulona();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

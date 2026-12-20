@@ -1,0 +1,924 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_mutable_global.prr -- Step 4 selftest: bodlano jay emon
+// bishwo-man (mutable global) grohon korar model (Banglish).
+//
+// Uddessho: kono obostha global-e rakha nirapod kina, ar rakhle
+// shuru kora (init), mocha (reset) ar suta (thread) theke dekha
+// jawar niyom ki hobe, ta khanti gonit diye sajano. Eta model:
+// ekhane asol global nai, tai tala (lock) ba paromanobik
+// (atomic) bodol-er daabi-o nai. Asol code-e prottek rupantor
+// (transition) ekta pahara (guard) er bhitore, ba somomaner
+// paromanobik tulona-bodol diye, korte hobe. Model shudhu bole
+// kon rupantor boidho, konta opekkha korbe, konta bhul.
+//
+// Dhap (phase) code:
+//   0 khali (uninitialized): man nai, pora jay noy.
+//   1 toiri hocche (initializing): malik suta man banacche,
+//     ordhek toiri man keu dekhte pay noy.
+//   2 prostut (ready): man prokashito, pora jay.
+//   3 muchche (resetting): man mocha hocche, pora jay noy.
+//   4 noshto (poisoned): toiri ba mocha byartho, ba gona
+//     shesh simay poucheche. Prostut-e fera jay noy; shudhu
+//     prodhan suta shanto obosthay muche abar shuru korte
+//     pare, ba prokriya (process) notun kore chalate hoy.
+//
+// Siddhanto (decision) code:
+//   0 oboidho proshno (invalid input ba bhabishyot-er man).
+//   1 hya, egono jay.
+//   2 opekkha: ekhono prostut noy, pore abar cheshta.
+//   3 agei hoye geche: abar korle kichu bodlay noy.
+//   4 purono (stale): dekha projonmo ba sangskaran pichiye
+//     ache, halnagad kore nite hobe.
+//   5 bhul: noshto obostha, punoprobesh (reentrant init),
+//     malik noy emon lekhok, ba prodhan noy emon mochok.
+//   6 byasto: pathok ba lekhok sakriyo ache, pore hobe.
+//
+// Projonmo (generation) prottek notun jibon-chokre bare:
+// mocha shesh hole ekbar, porer shuru-te aro ekbar. Tai purono
+// handle mochar porei batil hoy, notun man toiri howar opekkha
+// kore noy, ar ek-i man abar toiri holeo purono handle mile
+// noy. Sangskaran (version) prottek prokashito lekha-y bare.
+// Pathok-er dekha projonmo ar sangskaran bortoman-er shathe
+// hubuhu mille-i man taja (fresh). Pichiye thakle purono,
+// egiye thakle oboidho, karon bhabishyot theke keu dekhte
+// pare noy.
+//
+// Shuru ekbar-i hoy: prostut obosthay abar shuru chaile
+// siddhanto hoy agei hoye geche. Toiri chola-kale malik nije
+// abar dhukle punoprobesh bhul, onno suta opekkha kore.
+// Prokash (publish) shudhu malik-i korte pare; tar age man
+// drishtigochor noy. Lekha shudhu malik suta kore, pathok
+// thakle lekha byasto bole theme jay, lekha chola-kale pora
+// byasto bole theme jay. Lekha batil korle sangskaran bodlay
+// noy, prokash korle bare.
+//
+// Mocha shudhu prodhan suta kore, ar pathok lekhok keu
+// sakriyo na thakle-i. Byasto thakle mocha pichiye jay, jor
+// kore noy. Mocha byartho hole obostha noshto hoy, prostut-e
+// fere noy, karon ordhek mocha man biswas kora jay noy.
+// Noshto obostha shanto thakle prodhan suta muche uddhar
+// korte pare.
+//
+// Suta drishti: prokash-er pore jonmo neya suta man dekhe.
+// Age jonmo neya suta tokhon-i dekhe jokhon she prokash-er
+// pore milon (sync ba acquire) koreche. Milon na hole tar
+// dekha purono theke jay, jodio man prostut ache.
+//
+// Gona ghure ashe noy: projonmo ba sangskaran shesh simay
+// pouchale porer dhap noshto obostha, shunno ba ek-e ghure
+// giye purono handle-er shathe mile jawa noy. Simar pore
+// prokriya notun kore chalano-i poth.
+//
+// Pak (packed) obostha: shob khettro ekta songkhya-y doshomik
+// ghore sajano, jate ek shobdo-r global-e rakhar chinta
+// porikkha kora jay. Khettro: dhap, projonmo, sangskaran,
+// malik jog ek (shunno mane malik nai), pathok gona, lekhok
+// gona. Oboidho pak-er chinno holo dhap noy, ja kokhono boidho
+// dhap noy. Rupantor boidho na hole pak oporibortito thake;
+// oboidho proshno hole chinno fere.
+//
+// Grohon siddhanto: bhag kore neya lagle tobei global-er
+// proshno. Punoprobesh thakle global batil. Bahu lekhok ar
+// gorom poth ekshathe hole suta-sthaniyo bhag kore merge
+// kora bhalo. Shuru-r pore lekha, bahu lekhok, mocha-r
+// dorkar, ba boro man hole pahara shoho grohon: pahara,
+// projonmo ar sangskaran shoho. Shudhu shuru-te lekha ar
+// pore pora hole shoja grohon.
+// Shob helper-er prefix: st4mg_ (entry st4_mutable_global
+// bade).
+
+// Dhap boidho kina: khali theke noshto porjonto.
+onirapod kaj st4mg_dhap_boidho(dhap: songkhya) -> songkhya {
+    jodi dhap < 0 { ferot 0; }
+    jodi dhap > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Suta boidho kina: prodhan suta shunno, mot sima simito.
+onirapod kaj st4mg_suta_boidho(suta: songkhya) -> songkhya {
+    jodi suta < 0 { ferot 0; }
+    jodi suta > 63 { ferot 0; }
+    ferot 1;
+}
+
+// Projonmo boidho kina: shunno mane kokhono shuru hoy ni.
+onirapod kaj st4mg_projonmo_boidho(projonmo: songkhya) -> songkhya {
+    jodi projonmo < 0 { ferot 0; }
+    jodi projonmo > 999 { ferot 0; }
+    ferot 1;
+}
+
+// Sangskaran boidho kina: shunno mane prokash hoy ni.
+onirapod kaj st4mg_sangskaran_boidho(sangskaran: songkhya) -> songkhya {
+    jodi sangskaran < 0 { ferot 0; }
+    jodi sangskaran > 999 { ferot 0; }
+    ferot 1;
+}
+
+// Malik jog ek boidho kina: shunno mane malik nai.
+onirapod kaj st4mg_malik_plus_boidho(malik_plus: songkhya) -> songkhya {
+    jodi malik_plus < 0 { ferot 0; }
+    jodi malik_plus > 64 { ferot 0; }
+    ferot 1;
+}
+
+// Hya na potaka boidho kina.
+onirapod kaj st4mg_hya_na_boidho(potaka: songkhya) -> songkhya {
+    jodi potaka < 0 { ferot 0; }
+    jodi potaka > 1 { ferot 0; }
+    ferot 1;
+}
+
+// Pathok lekhok gona boidho kina: lekhok ekjon-er beshi noy,
+// ar lekhok thakle pathok thakte pare noy.
+onirapod kaj st4mg_gona_boidho(pathok: songkhya, lekhok: songkhya) -> songkhya {
+    jodi pathok < 0 { ferot 0; }
+    jodi pathok > 63 { ferot 0; }
+    jodi lekhok < 0 { ferot 0; }
+    jodi lekhok > 1 { ferot 0; }
+    jodi lekhok == 1 {
+        jodi pathok > 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Puro obostha-r khettro-gulo paraspar mile kina.
+onirapod kaj st4mg_obostha_boidho(dhap: songkhya, projonmo: songkhya, sangskaran: songkhya, malik_plus: songkhya, pathok: songkhya, lekhok: songkhya) -> songkhya {
+    jodi st4mg_dhap_boidho(dhap) == 0 { ferot 0; }
+    jodi st4mg_projonmo_boidho(projonmo) == 0 { ferot 0; }
+    jodi st4mg_sangskaran_boidho(sangskaran) == 0 { ferot 0; }
+    jodi st4mg_malik_plus_boidho(malik_plus) == 0 { ferot 0; }
+    jodi st4mg_gona_boidho(pathok, lekhok) == 0 { ferot 0; }
+    jodi dhap == 0 {
+        jodi malik_plus != 0 { ferot 0; }
+        jodi sangskaran != 0 { ferot 0; }
+        jodi pathok != 0 { ferot 0; }
+        jodi lekhok != 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi dhap == 1 {
+        jodi projonmo == 0 { ferot 0; }
+        jodi malik_plus == 0 { ferot 0; }
+        jodi sangskaran != 0 { ferot 0; }
+        jodi pathok != 0 { ferot 0; }
+        jodi lekhok != 1 { ferot 0; }
+        ferot 1;
+    }
+    jodi dhap == 2 {
+        jodi projonmo == 0 { ferot 0; }
+        jodi malik_plus == 0 { ferot 0; }
+        jodi sangskaran == 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi dhap == 3 {
+        jodi projonmo == 0 { ferot 0; }
+        jodi malik_plus != 1 { ferot 0; }
+        jodi sangskaran != 0 { ferot 0; }
+        jodi pathok != 0 { ferot 0; }
+        jodi lekhok != 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi projonmo == 0 { ferot 0; }
+    jodi pathok != 0 { ferot 0; }
+    jodi lekhok != 0 { ferot 0; }
+    ferot 1;
+}
+
+// Khettro-gulo ek songkhya-y pak kora. Oboidho hole chinno.
+onirapod kaj st4mg_pak(dhap: songkhya, projonmo: songkhya, sangskaran: songkhya, malik_plus: songkhya, pathok: songkhya, lekhok: songkhya) -> songkhya {
+    jodi st4mg_obostha_boidho(dhap, projonmo, sangskaran, malik_plus, pathok, lekhok) == 0 { ferot 9; }
+    dhoro bodlano pak: songkhya = dhap;
+    pak = pak + projonmo * 10;
+    pak = pak + sangskaran * 10000;
+    pak = pak + malik_plus * 10000000;
+    pak = pak + pathok * 1000000000;
+    pak = pak + lekhok * 100000000000;
+    ferot pak;
+}
+
+// Pak theke dhap. Rinattok pak hole simar baire chinno.
+onirapod kaj st4mg_pak_dhap(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot 10; }
+    ferot pak % 10;
+}
+
+// Pak theke projonmo.
+onirapod kaj st4mg_pak_projonmo(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot 1000; }
+    ferot (pak / 10) % 1000;
+}
+
+// Pak theke sangskaran.
+onirapod kaj st4mg_pak_sangskaran(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot 1000; }
+    ferot (pak / 10000) % 1000;
+}
+
+// Pak theke malik jog ek.
+onirapod kaj st4mg_pak_malik_plus(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot 100; }
+    ferot (pak / 10000000) % 100;
+}
+
+// Pak theke pathok gona.
+onirapod kaj st4mg_pak_pathok(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot 100; }
+    ferot (pak / 1000000000) % 100;
+}
+
+// Pak theke lekhok gona.
+onirapod kaj st4mg_pak_lekhok(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot 10; }
+    ferot (pak / 100000000000) % 10;
+}
+
+// Pak boidho kina: khettro mile, ar abar pak korle hubuhu
+// ek-i songkhya ashe, tai uporer ghore lukano ongko thakte
+// pare noy.
+onirapod kaj st4mg_pak_boidho(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot 0; }
+    dhoro dhap: songkhya = st4mg_pak_dhap(pak);
+    dhoro projonmo: songkhya = st4mg_pak_projonmo(pak);
+    dhoro sangskaran: songkhya = st4mg_pak_sangskaran(pak);
+    dhoro malik_plus: songkhya = st4mg_pak_malik_plus(pak);
+    dhoro pathok: songkhya = st4mg_pak_pathok(pak);
+    dhoro lekhok: songkhya = st4mg_pak_lekhok(pak);
+    jodi st4mg_obostha_boidho(dhap, projonmo, sangskaran, malik_plus, pathok, lekhok) == 0 { ferot 0; }
+    jodi st4mg_pak(dhap, projonmo, sangskaran, malik_plus, pathok, lekhok) != pak { ferot 0; }
+    ferot 1;
+}
+
+// Porer projonmo: simay pouchale shunno chinno, ghure noy.
+onirapod kaj st4mg_poroborti_projonmo(projonmo: songkhya) -> songkhya {
+    jodi st4mg_projonmo_boidho(projonmo) == 0 { ferot 0; }
+    jodi projonmo == 999 { ferot 0; }
+    ferot projonmo + 1;
+}
+
+// Porer sangskaran: simay pouchale shunno chinno, ghure noy.
+onirapod kaj st4mg_poroborti_sangskaran(sangskaran: songkhya) -> songkhya {
+    jodi st4mg_sangskaran_boidho(sangskaran) == 0 { ferot 0; }
+    jodi sangskaran == 999 { ferot 0; }
+    ferot sangskaran + 1;
+}
+
+// Shuru korar siddhanto.
+onirapod kaj st4mg_shuru_siddhanto(dhap: songkhya, malik_plus: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_dhap_boidho(dhap) == 0 { ferot 0; }
+    jodi st4mg_malik_plus_boidho(malik_plus) == 0 { ferot 0; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 0; }
+    jodi dhap == 0 {
+        jodi malik_plus != 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi dhap == 1 {
+        jodi malik_plus == 0 { ferot 0; }
+        jodi malik_plus == suta + 1 { ferot 5; }
+        ferot 2;
+    }
+    jodi dhap == 2 {
+        jodi malik_plus == 0 { ferot 0; }
+        ferot 3;
+    }
+    jodi dhap == 3 { ferot 2; }
+    ferot 5;
+}
+
+// Porar siddhanto: dekha projonmo sangskaran taja kina.
+onirapod kaj st4mg_pora_siddhanto(dhap: songkhya, lekhok: songkhya, bortoman_projonmo: songkhya, dekha_projonmo: songkhya, bortoman_sangskaran: songkhya, dekha_sangskaran: songkhya) -> songkhya {
+    jodi st4mg_dhap_boidho(dhap) == 0 { ferot 0; }
+    jodi lekhok < 0 { ferot 0; }
+    jodi lekhok > 1 { ferot 0; }
+    jodi st4mg_projonmo_boidho(bortoman_projonmo) == 0 { ferot 0; }
+    jodi st4mg_projonmo_boidho(dekha_projonmo) == 0 { ferot 0; }
+    jodi st4mg_sangskaran_boidho(bortoman_sangskaran) == 0 { ferot 0; }
+    jodi st4mg_sangskaran_boidho(dekha_sangskaran) == 0 { ferot 0; }
+    jodi dhap == 4 { ferot 5; }
+    jodi dhap != 2 { ferot 2; }
+    jodi bortoman_projonmo == 0 { ferot 0; }
+    jodi bortoman_sangskaran == 0 { ferot 0; }
+    jodi lekhok == 1 { ferot 6; }
+    jodi dekha_projonmo < bortoman_projonmo { ferot 4; }
+    jodi bortoman_projonmo < dekha_projonmo { ferot 0; }
+    jodi dekha_sangskaran < bortoman_sangskaran { ferot 4; }
+    jodi bortoman_sangskaran < dekha_sangskaran { ferot 0; }
+    ferot 1;
+}
+
+// Lekhar siddhanto: shudhu malik, keu sakriyo na thakle.
+onirapod kaj st4mg_lekha_siddhanto(dhap: songkhya, malik_plus: songkhya, suta: songkhya, pathok: songkhya, lekhok: songkhya) -> songkhya {
+    jodi st4mg_dhap_boidho(dhap) == 0 { ferot 0; }
+    jodi st4mg_malik_plus_boidho(malik_plus) == 0 { ferot 0; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 0; }
+    jodi st4mg_gona_boidho(pathok, lekhok) == 0 { ferot 0; }
+    jodi dhap == 0 { ferot 2; }
+    jodi dhap == 1 {
+        jodi malik_plus == suta + 1 { ferot 5; }
+        ferot 2;
+    }
+    jodi dhap == 3 { ferot 2; }
+    jodi dhap == 4 { ferot 5; }
+    jodi malik_plus != suta + 1 { ferot 5; }
+    jodi pathok > 0 { ferot 6; }
+    jodi lekhok > 0 { ferot 6; }
+    ferot 1;
+}
+
+// Mochar siddhanto: shudhu prodhan suta, shanto obosthay.
+onirapod kaj st4mg_mocha_siddhanto(dhap: songkhya, suta: songkhya, pathok: songkhya, lekhok: songkhya) -> songkhya {
+    jodi st4mg_dhap_boidho(dhap) == 0 { ferot 0; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 0; }
+    jodi st4mg_gona_boidho(pathok, lekhok) == 0 { ferot 0; }
+    jodi suta != 0 { ferot 5; }
+    jodi dhap == 0 { ferot 3; }
+    jodi dhap == 1 { ferot 6; }
+    jodi dhap == 3 { ferot 2; }
+    jodi pathok > 0 { ferot 6; }
+    jodi lekhok > 0 { ferot 6; }
+    ferot 1;
+}
+
+// Suta prokashito man dekhte pabe kina: prokash-er pore
+// jonmo, ba prokash-er pore milon, jekono ekta hole-i hya.
+// Milon shunno mane kokhono milon hoy ni.
+onirapod kaj st4mg_dekhte_pabe_kina(jonmo_muhurto: songkhya, prokash_muhurto: songkhya, milon_muhurto: songkhya) -> songkhya {
+    jodi jonmo_muhurto < 0 { ferot 0; }
+    jodi jonmo_muhurto > 999999 { ferot 0; }
+    jodi prokash_muhurto < 1 { ferot 0; }
+    jodi prokash_muhurto > 999999 { ferot 0; }
+    jodi milon_muhurto < 0 { ferot 0; }
+    jodi milon_muhurto > 999999 { ferot 0; }
+    jodi prokash_muhurto <= jonmo_muhurto { ferot 1; }
+    jodi prokash_muhurto <= milon_muhurto { ferot 1; }
+    ferot 4;
+}
+
+// Handle purono kina: prostut obostha ar hubuhu projonmo
+// na mille purono-i dhora hoy, nirapod dik theke.
+onirapod kaj st4mg_purono_handle_kina(handle_projonmo: songkhya, bortoman_projonmo: songkhya, dhap: songkhya) -> songkhya {
+    jodi dhap != 2 { ferot 1; }
+    jodi handle_projonmo == 0 { ferot 1; }
+    jodi handle_projonmo != bortoman_projonmo { ferot 1; }
+    ferot 0;
+}
+
+// Shuru kora: khali theke toiri hocche. Projonmo simay
+// thakle ghure na giye noshto obostha. Onno dhap-e pak
+// oporibortito thake.
+onirapod kaj st4mg_shuru_kora(pak: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 9; }
+    jodi st4mg_pak_dhap(pak) != 0 { ferot pak; }
+    dhoro projonmo: songkhya = st4mg_pak_projonmo(pak);
+    jodi projonmo == 999 {
+        ferot st4mg_pak(4, 999, 0, suta + 1, 0, 0);
+    }
+    ferot st4mg_pak(1, projonmo + 1, 0, suta + 1, 0, 1);
+}
+
+// Prokash kora: toiri hocche theke prostut, shudhu malik.
+onirapod kaj st4mg_prokash_kora(pak: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 9; }
+    jodi st4mg_pak_dhap(pak) != 1 { ferot pak; }
+    jodi st4mg_pak_malik_plus(pak) != suta + 1 { ferot pak; }
+    ferot st4mg_pak(2, st4mg_pak_projonmo(pak), 1, suta + 1, 0, 0);
+}
+
+// Toiri byartho: noshto obostha, malik chinno theke jay.
+onirapod kaj st4mg_byartho_kora(pak: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 9; }
+    jodi st4mg_pak_dhap(pak) != 1 { ferot pak; }
+    jodi st4mg_pak_malik_plus(pak) != suta + 1 { ferot pak; }
+    ferot st4mg_pak(4, st4mg_pak_projonmo(pak), 0, suta + 1, 0, 0);
+}
+
+// Lekha shuru: malik lekhok hoy, sangskaran ekhono bodlay
+// noy, karon notun man ekhono prokashito noy.
+onirapod kaj st4mg_lekha_shuru(pak: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 9; }
+    dhoro siddhanto: songkhya = st4mg_lekha_siddhanto(st4mg_pak_dhap(pak), st4mg_pak_malik_plus(pak), suta, st4mg_pak_pathok(pak), st4mg_pak_lekhok(pak));
+    jodi siddhanto != 1 { ferot pak; }
+    ferot st4mg_pak(2, st4mg_pak_projonmo(pak), st4mg_pak_sangskaran(pak), suta + 1, 0, 1);
+}
+
+// Lekha prokash: sangskaran bare. Simay thakle ghure na
+// giye noshto obostha.
+onirapod kaj st4mg_lekha_prokash(pak: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 9; }
+    jodi st4mg_pak_dhap(pak) != 2 { ferot pak; }
+    jodi st4mg_pak_lekhok(pak) != 1 { ferot pak; }
+    jodi st4mg_pak_malik_plus(pak) != suta + 1 { ferot pak; }
+    dhoro sangskaran: songkhya = st4mg_pak_sangskaran(pak);
+    jodi sangskaran == 999 {
+        ferot st4mg_pak(4, st4mg_pak_projonmo(pak), 999, suta + 1, 0, 0);
+    }
+    ferot st4mg_pak(2, st4mg_pak_projonmo(pak), sangskaran + 1, suta + 1, 0, 0);
+}
+
+// Lekha batil: lekhok sore jay, sangskaran oporibortito.
+onirapod kaj st4mg_lekha_batilo(pak: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 9; }
+    jodi st4mg_pak_dhap(pak) != 2 { ferot pak; }
+    jodi st4mg_pak_lekhok(pak) != 1 { ferot pak; }
+    jodi st4mg_pak_malik_plus(pak) != suta + 1 { ferot pak; }
+    ferot st4mg_pak(2, st4mg_pak_projonmo(pak), st4mg_pak_sangskaran(pak), suta + 1, 0, 0);
+}
+
+// Pora shuru: prostut obosthay, lekhok na thakle, pathok
+// gona bare. Simar beshi pathok dhukte pare noy.
+onirapod kaj st4mg_pora_shuru(pak: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_pak_dhap(pak) != 2 { ferot pak; }
+    jodi st4mg_pak_lekhok(pak) != 0 { ferot pak; }
+    dhoro pathok: songkhya = st4mg_pak_pathok(pak);
+    jodi pathok > 62 { ferot pak; }
+    ferot st4mg_pak(2, st4mg_pak_projonmo(pak), st4mg_pak_sangskaran(pak), st4mg_pak_malik_plus(pak), pathok + 1, 0);
+}
+
+// Pora shesh: pathok gona kome, shunno-r niche jay noy.
+onirapod kaj st4mg_pora_shesh(pak: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_pak_dhap(pak) != 2 { ferot pak; }
+    dhoro pathok: songkhya = st4mg_pak_pathok(pak);
+    jodi pathok == 0 { ferot pak; }
+    ferot st4mg_pak(2, st4mg_pak_projonmo(pak), st4mg_pak_sangskaran(pak), st4mg_pak_malik_plus(pak), pathok - 1, 0);
+}
+
+// Mocha shuru: prostut ba noshto theke muchche, shudhu
+// prodhan suta, shanto obosthay. Sangskaran ekhanei shunno
+// hoy, jate mocha chola-kale purono sangskaran na mile.
+onirapod kaj st4mg_mocha_shuru(pak: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 9; }
+    dhoro siddhanto: songkhya = st4mg_mocha_siddhanto(st4mg_pak_dhap(pak), suta, st4mg_pak_pathok(pak), st4mg_pak_lekhok(pak));
+    jodi siddhanto != 1 { ferot pak; }
+    ferot st4mg_pak(3, st4mg_pak_projonmo(pak), 0, 1, 0, 0);
+}
+
+// Mocha shesh: khali obostha, projonmo bere purono handle
+// batil. Simay thakle noshto obostha, ghure noy.
+onirapod kaj st4mg_mocha_shesh(pak: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 9; }
+    jodi st4mg_pak_dhap(pak) != 3 { ferot pak; }
+    jodi suta != 0 { ferot pak; }
+    dhoro projonmo: songkhya = st4mg_pak_projonmo(pak);
+    jodi projonmo == 999 {
+        ferot st4mg_pak(4, 999, 0, 1, 0, 0);
+    }
+    ferot st4mg_pak(0, projonmo + 1, 0, 0, 0, 0);
+}
+
+// Mocha byartho: noshto obostha, prostut-e fera noy.
+onirapod kaj st4mg_mocha_byartho(pak: songkhya, suta: songkhya) -> songkhya {
+    jodi st4mg_pak_boidho(pak) == 0 { ferot 9; }
+    jodi st4mg_suta_boidho(suta) == 0 { ferot 9; }
+    jodi st4mg_pak_dhap(pak) != 3 { ferot pak; }
+    jodi suta != 0 { ferot pak; }
+    ferot st4mg_pak(4, st4mg_pak_projonmo(pak), 0, 1, 0, 0);
+}
+
+// Grohon jhunki gona: prottek jotilota-r ojon jog hoy.
+// Oboidho potaka hole simar baire chinno.
+onirapod kaj st4mg_grohon_jhunki(bhag_lagbe: songkhya, pore_lekha: songkhya, bahu_lekhok: songkhya, mocha_lagbe: songkhya, punoprobesh: songkhya, gorom_poth: songkhya, boro_man: songkhya) -> songkhya {
+    jodi st4mg_hya_na_boidho(bhag_lagbe) == 0 { ferot 99; }
+    jodi st4mg_hya_na_boidho(pore_lekha) == 0 { ferot 99; }
+    jodi st4mg_hya_na_boidho(bahu_lekhok) == 0 { ferot 99; }
+    jodi st4mg_hya_na_boidho(mocha_lagbe) == 0 { ferot 99; }
+    jodi st4mg_hya_na_boidho(punoprobesh) == 0 { ferot 99; }
+    jodi st4mg_hya_na_boidho(gorom_poth) == 0 { ferot 99; }
+    jodi st4mg_hya_na_boidho(boro_man) == 0 { ferot 99; }
+    dhoro bodlano jhunki: songkhya = 0;
+    jhunki = jhunki + pore_lekha * 2;
+    jhunki = jhunki + bahu_lekhok * 3;
+    jhunki = jhunki + mocha_lagbe * 2;
+    jhunki = jhunki + punoprobesh * 5;
+    jhunki = jhunki + gorom_poth * 2;
+    jhunki = jhunki + boro_man;
+    ferot jhunki;
+}
+
+// Grohon siddhanto code:
+//   0 oboidho potaka.
+//   1 shoja grohon: shuru-te lekha, pore pora.
+//   2 pahara shoho grohon.
+//   3 suta-sthaniyo rakho, ba bhag kore merge koro.
+//   4 batil: punoprobesh age bhango.
+onirapod kaj st4mg_grohon_siddhanto(bhag_lagbe: songkhya, pore_lekha: songkhya, bahu_lekhok: songkhya, mocha_lagbe: songkhya, punoprobesh: songkhya, gorom_poth: songkhya, boro_man: songkhya) -> songkhya {
+    jodi st4mg_grohon_jhunki(bhag_lagbe, pore_lekha, bahu_lekhok, mocha_lagbe, punoprobesh, gorom_poth, boro_man) == 99 { ferot 0; }
+    jodi bhag_lagbe == 0 { ferot 3; }
+    jodi punoprobesh == 1 { ferot 4; }
+    jodi bahu_lekhok == 1 {
+        jodi gorom_poth == 1 { ferot 3; }
+    }
+    jodi bahu_lekhok == 1 { ferot 2; }
+    jodi pore_lekha == 1 { ferot 2; }
+    jodi mocha_lagbe == 1 { ferot 2; }
+    jodi boro_man == 1 { ferot 2; }
+    ferot 1;
+}
+
+// Pahara lagbe kina: grohon siddhanto pahara shoho hole-i.
+onirapod kaj st4mg_pahara_lagbe_kina(bhag_lagbe: songkhya, pore_lekha: songkhya, bahu_lekhok: songkhya, mocha_lagbe: songkhya, punoprobesh: songkhya, gorom_poth: songkhya, boro_man: songkhya) -> songkhya {
+    jodi st4mg_grohon_siddhanto(bhag_lagbe, pore_lekha, bahu_lekhok, mocha_lagbe, punoprobesh, gorom_poth, boro_man) == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Check ek: khettro sima ar parasparik mil.
+onirapod kaj st4mg_check_boidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano rin: songkhya = 0;
+    rin = rin - 1;
+    jodi st4mg_dhap_boidho(0) != 1 { ok = 0; }
+    jodi st4mg_dhap_boidho(4) != 1 { ok = 0; }
+    jodi st4mg_dhap_boidho(5) != 0 { ok = 0; }
+    jodi st4mg_dhap_boidho(rin) != 0 { ok = 0; }
+    jodi st4mg_suta_boidho(0) != 1 { ok = 0; }
+    jodi st4mg_suta_boidho(63) != 1 { ok = 0; }
+    jodi st4mg_suta_boidho(64) != 0 { ok = 0; }
+    jodi st4mg_suta_boidho(rin) != 0 { ok = 0; }
+    jodi st4mg_projonmo_boidho(0) != 1 { ok = 0; }
+    jodi st4mg_projonmo_boidho(999) != 1 { ok = 0; }
+    jodi st4mg_projonmo_boidho(1000) != 0 { ok = 0; }
+    jodi st4mg_sangskaran_boidho(999) != 1 { ok = 0; }
+    jodi st4mg_sangskaran_boidho(1000) != 0 { ok = 0; }
+    jodi st4mg_malik_plus_boidho(64) != 1 { ok = 0; }
+    jodi st4mg_malik_plus_boidho(65) != 0 { ok = 0; }
+    jodi st4mg_hya_na_boidho(1) != 1 { ok = 0; }
+    jodi st4mg_hya_na_boidho(2) != 0 { ok = 0; }
+    jodi st4mg_gona_boidho(63, 0) != 1 { ok = 0; }
+    jodi st4mg_gona_boidho(0, 1) != 1 { ok = 0; }
+    jodi st4mg_gona_boidho(1, 1) != 0 { ok = 0; }
+    jodi st4mg_gona_boidho(64, 0) != 0 { ok = 0; }
+    jodi st4mg_gona_boidho(0, 2) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(0, 0, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4mg_obostha_boidho(0, 7, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4mg_obostha_boidho(0, 7, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(0, 7, 0, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(1, 1, 0, 4, 0, 1) != 1 { ok = 0; }
+    jodi st4mg_obostha_boidho(1, 0, 0, 4, 0, 1) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(1, 1, 1, 4, 0, 1) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(1, 1, 0, 4, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(2, 3, 7, 5, 2, 0) != 1 { ok = 0; }
+    jodi st4mg_obostha_boidho(2, 3, 0, 5, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(2, 3, 7, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(2, 3, 7, 5, 1, 1) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(3, 3, 0, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4mg_obostha_boidho(3, 3, 0, 2, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(3, 3, 7, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(4, 3, 0, 5, 0, 0) != 1 { ok = 0; }
+    jodi st4mg_obostha_boidho(4, 3, 999, 5, 0, 0) != 1 { ok = 0; }
+    jodi st4mg_obostha_boidho(4, 0, 0, 5, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_obostha_boidho(4, 3, 0, 5, 1, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check dui: pak kora, khola, lukano ongko dhora, ghure
+// dekha.
+onirapod kaj st4mg_check_pak() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano rin: songkhya = 0;
+    rin = rin - 1;
+    jodi st4mg_pak(0, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_pak(1, 1, 0, 1, 0, 1) != 100010000011 { ok = 0; }
+    jodi st4mg_pak(2, 1, 1, 1, 0, 0) != 10010012 { ok = 0; }
+    jodi st4mg_pak(2, 3, 7, 5, 2, 0) != 2050070032 { ok = 0; }
+    jodi st4mg_pak(5, 1, 1, 1, 0, 0) != 9 { ok = 0; }
+    jodi st4mg_pak(2, 0, 1, 1, 0, 0) != 9 { ok = 0; }
+    jodi st4mg_pak(0, 1, 0, 1, 0, 0) != 9 { ok = 0; }
+    jodi st4mg_pak(2, 3, 7, 5, 1, 1) != 9 { ok = 0; }
+    dhoro namuna: songkhya = st4mg_pak(2, 3, 7, 5, 2, 0);
+    jodi st4mg_pak_dhap(namuna) != 2 { ok = 0; }
+    jodi st4mg_pak_projonmo(namuna) != 3 { ok = 0; }
+    jodi st4mg_pak_sangskaran(namuna) != 7 { ok = 0; }
+    jodi st4mg_pak_malik_plus(namuna) != 5 { ok = 0; }
+    jodi st4mg_pak_pathok(namuna) != 2 { ok = 0; }
+    jodi st4mg_pak_lekhok(namuna) != 0 { ok = 0; }
+    jodi st4mg_pak_boidho(namuna) != 1 { ok = 0; }
+    jodi st4mg_pak_boidho(0) != 1 { ok = 0; }
+    jodi st4mg_pak_boidho(9) != 0 { ok = 0; }
+    jodi st4mg_pak_boidho(rin) != 0 { ok = 0; }
+    jodi st4mg_pak_boidho(1000000000000) != 0 { ok = 0; }
+    jodi st4mg_pak_dhap(rin) != 10 { ok = 0; }
+    jodi st4mg_pak_projonmo(rin) != 1000 { ok = 0; }
+    dhoro boro_pak: songkhya = st4mg_pak(2, 999, 999, 64, 63, 0);
+    jodi st4mg_pak_boidho(boro_pak) != 1 { ok = 0; }
+    jodi st4mg_pak_projonmo(boro_pak) != 999 { ok = 0; }
+    jodi st4mg_pak_sangskaran(boro_pak) != 999 { ok = 0; }
+    jodi st4mg_pak_malik_plus(boro_pak) != 64 { ok = 0; }
+    jodi st4mg_pak_pathok(boro_pak) != 63 { ok = 0; }
+    dhoro bodlano projonmo: songkhya = 1;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon projonmo <= 20 {
+        dhoro bodlano sangskaran: songkhya = 1;
+        jotokkhon sangskaran <= 20 {
+            dhoro pak: songkhya = st4mg_pak(2, projonmo, sangskaran, 6, 3, 0);
+            jora = jora + 1;
+            jodi st4mg_pak_boidho(pak) != 1 { ok = 0; }
+            jodi st4mg_pak_projonmo(pak) != projonmo { ok = 0; }
+            jodi st4mg_pak_sangskaran(pak) != sangskaran { ok = 0; }
+            sangskaran = sangskaran + 1;
+        }
+        projonmo = projonmo + 1;
+    }
+    jodi jora != 400 { ok = 0; }
+    ferot ok;
+}
+
+// Check tin: shuru, prokash, punoprobesh, byartho, uddhar.
+onirapod kaj st4mg_check_shuru() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4mg_shuru_siddhanto(0, 0, 3) != 1 { ok = 0; }
+    jodi st4mg_shuru_siddhanto(0, 1, 3) != 0 { ok = 0; }
+    jodi st4mg_shuru_siddhanto(0, 0, 64) != 0 { ok = 0; }
+    dhoro bodlano pak: songkhya = st4mg_shuru_kora(0, 3);
+    jodi st4mg_pak_dhap(pak) != 1 { ok = 0; }
+    jodi st4mg_pak_projonmo(pak) != 1 { ok = 0; }
+    jodi st4mg_pak_malik_plus(pak) != 4 { ok = 0; }
+    jodi st4mg_pak_lekhok(pak) != 1 { ok = 0; }
+    jodi st4mg_pak_sangskaran(pak) != 0 { ok = 0; }
+    jodi st4mg_pora_siddhanto(1, 1, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mg_shuru_siddhanto(1, 4, 3) != 5 { ok = 0; }
+    jodi st4mg_shuru_siddhanto(1, 4, 5) != 2 { ok = 0; }
+    jodi st4mg_shuru_kora(pak, 5) != pak { ok = 0; }
+    jodi st4mg_prokash_kora(pak, 5) != pak { ok = 0; }
+    pak = st4mg_prokash_kora(pak, 3);
+    jodi st4mg_pak_dhap(pak) != 2 { ok = 0; }
+    jodi st4mg_pak_sangskaran(pak) != 1 { ok = 0; }
+    jodi st4mg_pak_lekhok(pak) != 0 { ok = 0; }
+    jodi st4mg_shuru_siddhanto(2, 4, 5) != 3 { ok = 0; }
+    jodi st4mg_shuru_kora(pak, 5) != pak { ok = 0; }
+    jodi st4mg_pora_siddhanto(2, 0, 1, 1, 1, 1) != 1 { ok = 0; }
+    pak = st4mg_mocha_shuru(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 3 { ok = 0; }
+    pak = st4mg_mocha_shesh(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 0 { ok = 0; }
+    jodi st4mg_pak_projonmo(pak) != 2 { ok = 0; }
+    pak = st4mg_shuru_kora(pak, 1);
+    jodi st4mg_pak_projonmo(pak) != 3 { ok = 0; }
+    jodi st4mg_byartho_kora(pak, 2) != pak { ok = 0; }
+    pak = st4mg_byartho_kora(pak, 1);
+    jodi st4mg_pak_dhap(pak) != 4 { ok = 0; }
+    jodi st4mg_shuru_siddhanto(4, 2, 1) != 5 { ok = 0; }
+    jodi st4mg_pora_siddhanto(4, 0, 3, 3, 0, 0) != 5 { ok = 0; }
+    jodi st4mg_shuru_kora(pak, 1) != pak { ok = 0; }
+    jodi st4mg_mocha_siddhanto(4, 0, 0, 0) != 1 { ok = 0; }
+    pak = st4mg_mocha_shuru(pak, 0);
+    pak = st4mg_mocha_shesh(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 0 { ok = 0; }
+    jodi st4mg_pak_projonmo(pak) != 4 { ok = 0; }
+    jodi st4mg_pak_malik_plus(pak) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check char: lekha, pathok badha, sangskaran drishti.
+onirapod kaj st4mg_check_lekha() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano pak: songkhya = st4mg_pak(2, 5, 3, 3, 0, 0);
+    pak = st4mg_pora_shuru(pak);
+    pak = st4mg_pora_shuru(pak);
+    jodi st4mg_pak_pathok(pak) != 2 { ok = 0; }
+    jodi st4mg_lekha_siddhanto(2, 3, 2, 2, 0) != 6 { ok = 0; }
+    jodi st4mg_lekha_shuru(pak, 2) != pak { ok = 0; }
+    pak = st4mg_pora_shesh(pak);
+    pak = st4mg_pora_shesh(pak);
+    jodi st4mg_pak_pathok(pak) != 0 { ok = 0; }
+    jodi st4mg_pora_shesh(pak) != pak { ok = 0; }
+    jodi st4mg_lekha_siddhanto(2, 3, 4, 0, 0) != 5 { ok = 0; }
+    jodi st4mg_lekha_shuru(pak, 4) != pak { ok = 0; }
+    jodi st4mg_lekha_siddhanto(0, 0, 2, 0, 0) != 2 { ok = 0; }
+    jodi st4mg_lekha_siddhanto(1, 3, 2, 0, 1) != 5 { ok = 0; }
+    jodi st4mg_lekha_siddhanto(1, 3, 4, 0, 1) != 2 { ok = 0; }
+    jodi st4mg_lekha_siddhanto(3, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mg_lekha_siddhanto(4, 3, 2, 0, 0) != 5 { ok = 0; }
+    pak = st4mg_lekha_shuru(pak, 2);
+    jodi st4mg_pak_lekhok(pak) != 1 { ok = 0; }
+    jodi st4mg_pak_sangskaran(pak) != 3 { ok = 0; }
+    jodi st4mg_pora_siddhanto(2, 1, 5, 5, 3, 3) != 6 { ok = 0; }
+    jodi st4mg_pora_shuru(pak) != pak { ok = 0; }
+    pak = st4mg_lekha_batilo(pak, 2);
+    jodi st4mg_pak_lekhok(pak) != 0 { ok = 0; }
+    jodi st4mg_pak_sangskaran(pak) != 3 { ok = 0; }
+    pak = st4mg_lekha_shuru(pak, 2);
+    jodi st4mg_lekha_prokash(pak, 4) != pak { ok = 0; }
+    pak = st4mg_lekha_prokash(pak, 2);
+    jodi st4mg_pak_sangskaran(pak) != 4 { ok = 0; }
+    jodi st4mg_pak_lekhok(pak) != 0 { ok = 0; }
+    jodi st4mg_pora_siddhanto(2, 0, 5, 5, 4, 3) != 4 { ok = 0; }
+    jodi st4mg_pora_siddhanto(2, 0, 5, 5, 4, 4) != 1 { ok = 0; }
+    jodi st4mg_pora_siddhanto(2, 0, 5, 5, 4, 5) != 0 { ok = 0; }
+    jodi st4mg_pora_siddhanto(2, 0, 5, 4, 4, 4) != 4 { ok = 0; }
+    jodi st4mg_pora_siddhanto(2, 0, 5, 6, 4, 4) != 0 { ok = 0; }
+    jodi st4mg_pora_siddhanto(2, 0, 5, 0, 4, 0) != 4 { ok = 0; }
+    jodi st4mg_pora_siddhanto(0, 0, 5, 5, 4, 4) != 2 { ok = 0; }
+    jodi st4mg_pora_siddhanto(3, 0, 5, 5, 0, 0) != 2 { ok = 0; }
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon gona < 63 {
+        pak = st4mg_pora_shuru(pak);
+        gona = gona + 1;
+    }
+    jodi st4mg_pak_pathok(pak) != 63 { ok = 0; }
+    jodi st4mg_pora_shuru(pak) != pak { ok = 0; }
+    gona = 0;
+    jotokkhon gona < 63 {
+        pak = st4mg_pora_shesh(pak);
+        gona = gona + 1;
+    }
+    jodi st4mg_pak_pathok(pak) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check panch: mocha, purono handle, mocha byartho.
+onirapod kaj st4mg_check_mocha() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano pak: songkhya = st4mg_pak(2, 7, 9, 4, 0, 0);
+    jodi st4mg_mocha_siddhanto(2, 1, 0, 0) != 5 { ok = 0; }
+    jodi st4mg_mocha_shuru(pak, 1) != pak { ok = 0; }
+    pak = st4mg_pora_shuru(pak);
+    jodi st4mg_mocha_siddhanto(2, 0, 1, 0) != 6 { ok = 0; }
+    jodi st4mg_mocha_shuru(pak, 0) != pak { ok = 0; }
+    pak = st4mg_pora_shesh(pak);
+    jodi st4mg_mocha_siddhanto(1, 0, 0, 1) != 6 { ok = 0; }
+    jodi st4mg_mocha_siddhanto(0, 0, 0, 0) != 3 { ok = 0; }
+    pak = st4mg_mocha_shuru(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 3 { ok = 0; }
+    jodi st4mg_pak_sangskaran(pak) != 0 { ok = 0; }
+    jodi st4mg_pak_malik_plus(pak) != 1 { ok = 0; }
+    jodi st4mg_pora_siddhanto(3, 0, 7, 7, 0, 0) != 2 { ok = 0; }
+    jodi st4mg_mocha_siddhanto(3, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mg_mocha_shesh(pak, 1) != pak { ok = 0; }
+    pak = st4mg_mocha_shesh(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 0 { ok = 0; }
+    jodi st4mg_pak_projonmo(pak) != 8 { ok = 0; }
+    jodi st4mg_pak_malik_plus(pak) != 0 { ok = 0; }
+    jodi st4mg_purono_handle_kina(7, 8, 0) != 1 { ok = 0; }
+    jodi st4mg_purono_handle_kina(8, 8, 0) != 1 { ok = 0; }
+    pak = st4mg_shuru_kora(pak, 0);
+    pak = st4mg_prokash_kora(pak, 0);
+    jodi st4mg_pak_projonmo(pak) != 9 { ok = 0; }
+    jodi st4mg_purono_handle_kina(7, 9, 2) != 1 { ok = 0; }
+    jodi st4mg_purono_handle_kina(9, 9, 2) != 0 { ok = 0; }
+    jodi st4mg_purono_handle_kina(0, 9, 2) != 1 { ok = 0; }
+    pak = st4mg_mocha_shuru(pak, 0);
+    jodi st4mg_mocha_byartho(pak, 1) != pak { ok = 0; }
+    pak = st4mg_mocha_byartho(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 4 { ok = 0; }
+    jodi st4mg_pora_siddhanto(4, 0, 9, 9, 0, 0) != 5 { ok = 0; }
+    jodi st4mg_purono_handle_kina(9, 9, 4) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check chhoy: suta jonmo, prokash ar milon drishti.
+onirapod kaj st4mg_check_drishti() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano rin: songkhya = 0;
+    rin = rin - 1;
+    jodi st4mg_dekhte_pabe_kina(10, 10, 0) != 1 { ok = 0; }
+    jodi st4mg_dekhte_pabe_kina(11, 10, 0) != 1 { ok = 0; }
+    jodi st4mg_dekhte_pabe_kina(9, 10, 10) != 1 { ok = 0; }
+    jodi st4mg_dekhte_pabe_kina(9, 10, 11) != 1 { ok = 0; }
+    jodi st4mg_dekhte_pabe_kina(9, 10, 9) != 4 { ok = 0; }
+    jodi st4mg_dekhte_pabe_kina(9, 10, 0) != 4 { ok = 0; }
+    jodi st4mg_dekhte_pabe_kina(0, 1, 0) != 4 { ok = 0; }
+    jodi st4mg_dekhte_pabe_kina(0, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_dekhte_pabe_kina(rin, 10, 10) != 0 { ok = 0; }
+    jodi st4mg_dekhte_pabe_kina(10, 1000000, 10) != 0 { ok = 0; }
+    dhoro bodlano prokash: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon prokash <= 20 {
+        gona = gona + 1;
+        jodi st4mg_dekhte_pabe_kina(prokash, prokash, 0) != 1 { ok = 0; }
+        jodi st4mg_dekhte_pabe_kina(prokash - 1, prokash, prokash) != 1 { ok = 0; }
+        jodi st4mg_dekhte_pabe_kina(prokash - 1, prokash, prokash - 1) != 4 { ok = 0; }
+        prokash = prokash + 1;
+    }
+    jodi gona != 20 { ok = 0; }
+    ferot ok;
+}
+
+// Check shat: gona sima, ghure asha noy.
+onirapod kaj st4mg_check_sima() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano rin: songkhya = 0;
+    rin = rin - 1;
+    jodi st4mg_poroborti_projonmo(0) != 1 { ok = 0; }
+    jodi st4mg_poroborti_projonmo(998) != 999 { ok = 0; }
+    jodi st4mg_poroborti_projonmo(999) != 0 { ok = 0; }
+    jodi st4mg_poroborti_projonmo(1000) != 0 { ok = 0; }
+    jodi st4mg_poroborti_projonmo(rin) != 0 { ok = 0; }
+    jodi st4mg_poroborti_sangskaran(998) != 999 { ok = 0; }
+    jodi st4mg_poroborti_sangskaran(999) != 0 { ok = 0; }
+    dhoro bodlano pak: songkhya = st4mg_pak(0, 998, 0, 0, 0, 0);
+    pak = st4mg_shuru_kora(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 1 { ok = 0; }
+    jodi st4mg_pak_projonmo(pak) != 999 { ok = 0; }
+    pak = st4mg_prokash_kora(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 2 { ok = 0; }
+    pak = st4mg_pak(0, 999, 0, 0, 0, 0);
+    pak = st4mg_shuru_kora(pak, 2);
+    jodi st4mg_pak_dhap(pak) != 4 { ok = 0; }
+    jodi st4mg_pak_projonmo(pak) != 999 { ok = 0; }
+    jodi st4mg_pak_malik_plus(pak) != 3 { ok = 0; }
+    pak = st4mg_pak(2, 3, 998, 1, 0, 1);
+    pak = st4mg_lekha_prokash(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 2 { ok = 0; }
+    jodi st4mg_pak_sangskaran(pak) != 999 { ok = 0; }
+    pak = st4mg_lekha_shuru(pak, 0);
+    pak = st4mg_lekha_prokash(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 4 { ok = 0; }
+    jodi st4mg_pak_sangskaran(pak) != 999 { ok = 0; }
+    jodi st4mg_pak_lekhok(pak) != 0 { ok = 0; }
+    pak = st4mg_pak(3, 999, 0, 1, 0, 0);
+    pak = st4mg_mocha_shesh(pak, 0);
+    jodi st4mg_pak_dhap(pak) != 4 { ok = 0; }
+    jodi st4mg_pak_projonmo(pak) != 999 { ok = 0; }
+    ferot ok;
+}
+
+// Check aat: grohon siddhanto, jhunki, shob potaka ghure
+// dekha.
+onirapod kaj st4mg_check_grohon() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano rin: songkhya = 0;
+    rin = rin - 1;
+    jodi st4mg_grohon_siddhanto(0, 0, 0, 0, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4mg_grohon_jhunki(0, 0, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(1, 0, 0, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(1, 0, 0, 0, 0, 1, 0) != 1 { ok = 0; }
+    jodi st4mg_grohon_jhunki(1, 0, 0, 0, 0, 1, 0) != 2 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(1, 1, 0, 0, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(1, 0, 1, 0, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(1, 0, 0, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(1, 0, 0, 0, 0, 0, 1) != 2 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(1, 0, 1, 0, 0, 1, 0) != 3 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(1, 0, 0, 0, 1, 0, 0) != 4 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(0, 0, 0, 0, 1, 0, 0) != 3 { ok = 0; }
+    jodi st4mg_grohon_jhunki(1, 1, 1, 1, 1, 1, 1) != 15 { ok = 0; }
+    jodi st4mg_grohon_siddhanto(2, 0, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_grohon_jhunki(1, rin, 0, 0, 0, 0, 0) != 99 { ok = 0; }
+    jodi st4mg_pahara_lagbe_kina(1, 1, 0, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4mg_pahara_lagbe_kina(1, 0, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mg_pahara_lagbe_kina(1, 0, 0, 0, 1, 0, 0) != 0 { ok = 0; }
+    dhoro bodlano n: songkhya = 0;
+    dhoro bodlano gona1: songkhya = 0;
+    dhoro bodlano gona2: songkhya = 0;
+    dhoro bodlano gona3: songkhya = 0;
+    dhoro bodlano gona4: songkhya = 0;
+    jotokkhon n < 128 {
+        dhoro bhag: songkhya = n % 2;
+        dhoro pore: songkhya = (n / 2) % 2;
+        dhoro bahu: songkhya = (n / 4) % 2;
+        dhoro mocha: songkhya = (n / 8) % 2;
+        dhoro punor: songkhya = (n / 16) % 2;
+        dhoro gorom: songkhya = (n / 32) % 2;
+        dhoro boro: songkhya = n / 64;
+        dhoro siddhanto: songkhya = st4mg_grohon_siddhanto(bhag, pore, bahu, mocha, punor, gorom, boro);
+        jodi siddhanto == 1 { gona1 = gona1 + 1; }
+        jodi siddhanto == 2 { gona2 = gona2 + 1; }
+        jodi siddhanto == 3 { gona3 = gona3 + 1; }
+        jodi siddhanto == 4 { gona4 = gona4 + 1; }
+        jodi siddhanto < 1 { ok = 0; }
+        jodi siddhanto > 4 { ok = 0; }
+        jodi bhag == 0 {
+            jodi siddhanto != 3 { ok = 0; }
+        }
+        jodi bhag == 1 {
+            jodi punor == 1 {
+                jodi siddhanto != 4 { ok = 0; }
+            }
+        }
+        jodi st4mg_grohon_jhunki(bhag, pore, bahu, mocha, punor, gorom, boro) > 15 { ok = 0; }
+        n = n + 1;
+    }
+    jodi n != 128 { ok = 0; }
+    jodi gona1 != 2 { ok = 0; }
+    jodi gona2 != 22 { ok = 0; }
+    jodi gona3 != 72 { ok = 0; }
+    jodi gona4 != 32 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj st4_mutable_global() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4mg_check_boidho();
+    passed = passed + st4mg_check_pak();
+    passed = passed + st4mg_check_shuru();
+    passed = passed + st4mg_check_lekha();
+    passed = passed + st4mg_check_mocha();
+    passed = passed + st4mg_check_drishti();
+    passed = passed + st4mg_check_sima();
+    passed = passed + st4mg_check_grohon();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

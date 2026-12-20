@@ -1,0 +1,834 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_json_stats.prr -- Step 4 selftest: rg --json summary-r
+// asol hisab (accounting) model, Banglish-e. Age elapsed ar
+// bytes_printed shunno bosano hoto; ekhane shei man-gulo kibhabe
+// shotti kore jome, tar niyom songkhya diye sajano:
+//
+//   summary stats: elapsed, searches, searches_with_match,
+//     bytes_searched, bytes_printed, matched_lines, matches.
+//   summary-te alada elapsed_total-o ache (puro run-er wall somoy).
+//   end stats: ek file-er hisab, searches thik ek.
+//
+// Elapsed: monotonic ghori theke shesh biyog shuru, tai kokhono
+// rinattok noy. Duration object-e secs ar nanos alada thake,
+// nanos shobshomoy ek second-er kom. Summary stats elapsed holo
+// shob search-er somoy-er jogfol; elapsed_total puro run-er wall
+// somoy. Kromik (sequential) run-e wall somoy search somoy-er
+// kom hote pare na, karon hata-chola ar chhapa-o wall-er bhitore.
+// Somantoral run-e worker-der search somoy jog hole wall somoy
+// periye jete pare, sheta oboidho noy.
+//
+// Bytes_searched: jototuku byte shotti khonja hoyeche. Puro file
+// khunjle file-er lomba-i; age theme gele (binary pele ba
+// max-count puron hole) file lomba-r kom hote pare, beshi kokhono
+// noy. Match-hin file-o searches ar bytes_searched-e jog hoy,
+// jodio tar begin/end ghotona chhapa hoy na. Stdin-er file lomba
+// ajana, tokhon pora byte-i khonja byte.
+//
+// Bytes_printed: printer ja chhepeche, JSON sajano shoho, tai
+// bytes_searched-er beshi hotei pare. End-er stats-e oi file-er
+// begin ar match/context line-er byte thake, kintu end line-ta
+// nije thake na, karon hisab-ta end chhapar agei bosano hoy.
+// Summary-te shob file-er chhapa byte thake end line-gulo shoho,
+// kintu summary line-ta nije thake na. Tai summary bytes_printed
+// theke end-gulor bytes_printed jogfol baad dile end line-gulor
+// mot lomba pawa jay, ar puro stdout holo summary bytes_printed
+// jog summary line-er lomba. Match-hin file kichui chhape na,
+// tai tar bytes_printed shunno, jodio bytes_searched thakte pare.
+//
+// Matches: proti match line-er submatch gona jog hoy, ek rekha-y
+// onek mil hole prottekta alada. Matched_lines: joto rekha-y mil
+// ache, rekha proti ekbar-i. Context rekha duto-tei jog hoy na.
+// Shadharon mode-e matched_lines matches-er beshi hote pare na,
+// ar matches shunno mane matched_lines, searches_with_match ar
+// bytes_printed-o shunno. Invert mode-e report kora rekha
+// matched_lines-e jog hoy kintu submatch thake na bole matches
+// shunno thake; shei alada niyom-o ekhane model kora ache.
+//
+// Shob helper-er prefix: st4js_ (st4_json_stats chara, entry).
+// Shudhu jog, biyog, gun, bhag ar bhagshesh; onno kono bit-er
+// kaj nai. Oboidho man ele ferot rin ek, boidho kina jachai-e
+// ferot shunno ba ek.
+
+// Rin ek: oboidho man-er chinno.
+onirapod kaj st4js_rin_ek() -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Hya-na man boidho kina: shudhu shunno ba ek.
+onirapod kaj st4js_hya_na_boidho_kina(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 1; }
+    jodi man == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Dui counter jog; rinattok man ele oboidho, karon stats-er
+// kono counter-i rinattok hoy na.
+onirapod kaj st4js_jog(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < 0 { ferot st4js_rin_ek(); }
+    jodi b < 0 { ferot st4js_rin_ek(); }
+    ferot a + b;
+}
+
+// Boro theke chhoto biyog; ulta hole oboidho. Counter ba somoy
+// kokhono kome na, tai ulta biyog mane hisab-e bhul.
+onirapod kaj st4js_biyog(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < 0 { ferot st4js_rin_ek(); }
+    jodi b < 0 { ferot st4js_rin_ek(); }
+    jodi a < b { ferot st4js_rin_ek(); }
+    ferot a - b;
+}
+
+// Duration object boidho kina: secs rinattok noy, nanos ek
+// second-er kom. Boro nanos ele age secs-e bahi nite hobe.
+onirapod kaj st4js_shomoy_boidho_kina(secs: songkhya, nanos: songkhya) -> songkhya {
+    jodi secs < 0 { ferot 0; }
+    jodi nanos < 0 { ferot 0; }
+    jodi nanos >= 1000000000 { ferot 0; }
+    ferot 1;
+}
+
+// Duration theke mot nano. Secs onek boro hole gunfol seema
+// periye jete pare bole ekhane seema bosano ache.
+onirapod kaj st4js_mot_nano(secs: songkhya, nanos: songkhya) -> songkhya {
+    jodi st4js_shomoy_boidho_kina(secs, nanos) == 0 { ferot st4js_rin_ek(); }
+    jodi secs > 9000000000 { ferot st4js_rin_ek(); }
+    dhoro secs_nano: songkhya = secs * 1000000000;
+    ferot secs_nano + nanos;
+}
+
+// Mot nano theke secs ongsho.
+onirapod kaj st4js_secs_ongsho(mot_nano: songkhya) -> songkhya {
+    jodi mot_nano < 0 { ferot st4js_rin_ek(); }
+    ferot mot_nano / 1000000000;
+}
+
+// Mot nano theke nanos ongsho, ek second-er kom ongsho-ta.
+onirapod kaj st4js_nanos_ongsho(mot_nano: songkhya) -> songkhya {
+    jodi mot_nano < 0 { ferot st4js_rin_ek(); }
+    ferot mot_nano % 1000000000;
+}
+
+// Dui search-er elapsed jog: summary stats elapsed evabei jome,
+// match-hin file-er somoy-o shoho.
+onirapod kaj st4js_shomoy_jog_nano(a_nano: songkhya, b_nano: songkhya) -> songkhya {
+    ferot st4js_jog(a_nano, b_nano);
+}
+
+// Monotonic ghori theke elapsed: shesh biyog shuru. Shesh shuru-r
+// age hole ghori monotonic noy ba hisab bhul, oboidho.
+onirapod kaj st4js_shomoy_delta_nano(shesh_nano: songkhya, shuru_nano: songkhya) -> songkhya {
+    ferot st4js_biyog(shesh_nano, shuru_nano);
+}
+
+// Human lekha-r jonno micro ongsho: nano-ke kachakachi micro-te
+// gol kora hoy, ardhek ba beshi hole upore. Gol korte giye puro
+// second perole sheta micro gona-tei dhora pore.
+onirapod kaj st4js_human_micro(mot_nano: songkhya) -> songkhya {
+    jodi mot_nano < 0 { ferot st4js_rin_ek(); }
+    ferot (mot_nano + 500) / 1000;
+}
+
+// Human micro theke secs ongsho.
+onirapod kaj st4js_human_secs(micro: songkhya) -> songkhya {
+    jodi micro < 0 { ferot st4js_rin_ek(); }
+    ferot micro / 1000000;
+}
+
+// Human micro theke bhognangsho ongsho, chhoy ongko porjonto
+// shunno diye padding kore chhapa hoy.
+onirapod kaj st4js_human_bhognangsho(micro: songkhya) -> songkhya {
+    jodi micro < 0 { ferot st4js_rin_ek(); }
+    ferot micro % 1000000;
+}
+
+// Stats elapsed ar elapsed_total-er somporko boidho kina.
+// Somantoral chinno shunno hole kromik run: wall somoy search
+// somoy-er kom hote pare na. Chinno ek hole somantoral: worker
+// somoy-er jogfol wall somoy perote pare. Kintu search somoy
+// thakle wall somoy shunno hote pare na, dui khetrei.
+onirapod kaj st4js_elapsed_somporko_boidho_kina(stats_nano: songkhya, total_nano: songkhya, somantoral: songkhya) -> songkhya {
+    jodi st4js_hya_na_boidho_kina(somantoral) == 0 { ferot 0; }
+    jodi stats_nano < 0 { ferot 0; }
+    jodi total_nano < 0 { ferot 0; }
+    jodi stats_nano > 0 {
+        jodi total_nano == 0 { ferot 0; }
+    }
+    jodi somantoral == 0 {
+        jodi total_nano < stats_nano { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Kromik run-e search-er baire khoroch howa somoy: hata-chola,
+// file khola, chhapa. Wall search-er kom hole oboidho.
+onirapod kaj st4js_overhead_nano(total_nano: songkhya, stats_nano: songkhya) -> songkhya {
+    ferot st4js_biyog(total_nano, stats_nano);
+}
+
+// Ek file-er bytes_searched. File lomba ajana hole rin ek chinno,
+// tokhon pora byte-i khonja byte. Jana file-e pora byte file
+// lomba perote pare na. Shesh porjonto khonja hole pora byte
+// file lomba-r soman hotei hobe; age theme gele kom thakbe.
+onirapod kaj st4js_khoja_byte(file_lomba: songkhya, pora_byte: songkhya, shesh_porjonto: songkhya) -> songkhya {
+    jodi st4js_hya_na_boidho_kina(shesh_porjonto) == 0 { ferot st4js_rin_ek(); }
+    jodi pora_byte < 0 { ferot st4js_rin_ek(); }
+    jodi file_lomba == st4js_rin_ek() { ferot pora_byte; }
+    jodi file_lomba < 0 { ferot st4js_rin_ek(); }
+    jodi file_lomba < pora_byte { ferot st4js_rin_ek(); }
+    jodi shesh_porjonto == 1 {
+        jodi pora_byte != file_lomba { ferot st4js_rin_ek(); }
+        ferot file_lomba;
+    }
+    jodi pora_byte == file_lomba { ferot st4js_rin_ek(); }
+    ferot pora_byte;
+}
+
+// Chunk dhore khunjle bytes_searched jog: prottek chunk notun
+// byte, eki byte dubar gona hoy na. Jana file-e mot khonja byte
+// file lomba perole oboidho.
+onirapod kaj st4js_chunk_jog(bortoman: songkhya, chunk_lomba: songkhya, file_lomba: songkhya) -> songkhya {
+    jodi bortoman < 0 { ferot st4js_rin_ek(); }
+    jodi chunk_lomba < 0 { ferot st4js_rin_ek(); }
+    jodi file_lomba == st4js_rin_ek() { ferot bortoman + chunk_lomba; }
+    jodi file_lomba < 0 { ferot st4js_rin_ek(); }
+    jodi file_lomba < bortoman { ferot st4js_rin_ek(); }
+    jodi file_lomba - bortoman < chunk_lomba { ferot st4js_rin_ek(); }
+    ferot bortoman + chunk_lomba;
+}
+
+// Khonja shompurno kina: ek hole puro file, shunno hole age
+// theme geche, dui hole file lomba ajana bole jana jay na,
+// rin ek hole hisab-i oboidho.
+onirapod kaj st4js_khoja_shompurno_kina(khoja: songkhya, file_lomba: songkhya) -> songkhya {
+    jodi khoja < 0 { ferot st4js_rin_ek(); }
+    jodi file_lomba == st4js_rin_ek() { ferot 2; }
+    jodi file_lomba < 0 { ferot st4js_rin_ek(); }
+    jodi file_lomba < khoja { ferot st4js_rin_ek(); }
+    jodi khoja == file_lomba { ferot 1; }
+    ferot 0;
+}
+
+// Binary offset-er sathe bytes_searched mile kina. Binary na
+// pele offset rin ek. Pele ontoto oi byte-ta porjonto khonja
+// hoyeche, tai khonja byte offset-er beshi hotei hobe; buffer
+// agei pora thakle aro beshi-o hote pare.
+onirapod kaj st4js_binary_khoja_boidho_kina(khoja: songkhya, binary_offset: songkhya) -> songkhya {
+    jodi khoja < 0 { ferot 0; }
+    jodi binary_offset == st4js_rin_ek() { ferot 1; }
+    jodi binary_offset < 0 { ferot 0; }
+    jodi binary_offset < khoja { ferot 1; }
+    ferot 0;
+}
+
+// Age thama max-count diye byakhya hoy kina. Max-count matched
+// rekha gune, submatch noy. Rekha gona seema perole oboidho,
+// seema puron kore file baki thakle age thama-i niyom, puro
+// file khonja hole age thama noy. Seema na thakle ei karon noy.
+onirapod kaj st4js_maxcount_thama_kina(khoja: songkhya, file_lomba: songkhya, mil_rekha: songkhya, max_count: songkhya) -> songkhya {
+    jodi khoja < 0 { ferot st4js_rin_ek(); }
+    jodi file_lomba < 0 { ferot st4js_rin_ek(); }
+    jodi mil_rekha < 0 { ferot st4js_rin_ek(); }
+    jodi max_count < 0 { ferot st4js_rin_ek(); }
+    jodi file_lomba < khoja { ferot st4js_rin_ek(); }
+    jodi max_count == 0 { ferot 0; }
+    jodi max_count < mil_rekha { ferot st4js_rin_ek(); }
+    jodi mil_rekha < max_count { ferot 0; }
+    jodi khoja < file_lomba { ferot 1; }
+    ferot 0;
+}
+
+// Ekta JSON line chhaple bytes_printed-e jototuku jog hoy:
+// JSON lekha-r lomba, shesh-e notun line thakle aro ek.
+// Khali lekha JSON ghotona hote pare na.
+onirapod kaj st4js_line_chhapa_lomba(json_lomba: songkhya, newline_ache: songkhya) -> songkhya {
+    jodi st4js_hya_na_boidho_kina(newline_ache) == 0 { ferot st4js_rin_ek(); }
+    jodi json_lomba < 1 { ferot st4js_rin_ek(); }
+    ferot json_lomba + newline_ache;
+}
+
+// Chhapa byte jog; rinattok ele oboidho.
+onirapod kaj st4js_chhapa_jog(bortoman: songkhya, line_lomba: songkhya) -> songkhya {
+    ferot st4js_jog(bortoman, line_lomba);
+}
+
+// End stats-er bytes_printed: begin line ar shob match/context
+// line-er mot lomba. End line-ta nije ekhane nai. Begin lazy
+// bole end thakle ontoto ekta report kora rekha thakei, tai
+// duto ongshoi shunno-r beshi.
+onirapod kaj st4js_end_chhapa(begin_lomba: songkhya, rekha_mot_lomba: songkhya) -> songkhya {
+    jodi begin_lomba < 1 { ferot st4js_rin_ek(); }
+    jodi rekha_mot_lomba < 1 { ferot st4js_rin_ek(); }
+    ferot begin_lomba + rekha_mot_lomba;
+}
+
+// Summary-r bytes_printed: end-gulor bytes_printed jogfol jog
+// end line-gulor mot lomba. Summary line-ta nije nai. End
+// ektao na thakle duto jogfol-i shunno; ekta shunno onnota
+// shunno na hole hisab mile na.
+onirapod kaj st4js_summary_chhapa(end_chhapa_mot: songkhya, end_line_mot: songkhya) -> songkhya {
+    jodi end_chhapa_mot < 0 { ferot st4js_rin_ek(); }
+    jodi end_line_mot < 0 { ferot st4js_rin_ek(); }
+    jodi end_chhapa_mot == 0 {
+        jodi end_line_mot != 0 { ferot st4js_rin_ek(); }
+        ferot 0;
+    }
+    jodi end_line_mot == 0 { ferot st4js_rin_ek(); }
+    ferot end_chhapa_mot + end_line_mot;
+}
+
+// Puro stdout-er byte: summary bytes_printed jog summary
+// line-er lomba. Match ekdom na thakleo summary line chhapa
+// hoy, tai stdout kokhono shunno noy.
+onirapod kaj st4js_mot_stdout(summary_chhapa_man: songkhya, summary_line_lomba: songkhya) -> songkhya {
+    jodi summary_chhapa_man < 0 { ferot st4js_rin_ek(); }
+    jodi summary_line_lomba < 1 { ferot st4js_rin_ek(); }
+    ferot summary_chhapa_man + summary_line_lomba;
+}
+
+// Summary bytes_printed end-gulor hisab diye melano jay kina.
+// End line-gulo baad dile ba dubar gunle melbe na.
+onirapod kaj st4js_chhapa_melano_kina(summary_chhapa_man: songkhya, end_chhapa_mot: songkhya, end_line_mot: songkhya) -> songkhya {
+    dhoro hisab: songkhya = st4js_summary_chhapa(end_chhapa_mot, end_line_mot);
+    jodi hisab < 0 { ferot 0; }
+    jodi summary_chhapa_man == hisab { ferot 1; }
+    ferot 0;
+}
+
+// Matches jog: ek match rekha-r submatch gona jog hoy.
+// Context rekha-y submatch shunno, tai kichu jog hoy na.
+onirapod kaj st4js_mil_jog(bortoman: songkhya, submatch_gona: songkhya) -> songkhya {
+    ferot st4js_jog(bortoman, submatch_gona);
+}
+
+// Matched_lines jog: report kora rekha proti ekbar. Shadharon
+// mode-e submatch thaklei rekha gona bare. Invert mode-e
+// report kora rekha-y submatch thake na, tobu rekha gona bare;
+// shekhane submatch ele hisab oboidho.
+onirapod kaj st4js_mil_rekha_jog(bortoman: songkhya, submatch_gona: songkhya, ulta: songkhya) -> songkhya {
+    jodi st4js_hya_na_boidho_kina(ulta) == 0 { ferot st4js_rin_ek(); }
+    jodi bortoman < 0 { ferot st4js_rin_ek(); }
+    jodi submatch_gona < 0 { ferot st4js_rin_ek(); }
+    jodi ulta == 1 {
+        jodi submatch_gona != 0 { ferot st4js_rin_ek(); }
+        ferot bortoman + 1;
+    }
+    jodi submatch_gona > 0 { ferot bortoman + 1; }
+    ferot bortoman;
+}
+
+// File-e mil ache kina: matches ba matched_lines, jekono ekta
+// shunno-r beshi holei searches_with_match-e jog hobe.
+onirapod kaj st4js_file_mil_ache_kina(mil: songkhya, mil_rekha: songkhya) -> songkhya {
+    jodi mil < 0 { ferot st4js_rin_ek(); }
+    jodi mil_rekha < 0 { ferot st4js_rin_ek(); }
+    jodi mil > 0 { ferot 1; }
+    jodi mil_rekha > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Searches_with_match jog: mil-ala file hole ek bare,
+// match-hin file hole eki thake.
+onirapod kaj st4js_with_match_jog(bortoman: songkhya, mil: songkhya, mil_rekha: songkhya) -> songkhya {
+    jodi bortoman < 0 { ferot st4js_rin_ek(); }
+    dhoro ache: songkhya = st4js_file_mil_ache_kina(mil, mil_rekha);
+    jodi ache < 0 { ferot st4js_rin_ek(); }
+    ferot bortoman + ache;
+}
+
+// Matches ar matched_lines-er somporko boidho kina.
+// Shadharon mode-e proti matched rekha-y ontoto ekta mil, tai
+// matched_lines matches-er beshi noy, ar ekta shunno hole
+// onnota-o shunno. Invert mode-e matches shunno-i thake,
+// matched_lines jotoi hok.
+onirapod kaj st4js_mil_somporko_boidho_kina(mil: songkhya, mil_rekha: songkhya, ulta: songkhya) -> songkhya {
+    jodi st4js_hya_na_boidho_kina(ulta) == 0 { ferot 0; }
+    jodi mil < 0 { ferot 0; }
+    jodi mil_rekha < 0 { ferot 0; }
+    jodi ulta == 1 {
+        jodi mil != 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi mil < mil_rekha { ferot 0; }
+    jodi mil == 0 {
+        jodi mil_rekha != 0 { ferot 0; }
+    }
+    jodi mil_rekha == 0 {
+        jodi mil != 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Gor gun eksho: jemon proti matched rekha-y gor mil.
+// Bhajok shunno hole gor jana jay na.
+onirapod kaj st4js_gor_x100(mot: songkhya, bhajok: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4js_rin_ek(); }
+    jodi bhajok < 1 { ferot st4js_rin_ek(); }
+    dhoro gun: songkhya = mot * 100;
+    ferot gun / bhajok;
+}
+
+// Hajar-bhag anupat: ongsho mot-er koy hajar-bhag. Ongsho
+// mot-er beshi hote pare, jemon bytes_printed bytes_searched-er
+// beshi hole anupat hajar periye jay, sheta-i asol khobor.
+onirapod kaj st4js_hajar_anupat(ongsho: songkhya, mot: songkhya) -> songkhya {
+    jodi ongsho < 0 { ferot st4js_rin_ek(); }
+    jodi mot < 1 { ferot st4js_rin_ek(); }
+    dhoro gun: songkhya = ongsho * 1000;
+    ferot gun / mot;
+}
+
+// Khonjar har: proti sekende koy byte khonja hoyeche, elapsed
+// nano theke. Somoy ek micro-r kom hole har nirbhorjoggo noy.
+onirapod kaj st4js_khoja_har(bait: songkhya, mot_nano: songkhya) -> songkhya {
+    jodi bait < 0 { ferot st4js_rin_ek(); }
+    jodi bait > 9000000000000 { ferot st4js_rin_ek(); }
+    jodi mot_nano < 1000 { ferot st4js_rin_ek(); }
+    dhoro micro: songkhya = mot_nano / 1000;
+    dhoro gun: songkhya = bait * 1000000;
+    ferot gun / micro;
+}
+
+// Summary-r shob counter paraspar mile kina, shadharon mode-e.
+// Niyom: shob rinattok noy; searches_with_match searches-er
+// beshi noy; kono search na hole shob-i shunno; mil thakle
+// matched rekha, mil-ala file, chhapa byte ar khonja byte
+// shob-i thakbe; mil na thakle matched rekha, mil-ala file ar
+// chhapa byte shunno, kintu khonja byte thakte pare. Khonja
+// byte shunno holeo search hote pare, khali file khunjle.
+// Bytes_printed ar bytes_searched-er moddhe kono seema nai.
+onirapod kaj st4js_summary_boidho_kina(searches: songkhya, with_match: songkhya, khoja: songkhya, chhapa: songkhya, mil_rekha: songkhya, mil: songkhya) -> songkhya {
+    jodi searches < 0 { ferot 0; }
+    jodi with_match < 0 { ferot 0; }
+    jodi khoja < 0 { ferot 0; }
+    jodi chhapa < 0 { ferot 0; }
+    jodi mil_rekha < 0 { ferot 0; }
+    jodi mil < 0 { ferot 0; }
+    jodi searches < with_match { ferot 0; }
+    jodi st4js_mil_somporko_boidho_kina(mil, mil_rekha, 0) == 0 { ferot 0; }
+    jodi searches == 0 {
+        jodi with_match != 0 { ferot 0; }
+        jodi khoja != 0 { ferot 0; }
+        jodi chhapa != 0 { ferot 0; }
+        jodi mil != 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi mil > 0 {
+        jodi with_match < 1 { ferot 0; }
+        jodi khoja < 1 { ferot 0; }
+        jodi chhapa < 1 { ferot 0; }
+        ferot 1;
+    }
+    jodi with_match != 0 { ferot 0; }
+    jodi chhapa != 0 { ferot 0; }
+    ferot 1;
+}
+
+// End stats boidho kina, shadharon mode-e. End shudhu mil-ala
+// file-er jonnoi chhapa hoy, tai searches_with_match thik ek,
+// mil ache, chhapa byte ache, khonja byte-o ache.
+onirapod kaj st4js_end_boidho_kina(with_match: songkhya, khoja: songkhya, chhapa: songkhya, mil_rekha: songkhya, mil: songkhya) -> songkhya {
+    jodi with_match != 1 { ferot 0; }
+    jodi khoja < 1 { ferot 0; }
+    jodi chhapa < 1 { ferot 0; }
+    jodi st4js_mil_somporko_boidho_kina(mil, mil_rekha, 0) == 0 { ferot 0; }
+    jodi mil < 1 { ferot 0; }
+    ferot 1;
+}
+
+// Counter ager snapshot theke komeche kina: kokhono kombe na.
+// End theke summary porjonto prottek counter bare ba eki thake.
+onirapod kaj st4js_bare_kina(ager: songkhya, porer: songkhya) -> songkhya {
+    jodi ager < 0 { ferot st4js_rin_ek(); }
+    jodi porer < 0 { ferot st4js_rin_ek(); }
+    jodi porer < ager { ferot 0; }
+    ferot 1;
+}
+
+// Summary bytes_searched melano: end-gulor jogfol jog
+// match-hin file-gulor khonja byte. Match-hin ongsho baad
+// dile summary kom dekhabe, sheta melbe na.
+onirapod kaj st4js_khoja_melano_kina(summary_khoja: songkhya, end_khoja_mot: songkhya, nomatch_khoja: songkhya) -> songkhya {
+    dhoro hisab: songkhya = st4js_jog(end_khoja_mot, nomatch_khoja);
+    jodi hisab < 0 { ferot 0; }
+    jodi summary_khoja == hisab { ferot 1; }
+    ferot 0;
+}
+
+// Summary stats elapsed melano: end-gulor elapsed jogfol jog
+// match-hin file-gulor elapsed. End nai bole tader somoy
+// hariye jay na.
+onirapod kaj st4js_elapsed_melano_kina(summary_nano: songkhya, end_nano_mot: songkhya, nomatch_nano: songkhya) -> songkhya {
+    dhoro hisab: songkhya = st4js_shomoy_jog_nano(end_nano_mot, nomatch_nano);
+    jodi hisab < 0 { ferot 0; }
+    jodi summary_nano == hisab { ferot 1; }
+    ferot 0;
+}
+
+// Summary matches melano: thik end-gulor matches jogfol,
+// karon match-hin file mil jog kore na.
+onirapod kaj st4js_mil_melano_kina(summary_mil: songkhya, end_mil_mot: songkhya) -> songkhya {
+    jodi summary_mil < 0 { ferot 0; }
+    jodi end_mil_mot < 0 { ferot 0; }
+    jodi summary_mil == end_mil_mot { ferot 1; }
+    ferot 0;
+}
+
+// Searches melano: searches_with_match thik end ghotona-r
+// gona, ar searches holo end gona jog match-hin search gona.
+onirapod kaj st4js_search_melano_kina(searches: songkhya, with_match: songkhya, end_gona: songkhya, nomatch_gona: songkhya) -> songkhya {
+    jodi searches < 0 { ferot 0; }
+    jodi with_match < 0 { ferot 0; }
+    jodi end_gona < 0 { ferot 0; }
+    jodi nomatch_gona < 0 { ferot 0; }
+    jodi with_match != end_gona { ferot 0; }
+    jodi searches != end_gona + nomatch_gona { ferot 0; }
+    ferot 1;
+}
+
+// Check 1: duration bhanga-gora, human gol kora, bahi.
+onirapod kaj st4js_check_shomoy() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4js_shomoy_boidho_kina(0, 0) != 1 { ok = 0; }
+    jodi st4js_shomoy_boidho_kina(2, 999999999) != 1 { ok = 0; }
+    jodi st4js_shomoy_boidho_kina(0, 1000000000) != 0 { ok = 0; }
+    jodi st4js_shomoy_boidho_kina(0, st4js_rin_ek()) != 0 { ok = 0; }
+    jodi st4js_shomoy_boidho_kina(st4js_rin_ek(), 0) != 0 { ok = 0; }
+    jodi st4js_mot_nano(2, 999999999) != 2999999999 { ok = 0; }
+    jodi st4js_mot_nano(0, 36296) != 36296 { ok = 0; }
+    jodi st4js_mot_nano(9000000001, 0) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_mot_nano(1, 1000000000) != st4js_rin_ek() { ok = 0; }
+    dhoro jog_nano: songkhya = st4js_shomoy_jog_nano(2999999999, 2);
+    jodi jog_nano != 3000000001 { ok = 0; }
+    jodi st4js_secs_ongsho(jog_nano) != 3 { ok = 0; }
+    jodi st4js_nanos_ongsho(jog_nano) != 1 { ok = 0; }
+    jodi st4js_secs_ongsho(106296) != 0 { ok = 0; }
+    jodi st4js_nanos_ongsho(106296) != 106296 { ok = 0; }
+    jodi st4js_secs_ongsho(st4js_rin_ek()) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_nanos_ongsho(st4js_rin_ek()) != st4js_rin_ek() { ok = 0; }
+    // Human gol: 36296 nano mane 36 micro, ardhek perole upore.
+    jodi st4js_human_micro(36296) != 36 { ok = 0; }
+    jodi st4js_human_micro(1499) != 1 { ok = 0; }
+    jodi st4js_human_micro(1500) != 2 { ok = 0; }
+    jodi st4js_human_micro(150000) != 150 { ok = 0; }
+    jodi st4js_human_secs(150) != 0 { ok = 0; }
+    jodi st4js_human_bhognangsho(150) != 150 { ok = 0; }
+    // Gol korte giye puro second perono.
+    dhoro gol_micro: songkhya = st4js_human_micro(999999500);
+    jodi gol_micro != 1000000 { ok = 0; }
+    jodi st4js_human_secs(gol_micro) != 1 { ok = 0; }
+    jodi st4js_human_bhognangsho(gol_micro) != 0 { ok = 0; }
+    jodi st4js_human_micro(st4js_rin_ek()) != st4js_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: monotonic delta, elapsed somporko, overhead, bare kina.
+onirapod kaj st4js_check_elapsed() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4js_shomoy_delta_nano(150000, 0) != 150000 { ok = 0; }
+    jodi st4js_shomoy_delta_nano(200000, 150000) != 50000 { ok = 0; }
+    jodi st4js_shomoy_delta_nano(100, 100) != 0 { ok = 0; }
+    jodi st4js_shomoy_delta_nano(100, 200) != st4js_rin_ek() { ok = 0; }
+    dhoro stats_nano: songkhya = st4js_shomoy_jog_nano(st4js_shomoy_jog_nano(36296, 20000), 50000);
+    jodi stats_nano != 106296 { ok = 0; }
+    jodi st4js_elapsed_somporko_boidho_kina(106296, 150000, 0) != 1 { ok = 0; }
+    jodi st4js_elapsed_somporko_boidho_kina(150000, 106296, 0) != 0 { ok = 0; }
+    // Somantoral-e worker jogfol wall perote pare.
+    jodi st4js_elapsed_somporko_boidho_kina(150000, 106296, 1) != 1 { ok = 0; }
+    jodi st4js_elapsed_somporko_boidho_kina(0, 0, 0) != 1 { ok = 0; }
+    jodi st4js_elapsed_somporko_boidho_kina(5, 0, 1) != 0 { ok = 0; }
+    jodi st4js_elapsed_somporko_boidho_kina(5, 10, 2) != 0 { ok = 0; }
+    jodi st4js_elapsed_somporko_boidho_kina(st4js_rin_ek(), 10, 0) != 0 { ok = 0; }
+    jodi st4js_overhead_nano(150000, 106296) != 43704 { ok = 0; }
+    jodi st4js_overhead_nano(106296, 150000) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_bare_kina(100, 100) != 1 { ok = 0; }
+    jodi st4js_bare_kina(100, 101) != 1 { ok = 0; }
+    jodi st4js_bare_kina(101, 100) != 0 { ok = 0; }
+    jodi st4js_bare_kina(st4js_rin_ek(), 100) != st4js_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: bytes_searched -- puro file, age thama, stdin,
+// chunk jog, binary offset, max-count.
+onirapod kaj st4js_check_khoja() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4js_khoja_byte(367, 367, 1) != 367 { ok = 0; }
+    jodi st4js_khoja_byte(1000, 640, 0) != 640 { ok = 0; }
+    jodi st4js_khoja_byte(1000, 1000, 0) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_khoja_byte(1000, 1001, 1) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_khoja_byte(1000, 999, 1) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_khoja_byte(st4js_rin_ek(), 1234, 1) != 1234 { ok = 0; }
+    jodi st4js_khoja_byte(st4js_rin_ek(), 1234, 0) != 1234 { ok = 0; }
+    jodi st4js_khoja_byte(0, 0, 1) != 0 { ok = 0; }
+    jodi st4js_khoja_byte(0, 0, 0) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_khoja_byte(100, 50, 2) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_khoja_byte(100, st4js_rin_ek(), 0) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_chunk_jog(600, 400, 1000) != 1000 { ok = 0; }
+    jodi st4js_chunk_jog(600, 401, 1000) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_chunk_jog(600, 400, st4js_rin_ek()) != 1000 { ok = 0; }
+    jodi st4js_chunk_jog(0, 0, 0) != 0 { ok = 0; }
+    jodi st4js_chunk_jog(600, st4js_rin_ek(), 1000) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_khoja_shompurno_kina(367, 367) != 1 { ok = 0; }
+    jodi st4js_khoja_shompurno_kina(640, 1000) != 0 { ok = 0; }
+    jodi st4js_khoja_shompurno_kina(1001, 1000) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_khoja_shompurno_kina(1234, st4js_rin_ek()) != 2 { ok = 0; }
+    jodi st4js_binary_khoja_boidho_kina(1000, 212) != 1 { ok = 0; }
+    jodi st4js_binary_khoja_boidho_kina(213, 212) != 1 { ok = 0; }
+    jodi st4js_binary_khoja_boidho_kina(212, 212) != 0 { ok = 0; }
+    jodi st4js_binary_khoja_boidho_kina(500, st4js_rin_ek()) != 1 { ok = 0; }
+    dhoro rin_dui: songkhya = st4js_rin_ek() - 1;
+    jodi st4js_binary_khoja_boidho_kina(500, rin_dui) != 0 { ok = 0; }
+    jodi st4js_maxcount_thama_kina(640, 1000, 3, 3) != 1 { ok = 0; }
+    jodi st4js_maxcount_thama_kina(1000, 1000, 3, 3) != 0 { ok = 0; }
+    jodi st4js_maxcount_thama_kina(640, 1000, 2, 3) != 0 { ok = 0; }
+    jodi st4js_maxcount_thama_kina(640, 1000, 4, 3) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_maxcount_thama_kina(640, 1000, 3, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: bytes_printed -- line, end, summary, puro stdout.
+// End line ar summary line nijer hisab-e nai, sheta-i mool.
+onirapod kaj st4js_check_chhapa() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4js_line_chhapa_lomba(59, 1) != 60 { ok = 0; }
+    jodi st4js_line_chhapa_lomba(59, 0) != 59 { ok = 0; }
+    jodi st4js_line_chhapa_lomba(0, 1) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_line_chhapa_lomba(59, 2) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_chhapa_jog(60, 1091) != 1151 { ok = 0; }
+    jodi st4js_chhapa_jog(60, st4js_rin_ek()) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_end_chhapa(60, 1091) != 1151 { ok = 0; }
+    jodi st4js_end_chhapa(55, 800) != 855 { ok = 0; }
+    jodi st4js_end_chhapa(0, 1091) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_end_chhapa(60, 0) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_summary_chhapa(2006, 475) != 2481 { ok = 0; }
+    jodi st4js_summary_chhapa(0, 0) != 0 { ok = 0; }
+    jodi st4js_summary_chhapa(0, 240) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_summary_chhapa(1151, 0) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_mot_stdout(2481, 320) != 2801 { ok = 0; }
+    jodi st4js_mot_stdout(0, 320) != 320 { ok = 0; }
+    jodi st4js_mot_stdout(2481, 0) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_chhapa_melano_kina(2481, 2006, 475) != 1 { ok = 0; }
+    // End line baad dile melbe na.
+    jodi st4js_chhapa_melano_kina(2006, 2006, 475) != 0 { ok = 0; }
+    jodi st4js_chhapa_melano_kina(2481, 2006, 0) != 0 { ok = 0; }
+    jodi st4js_chhapa_melano_kina(0, 0, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: matches ar matched_lines jog, context, invert,
+// searches_with_match jog.
+onirapod kaj st4js_check_mil() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano mil: songkhya = 0;
+    dhoro bodlano mil_rekha: songkhya = 0;
+    // Rekha ek: dui submatch. Context: shunno. Rekha dui: ek.
+    mil = st4js_mil_jog(mil, 2);
+    mil_rekha = st4js_mil_rekha_jog(mil_rekha, 2, 0);
+    mil = st4js_mil_jog(mil, 0);
+    mil_rekha = st4js_mil_rekha_jog(mil_rekha, 0, 0);
+    mil = st4js_mil_jog(mil, 1);
+    mil_rekha = st4js_mil_rekha_jog(mil_rekha, 1, 0);
+    jodi mil != 3 { ok = 0; }
+    jodi mil_rekha != 2 { ok = 0; }
+    jodi st4js_mil_jog(3, st4js_rin_ek()) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_mil_rekha_jog(2, 5, 0) != 3 { ok = 0; }
+    jodi st4js_mil_rekha_jog(2, 0, 1) != 3 { ok = 0; }
+    jodi st4js_mil_rekha_jog(2, 1, 1) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_mil_rekha_jog(2, 1, 2) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_file_mil_ache_kina(3, 2) != 1 { ok = 0; }
+    jodi st4js_file_mil_ache_kina(0, 0) != 0 { ok = 0; }
+    jodi st4js_file_mil_ache_kina(0, 4) != 1 { ok = 0; }
+    jodi st4js_file_mil_ache_kina(st4js_rin_ek(), 0) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_with_match_jog(1, 3, 2) != 2 { ok = 0; }
+    jodi st4js_with_match_jog(1, 0, 0) != 1 { ok = 0; }
+    jodi st4js_with_match_jog(0, 0, 4) != 1 { ok = 0; }
+    jodi st4js_mil_somporko_boidho_kina(5, 4, 0) != 1 { ok = 0; }
+    jodi st4js_mil_somporko_boidho_kina(4, 5, 0) != 0 { ok = 0; }
+    jodi st4js_mil_somporko_boidho_kina(0, 0, 0) != 1 { ok = 0; }
+    jodi st4js_mil_somporko_boidho_kina(3, 0, 0) != 0 { ok = 0; }
+    jodi st4js_mil_somporko_boidho_kina(0, 2, 0) != 0 { ok = 0; }
+    jodi st4js_mil_somporko_boidho_kina(0, 4, 1) != 1 { ok = 0; }
+    jodi st4js_mil_somporko_boidho_kina(2, 4, 1) != 0 { ok = 0; }
+    jodi st4js_mil_somporko_boidho_kina(0, 0, 1) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: summary boidho kina -- boidho obostha ar bhanga niyom.
+onirapod kaj st4js_check_summary() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4js_summary_boidho_kina(3, 2, 1867, 2481, 4, 5) != 1 { ok = 0; }
+    jodi st4js_summary_boidho_kina(3, 0, 1867, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4js_summary_boidho_kina(0, 0, 0, 0, 0, 0) != 1 { ok = 0; }
+    // Khali file khonja: search ache, byte nai, mil nai.
+    jodi st4js_summary_boidho_kina(2, 0, 0, 0, 0, 0) != 1 { ok = 0; }
+    // Chhapa byte khonja byte-er beshi, JSON sajano-r jonno.
+    jodi st4js_summary_boidho_kina(1, 1, 367, 1151, 2, 2) != 1 { ok = 0; }
+    jodi st4js_summary_boidho_kina(2, 3, 1867, 2481, 4, 5) != 0 { ok = 0; }
+    jodi st4js_summary_boidho_kina(3, 2, 1867, 2481, 6, 5) != 0 { ok = 0; }
+    jodi st4js_summary_boidho_kina(1, 1, 367, 0, 2, 2) != 0 { ok = 0; }
+    jodi st4js_summary_boidho_kina(3, 0, 1867, 100, 0, 0) != 0 { ok = 0; }
+    jodi st4js_summary_boidho_kina(0, 0, 10, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4js_summary_boidho_kina(3, 0, 1867, 2481, 4, 5) != 0 { ok = 0; }
+    jodi st4js_summary_boidho_kina(1, 1, 0, 100, 1, 1) != 0 { ok = 0; }
+    jodi st4js_summary_boidho_kina(3, 2, st4js_rin_ek(), 2481, 4, 5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: end boidho kina -- end shudhu mil-ala file-er.
+onirapod kaj st4js_check_end() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4js_end_boidho_kina(1, 367, 1151, 2, 2) != 1 { ok = 0; }
+    jodi st4js_end_boidho_kina(1, 1000, 855, 2, 3) != 1 { ok = 0; }
+    // Match-hin file-er end chhapa-i hoy na.
+    jodi st4js_end_boidho_kina(0, 500, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4js_end_boidho_kina(1, 367, 0, 2, 2) != 0 { ok = 0; }
+    jodi st4js_end_boidho_kina(1, 367, 1151, 3, 2) != 0 { ok = 0; }
+    jodi st4js_end_boidho_kina(1, 0, 1151, 1, 1) != 0 { ok = 0; }
+    jodi st4js_end_boidho_kina(2, 367, 1151, 2, 2) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: tin file-er puro hisab. File A: khonja 367, mil 2,
+// rekha 2, begin 60, rekha line mot 1091, end line 240,
+// elapsed 36296 nano. File B: khonja 500, mil nai, kichu
+// chhapa hoy ni, elapsed 20000 nano, end nai. File C: khonja
+// 1000, mil 3, rekha 2, begin 55, rekha line mot 800, end
+// line 235, elapsed 50000 nano. Summary line 320, wall 150000.
+onirapod kaj st4js_check_tin_file() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro a_chhapa: songkhya = st4js_end_chhapa(60, 1091);
+    dhoro c_chhapa: songkhya = st4js_end_chhapa(55, 800);
+    jodi a_chhapa != 1151 { ok = 0; }
+    jodi c_chhapa != 855 { ok = 0; }
+    dhoro end_chhapa_mot: songkhya = st4js_chhapa_jog(a_chhapa, c_chhapa);
+    dhoro end_line_mot: songkhya = st4js_chhapa_jog(240, 235);
+    jodi end_chhapa_mot != 2006 { ok = 0; }
+    jodi end_line_mot != 475 { ok = 0; }
+    dhoro summary_chhapa_man: songkhya = st4js_summary_chhapa(end_chhapa_mot, end_line_mot);
+    jodi summary_chhapa_man != 2481 { ok = 0; }
+    jodi st4js_chhapa_melano_kina(summary_chhapa_man, end_chhapa_mot, end_line_mot) != 1 { ok = 0; }
+    jodi st4js_mot_stdout(summary_chhapa_man, 320) != 2801 { ok = 0; }
+    dhoro khoja_mot: songkhya = st4js_jog(st4js_jog(367, 500), 1000);
+    jodi khoja_mot != 1867 { ok = 0; }
+    dhoro end_khoja_mot: songkhya = st4js_jog(367, 1000);
+    jodi st4js_khoja_melano_kina(khoja_mot, end_khoja_mot, 500) != 1 { ok = 0; }
+    // Match-hin file baad dile khonja melbe na.
+    jodi st4js_khoja_melano_kina(end_khoja_mot, end_khoja_mot, 500) != 0 { ok = 0; }
+    dhoro end_nano_mot: songkhya = st4js_shomoy_jog_nano(36296, 50000);
+    dhoro stats_nano: songkhya = st4js_shomoy_jog_nano(end_nano_mot, 20000);
+    jodi end_nano_mot != 86296 { ok = 0; }
+    jodi stats_nano != 106296 { ok = 0; }
+    jodi st4js_elapsed_melano_kina(stats_nano, end_nano_mot, 20000) != 1 { ok = 0; }
+    jodi st4js_elapsed_melano_kina(end_nano_mot, end_nano_mot, 20000) != 0 { ok = 0; }
+    jodi st4js_elapsed_somporko_boidho_kina(stats_nano, 150000, 0) != 1 { ok = 0; }
+    jodi st4js_human_micro(150000) != 150 { ok = 0; }
+    dhoro mil_mot: songkhya = st4js_mil_jog(2, 3);
+    dhoro mil_rekha_mot: songkhya = st4js_jog(2, 2);
+    jodi mil_mot != 5 { ok = 0; }
+    jodi mil_rekha_mot != 4 { ok = 0; }
+    jodi st4js_mil_melano_kina(mil_mot, 5) != 1 { ok = 0; }
+    jodi st4js_mil_melano_kina(6, 5) != 0 { ok = 0; }
+    jodi st4js_search_melano_kina(3, 2, 2, 1) != 1 { ok = 0; }
+    jodi st4js_search_melano_kina(3, 2, 2, 0) != 0 { ok = 0; }
+    jodi st4js_search_melano_kina(2, 2, 2, 1) != 0 { ok = 0; }
+    jodi st4js_search_melano_kina(3, 1, 2, 1) != 0 { ok = 0; }
+    jodi st4js_summary_boidho_kina(3, 2, khoja_mot, summary_chhapa_man, mil_rekha_mot, mil_mot) != 1 { ok = 0; }
+    // Counter end theke summary-te komeni.
+    jodi st4js_bare_kina(end_khoja_mot, khoja_mot) != 1 { ok = 0; }
+    jodi st4js_bare_kina(end_chhapa_mot, summary_chhapa_man) != 1 { ok = 0; }
+    jodi st4js_bare_kina(end_nano_mot, stats_nano) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: gor, anupat ar khonjar har.
+onirapod kaj st4js_check_har() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4js_gor_x100(5, 4) != 125 { ok = 0; }
+    jodi st4js_gor_x100(1, 3) != 33 { ok = 0; }
+    jodi st4js_gor_x100(0, 4) != 0 { ok = 0; }
+    jodi st4js_gor_x100(5, 0) != st4js_rin_ek() { ok = 0; }
+    // Chhapa khonja-r beshi bole anupat hajar periye jay.
+    jodi st4js_hajar_anupat(2481, 1867) != 1328 { ok = 0; }
+    jodi st4js_hajar_anupat(1151, 367) != 3136 { ok = 0; }
+    jodi st4js_hajar_anupat(0, 1867) != 0 { ok = 0; }
+    jodi st4js_hajar_anupat(1867, 1867) != 1000 { ok = 0; }
+    jodi st4js_hajar_anupat(100, 0) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_khoja_har(1867, 106296) != 17613207 { ok = 0; }
+    jodi st4js_khoja_har(0, 106296) != 0 { ok = 0; }
+    jodi st4js_khoja_har(1867, 999) != st4js_rin_ek() { ok = 0; }
+    jodi st4js_khoja_har(st4js_rin_ek(), 106296) != st4js_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: ghure dekha -- duration bhanga-gora roundtrip,
+// jog-er krom bodol, chhapa melano prottek jora-y.
+onirapod kaj st4js_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k <= 9 {
+        dhoro secs: songkhya = k % 3;
+        dhoro nanos: songkhya = k * 111111111;
+        dhoro mot: songkhya = st4js_mot_nano(secs, nanos);
+        jodi st4js_secs_ongsho(mot) != secs { ok = 0; }
+        jodi st4js_nanos_ongsho(mot) != nanos { ok = 0; }
+        gona = gona + 1;
+        k = k + 1;
+    }
+    jodi gona != 10 { ok = 0; }
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano a: songkhya = 0;
+    jotokkhon a <= 12 {
+        dhoro bodlano b: songkhya = 0;
+        jotokkhon b <= 12 {
+            jodi st4js_jog(a, b) != st4js_jog(b, a) { ok = 0; }
+            jodi st4js_biyog(st4js_jog(a, b), b) != a { ok = 0; }
+            jodi st4js_bare_kina(a, st4js_jog(a, b)) != 1 { ok = 0; }
+            jora = jora + 1;
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    jodi jora != 169 { ok = 0; }
+    dhoro bodlano melano_gona: songkhya = 0;
+    dhoro bodlano x: songkhya = 1;
+    jotokkhon x <= 10 {
+        dhoro bodlano y: songkhya = 1;
+        jotokkhon y <= 10 {
+            dhoro end_mot: songkhya = x * 37;
+            dhoro line_mot: songkhya = y * 11;
+            dhoro summary_man: songkhya = st4js_summary_chhapa(end_mot, line_mot);
+            jodi summary_man != end_mot + line_mot { ok = 0; }
+            jodi st4js_chhapa_melano_kina(summary_man, end_mot, line_mot) != 1 { ok = 0; }
+            jodi st4js_chhapa_melano_kina(summary_man + 1, end_mot, line_mot) != 0 { ok = 0; }
+            melano_gona = melano_gona + 1;
+            y = y + 1;
+        }
+        x = x + 1;
+    }
+    jodi melano_gona != 100 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj st4_json_stats() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4js_check_shomoy();
+    passed = passed + st4js_check_elapsed();
+    passed = passed + st4js_check_khoja();
+    passed = passed + st4js_check_chhapa();
+    passed = passed + st4js_check_mil();
+    passed = passed + st4js_check_summary();
+    passed = passed + st4js_check_end();
+    passed = passed + st4js_check_tin_file();
+    passed = passed + st4js_check_har();
+    passed = passed + st4js_check_ghure();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

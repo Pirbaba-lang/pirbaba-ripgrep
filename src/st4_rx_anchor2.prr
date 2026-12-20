@@ -1,0 +1,709 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_rx_anchor2.prr -- Step 4 selftest: anchor ^ $ \A \z \b \B,
+// multiline (?m) bonam single mode-e (Banglish). Shob anchor-i
+// shunno-prostho: era kono byte khay noy, shudhu ekta obosthan-e
+// (0 theke mot porjonto, mot + 1 ta obosthan) shotto kina bole.
+// Shob helper-er prefix: st4ra_ (st4_rx_anchor2 chara, jeta
+// entry point).
+//
+// Niyom (Rust regex / rg-r ortho):
+//   ^   single mode-e shudhu obosthan 0. Multiline-e obosthan 0
+//       ar prottek newline-er thik porer obosthan.
+//   $   single mode-e shudhu obosthan mot. Multiline-e obosthan
+//       mot ar prottek newline-er thik ager obosthan. Single
+//       mode-e shesh newline-er age mile noy (Perl/Python-er
+//       moto noy; Rust regex-e \Z bole kichu nai).
+//   \A  shudhu obosthan 0, dui mode-ei. Multiline diye bodlay
+//       noy, tai shari-shuru dhore noy, puro haystack-er shuru.
+//   \z  shudhu obosthan mot, dui mode-ei. Shesh newline-er ager
+//       obosthan noy, puro haystack-er ekdom shesh.
+//   \b  word boundary: baam ar daan diker word-ness alada hole
+//       mile. Text-er baire dikta non-word. Mode diye bodlay
+//       noy; newline nije non-word, tai shari-prante \b hobe
+//       kina pasher byte word kina tar upor nirbhor kore.
+//   \B  non-boundary: boidho obosthan-e baam ar daan diker
+//       word-ness eki hole mile, mane thik \b-r ulta. Oboidho
+//       obosthan-e \B-o mile noy. Mode diye bodlay noy.
+// Tai single mode-e ^ hubehu \A ar $ hubehu \z; parthokko shudhu
+// multiline-e, jekhane ^/$ prottek shari-te mile kintu \A/\z
+// puro haystack-e ekbar-i mile. rg default-e shari dhore khuje
+// bole ^/$ shari-anchor mone hoy; -U/--multiline-e puro buffer-e
+// (?m) niyom chole, tokhon \A/\z diye puro file-er pranto
+// dhora jay, ^/$ diye noy. \b/\B dui khetrei eki.
+//
+// Word byte ekhane ASCII model: [A-Za-z0-9_]. Asol rg-te \w
+// default-e Unicode; ei slice shudhu anchor-er obosthan-niyom
+// model kore, Unicode shreni noy. CRLF mode (?R)-o model-e nai:
+// ekhane $ shudhu newline-er age mile, \r-er age noy, ar ^
+// shudhu newline-er pore mile, \r-er pore noy.
+//
+// Anchor code (dhoron):
+//   1 = ^, 2 = $, 3 = \A, 4 = \z, 5 = \b, 6 = \B
+// bahu_shari: 0 = single mode, 1 = multiline (?m). Er baire
+// man oboidho: tokhon kono anchor-i mile noy, \B shoho.
+//
+// Fixture text (mot 18 byte): "cat dog\n_x-9!\n\nend"
+//   byte: 0:c 1:a 2:t 3:space 4:d 5:o 6:g 7:\n 8:_ 9:x
+//         10:- 11:9 12:! 13:\n 14:\n 15:e 16:n 17:d
+//   ^  single: {0}            multiline: {0, 8, 14, 15}
+//   $  single: {18}           multiline: {7, 13, 14, 18}
+//   \A dui mode-ei: {0}       \z dui mode-ei: {18}
+//   \b dui mode-ei: {0, 3, 4, 7, 8, 10, 11, 12, 15, 18}
+//   \B dui mode-ei: {1, 2, 5, 6, 9, 13, 14, 16, 17}
+// Lokkho koro: 14 obosthan-e (khali shari) multiline ^ ar $
+// dui-i mile, kintu sheta \B, karon dui pashei newline
+// (non-word). 13-te multiline $ mile tobu \B. Abar 7, 8, 15-te
+// shari-pranto ar \b ekshathe, karon pashe word byte ache.
+// Shesh-e newline nai bole 18-te multiline ^ mile noy, kintu
+// $ ar \z mile; 15-te multiline ^ mile, \A mile noy.
+
+// Fixture text-er mot lomba (byte).
+onirapod kaj st4ra_mot() -> songkhya {
+    ferot 18;
+}
+
+// Fixture text-er byte; simar baire hole -1.
+onirapod kaj st4ra_byte(i: songkhya) -> songkhya {
+    jodi i == 0 { ferot 99; }
+    jodi i == 1 { ferot 97; }
+    jodi i == 2 { ferot 116; }
+    jodi i == 3 { ferot 32; }
+    jodi i == 4 { ferot 100; }
+    jodi i == 5 { ferot 111; }
+    jodi i == 6 { ferot 103; }
+    jodi i == 7 { ferot 10; }
+    jodi i == 8 { ferot 95; }
+    jodi i == 9 { ferot 120; }
+    jodi i == 10 { ferot 45; }
+    jodi i == 11 { ferot 57; }
+    jodi i == 12 { ferot 33; }
+    jodi i == 13 { ferot 10; }
+    jodi i == 14 { ferot 10; }
+    jodi i == 15 { ferot 101; }
+    jodi i == 16 { ferot 110; }
+    jodi i == 17 { ferot 100; }
+    ferot 0 - 1;
+}
+
+// Obosthan boidho kina: mot negative noy ar
+// 0 <= obosthan <= mot. Dui prantoi boidho obosthan.
+onirapod kaj st4ra_boidho_kina(obosthan: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi obosthan < 0 { ferot 0; }
+    jodi mot < obosthan { ferot 0; }
+    ferot 1;
+}
+
+// Mode flag boidho kina: 0 = single, 1 = multiline.
+onirapod kaj st4ra_mode_boidho_kina(bahu_shari: songkhya) -> songkhya {
+    jodi bahu_shari == 0 { ferot 1; }
+    jodi bahu_shari == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Anchor code boidho kina: 1 theke 6 porjonto.
+onirapod kaj st4ra_dhoron_boidho_kina(dhoron: songkhya) -> songkhya {
+    jodi dhoron < 1 { ferot 0; }
+    jodi dhoron > 6 { ferot 0; }
+    ferot 1;
+}
+
+// ASCII word byte kina: [A-Za-z0-9_]. Range-er baire man
+// kokhonoi word noy.
+onirapod kaj st4ra_word_kina(c: songkhya) -> songkhya {
+    jodi c >= 65 {
+        jodi c <= 90 { ferot 1; }
+    }
+    jodi c >= 97 {
+        jodi c <= 122 { ferot 1; }
+    }
+    jodi c >= 48 {
+        jodi c <= 57 { ferot 1; }
+    }
+    jodi c == 95 { ferot 1; }
+    ferot 0;
+}
+
+// Pasher byte-gulo obosthan-er shathe mile kina. ager holo
+// obosthan-er thik ager byte: obosthan 0 hole -1 (nai),
+// nahole 0 theke 255 er byte. porer holo obosthan-e thaka
+// byte: obosthan mot hole -1 (nai), nahole byte. Ei mil na
+// thakle input oboidho, kono anchor-i mile noy.
+onirapod kaj st4ra_pash_boidho_kina(obosthan: songkhya, mot: songkhya, ager: songkhya, porer: songkhya) -> songkhya {
+    jodi st4ra_boidho_kina(obosthan, mot) == 0 { ferot 0; }
+    jodi obosthan == 0 {
+        jodi ager != 0 - 1 { ferot 0; }
+    }
+    jodi obosthan > 0 {
+        jodi ager < 0 { ferot 0; }
+        jodi ager > 255 { ferot 0; }
+    }
+    jodi obosthan == mot {
+        jodi porer != 0 - 1 { ferot 0; }
+    }
+    jodi obosthan < mot {
+        jodi porer < 0 { ferot 0; }
+        jodi porer > 255 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Sadharon anchor jachai: jekono mot, obosthan, mode ar
+// pasher byte diye. Oboidho dhoron, mode, obosthan ba pash
+// hole 0, \B shoho.
+onirapod kaj st4ra_mile_sadharon(dhoron: songkhya, obosthan: songkhya, mot: songkhya, bahu_shari: songkhya, ager: songkhya, porer: songkhya) -> songkhya {
+    jodi st4ra_dhoron_boidho_kina(dhoron) == 0 { ferot 0; }
+    jodi st4ra_mode_boidho_kina(bahu_shari) == 0 { ferot 0; }
+    jodi st4ra_pash_boidho_kina(obosthan, mot, ager, porer) == 0 { ferot 0; }
+    // ^ : obosthan 0, ba multiline-e ager byte newline.
+    jodi dhoron == 1 {
+        jodi obosthan == 0 { ferot 1; }
+        jodi bahu_shari == 1 {
+            jodi ager == 10 { ferot 1; }
+        }
+        ferot 0;
+    }
+    // $ : obosthan mot, ba multiline-e porer byte newline.
+    jodi dhoron == 2 {
+        jodi obosthan == mot { ferot 1; }
+        jodi bahu_shari == 1 {
+            jodi porer == 10 { ferot 1; }
+        }
+        ferot 0;
+    }
+    // \A : shudhu obosthan 0, mode jai hok.
+    jodi dhoron == 3 {
+        jodi obosthan == 0 { ferot 1; }
+        ferot 0;
+    }
+    // \z : shudhu obosthan mot, mode jai hok.
+    jodi dhoron == 4 {
+        jodi obosthan == mot { ferot 1; }
+        ferot 0;
+    }
+    // \b ar \B: baam/daan word-ness; baire dikta non-word.
+    dhoro bodlano baam: songkhya = 0;
+    dhoro bodlano daan: songkhya = 0;
+    jodi obosthan > 0 { baam = st4ra_word_kina(ager); }
+    jodi obosthan < mot { daan = st4ra_word_kina(porer); }
+    jodi dhoron == 5 {
+        jodi baam == daan { ferot 0; }
+        ferot 1;
+    }
+    jodi baam == daan { ferot 1; }
+    ferot 0;
+}
+
+// Fixture-e obosthan-er ager byte; obosthan 0 hole -1 (nai),
+// oboidho obosthan hole -2.
+onirapod kaj st4ra_ager_byte(obosthan: songkhya) -> songkhya {
+    jodi st4ra_boidho_kina(obosthan, st4ra_mot()) == 0 { ferot 0 - 2; }
+    jodi obosthan == 0 { ferot 0 - 1; }
+    ferot st4ra_byte(obosthan - 1);
+}
+
+// Fixture-e obosthan-e thaka byte; obosthan mot hole -1
+// (nai), oboidho obosthan hole -2.
+onirapod kaj st4ra_porer_byte(obosthan: songkhya) -> songkhya {
+    jodi st4ra_boidho_kina(obosthan, st4ra_mot()) == 0 { ferot 0 - 2; }
+    jodi obosthan == st4ra_mot() { ferot 0 - 1; }
+    ferot st4ra_byte(obosthan);
+}
+
+// Fixture-e dhoron anchor obosthan-e mile kina.
+onirapod kaj st4ra_mile_kina(dhoron: songkhya, obosthan: songkhya, bahu_shari: songkhya) -> songkhya {
+    dhoro ager: songkhya = st4ra_ager_byte(obosthan);
+    dhoro porer: songkhya = st4ra_porer_byte(obosthan);
+    ferot st4ra_mile_sadharon(dhoron, obosthan, st4ra_mot(), bahu_shari, ager, porer);
+}
+
+// Fixture-e dhoron anchor koyta obosthan-e mile, 0 theke mot
+// porjonto ghure gona. Oboidho dhoron ba mode hole -1.
+onirapod kaj st4ra_gona(dhoron: songkhya, bahu_shari: songkhya) -> songkhya {
+    jodi st4ra_dhoron_boidho_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi st4ra_mode_boidho_kina(bahu_shari) == 0 { ferot 0 - 1; }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan <= st4ra_mot() {
+        gona = gona + st4ra_mile_kina(dhoron, obosthan, bahu_shari);
+        obosthan = obosthan + 1;
+    }
+    ferot gona;
+}
+
+// Khonja obosthan theke prothom je obosthan-e anchor mile,
+// na paile -1. Khonja, dhoron ba mode oboidho holeo -1.
+// Loop-er bhitore ferot nai; uttor jomiye rakha hoy.
+onirapod kaj st4ra_poroborti(khonja: songkhya, dhoron: songkhya, bahu_shari: songkhya) -> songkhya {
+    jodi st4ra_boidho_kina(khonja, st4ra_mot()) == 0 { ferot 0 - 1; }
+    jodi st4ra_dhoron_boidho_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi st4ra_mode_boidho_kina(bahu_shari) == 0 { ferot 0 - 1; }
+    dhoro bodlano uttor: songkhya = 0 - 1;
+    dhoro bodlano obosthan: songkhya = khonja;
+    jotokkhon obosthan <= st4ra_mot() {
+        jodi uttor == 0 - 1 {
+            jodi st4ra_mile_kina(dhoron, obosthan, bahu_shari) == 1 {
+                uttor = obosthan;
+            }
+        }
+        obosthan = obosthan + 1;
+    }
+    ferot uttor;
+}
+
+// Khonja obosthan porjonto shesh je obosthan-e anchor mile,
+// na paile -1. Khonja, dhoron ba mode oboidho holeo -1.
+onirapod kaj st4ra_ager(khonja: songkhya, dhoron: songkhya, bahu_shari: songkhya) -> songkhya {
+    jodi st4ra_boidho_kina(khonja, st4ra_mot()) == 0 { ferot 0 - 1; }
+    jodi st4ra_dhoron_boidho_kina(dhoron) == 0 { ferot 0 - 1; }
+    jodi st4ra_mode_boidho_kina(bahu_shari) == 0 { ferot 0 - 1; }
+    dhoro bodlano uttor: songkhya = 0 - 1;
+    dhoro bodlano obosthan: songkhya = 0;
+    jotokkhon obosthan <= khonja {
+        jodi st4ra_mile_kina(dhoron, obosthan, bahu_shari) == 1 {
+            uttor = obosthan;
+        }
+        obosthan = obosthan + 1;
+    }
+    ferot uttor;
+}
+
+// Check 1: fixture talika -- mot, prottek byte, ager/porer
+// byte-er pranto, ar word shreni-r pranto.
+onirapod kaj st4ra_check_fixture() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ra_mot() != 18 { ok = 0; }
+    jodi st4ra_byte(0) != 99 { ok = 0; }
+    jodi st4ra_byte(3) != 32 { ok = 0; }
+    jodi st4ra_byte(7) != 10 { ok = 0; }
+    jodi st4ra_byte(8) != 95 { ok = 0; }
+    jodi st4ra_byte(10) != 45 { ok = 0; }
+    jodi st4ra_byte(11) != 57 { ok = 0; }
+    jodi st4ra_byte(12) != 33 { ok = 0; }
+    jodi st4ra_byte(13) != 10 { ok = 0; }
+    jodi st4ra_byte(14) != 10 { ok = 0; }
+    jodi st4ra_byte(17) != 100 { ok = 0; }
+    jodi st4ra_byte(18) != 0 - 1 { ok = 0; }
+    jodi st4ra_byte(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager_byte(0) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager_byte(8) != 10 { ok = 0; }
+    jodi st4ra_ager_byte(14) != 10 { ok = 0; }
+    jodi st4ra_ager_byte(15) != 10 { ok = 0; }
+    jodi st4ra_ager_byte(18) != 100 { ok = 0; }
+    jodi st4ra_porer_byte(0) != 99 { ok = 0; }
+    jodi st4ra_porer_byte(7) != 10 { ok = 0; }
+    jodi st4ra_porer_byte(13) != 10 { ok = 0; }
+    jodi st4ra_porer_byte(14) != 10 { ok = 0; }
+    jodi st4ra_porer_byte(18) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager_byte(0 - 1) != 0 - 2 { ok = 0; }
+    jodi st4ra_ager_byte(19) != 0 - 2 { ok = 0; }
+    jodi st4ra_porer_byte(0 - 1) != 0 - 2 { ok = 0; }
+    jodi st4ra_porer_byte(19) != 0 - 2 { ok = 0; }
+    // Word shreni: range-er dui pranto, underscore, digit.
+    jodi st4ra_word_kina(64) != 0 { ok = 0; }
+    jodi st4ra_word_kina(65) != 1 { ok = 0; }
+    jodi st4ra_word_kina(90) != 1 { ok = 0; }
+    jodi st4ra_word_kina(91) != 0 { ok = 0; }
+    jodi st4ra_word_kina(96) != 0 { ok = 0; }
+    jodi st4ra_word_kina(97) != 1 { ok = 0; }
+    jodi st4ra_word_kina(122) != 1 { ok = 0; }
+    jodi st4ra_word_kina(123) != 0 { ok = 0; }
+    jodi st4ra_word_kina(47) != 0 { ok = 0; }
+    jodi st4ra_word_kina(48) != 1 { ok = 0; }
+    jodi st4ra_word_kina(57) != 1 { ok = 0; }
+    jodi st4ra_word_kina(58) != 0 { ok = 0; }
+    jodi st4ra_word_kina(94) != 0 { ok = 0; }
+    jodi st4ra_word_kina(95) != 1 { ok = 0; }
+    jodi st4ra_word_kina(10) != 0 { ok = 0; }
+    jodi st4ra_word_kina(32) != 0 { ok = 0; }
+    jodi st4ra_word_kina(0) != 0 { ok = 0; }
+    jodi st4ra_word_kina(255) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: single mode -- ^ shudhu 0, $ shudhu 18, hubehu
+// \A ar \z. Shari-shuru 8, 14, 15-te ^ mile noy; newline-er
+// age 7, 13, 14-te $ mile noy.
+onirapod kaj st4ra_check_single() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ra_mile_kina(1, 0, 0) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(1, 8, 0) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(1, 14, 0) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(1, 15, 0) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(1, 18, 0) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 18, 0) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(2, 7, 0) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 13, 0) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 14, 0) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 0, 0) != 0 { ok = 0; }
+    jodi st4ra_gona(1, 0) != 1 { ok = 0; }
+    jodi st4ra_gona(2, 0) != 1 { ok = 0; }
+    jodi st4ra_gona(3, 0) != 1 { ok = 0; }
+    jodi st4ra_gona(4, 0) != 1 { ok = 0; }
+    // Prottek obosthan-e ^ == \A ar $ == \z single mode-e.
+    dhoro bodlano obosthan: songkhya = 0;
+    jotokkhon obosthan <= st4ra_mot() {
+        jodi st4ra_mile_kina(1, obosthan, 0) != st4ra_mile_kina(3, obosthan, 0) { ok = 0; }
+        jodi st4ra_mile_kina(2, obosthan, 0) != st4ra_mile_kina(4, obosthan, 0) { ok = 0; }
+        obosthan = obosthan + 1;
+    }
+    ferot ok;
+}
+
+// Check 3: multiline -- ^ {0, 8, 14, 15}, $ {7, 13, 14, 18}.
+// Khali shari-r 14-te dui-i mile. Shesh-e newline nai bole
+// 18-te ^ mile noy; 15-te $ mile noy, 8-te $ mile noy.
+onirapod kaj st4ra_check_multiline() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ra_mile_kina(1, 0, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(1, 7, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(1, 8, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(1, 13, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(1, 14, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(1, 15, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(1, 16, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(1, 18, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 0, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 6, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 7, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(2, 8, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 12, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 13, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(2, 14, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(2, 15, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 18, 1) != 1 { ok = 0; }
+    jodi st4ra_gona(1, 1) != 4 { ok = 0; }
+    jodi st4ra_gona(2, 1) != 4 { ok = 0; }
+    // Multiline ^/$ single-er cheye beshi, karon newline 3 ta.
+    jodi st4ra_gona(1, 1) <= st4ra_gona(1, 0) { ok = 0; }
+    jodi st4ra_gona(2, 1) <= st4ra_gona(2, 0) { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: \A ar \z mode diye bodlay noy -- multiline-eo
+// ekbar-i, shari-prante mile noy. Parthokker jayga: 8, 14,
+// 15-te ^ mile \A noy; 7, 13, 14-te $ mile \z noy.
+onirapod kaj st4ra_check_az() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ra_mile_kina(3, 0, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(3, 8, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(3, 14, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(3, 15, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(3, 18, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(4, 18, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(4, 7, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(4, 13, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(4, 14, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(4, 0, 1) != 0 { ok = 0; }
+    jodi st4ra_gona(3, 1) != 1 { ok = 0; }
+    jodi st4ra_gona(4, 1) != 1 { ok = 0; }
+    // Prottek obosthan-e \A/\z dui mode-e eki fol dey, ar
+    // \A hole ^ dui mode-ei, \z hole $ dui mode-ei.
+    dhoro bodlano obosthan: songkhya = 0;
+    jotokkhon obosthan <= st4ra_mot() {
+        jodi st4ra_mile_kina(3, obosthan, 0) != st4ra_mile_kina(3, obosthan, 1) { ok = 0; }
+        jodi st4ra_mile_kina(4, obosthan, 0) != st4ra_mile_kina(4, obosthan, 1) { ok = 0; }
+        jodi st4ra_mile_kina(3, obosthan, 1) == 1 {
+            jodi st4ra_mile_kina(1, obosthan, 0) != 1 { ok = 0; }
+            jodi st4ra_mile_kina(1, obosthan, 1) != 1 { ok = 0; }
+        }
+        jodi st4ra_mile_kina(4, obosthan, 1) == 1 {
+            jodi st4ra_mile_kina(2, obosthan, 0) != 1 { ok = 0; }
+            jodi st4ra_mile_kina(2, obosthan, 1) != 1 { ok = 0; }
+        }
+        obosthan = obosthan + 1;
+    }
+    ferot ok;
+}
+
+// Check 5: \b ar \B -- mode diye bodlay noy, thik ulta.
+// \b {0, 3, 4, 7, 8, 10, 11, 12, 15, 18} gona 10,
+// \B {1, 2, 5, 6, 9, 13, 14, 16, 17} gona 9, jogfol 19.
+onirapod kaj st4ra_check_boundary() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ra_gona(5, 0) != 10 { ok = 0; }
+    jodi st4ra_gona(5, 1) != 10 { ok = 0; }
+    jodi st4ra_gona(6, 0) != 9 { ok = 0; }
+    jodi st4ra_gona(6, 1) != 9 { ok = 0; }
+    jodi st4ra_gona(5, 1) + st4ra_gona(6, 1) != st4ra_mot() + 1 { ok = 0; }
+    // Shobdo-pranto: shuru 0, space-er dui pashe 3 ar 4,
+    // newline-er age 7, underscore-er age 8, hyphen-er dui
+    // pashe 10 ar 11, digit-er pore 12, shesh shari-r age
+    // 15, ekdom sheshe 18.
+    jodi st4ra_mile_kina(5, 0, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 3, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 4, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 7, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 8, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 10, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 11, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 12, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 15, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 18, 1) != 1 { ok = 0; }
+    // Shobder bhitore ar non-word dour-er bhitore \B. Bishesh
+    // kore 13 ar 14: shari-pranto holeo dui pashei non-word,
+    // tai ^/$ mile kintu \b mile noy.
+    jodi st4ra_mile_kina(6, 1, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(6, 2, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(6, 5, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(6, 6, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(6, 9, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(6, 13, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(6, 14, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(6, 16, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(6, 17, 1) != 1 { ok = 0; }
+    jodi st4ra_mile_kina(5, 13, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(5, 14, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(6, 0, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(6, 18, 1) != 0 { ok = 0; }
+    // Prottek obosthan-e \b ar \B-r jogfol 1, ar dui mode-e
+    // eki fol.
+    dhoro bodlano obosthan: songkhya = 0;
+    jotokkhon obosthan <= st4ra_mot() {
+        dhoro b_mile: songkhya = st4ra_mile_kina(5, obosthan, 1);
+        dhoro boro_b_mile: songkhya = st4ra_mile_kina(6, obosthan, 1);
+        jodi b_mile + boro_b_mile != 1 { ok = 0; }
+        jodi st4ra_mile_kina(5, obosthan, 0) != b_mile { ok = 0; }
+        jodi st4ra_mile_kina(6, obosthan, 0) != boro_b_mile { ok = 0; }
+        obosthan = obosthan + 1;
+    }
+    ferot ok;
+}
+
+// Check 6: onno akriti sadharon helper diye -- khali text,
+// shudhu newline, shesh-e newline, CRLF. Prottek khetre
+// mode-er parthokko ar \A/\z/\b/\B-r sthirata.
+onirapod kaj st4ra_check_akriti() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Khali text, mot 0, obosthan 0: ^ $ \A \z \B shob mile,
+    // \b mile noy, dui mode-ei.
+    jodi st4ra_mile_sadharon(1, 0, 0, 0, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(1, 0, 0, 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 0, 0, 0, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 0, 0, 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(3, 0, 0, 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(4, 0, 0, 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 0, 0, 1, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(6, 0, 0, 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    // Shudhu newline, mot 1. Multiline ^ {0, 1}, $ {0, 1};
+    // single ^ {0}, $ {1}; \A {0}, \z {1}; \b kothao noy,
+    // dui obosthan-ei \B.
+    jodi st4ra_mile_sadharon(1, 0, 1, 1, 0 - 1, 10) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(1, 1, 1, 1, 10, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(1, 1, 1, 0, 10, 0 - 1) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 0, 1, 1, 0 - 1, 10) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 0, 1, 0, 0 - 1, 10) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 1, 1, 1, 10, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(3, 1, 1, 1, 10, 0 - 1) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(4, 0, 1, 1, 0 - 1, 10) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 0, 1, 1, 0 - 1, 10) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 1, 1, 1, 10, 0 - 1) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(6, 0, 1, 1, 0 - 1, 10) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(6, 1, 1, 1, 10, 0 - 1) != 1 { ok = 0; }
+    // Shesh-e newline "ab\n", mot 3. Multiline ^ {0, 3},
+    // $ {2, 3}; single $ shudhu 3, newline-er age 2 noy;
+    // \z 3; \b {0, 2}, \B {1, 3}.
+    jodi st4ra_mile_sadharon(1, 3, 3, 1, 10, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(1, 3, 3, 0, 10, 0 - 1) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 2, 3, 1, 98, 10) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 2, 3, 0, 98, 10) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 3, 3, 0, 10, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(4, 2, 3, 1, 98, 10) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(4, 3, 3, 1, 10, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 0, 3, 1, 0 - 1, 97) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 2, 3, 1, 98, 10) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(6, 1, 3, 1, 97, 98) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(6, 3, 3, 1, 10, 0 - 1) != 1 { ok = 0; }
+    // CRLF "a\r\nb", mot 4, (?R) chara. Multiline ^ shudhu
+    // 0 ar 3, \r-er pore 2 noy; $ shudhu 2 ar 4, \r-er age
+    // 1 noy. \b {0, 1, 3, 4}, \B {2}.
+    jodi st4ra_mile_sadharon(1, 2, 4, 1, 13, 10) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(1, 3, 4, 1, 10, 98) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 1, 4, 1, 97, 13) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 2, 4, 1, 13, 10) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(2, 4, 4, 1, 98, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 1, 4, 1, 97, 13) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(6, 2, 4, 1, 13, 10) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 3, 4, 1, 10, 98) != 1 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 4, 4, 1, 98, 0 - 1) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: oboidho input -- obosthan, mot, mode, dhoron,
+// pasher byte-er omil. Kono anchor-i mile noy, \B shoho;
+// gona ar khonja -1 dey.
+onirapod kaj st4ra_check_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ra_mile_kina(1, 0 - 1, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(2, 19, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(3, 0 - 1, 0) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(4, 19, 0) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(5, 19, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(6, 19, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(6, 0 - 1, 1) != 0 { ok = 0; }
+    // Oboidho mode: \A/\z/\b/\B-o mile noy.
+    jodi st4ra_mile_kina(1, 0, 2) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(3, 0, 2) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(4, 18, 0 - 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(5, 0, 2) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(6, 1, 2) != 0 { ok = 0; }
+    // Oboidho dhoron.
+    jodi st4ra_mile_kina(0, 0, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(7, 0, 1) != 0 { ok = 0; }
+    jodi st4ra_mile_kina(0 - 1, 0, 1) != 0 { ok = 0; }
+    // Pasher byte-er omil: prante byte thaka, majhe byte na
+    // thaka, range-er baire byte, negative mot.
+    jodi st4ra_mile_sadharon(3, 0, 3, 1, 97, 97) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(4, 3, 3, 1, 10, 97) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 1, 3, 1, 0 - 1, 98) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(5, 1, 3, 1, 97, 0 - 1) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(6, 1, 3, 1, 256, 98) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(6, 1, 3, 1, 97, 256) != 0 { ok = 0; }
+    jodi st4ra_mile_sadharon(1, 0, 0 - 1, 1, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st4ra_pash_boidho_kina(0, 3, 0 - 1, 97) != 1 { ok = 0; }
+    jodi st4ra_pash_boidho_kina(3, 3, 10, 0 - 1) != 1 { ok = 0; }
+    jodi st4ra_pash_boidho_kina(0, 0, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    // Gona ar khonja oboidho hole -1.
+    jodi st4ra_gona(0, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_gona(7, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_gona(1, 2) != 0 - 1 { ok = 0; }
+    jodi st4ra_poroborti(19, 1, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_poroborti(0 - 1, 1, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager(19, 1, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_poroborti(0, 7, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager(18, 1, 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: khonja -- poroborti ar ager mil obosthan, prottek
+// anchor ar dui mode-e.
+onirapod kaj st4ra_check_khonja() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // ^ single {0}, multiline {0, 8, 14, 15}.
+    jodi st4ra_poroborti(0, 1, 0) != 0 { ok = 0; }
+    jodi st4ra_poroborti(1, 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4ra_poroborti(1, 1, 1) != 8 { ok = 0; }
+    jodi st4ra_poroborti(9, 1, 1) != 14 { ok = 0; }
+    jodi st4ra_poroborti(14, 1, 1) != 14 { ok = 0; }
+    jodi st4ra_poroborti(15, 1, 1) != 15 { ok = 0; }
+    jodi st4ra_poroborti(16, 1, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager(18, 1, 1) != 15 { ok = 0; }
+    jodi st4ra_ager(13, 1, 1) != 8 { ok = 0; }
+    jodi st4ra_ager(7, 1, 1) != 0 { ok = 0; }
+    jodi st4ra_ager(18, 1, 0) != 0 { ok = 0; }
+    // $ single {18}, multiline {7, 13, 14, 18}.
+    jodi st4ra_poroborti(0, 2, 0) != 18 { ok = 0; }
+    jodi st4ra_poroborti(0, 2, 1) != 7 { ok = 0; }
+    jodi st4ra_poroborti(8, 2, 1) != 13 { ok = 0; }
+    jodi st4ra_poroborti(14, 2, 1) != 14 { ok = 0; }
+    jodi st4ra_poroborti(15, 2, 1) != 18 { ok = 0; }
+    jodi st4ra_poroborti(18, 2, 1) != 18 { ok = 0; }
+    jodi st4ra_ager(17, 2, 1) != 14 { ok = 0; }
+    jodi st4ra_ager(12, 2, 1) != 7 { ok = 0; }
+    jodi st4ra_ager(6, 2, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager(17, 2, 0) != 0 - 1 { ok = 0; }
+    // \A {0}, \z {18}, dui mode-ei eki khonja fol.
+    jodi st4ra_poroborti(0, 3, 1) != 0 { ok = 0; }
+    jodi st4ra_poroborti(1, 3, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager(18, 3, 1) != 0 { ok = 0; }
+    jodi st4ra_poroborti(0, 4, 1) != 18 { ok = 0; }
+    jodi st4ra_ager(17, 4, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager(18, 4, 1) != 18 { ok = 0; }
+    jodi st4ra_poroborti(1, 3, 0) != st4ra_poroborti(1, 3, 1) { ok = 0; }
+    jodi st4ra_poroborti(0, 4, 0) != st4ra_poroborti(0, 4, 1) { ok = 0; }
+    // \b {0, 3, 4, 7, 8, 10, 11, 12, 15, 18}.
+    jodi st4ra_poroborti(0, 5, 1) != 0 { ok = 0; }
+    jodi st4ra_poroborti(1, 5, 1) != 3 { ok = 0; }
+    jodi st4ra_poroborti(5, 5, 1) != 7 { ok = 0; }
+    jodi st4ra_poroborti(13, 5, 1) != 15 { ok = 0; }
+    jodi st4ra_poroborti(16, 5, 1) != 18 { ok = 0; }
+    jodi st4ra_ager(14, 5, 1) != 12 { ok = 0; }
+    jodi st4ra_ager(9, 5, 1) != 8 { ok = 0; }
+    jodi st4ra_ager(2, 5, 1) != 0 { ok = 0; }
+    // \B {1, 2, 5, 6, 9, 13, 14, 16, 17}.
+    jodi st4ra_poroborti(0, 6, 1) != 1 { ok = 0; }
+    jodi st4ra_poroborti(7, 6, 1) != 9 { ok = 0; }
+    jodi st4ra_poroborti(15, 6, 1) != 16 { ok = 0; }
+    jodi st4ra_poroborti(18, 6, 1) != 0 - 1 { ok = 0; }
+    jodi st4ra_ager(18, 6, 1) != 17 { ok = 0; }
+    jodi st4ra_ager(15, 6, 1) != 14 { ok = 0; }
+    jodi st4ra_ager(0, 6, 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: ghure dekha -- prottek obosthan ar dui mode-e
+// somporko-gulo: multiline ^/$ single-er superset, \A/\z/\b/\B
+// mode-sthir, \b ar \B-r jogfol 1, ar loop-e gona talika
+// gona-r shathe mile.
+onirapod kaj st4ra_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano caret_bahu_gona: songkhya = 0;
+    dhoro bodlano dollar_bahu_gona: songkhya = 0;
+    dhoro bodlano b_gona: songkhya = 0;
+    dhoro bodlano boro_b_gona: songkhya = 0;
+    jotokkhon obosthan <= st4ra_mot() {
+        dhoro caret_single: songkhya = st4ra_mile_kina(1, obosthan, 0);
+        dhoro caret_bahu: songkhya = st4ra_mile_kina(1, obosthan, 1);
+        dhoro dollar_single: songkhya = st4ra_mile_kina(2, obosthan, 0);
+        dhoro dollar_bahu: songkhya = st4ra_mile_kina(2, obosthan, 1);
+        dhoro b_mile: songkhya = st4ra_mile_kina(5, obosthan, 1);
+        dhoro boro_b_mile: songkhya = st4ra_mile_kina(6, obosthan, 1);
+        // Single-e mile multiline-eo mile, ulta noy shobshomoy.
+        jodi caret_single == 1 {
+            jodi caret_bahu != 1 { ok = 0; }
+        }
+        jodi dollar_single == 1 {
+            jodi dollar_bahu != 1 { ok = 0; }
+        }
+        jodi caret_bahu < caret_single { ok = 0; }
+        jodi dollar_bahu < dollar_single { ok = 0; }
+        // ^ ar $ ekshathe shudhu khali shari-r 14-te.
+        jodi caret_bahu == 1 {
+            jodi dollar_bahu == 1 {
+                jodi obosthan != 14 { ok = 0; }
+            }
+        }
+        jodi b_mile + boro_b_mile != 1 { ok = 0; }
+        caret_bahu_gona = caret_bahu_gona + caret_bahu;
+        dollar_bahu_gona = dollar_bahu_gona + dollar_bahu;
+        b_gona = b_gona + b_mile;
+        boro_b_gona = boro_b_gona + boro_b_mile;
+        obosthan = obosthan + 1;
+    }
+    jodi caret_bahu_gona != st4ra_gona(1, 1) { ok = 0; }
+    jodi dollar_bahu_gona != st4ra_gona(2, 1) { ok = 0; }
+    jodi b_gona != st4ra_gona(5, 1) { ok = 0; }
+    jodi boro_b_gona != st4ra_gona(6, 1) { ok = 0; }
+    jodi b_gona + boro_b_gona != st4ra_mot() + 1 { ok = 0; }
+    // Newline 3 ta bole multiline ^/$ gona single-er cheye
+    // 3 beshi, ar \A/\z gona mode-e bodlay noy.
+    jodi st4ra_gona(1, 1) - st4ra_gona(1, 0) != 3 { ok = 0; }
+    jodi st4ra_gona(2, 1) - st4ra_gona(2, 0) != 3 { ok = 0; }
+    jodi st4ra_gona(3, 1) - st4ra_gona(3, 0) != 0 { ok = 0; }
+    jodi st4ra_gona(4, 1) - st4ra_gona(4, 0) != 0 { ok = 0; }
+    jodi st4ra_gona(5, 1) - st4ra_gona(5, 0) != 0 { ok = 0; }
+    jodi st4ra_gona(6, 1) - st4ra_gona(6, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_rx_anchor2() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st4ra_check_fixture();
+    pass_gona = pass_gona + st4ra_check_single();
+    pass_gona = pass_gona + st4ra_check_multiline();
+    pass_gona = pass_gona + st4ra_check_az();
+    pass_gona = pass_gona + st4ra_check_boundary();
+    pass_gona = pass_gona + st4ra_check_akriti();
+    pass_gona = pass_gona + st4ra_check_oboidho();
+    pass_gona = pass_gona + st4ra_check_khonja();
+    pass_gona = pass_gona + st4ra_check_ghure();
+    jodi pass_gona == 9 {
+        ferot 1;
+    }
+    ferot 0;
+}

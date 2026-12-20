@@ -1,0 +1,1322 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_memchr2.prr -- Step 4 selftest: memchr ar memmem er jonno
+// dui-bait prefilter, durlov bait-jora bachai, ar Teddy-lite
+// bucket talika (Banglish).
+//
+// Ek-bait memchr shudhu ekta bait khonje. Nomuna lomba hole tar
+// bhitore sobcheye durlov pasapashi bait-jora diye age chhaka
+// jay: jora jekhane mile shudhu sekhanei puro nomuna miliye
+// dekha hoy. Jora nomuna thekei neya bole ashol match kokhono
+// bad pore na, mane false negative nai. Jora milleo puro nomuna
+// na milte pare, tai jachai abosshok, false positive shudhu
+// khoroch baray, fol bodlay na.
+//
+// Konta jora durlov ta bait-ghotona rank diye mapaa hoy. Rank
+// holo proti 1000 bait e anumanik ghota, chhoto rank mane
+// durlov bait. Jora score holo dui rank er gunfol, chhoto score
+// mane durlov jora. Dui bait shadhin dhore neya hoyeche, ashol
+// lekha te digraph er ghota er cheye alada hote pare, jemon
+// sadharan jora gunfol er hisheb er cheye beshi ghote. Tai score
+// holo bachai er heuristic, sothik sombhabona noy.
+//
+// Teddy-lite: ashol Teddy SIMD shuffle diye bait er nichu
+// nibble dekhe bucket mask ber kore, ekadhik nomuna ke 8 ta
+// slot er mask e rakhe. Ekhane sei kaj tai khali gonit diye:
+// bucket holo prothom bait er nichu nibble gun 16 jog ditiyo
+// bait er nichu nibble, mot 256 bucket. Nichu nibble mane
+// bait ke 16 diye bhagshesh. Uchu nibble upekkha kora hoy bole
+// alada jora eki bucket e porte pare, jemon ab ar qr, tokhon
+// mask e thaka sob slot jachai korte hoy. Slot mask o gonit
+// diye banano: slot er bit maan 2 er ghat, bit ache kina ta
+// bhag ar bhagshesh diye jana jay. Kono bitwise kaj nai, kono
+// tulonay baam dike shongkha-literal nai.
+//
+// Sob helper er prefix st4mc_, entry st4_memchr2 sob check
+// thik hole 1, nahole 0 ferot dey. Oboidho input e beshirbhag
+// kaj 0-1 ferot dey. Khonja kaje na-pawa holo 0-1, ar oboidho
+// input alada kore (0-1)-1, jate caller parthokko bujhte pare.
+
+// Buffer er i number ghorer bait poro.
+onirapod kaj st4mc_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano maan: songkhya = 0;
+    onirapod {
+        maan = poro8(buf, i);
+    }
+    ferot maan;
+}
+
+// Buffer er i number ghore bait lekho.
+onirapod kaj st4mc_lekho(buf: songkhya, i: songkhya, maan: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, maan);
+    }
+    ferot 1;
+}
+
+// buf[off] theke porpor 2, 3 ba 4 bait bhor o.
+onirapod kaj st4mc_bhor2(buf: songkhya, off: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    st4mc_lekho(buf, off, a);
+    st4mc_lekho(buf, off + 1, b);
+    ferot 2;
+}
+
+onirapod kaj st4mc_bhor3(buf: songkhya, off: songkhya, a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    st4mc_lekho(buf, off, a);
+    st4mc_lekho(buf, off + 1, b);
+    st4mc_lekho(buf, off + 2, c);
+    ferot 3;
+}
+
+onirapod kaj st4mc_bhor4(buf: songkhya, off: songkhya, a: songkhya, b: songkhya, c: songkhya, d: songkhya) -> songkhya {
+    st4mc_lekho(buf, off, a);
+    st4mc_lekho(buf, off + 1, b);
+    st4mc_lekho(buf, off + 2, c);
+    st4mc_lekho(buf, off + 3, d);
+    ferot 4;
+}
+
+// Pawa maan asha kora maan er soman hole 0 bhul, nahole 1 bhul.
+onirapod kaj st4mc_bhul(pawa: songkhya, asha: songkhya) -> songkhya {
+    jodi pawa == asha { ferot 0; }
+    ferot 1;
+}
+
+// Bait boidho kina: 0 theke 255 er moddhe hole 1.
+onirapod kaj st4mc_boidho_bait(b: songkhya) -> songkhya {
+    jodi b < 0 { ferot 0; }
+    jodi b > 255 { ferot 0; }
+    ferot 1;
+}
+
+// Bait er ghota rank, proti 1000 bait e anumanik ghota.
+// Faka jayga sobcheye sadharan, tarpor e, t, a. Boro hater
+// okkhor, digit ar chinno durlov, niyontron ar uchu bait
+// sobcheye durlov. Oboidho bait hole 0-1.
+onirapod kaj st4mc_rank(b: songkhya) -> songkhya {
+    jodi b < 0 { ferot 0 - 1; }
+    jodi b > 255 { ferot 0 - 1; }
+    jodi b == 32 { ferot 180; }
+    jodi b == 101 { ferot 120; }
+    jodi b == 116 { ferot 90; }
+    jodi b == 97 { ferot 82; }
+    jodi b == 111 { ferot 75; }
+    jodi b == 105 { ferot 70; }
+    jodi b == 110 { ferot 67; }
+    jodi b == 115 { ferot 63; }
+    jodi b == 104 { ferot 61; }
+    jodi b == 114 { ferot 60; }
+    jodi b == 100 { ferot 43; }
+    jodi b == 108 { ferot 40; }
+    jodi b == 117 { ferot 28; }
+    jodi b == 99 { ferot 28; }
+    jodi b == 109 { ferot 24; }
+    jodi b == 119 { ferot 24; }
+    jodi b == 102 { ferot 22; }
+    jodi b == 103 { ferot 20; }
+    jodi b == 121 { ferot 20; }
+    jodi b == 112 { ferot 19; }
+    jodi b == 98 { ferot 15; }
+    jodi b == 118 { ferot 10; }
+    jodi b == 107 { ferot 8; }
+    jodi b == 106 { ferot 2; }
+    jodi b == 120 { ferot 2; }
+    jodi b == 113 { ferot 1; }
+    jodi b == 122 { ferot 1; }
+    jodi b == 10 { ferot 60; }
+    jodi b == 9 { ferot 10; }
+    jodi b == 13 { ferot 5; }
+    jodi b >= 65 {
+        jodi b <= 90 { ferot 4; }
+    }
+    jodi b >= 48 {
+        jodi b <= 57 { ferot 6; }
+    }
+    jodi b == 46 { ferot 10; }
+    jodi b == 44 { ferot 10; }
+    jodi b == 45 { ferot 5; }
+    jodi b == 95 { ferot 5; }
+    jodi b == 47 { ferot 5; }
+    jodi b == 58 { ferot 3; }
+    jodi b == 40 { ferot 3; }
+    jodi b == 41 { ferot 3; }
+    jodi b == 34 { ferot 3; }
+    jodi b == 39 { ferot 3; }
+    jodi b == 61 { ferot 3; }
+    jodi b >= 33 {
+        jodi b <= 126 { ferot 2; }
+    }
+    ferot 1;
+}
+
+// Jora score: dui rank er gunfol. Chhoto score mane durlov
+// jora, candidate kom. Oboidho bait hole 0-1.
+onirapod kaj st4mc_pair_score(a: songkhya, b: songkhya) -> songkhya {
+    dhoro rank_a: songkhya = st4mc_rank(a);
+    dhoro rank_b: songkhya = st4mc_rank(b);
+    jodi rank_a < 0 { ferot 0 - 1; }
+    jodi rank_b < 0 { ferot 0 - 1; }
+    ferot rank_a * rank_b;
+}
+
+// Jora chabi: prothom bait gun 256 jog ditiyo bait. Ek jora
+// ek chabi, ulto dike bhag ar bhagshesh diye bait fhire ashe.
+onirapod kaj st4mc_pair_key(a: songkhya, b: songkhya) -> songkhya {
+    jodi st4mc_boidho_bait(a) == 0 { ferot 0 - 1; }
+    jodi st4mc_boidho_bait(b) == 0 { ferot 0 - 1; }
+    ferot a * 256 + b;
+}
+
+onirapod kaj st4mc_key_prothom(chabi: songkhya) -> songkhya {
+    jodi chabi < 0 { ferot 0 - 1; }
+    jodi chabi > 65535 { ferot 0 - 1; }
+    ferot chabi / 256;
+}
+
+onirapod kaj st4mc_key_ditiyo(chabi: songkhya) -> songkhya {
+    jodi chabi < 0 { ferot 0 - 1; }
+    jodi chabi > 65535 { ferot 0 - 1; }
+    ferot chabi % 256;
+}
+
+// Bait er nichu nibble: 16 diye bhagshesh, maan 0 theke 15.
+onirapod kaj st4mc_low16(b: songkhya) -> songkhya {
+    jodi st4mc_boidho_bait(b) == 0 { ferot 0 - 1; }
+    ferot b % 16;
+}
+
+// Nichu nibble jora theke bucket number, 0 theke 255.
+onirapod kaj st4mc_bucket_low(r: songkhya, c: songkhya) -> songkhya {
+    jodi r < 0 { ferot 0 - 1; }
+    jodi r > 15 { ferot 0 - 1; }
+    jodi c < 0 { ferot 0 - 1; }
+    jodi c > 15 { ferot 0 - 1; }
+    ferot r * 16 + c;
+}
+
+// Bait jora er bucket. Uchu nibble upekkha, tai ab ar qr eki
+// bucket 18 te pore, karon a ar q er nichu nibble eki, b ar
+// r er nichu nibble o eki.
+onirapod kaj st4mc_bucket(a: songkhya, b: songkhya) -> songkhya {
+    dhoro low_a: songkhya = st4mc_low16(a);
+    dhoro low_b: songkhya = st4mc_low16(b);
+    jodi low_a < 0 { ferot 0 - 1; }
+    jodi low_b < 0 { ferot 0 - 1; }
+    ferot st4mc_bucket_low(low_a, low_b);
+}
+
+// Slot er bit maan: slot 0 hole 1, slot 1 hole 2, evabe
+// slot 7 hole 128. Slot simar baire hole 0-1.
+onirapod kaj st4mc_mask_bit(slot: songkhya) -> songkhya {
+    jodi slot == 0 { ferot 1; }
+    jodi slot == 1 { ferot 2; }
+    jodi slot == 2 { ferot 4; }
+    jodi slot == 3 { ferot 8; }
+    jodi slot == 4 { ferot 16; }
+    jodi slot == 5 { ferot 32; }
+    jodi slot == 6 { ferot 64; }
+    jodi slot == 7 { ferot 128; }
+    ferot 0 - 1;
+}
+
+// Mask e slot er bit ache kina. Bhag kore bit ta ekok ghore
+// ene 2 diye bhagshesh nilei jana jay. Oboidho hole 0-1.
+onirapod kaj st4mc_mask_has(mask_man: songkhya, slot: songkhya) -> songkhya {
+    jodi mask_man < 0 { ferot 0 - 1; }
+    jodi mask_man > 255 { ferot 0 - 1; }
+    dhoro bit_man: songkhya = st4mc_mask_bit(slot);
+    jodi bit_man < 0 { ferot 0 - 1; }
+    dhoro vag_man: songkhya = mask_man / bit_man;
+    ferot vag_man % 2;
+}
+
+// Mask e slot jog koro. Bit age thekei thakle mask bodlay na,
+// tai eki slot dubar jog korleo gona bare na.
+onirapod kaj st4mc_mask_add(mask_man: songkhya, slot: songkhya) -> songkhya {
+    dhoro ache: songkhya = st4mc_mask_has(mask_man, slot);
+    jodi ache < 0 { ferot 0 - 1; }
+    jodi ache == 1 { ferot mask_man; }
+    ferot mask_man + st4mc_mask_bit(slot);
+}
+
+// Mask e koyta bit ache. Barbar 2 diye bhag kore bhagshesh
+// jog korlei gona pawa jay.
+onirapod kaj st4mc_mask_count(mask_man: songkhya) -> songkhya {
+    jodi mask_man < 0 { ferot 0 - 1; }
+    jodi mask_man > 255 { ferot 0 - 1; }
+    dhoro bodlano baki: songkhya = mask_man;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon baki > 0 {
+        gona = gona + baki % 2;
+        baki = baki / 2;
+    }
+    ferot gona;
+}
+
+// Dui mask er milon: je slot jekono ekta te ache, fole thakbe.
+onirapod kaj st4mc_mask_union(mask_a: songkhya, mask_b: songkhya) -> songkhya {
+    jodi mask_a < 0 { ferot 0 - 1; }
+    jodi mask_a > 255 { ferot 0 - 1; }
+    jodi mask_b < 0 { ferot 0 - 1; }
+    jodi mask_b > 255 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 0;
+    dhoro bodlano slot: songkhya = 0;
+    jotokkhon slot < 8 {
+        dhoro bodlano nao: songkhya = 0;
+        jodi st4mc_mask_has(mask_a, slot) == 1 { nao = 1; }
+        jodi st4mc_mask_has(mask_b, slot) == 1 { nao = 1; }
+        jodi nao == 1 { fol = st4mc_mask_add(fol, slot); }
+        slot = slot + 1;
+    }
+    ferot fol;
+}
+
+// Ek-bait prefilter e pratyashito candidate: lomba gun rank
+// bhag 1000. Oboidho rank ba lomba hole 0-1.
+onirapod kaj st4mc_expected_single(tlen: songkhya, rank_man: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot 0 - 1; }
+    jodi rank_man < 1 { ferot 0 - 1; }
+    jodi rank_man > 180 { ferot 0 - 1; }
+    ferot (tlen * rank_man) / 1000;
+}
+
+// Jora prefilter e pratyashito candidate: lomba gun score
+// bhag 1000000, karon score holo proti-hajar rank er gunfol.
+onirapod kaj st4mc_expected_pair(tlen: songkhya, score_man: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot 0 - 1; }
+    jodi score_man < 1 { ferot 0 - 1; }
+    jodi score_man > 32400 { ferot 0 - 1; }
+    ferot (tlen * score_man) / 1000000;
+}
+
+// Jora nile ek-bait er tulonay candidate koy gun kome, dosh
+// gun kore rakha. Onno bait joto durlov, labh toto beshi.
+// Jemon onno bait er rank 40 hole labh 25 gun, maan 250.
+onirapod kaj st4mc_gain_x10(onno_rank: songkhya) -> songkhya {
+    jodi onno_rank < 1 { ferot 0 - 1; }
+    jodi onno_rank > 180 { ferot 0 - 1; }
+    dhoro hajar_man: songkhya = 10000;
+    ferot hajar_man / onno_rank;
+}
+
+// Kon prefilter cholbe ta thik koro. Fol er mane:
+// 0 khali nomuna, 1 ek-bait memchr, 2 dui-bait jora,
+// 3 chhoto lekha bole soja naive, 4 nomuna lekha er cheye
+// lomba bole match osombhob, 0-1 oboidho input.
+// Chhoto lekha te talika banano ar jora khonjar saj khoroch
+// labh er cheye beshi, tai 32 bait er niche naive.
+onirapod kaj st4mc_mode(plen: songkhya, tlen: songkhya, score_man: songkhya) -> songkhya {
+    jodi plen < 0 { ferot 0 - 1; }
+    jodi tlen < 0 { ferot 0 - 1; }
+    jodi plen == 0 { ferot 0; }
+    jodi tlen < plen { ferot 4; }
+    jodi plen == 1 { ferot 1; }
+    jodi tlen < 32 { ferot 3; }
+    jodi score_man < 1 { ferot 0 - 1; }
+    jodi score_man > 32400 { ferot 0 - 1; }
+    ferot 2;
+}
+
+// Ek-bait memchr: shuru theke bait ta prothom kothay.
+// Na pele 0-1, oboidho input hole (0-1)-1.
+onirapod kaj st4mc_memchr_find(tbuf: songkhya, tlen: songkhya, bait: songkhya, shuru: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot (0 - 1) - 1; }
+    jodi st4mc_boidho_bait(bait) == 0 { ferot (0 - 1) - 1; }
+    jodi shuru < 0 { ferot (0 - 1) - 1; }
+    dhoro bodlano i: songkhya = shuru;
+    jotokkhon i < tlen {
+        jodi st4mc_poro(tbuf, i) == bait { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Lekha te bait ta mot koybar ache.
+onirapod kaj st4mc_memchr_count(tbuf: songkhya, tlen: songkhya, bait: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot 0 - 1; }
+    jodi st4mc_boidho_bait(bait) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < tlen {
+        jodi st4mc_poro(tbuf, i) == bait { gona = gona + 1; }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Dui-bait memchr: pasapashi jora a b prothom kothay.
+// Krom joruri, b a khujle alada fol. Na pele 0-1,
+// oboidho input hole (0-1)-1.
+onirapod kaj st4mc_pair2_find(tbuf: songkhya, tlen: songkhya, a: songkhya, b: songkhya, shuru: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot (0 - 1) - 1; }
+    jodi st4mc_boidho_bait(a) == 0 { ferot (0 - 1) - 1; }
+    jodi st4mc_boidho_bait(b) == 0 { ferot (0 - 1) - 1; }
+    jodi shuru < 0 { ferot (0 - 1) - 1; }
+    dhoro bodlano i: songkhya = shuru;
+    jotokkhon i + 1 < tlen {
+        jodi st4mc_poro(tbuf, i) == a {
+            jodi st4mc_poro(tbuf, i + 1) == b { ferot i; }
+        }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Jora mot koybar ache, overlap shoho. aaaa lekha te aa
+// jora 3 bar, karon prottek ghor thekei jora shuru hote pare.
+onirapod kaj st4mc_pair2_count(tbuf: songkhya, tlen: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot 0 - 1; }
+    jodi st4mc_boidho_bait(a) == 0 { ferot 0 - 1; }
+    jodi st4mc_boidho_bait(b) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i + 1 < tlen {
+        jodi st4mc_poro(tbuf, i) == a {
+            jodi st4mc_poro(tbuf, i + 1) == b { gona = gona + 1; }
+        }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Nomuna er sobcheye durlov jora er obosthan. Soman score
+// hole prothom tai thake. Nomuna 2 bait er chhoto hole 0-1,
+// karon tokhon jora nai, ek-bait memchr cholbe.
+onirapod kaj st4mc_choose_off(nbuf: songkhya, plen: songkhya) -> songkhya {
+    jodi plen < 2 { ferot 0 - 1; }
+    dhoro bodlano sera: songkhya = 0;
+    dhoro bodlano sera_score: songkhya = st4mc_pair_score(st4mc_poro(nbuf, 0), st4mc_poro(nbuf, 1));
+    dhoro bodlano i: songkhya = 1;
+    jotokkhon i + 1 < plen {
+        dhoro score_i: songkhya = st4mc_pair_score(st4mc_poro(nbuf, i), st4mc_poro(nbuf, i + 1));
+        jodi score_i < sera_score {
+            sera = i;
+            sera_score = score_i;
+        }
+        i = i + 1;
+    }
+    ferot sera;
+}
+
+// Bachai kora jora er score, oboidho hole 0-1.
+onirapod kaj st4mc_choose_score(nbuf: songkhya, plen: songkhya) -> songkhya {
+    dhoro off: songkhya = st4mc_choose_off(nbuf, plen);
+    jodi off < 0 { ferot 0 - 1; }
+    ferot st4mc_pair_score(st4mc_poro(nbuf, off), st4mc_poro(nbuf, off + 1));
+}
+
+// Bachai kora jora er prothom bait, oboidho hole 0-1.
+onirapod kaj st4mc_choose_a(nbuf: songkhya, plen: songkhya) -> songkhya {
+    dhoro off: songkhya = st4mc_choose_off(nbuf, plen);
+    jodi off < 0 { ferot 0 - 1; }
+    ferot st4mc_poro(nbuf, off);
+}
+
+// Bachai kora jora er ditiyo bait, oboidho hole 0-1.
+onirapod kaj st4mc_choose_b(nbuf: songkhya, plen: songkhya) -> songkhya {
+    dhoro off: songkhya = st4mc_choose_off(nbuf, plen);
+    jodi off < 0 { ferot 0 - 1; }
+    ferot st4mc_poro(nbuf, off + 1);
+}
+
+// Lekha er obosthan theke puro nomuna mile kina. Obosthan
+// ba lomba oboidho hole 0-1, lekha er baire gele 0.
+onirapod kaj st4mc_verify_at(tbuf: songkhya, tlen: songkhya, nbuf: songkhya, plen: songkhya, obosthan: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot 0 - 1; }
+    jodi plen < 0 { ferot 0 - 1; }
+    jodi obosthan < 0 { ferot 0 - 1; }
+    jodi tlen < obosthan + plen { ferot 0; }
+    dhoro bodlano j: songkhya = 0;
+    jotokkhon j < plen {
+        jodi st4mc_poro(tbuf, obosthan + j) != st4mc_poro(nbuf, j) { ferot 0; }
+        j = j + 1;
+    }
+    ferot 1;
+}
+
+// Soja naive khonja, prefilter chara. Jora khonja er fol
+// er shathe miliye dekha tai prefilter er sothikta proman.
+// Khali nomuna 0 te mile, na pele 0-1, oboidho hole (0-1)-1.
+onirapod kaj st4mc_naive_find(tbuf: songkhya, tlen: songkhya, nbuf: songkhya, plen: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot (0 - 1) - 1; }
+    jodi plen < 0 { ferot (0 - 1) - 1; }
+    jodi plen == 0 { ferot 0; }
+    dhoro bodlano shuru: songkhya = 0;
+    jotokkhon shuru + plen <= tlen {
+        jodi st4mc_verify_at(tbuf, tlen, nbuf, plen, shuru) == 1 { ferot shuru; }
+        shuru = shuru + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Jora prefilter diye khonja, ek kaj e tin dhoron fol.
+// dhoron 0 hole prothom match er obosthan, 1 hole candidate
+// gona mane jora milse koybar, 2 hole ashol match gona.
+// Candidate theke match baad dile false positive gona.
+// off holo nomuna te jora er obosthan, boidho sima holo
+// 0 theke plen biyo 2. Shuru er sima emon vabe rakha jate
+// jora er ghor kokhono lekha er baire na jay, ar match er
+// sombhabbo sob shuru i ghora hoy, tai false negative nai.
+onirapod kaj st4mc_pair_scan(tbuf: songkhya, tlen: songkhya, nbuf: songkhya, plen: songkhya, off: songkhya, dhoron: songkhya) -> songkhya {
+    jodi dhoron < 0 { ferot 0 - 1; }
+    jodi dhoron > 2 { ferot 0 - 1; }
+    dhoro bodlano kharap: songkhya = 0 - 1;
+    jodi dhoron == 0 { kharap = (0 - 1) - 1; }
+    jodi tlen < 0 { ferot kharap; }
+    jodi plen < 2 { ferot kharap; }
+    jodi off < 0 { ferot kharap; }
+    jodi off + 2 > plen { ferot kharap; }
+    jodi tlen < plen {
+        jodi dhoron == 0 { ferot 0 - 1; }
+        ferot 0;
+    }
+    dhoro jora_a: songkhya = st4mc_poro(nbuf, off);
+    dhoro jora_b: songkhya = st4mc_poro(nbuf, off + 1);
+    dhoro bodlano candidate: songkhya = 0;
+    dhoro bodlano match_gona: songkhya = 0;
+    dhoro bodlano shuru: songkhya = 0;
+    jotokkhon shuru + plen <= tlen {
+        dhoro i: songkhya = shuru + off;
+        jodi st4mc_poro(tbuf, i) == jora_a {
+            jodi st4mc_poro(tbuf, i + 1) == jora_b {
+                candidate = candidate + 1;
+                jodi st4mc_verify_at(tbuf, tlen, nbuf, plen, shuru) == 1 {
+                    match_gona = match_gona + 1;
+                    jodi dhoron == 0 { ferot shuru; }
+                }
+            }
+        }
+        shuru = shuru + 1;
+    }
+    jodi dhoron == 1 { ferot candidate; }
+    jodi dhoron == 2 { ferot match_gona; }
+    ferot 0 - 1;
+}
+
+onirapod kaj st4mc_pair_find(tbuf: songkhya, tlen: songkhya, nbuf: songkhya, plen: songkhya, off: songkhya) -> songkhya {
+    ferot st4mc_pair_scan(tbuf, tlen, nbuf, plen, off, 0);
+}
+
+onirapod kaj st4mc_pair_candidates(tbuf: songkhya, tlen: songkhya, nbuf: songkhya, plen: songkhya, off: songkhya) -> songkhya {
+    ferot st4mc_pair_scan(tbuf, tlen, nbuf, plen, off, 1);
+}
+
+onirapod kaj st4mc_pair_matches(tbuf: songkhya, tlen: songkhya, nbuf: songkhya, plen: songkhya, off: songkhya) -> songkhya {
+    ferot st4mc_pair_scan(tbuf, tlen, nbuf, plen, off, 2);
+}
+
+// Teddy-lite nomuna talika: prottek slot er jonno 8 bait
+// ghor, krome jora er prothom bait, ditiyo bait, nomuna te
+// jora er obosthan, nomuna er lomba. Nomuna er bait gula
+// alada buffer e, prottek slot er jonno 16 bait ghor, tai
+// Teddy nomuna er lomba sima 2 theke 16, slot sima 0 theke 7.
+onirapod kaj st4mc_pat_set(pats: songkhya, slot: songkhya, a: songkhya, b: songkhya, off: songkhya, plen: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0; }
+    jodi slot > 7 { ferot 0; }
+    jodi st4mc_boidho_bait(a) == 0 { ferot 0; }
+    jodi st4mc_boidho_bait(b) == 0 { ferot 0; }
+    jodi plen < 2 { ferot 0; }
+    jodi plen > 16 { ferot 0; }
+    jodi off < 0 { ferot 0; }
+    jodi off + 2 > plen { ferot 0; }
+    dhoro base_man: songkhya = slot * 8;
+    st4mc_lekho(pats, base_man, a);
+    st4mc_lekho(pats, base_man + 1, b);
+    st4mc_lekho(pats, base_man + 2, off);
+    st4mc_lekho(pats, base_man + 3, plen);
+    ferot 1;
+}
+
+onirapod kaj st4mc_pat_a(pats: songkhya, slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0 - 1; }
+    jodi slot > 7 { ferot 0 - 1; }
+    ferot st4mc_poro(pats, slot * 8);
+}
+
+onirapod kaj st4mc_pat_b(pats: songkhya, slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0 - 1; }
+    jodi slot > 7 { ferot 0 - 1; }
+    ferot st4mc_poro(pats, slot * 8 + 1);
+}
+
+onirapod kaj st4mc_pat_off(pats: songkhya, slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0 - 1; }
+    jodi slot > 7 { ferot 0 - 1; }
+    ferot st4mc_poro(pats, slot * 8 + 2);
+}
+
+onirapod kaj st4mc_pat_plen(pats: songkhya, slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0 - 1; }
+    jodi slot > 7 { ferot 0 - 1; }
+    ferot st4mc_poro(pats, slot * 8 + 3);
+}
+
+// Slot e rakha tothyo boidho kina. Buffer noshto hole ba
+// baire theke lekha hole ekhane dhora pore.
+onirapod kaj st4mc_pat_boidho(pats: songkhya, slot: songkhya) -> songkhya {
+    jodi slot < 0 { ferot 0; }
+    jodi slot > 7 { ferot 0; }
+    jodi st4mc_boidho_bait(st4mc_pat_a(pats, slot)) == 0 { ferot 0; }
+    jodi st4mc_boidho_bait(st4mc_pat_b(pats, slot)) == 0 { ferot 0; }
+    dhoro plen: songkhya = st4mc_pat_plen(pats, slot);
+    dhoro off: songkhya = st4mc_pat_off(pats, slot);
+    jodi plen < 2 { ferot 0; }
+    jodi plen > 16 { ferot 0; }
+    jodi off + 2 > plen { ferot 0; }
+    ferot 1;
+}
+
+// Slot er jora bait sotti nomuna er off ghore ache kina.
+// Na thakle bucket kokhono ashol match e jagbe na, mane
+// false negative hobe, tai banano somoy ei jachai joruri.
+onirapod kaj st4mc_pat_needle_mile(needles: songkhya, pats: songkhya, slot: songkhya) -> songkhya {
+    jodi st4mc_pat_boidho(pats, slot) == 0 { ferot 0; }
+    dhoro base_man: songkhya = slot * 16;
+    dhoro off: songkhya = st4mc_pat_off(pats, slot);
+    jodi st4mc_poro(needles, base_man + off) != st4mc_pat_a(pats, slot) { ferot 0; }
+    jodi st4mc_poro(needles, base_man + off + 1) != st4mc_pat_b(pats, slot) { ferot 0; }
+    ferot 1;
+}
+
+// Bucket talika khali koro: 256 bucket er mask shunno.
+onirapod kaj st4mc_table_clear(talika: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 256 {
+        st4mc_lekho(talika, i, 0);
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Jora er bucket e slot jog kore notun mask ferot dao.
+// Oboidho bait ba slot hole 0-1, talika bodlay na.
+onirapod kaj st4mc_table_add(talika: songkhya, a: songkhya, b: songkhya, slot: songkhya) -> songkhya {
+    dhoro bucket_man: songkhya = st4mc_bucket(a, b);
+    jodi bucket_man < 0 { ferot 0 - 1; }
+    jodi st4mc_mask_bit(slot) < 0 { ferot 0 - 1; }
+    dhoro noya_mask: songkhya = st4mc_mask_add(st4mc_poro(talika, bucket_man), slot);
+    st4mc_lekho(talika, bucket_man, noya_mask);
+    ferot noya_mask;
+}
+
+// Jora er bucket mask poro. Mask shunno mane ei jora kono
+// nomuna er jora er shathe nichu nibble e o mile na, tai
+// jachai charai egiye jawa jay.
+onirapod kaj st4mc_table_mask(talika: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    dhoro bucket_man: songkhya = st4mc_bucket(a, b);
+    jodi bucket_man < 0 { ferot 0 - 1; }
+    ferot st4mc_poro(talika, bucket_man);
+}
+
+// Nomuna talika theke bucket talika banao. Age sob slot
+// jachai, ekta oboidho hole 0-1 ar purono talika okkhoto
+// thake. Nomuna gona sima 1 theke 8, karon mask e 8 slot.
+onirapod kaj st4mc_table_build(talika: songkhya, pats: songkhya, npat: songkhya) -> songkhya {
+    jodi npat < 1 { ferot 0 - 1; }
+    jodi npat > 8 { ferot 0 - 1; }
+    dhoro bodlano slot: songkhya = 0;
+    jotokkhon slot < npat {
+        jodi st4mc_pat_boidho(pats, slot) == 0 { ferot 0 - 1; }
+        slot = slot + 1;
+    }
+    st4mc_table_clear(talika);
+    slot = 0;
+    jotokkhon slot < npat {
+        st4mc_table_add(talika, st4mc_pat_a(pats, slot), st4mc_pat_b(pats, slot), slot);
+        slot = slot + 1;
+    }
+    ferot 1;
+}
+
+// Koyta bucket e ontoto ekta slot ache.
+onirapod kaj st4mc_table_occupied(talika: songkhya) -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 256 {
+        jodi st4mc_poro(talika, i) > 0 { gona = gona + 1; }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Sob bucket miliye mot koyta slot bit ache. Nomuna gona er
+// soman howa uchit, karon prottek nomuna ek bucket ei jay.
+onirapod kaj st4mc_table_total_bits(talika: songkhya) -> songkhya {
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 256 {
+        mot = mot + st4mc_mask_count(st4mc_poro(talika, i));
+        i = i + 1;
+    }
+    ferot mot;
+}
+
+// Ek bucket e sobcheye beshi koyta slot. Boro hole sei
+// bucket jaglei onek jachai, collision er khoroch bojha jay.
+onirapod kaj st4mc_table_max_load(talika: songkhya) -> songkhya {
+    dhoro bodlano sera: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 256 {
+        dhoro load_man: songkhya = st4mc_mask_count(st4mc_poro(talika, i));
+        jodi sera < load_man { sera = load_man; }
+        i = i + 1;
+    }
+    ferot sera;
+}
+
+// Lekha er i ghore jora er candidate mask. i er porer ghor
+// na thakle jora nai, fol 0-1.
+onirapod kaj st4mc_candidate_mask(talika: songkhya, tbuf: songkhya, tlen: songkhya, i: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot 0 - 1; }
+    jodi i < 0 { ferot 0 - 1; }
+    jodi i + 1 >= tlen { ferot 0 - 1; }
+    ferot st4mc_table_mask(talika, st4mc_poro(tbuf, i), st4mc_poro(tbuf, i + 1));
+}
+
+// Jora er obosthan i theke slot er nomuna jachai koro.
+// Nomuna er shuru holo i biyo off. Shuru lekha er baire
+// gele ba nomuna shesh er baire gele match noy, fol 0.
+// Oboidho slot, nomuna ba i hole 0-1.
+onirapod kaj st4mc_slot_verify(tbuf: songkhya, tlen: songkhya, needles: songkhya, pats: songkhya, slot: songkhya, i: songkhya) -> songkhya {
+    jodi tlen < 0 { ferot 0 - 1; }
+    jodi st4mc_pat_boidho(pats, slot) == 0 { ferot 0 - 1; }
+    jodi i < 0 { ferot 0 - 1; }
+    jodi i + 1 >= tlen { ferot 0 - 1; }
+    dhoro shuru: songkhya = i - st4mc_pat_off(pats, slot);
+    jodi shuru < 0 { ferot 0; }
+    dhoro plen: songkhya = st4mc_pat_plen(pats, slot);
+    jodi tlen < shuru + plen { ferot 0; }
+    dhoro base_man: songkhya = slot * 16;
+    dhoro bodlano j: songkhya = 0;
+    jotokkhon j < plen {
+        jodi st4mc_poro(tbuf, shuru + j) != st4mc_poro(needles, base_man + j) { ferot 0; }
+        j = j + 1;
+    }
+    ferot 1;
+}
+
+// Teddy-lite ghora: prottek jora obosthan e bucket mask
+// dekho, mask e thaka prottek slot jachai koro. code_man e
+// nomuna gona ar dhoron eksathe: gona gun 10 jog dhoron.
+// dhoron 0 hole prothom match er fol, fol holo shuru jog 1
+// gun 10 jog slot, match na thakle 0. Prothom mane jora
+// obosthan er krome prothom, eki obosthan e chhoto slot age.
+// dhoron 1 hole candidate jachai gona, 2 hole match gona.
+// Oboidho input hole 0-1.
+onirapod kaj st4mc_teddy_scan(tbuf: songkhya, tlen: songkhya, needles: songkhya, pats: songkhya, code_man: songkhya, talika: songkhya) -> songkhya {
+    jodi code_man < 0 { ferot 0 - 1; }
+    dhoro npat: songkhya = code_man / 10;
+    dhoro dhoron: songkhya = code_man % 10;
+    jodi npat < 1 { ferot 0 - 1; }
+    jodi npat > 8 { ferot 0 - 1; }
+    jodi dhoron > 2 { ferot 0 - 1; }
+    jodi tlen < 0 { ferot 0 - 1; }
+    dhoro bodlano slot: songkhya = 0;
+    jotokkhon slot < npat {
+        jodi st4mc_pat_boidho(pats, slot) == 0 { ferot 0 - 1; }
+        slot = slot + 1;
+    }
+    jodi tlen < 2 { ferot 0; }
+    dhoro bodlano fol: songkhya = 0;
+    dhoro bodlano candidate: songkhya = 0;
+    dhoro bodlano match_gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i + 1 < tlen {
+        dhoro mask_man: songkhya = st4mc_candidate_mask(talika, tbuf, tlen, i);
+        slot = 0;
+        jotokkhon slot < npat {
+            jodi st4mc_mask_has(mask_man, slot) == 1 {
+                candidate = candidate + 1;
+                jodi st4mc_slot_verify(tbuf, tlen, needles, pats, slot, i) == 1 {
+                    match_gona = match_gona + 1;
+                    jodi fol == 0 {
+                        dhoro shuru: songkhya = i - st4mc_pat_off(pats, slot);
+                        fol = (shuru + 1) * 10 + slot;
+                    }
+                }
+            }
+            slot = slot + 1;
+        }
+        i = i + 1;
+    }
+    jodi dhoron == 0 { ferot fol; }
+    jodi dhoron == 1 { ferot candidate; }
+    ferot match_gona;
+}
+
+onirapod kaj st4mc_teddy_first(tbuf: songkhya, tlen: songkhya, needles: songkhya, pats: songkhya, npat: songkhya, talika: songkhya) -> songkhya {
+    ferot st4mc_teddy_scan(tbuf, tlen, needles, pats, npat * 10, talika);
+}
+
+onirapod kaj st4mc_teddy_candidates(tbuf: songkhya, tlen: songkhya, needles: songkhya, pats: songkhya, npat: songkhya, talika: songkhya) -> songkhya {
+    ferot st4mc_teddy_scan(tbuf, tlen, needles, pats, npat * 10 + 1, talika);
+}
+
+onirapod kaj st4mc_teddy_matches(tbuf: songkhya, tlen: songkhya, needles: songkhya, pats: songkhya, npat: songkhya, talika: songkhya) -> songkhya {
+    ferot st4mc_teddy_scan(tbuf, tlen, needles, pats, npat * 10 + 2, talika);
+}
+
+// Fol theke match er shuru ber koro. Fol shunno ba oboidho
+// hole 0-1, karon shuru 0 holeo fol ontoto 10.
+onirapod kaj st4mc_fol_start(fol: songkhya) -> songkhya {
+    jodi fol <= 0 { ferot 0 - 1; }
+    ferot fol / 10 - 1;
+}
+
+// Fol theke slot ber koro, slot simar baire hole 0-1.
+onirapod kaj st4mc_fol_slot(fol: songkhya) -> songkhya {
+    jodi fol <= 0 { ferot 0 - 1; }
+    dhoro slot: songkhya = fol % 10;
+    jodi slot > 7 { ferot 0 - 1; }
+    ferot slot;
+}
+
+// Porikkhar 5 nomuna sajao. Slot 0 needle, jora dl obosthan
+// 3 te. Slot 1 world, jora ld obosthan 3 te. Slot 2 quiz,
+// jora qu obosthan 0 te. Slot 3 ab, slot 4 qr, ei dui jora
+// eki bucket 18 te pore, collision porikkhar jonno.
+onirapod kaj st4mc_teddy_setup(talika: songkhya, pats: songkhya, needles: songkhya) -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    st4mc_bhor4(needles, 0, 110, 101, 101, 100);
+    st4mc_bhor2(needles, 4, 108, 101);
+    st4mc_bhor4(needles, 16, 119, 111, 114, 108);
+    st4mc_lekho(needles, 20, 100);
+    st4mc_bhor4(needles, 32, 113, 117, 105, 122);
+    st4mc_bhor2(needles, 48, 97, 98);
+    st4mc_bhor2(needles, 64, 113, 114);
+    jodi st4mc_pat_set(pats, 0, 100, 108, 3, 6) != 1 { ok = 0; }
+    jodi st4mc_pat_set(pats, 1, 108, 100, 3, 5) != 1 { ok = 0; }
+    jodi st4mc_pat_set(pats, 2, 113, 117, 0, 4) != 1 { ok = 0; }
+    jodi st4mc_pat_set(pats, 3, 97, 98, 0, 2) != 1 { ok = 0; }
+    jodi st4mc_pat_set(pats, 4, 113, 114, 0, 2) != 1 { ok = 0; }
+    jodi st4mc_table_build(talika, pats, 5) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 1: rank, jora score, chabi, bucket, pratyashito
+// candidate ar labh er hisheb.
+onirapod kaj st4mc_check_rank(bhul_man: songkhya) -> songkhya {
+    dhoro bodlano mot: songkhya = bhul_man;
+    mot = mot + st4mc_bhul(st4mc_rank(32), 180);
+    mot = mot + st4mc_bhul(st4mc_rank(101), 120);
+    mot = mot + st4mc_bhul(st4mc_rank(116), 90);
+    mot = mot + st4mc_bhul(st4mc_rank(97), 82);
+    mot = mot + st4mc_bhul(st4mc_rank(113), 1);
+    mot = mot + st4mc_bhul(st4mc_rank(122), 1);
+    mot = mot + st4mc_bhul(st4mc_rank(65), 4);
+    mot = mot + st4mc_bhul(st4mc_rank(53), 6);
+    mot = mot + st4mc_bhul(st4mc_rank(46), 10);
+    mot = mot + st4mc_bhul(st4mc_rank(61), 3);
+    mot = mot + st4mc_bhul(st4mc_rank(126), 2);
+    mot = mot + st4mc_bhul(st4mc_rank(0), 1);
+    mot = mot + st4mc_bhul(st4mc_rank(200), 1);
+    mot = mot + st4mc_bhul(st4mc_rank(10), 60);
+    mot = mot + st4mc_bhul(st4mc_rank(9), 10);
+    mot = mot + st4mc_bhul(st4mc_rank(95), 5);
+    mot = mot + st4mc_bhul(st4mc_rank(256), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_rank(0 - 1), 0 - 1);
+    jodi st4mc_rank(107) >= st4mc_rank(118) { mot = mot + 1; }
+    jodi st4mc_rank(32) <= st4mc_rank(101) { mot = mot + 1; }
+    jodi st4mc_rank(97) <= st4mc_rank(65) { mot = mot + 1; }
+    mot = mot + st4mc_bhul(st4mc_pair_score(116, 104), 5490);
+    mot = mot + st4mc_bhul(st4mc_pair_score(104, 101), 7320);
+    mot = mot + st4mc_bhul(st4mc_pair_score(113, 117), 28);
+    mot = mot + st4mc_bhul(st4mc_pair_score(101, 101), 14400);
+    mot = mot + st4mc_bhul(st4mc_pair_score(32, 101), 21600);
+    mot = mot + st4mc_bhul(st4mc_pair_score(256, 97), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_score(97, 0 - 1), 0 - 1);
+    jodi st4mc_pair_score(113, 117) >= st4mc_pair_score(116, 104) { mot = mot + 1; }
+    mot = mot + st4mc_bhul(st4mc_pair_key(97, 98), 24930);
+    mot = mot + st4mc_bhul(st4mc_key_prothom(24930), 97);
+    mot = mot + st4mc_bhul(st4mc_key_ditiyo(24930), 98);
+    mot = mot + st4mc_bhul(st4mc_pair_key(0, 0), 0);
+    mot = mot + st4mc_bhul(st4mc_pair_key(255, 255), 65535);
+    mot = mot + st4mc_bhul(st4mc_key_prothom(65535), 255);
+    mot = mot + st4mc_bhul(st4mc_key_ditiyo(65535), 255);
+    mot = mot + st4mc_bhul(st4mc_key_prothom(65536), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_key_ditiyo(0 - 1), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_low16(97), 1);
+    mot = mot + st4mc_bhul(st4mc_low16(98), 2);
+    mot = mot + st4mc_bhul(st4mc_low16(113), 1);
+    mot = mot + st4mc_bhul(st4mc_low16(114), 2);
+    mot = mot + st4mc_bhul(st4mc_low16(255), 15);
+    mot = mot + st4mc_bhul(st4mc_low16(16), 0);
+    mot = mot + st4mc_bhul(st4mc_low16(256), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_bucket(97, 98), 18);
+    mot = mot + st4mc_bhul(st4mc_bucket(113, 114), 18);
+    mot = mot + st4mc_bhul(st4mc_bucket(100, 108), 76);
+    mot = mot + st4mc_bhul(st4mc_bucket(108, 100), 196);
+    mot = mot + st4mc_bhul(st4mc_bucket(113, 117), 21);
+    mot = mot + st4mc_bhul(st4mc_bucket(116, 104), 72);
+    mot = mot + st4mc_bhul(st4mc_bucket(122, 101), 165);
+    mot = mot + st4mc_bhul(st4mc_bucket(0, 255), 15);
+    mot = mot + st4mc_bhul(st4mc_bucket(255, 0), 240);
+    mot = mot + st4mc_bhul(st4mc_bucket(0 - 1, 97), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_bucket_low(1, 2), 18);
+    mot = mot + st4mc_bhul(st4mc_bucket_low(15, 15), 255);
+    mot = mot + st4mc_bhul(st4mc_bucket_low(16, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_bucket_low(0, 0 - 1), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_expected_single(100000, 61), 6100);
+    mot = mot + st4mc_bhul(st4mc_expected_single(1000, 120), 120);
+    mot = mot + st4mc_bhul(st4mc_expected_single(0, 120), 0);
+    mot = mot + st4mc_bhul(st4mc_expected_single(100, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_expected_single(100, 181), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_expected_single(0 - 1, 61), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_expected_pair(100000, 5490), 549);
+    mot = mot + st4mc_bhul(st4mc_expected_pair(1000000, 28), 28);
+    mot = mot + st4mc_bhul(st4mc_expected_pair(1000, 28), 0);
+    mot = mot + st4mc_bhul(st4mc_expected_pair(100, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_expected_pair(100, 32401), 0 - 1);
+    jodi st4mc_expected_pair(100000, 5490) >= st4mc_expected_single(100000, 61) { mot = mot + 1; }
+    mot = mot + st4mc_bhul(st4mc_gain_x10(90), 111);
+    mot = mot + st4mc_bhul(st4mc_gain_x10(40), 250);
+    mot = mot + st4mc_bhul(st4mc_gain_x10(1), 10000);
+    mot = mot + st4mc_bhul(st4mc_gain_x10(180), 55);
+    mot = mot + st4mc_bhul(st4mc_gain_x10(0), 0 - 1);
+    ferot mot;
+}
+
+// Check 2: slot mask er gonit ar fol khola.
+onirapod kaj st4mc_check_mask(bhul_man: songkhya) -> songkhya {
+    dhoro bodlano mot: songkhya = bhul_man;
+    mot = mot + st4mc_bhul(st4mc_mask_bit(0), 1);
+    mot = mot + st4mc_bhul(st4mc_mask_bit(1), 2);
+    mot = mot + st4mc_bhul(st4mc_mask_bit(3), 8);
+    mot = mot + st4mc_bhul(st4mc_mask_bit(7), 128);
+    mot = mot + st4mc_bhul(st4mc_mask_bit(8), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mask_bit(0 - 1), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mask_add(0, 3), 8);
+    mot = mot + st4mc_bhul(st4mc_mask_add(8, 3), 8);
+    mot = mot + st4mc_bhul(st4mc_mask_add(8, 0), 9);
+    mot = mot + st4mc_bhul(st4mc_mask_add(255, 7), 255);
+    mot = mot + st4mc_bhul(st4mc_mask_add(0, 8), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mask_add(256, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mask_has(9, 3), 1);
+    mot = mot + st4mc_bhul(st4mc_mask_has(9, 0), 1);
+    mot = mot + st4mc_bhul(st4mc_mask_has(9, 1), 0);
+    mot = mot + st4mc_bhul(st4mc_mask_has(0, 0), 0);
+    mot = mot + st4mc_bhul(st4mc_mask_has(255, 7), 1);
+    mot = mot + st4mc_bhul(st4mc_mask_has(256, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mask_has(0, 8), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mask_count(0), 0);
+    mot = mot + st4mc_bhul(st4mc_mask_count(9), 2);
+    mot = mot + st4mc_bhul(st4mc_mask_count(255), 8);
+    mot = mot + st4mc_bhul(st4mc_mask_count(128), 1);
+    mot = mot + st4mc_bhul(st4mc_mask_count(0 - 1), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mask_count(256), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mask_union(9, 6), 15);
+    mot = mot + st4mc_bhul(st4mc_mask_union(0, 0), 0);
+    mot = mot + st4mc_bhul(st4mc_mask_union(255, 0), 255);
+    mot = mot + st4mc_bhul(st4mc_mask_union(1, 128), 129);
+    mot = mot + st4mc_bhul(st4mc_mask_union(256, 0), 0 - 1);
+    dhoro bodlano slot: songkhya = 0;
+    jotokkhon slot < 8 {
+        mot = mot + st4mc_bhul(st4mc_mask_count(st4mc_mask_bit(slot)), 1);
+        mot = mot + st4mc_bhul(st4mc_mask_has(st4mc_mask_add(0, slot), slot), 1);
+        jodi slot < 7 {
+            mot = mot + st4mc_bhul(st4mc_mask_bit(slot + 1), st4mc_mask_bit(slot) * 2);
+        }
+        slot = slot + 1;
+    }
+    mot = mot + st4mc_bhul(st4mc_fol_start(34), 2);
+    mot = mot + st4mc_bhul(st4mc_fol_slot(34), 4);
+    mot = mot + st4mc_bhul(st4mc_fol_start(10), 0);
+    mot = mot + st4mc_bhul(st4mc_fol_slot(10), 0);
+    mot = mot + st4mc_bhul(st4mc_fol_start(0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_fol_slot(0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_fol_slot(18), 0 - 1);
+    ferot mot;
+}
+
+// Check 3: prefilter dhoron bachai, sima shoho.
+onirapod kaj st4mc_check_mode(bhul_man: songkhya) -> songkhya {
+    dhoro bodlano mot: songkhya = bhul_man;
+    mot = mot + st4mc_bhul(st4mc_mode(0, 10, 0), 0);
+    mot = mot + st4mc_bhul(st4mc_mode(1, 10, 0), 1);
+    mot = mot + st4mc_bhul(st4mc_mode(6, 5, 1720), 4);
+    mot = mot + st4mc_bhul(st4mc_mode(6, 20, 1720), 3);
+    mot = mot + st4mc_bhul(st4mc_mode(2, 31, 28), 3);
+    mot = mot + st4mc_bhul(st4mc_mode(2, 32, 28), 2);
+    mot = mot + st4mc_bhul(st4mc_mode(6, 100, 1720), 2);
+    mot = mot + st4mc_bhul(st4mc_mode(6, 100, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mode(6, 100, 32401), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mode(0 - 1, 100, 10), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_mode(6, 0 - 1, 10), 0 - 1);
+    ferot mot;
+}
+
+// Check 4: durlov jora bachai. quiz e qu, hello te ll,
+// needle e dl, the te th, soman score e prothom jora,
+// boro hater okkhor ar chinno wala jora jete.
+onirapod kaj st4mc_check_choose(nbuf: songkhya, bhul_man: songkhya) -> songkhya {
+    dhoro bodlano mot: songkhya = bhul_man;
+    st4mc_bhor4(nbuf, 0, 113, 117, 105, 122);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 4), 0);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 4), 28);
+    mot = mot + st4mc_bhul(st4mc_choose_a(nbuf, 4), 113);
+    mot = mot + st4mc_bhul(st4mc_choose_b(nbuf, 4), 117);
+    st4mc_bhor4(nbuf, 0, 104, 101, 108, 108);
+    st4mc_lekho(nbuf, 4, 111);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 5), 2);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 5), 1600);
+    mot = mot + st4mc_bhul(st4mc_choose_a(nbuf, 5), 108);
+    mot = mot + st4mc_bhul(st4mc_choose_b(nbuf, 5), 108);
+    st4mc_bhor4(nbuf, 0, 110, 101, 101, 100);
+    st4mc_bhor2(nbuf, 4, 108, 101);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 6), 3);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 6), 1720);
+    mot = mot + st4mc_bhul(st4mc_choose_a(nbuf, 6), 100);
+    mot = mot + st4mc_bhul(st4mc_choose_b(nbuf, 6), 108);
+    st4mc_bhor3(nbuf, 0, 116, 104, 101);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 3), 0);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 3), 5490);
+    st4mc_bhor4(nbuf, 0, 97, 98, 97, 98);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 4), 0);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 4), 1230);
+    st4mc_bhor4(nbuf, 0, 98, 97, 98, 97);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 4), 0);
+    st4mc_bhor4(nbuf, 0, 122, 101, 98, 114);
+    st4mc_lekho(nbuf, 4, 97);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 5), 0);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 5), 120);
+    mot = mot + st4mc_bhul(st4mc_choose_a(nbuf, 5), 122);
+    st4mc_bhor4(nbuf, 0, 72, 101, 108, 108);
+    st4mc_lekho(nbuf, 4, 111);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 5), 0);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 5), 480);
+    mot = mot + st4mc_bhul(st4mc_choose_a(nbuf, 5), 72);
+    st4mc_bhor3(nbuf, 0, 97, 61, 49);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 3), 1);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 3), 18);
+    mot = mot + st4mc_bhul(st4mc_choose_a(nbuf, 3), 61);
+    mot = mot + st4mc_bhul(st4mc_choose_b(nbuf, 3), 49);
+    st4mc_bhor3(nbuf, 0, 97, 32, 101);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 3), 0);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 3), 14760);
+    st4mc_bhor2(nbuf, 0, 97, 97);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 2), 0);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 2), 6724);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 1), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_choose_score(nbuf, 1), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_choose_a(nbuf, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_choose_b(nbuf, 0 - 1), 0 - 1);
+    ferot mot;
+}
+
+// Check 5: memchr, jora memchr, naive ar jora prefilter
+// khonja. False positive, overlap, pranto, khali nomuna,
+// lomba nomuna ar oboidho off shoho.
+onirapod kaj st4mc_check_search(tbuf: songkhya, nbuf: songkhya, bhul_man: songkhya) -> songkhya {
+    dhoro bodlano mot: songkhya = bhul_man;
+    st4mc_bhor4(tbuf, 0, 104, 101, 108, 108);
+    st4mc_lekho(tbuf, 4, 111);
+    mot = mot + st4mc_bhul(st4mc_memchr_find(tbuf, 5, 108, 0), 2);
+    mot = mot + st4mc_bhul(st4mc_memchr_find(tbuf, 5, 108, 3), 3);
+    mot = mot + st4mc_bhul(st4mc_memchr_find(tbuf, 5, 108, 4), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_memchr_find(tbuf, 5, 108, 5), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_memchr_find(tbuf, 5, 122, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_memchr_find(tbuf, 5, 256, 0), (0 - 1) - 1);
+    mot = mot + st4mc_bhul(st4mc_memchr_find(tbuf, 5, 108, 0 - 1), (0 - 1) - 1);
+    mot = mot + st4mc_bhul(st4mc_memchr_find(tbuf, 0 - 1, 108, 0), (0 - 1) - 1);
+    mot = mot + st4mc_bhul(st4mc_memchr_count(tbuf, 5, 108), 2);
+    mot = mot + st4mc_bhul(st4mc_memchr_count(tbuf, 5, 101), 1);
+    mot = mot + st4mc_bhul(st4mc_memchr_count(tbuf, 5, 122), 0);
+    mot = mot + st4mc_bhul(st4mc_memchr_count(tbuf, 5, 256), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair2_find(tbuf, 5, 108, 108, 0), 2);
+    mot = mot + st4mc_bhul(st4mc_pair2_find(tbuf, 5, 104, 101, 0), 0);
+    mot = mot + st4mc_bhul(st4mc_pair2_find(tbuf, 5, 108, 111, 0), 3);
+    mot = mot + st4mc_bhul(st4mc_pair2_find(tbuf, 5, 111, 108, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair2_find(tbuf, 5, 108, 108, 3), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair2_find(tbuf, 5, 256, 108, 0), (0 - 1) - 1);
+    mot = mot + st4mc_bhul(st4mc_pair2_count(tbuf, 5, 108, 108), 1);
+    mot = mot + st4mc_bhul(st4mc_pair2_count(tbuf, 5, 108, 101), 0);
+    st4mc_bhor4(tbuf, 0, 97, 97, 97, 97);
+    mot = mot + st4mc_bhul(st4mc_pair2_count(tbuf, 4, 97, 97), 3);
+    mot = mot + st4mc_bhul(st4mc_pair2_find(tbuf, 4, 97, 97, 1), 1);
+    mot = mot + st4mc_bhul(st4mc_memchr_count(tbuf, 4, 97), 4);
+    st4mc_bhor4(nbuf, 0, 110, 101, 101, 100);
+    st4mc_bhor2(nbuf, 4, 108, 101);
+    st4mc_bhor4(tbuf, 0, 120, 120, 120, 100);
+    st4mc_bhor4(tbuf, 4, 108, 120, 110, 101);
+    st4mc_bhor4(tbuf, 8, 101, 100, 108, 101);
+    mot = mot + st4mc_bhul(st4mc_naive_find(tbuf, 12, nbuf, 6), 6);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 12, nbuf, 6, 3), 6);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 12, nbuf, 6, 3), 2);
+    mot = mot + st4mc_bhul(st4mc_pair_matches(tbuf, 12, nbuf, 6, 3), 1);
+    mot = mot + st4mc_bhul(st4mc_verify_at(tbuf, 12, nbuf, 6, 6), 1);
+    mot = mot + st4mc_bhul(st4mc_verify_at(tbuf, 12, nbuf, 6, 0), 0);
+    mot = mot + st4mc_bhul(st4mc_verify_at(tbuf, 12, nbuf, 6, 7), 0);
+    mot = mot + st4mc_bhul(st4mc_verify_at(tbuf, 12, nbuf, 6, 0 - 1), 0 - 1);
+    st4mc_bhor4(tbuf, 0, 110, 101, 101, 100);
+    st4mc_bhor4(tbuf, 4, 108, 101, 110, 101);
+    st4mc_bhor4(tbuf, 8, 101, 100, 108, 101);
+    mot = mot + st4mc_bhul(st4mc_naive_find(tbuf, 12, nbuf, 6), 0);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 12, nbuf, 6, 3), 0);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 12, nbuf, 6, 3), 2);
+    mot = mot + st4mc_bhul(st4mc_pair_matches(tbuf, 12, nbuf, 6, 3), 2);
+    st4mc_bhor4(tbuf, 0, 120, 120, 120, 100);
+    st4mc_bhor2(tbuf, 4, 108, 120);
+    mot = mot + st4mc_bhul(st4mc_naive_find(tbuf, 6, nbuf, 6), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 6, nbuf, 6, 3), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 6, nbuf, 6, 3), 1);
+    mot = mot + st4mc_bhul(st4mc_pair_matches(tbuf, 6, nbuf, 6, 3), 0);
+    st4mc_bhor4(tbuf, 0, 120, 120, 110, 101);
+    st4mc_bhor4(tbuf, 4, 101, 100, 108, 101);
+    mot = mot + st4mc_bhul(st4mc_naive_find(tbuf, 8, nbuf, 6), 2);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 8, nbuf, 6, 3), 2);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 8, nbuf, 6, 3), 1);
+    st4mc_bhor3(nbuf, 0, 120, 121, 122);
+    st4mc_bhor4(tbuf, 0, 97, 98, 99, 100);
+    st4mc_bhor2(tbuf, 4, 101, 102);
+    mot = mot + st4mc_bhul(st4mc_choose_off(nbuf, 3), 1);
+    mot = mot + st4mc_bhul(st4mc_naive_find(tbuf, 6, nbuf, 3), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 6, nbuf, 3, 1), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 6, nbuf, 3, 1), 0);
+    mot = mot + st4mc_bhul(st4mc_pair_matches(tbuf, 6, nbuf, 3, 1), 0);
+    st4mc_bhor3(nbuf, 0, 97, 97, 97);
+    st4mc_bhor4(tbuf, 0, 97, 97, 97, 97);
+    st4mc_lekho(tbuf, 4, 97);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 5, nbuf, 3, 0), 0);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 5, nbuf, 3, 0), 3);
+    mot = mot + st4mc_bhul(st4mc_pair_matches(tbuf, 5, nbuf, 3, 0), 3);
+    st4mc_bhor4(nbuf, 0, 110, 101, 101, 100);
+    st4mc_bhor2(nbuf, 4, 108, 101);
+    st4mc_bhor4(tbuf, 0, 110, 101, 101, 100);
+    st4mc_bhor2(tbuf, 4, 108, 101);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 6, nbuf, 6, 3), 0);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 6, nbuf, 6, 3), 1);
+    mot = mot + st4mc_bhul(st4mc_pair_matches(tbuf, 6, nbuf, 6, 3), 1);
+    st4mc_bhor2(tbuf, 0, 97, 98);
+    mot = mot + st4mc_bhul(st4mc_naive_find(tbuf, 2, nbuf, 6), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 2, nbuf, 6, 3), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 2, nbuf, 6, 3), 0);
+    mot = mot + st4mc_bhul(st4mc_pair_matches(tbuf, 2, nbuf, 6, 3), 0);
+    st4mc_bhor4(tbuf, 0, 104, 101, 108, 108);
+    st4mc_lekho(tbuf, 4, 111);
+    mot = mot + st4mc_bhul(st4mc_naive_find(tbuf, 5, nbuf, 0), 0);
+    mot = mot + st4mc_bhul(st4mc_verify_at(tbuf, 5, nbuf, 0, 0), 1);
+    mot = mot + st4mc_bhul(st4mc_verify_at(tbuf, 5, nbuf, 0, 5), 1);
+    mot = mot + st4mc_bhul(st4mc_verify_at(tbuf, 5, nbuf, 0, 6), 0);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 5, nbuf, 0, 0), (0 - 1) - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 5, nbuf, 0, 0), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 5, nbuf, 1, 0), (0 - 1) - 1);
+    st4mc_bhor4(tbuf, 0, 110, 101, 101, 100);
+    st4mc_bhor2(tbuf, 4, 108, 101);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 6, nbuf, 6, 5), (0 - 1) - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 6, nbuf, 6, 0 - 1), (0 - 1) - 1);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 6, nbuf, 6, 5), 0 - 1);
+    ferot mot;
+}
+
+// Check 6: Teddy-lite bucket talika, collision, candidate
+// mask, slot jachai, ghora fol, oboidho nomuna gona, chhoto
+// nomuna talika, ar hate talika jog.
+onirapod kaj st4mc_check_teddy(tbuf: songkhya, talika: songkhya, pats: songkhya, needles: songkhya, bhul_man: songkhya) -> songkhya {
+    dhoro bodlano mot: songkhya = bhul_man;
+    mot = mot + st4mc_bhul(st4mc_teddy_setup(talika, pats, needles), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_a(pats, 0), 100);
+    mot = mot + st4mc_bhul(st4mc_pat_b(pats, 0), 108);
+    mot = mot + st4mc_bhul(st4mc_pat_off(pats, 0), 3);
+    mot = mot + st4mc_bhul(st4mc_pat_plen(pats, 0), 6);
+    mot = mot + st4mc_bhul(st4mc_pat_a(pats, 4), 113);
+    mot = mot + st4mc_bhul(st4mc_pat_plen(pats, 4), 2);
+    mot = mot + st4mc_bhul(st4mc_pat_a(pats, 8), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pat_a(pats, 0 - 1), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_pat_boidho(pats, 0), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_boidho(pats, 4), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_needle_mile(needles, pats, 0), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_needle_mile(needles, pats, 1), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_needle_mile(needles, pats, 2), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_needle_mile(needles, pats, 3), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_needle_mile(needles, pats, 4), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_set(pats, 4, 97, 98, 0, 2), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_needle_mile(needles, pats, 4), 0);
+    mot = mot + st4mc_bhul(st4mc_pat_set(pats, 4, 113, 114, 0, 2), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_needle_mile(needles, pats, 4), 1);
+    mot = mot + st4mc_bhul(st4mc_pat_set(pats, 8, 97, 98, 0, 2), 0);
+    mot = mot + st4mc_bhul(st4mc_pat_set(pats, 0 - 1, 97, 98, 0, 2), 0);
+    mot = mot + st4mc_bhul(st4mc_pat_set(pats, 5, 97, 98, 0, 1), 0);
+    mot = mot + st4mc_bhul(st4mc_pat_set(pats, 5, 97, 98, 0, 17), 0);
+    mot = mot + st4mc_bhul(st4mc_pat_set(pats, 5, 97, 98, 1, 2), 0);
+    mot = mot + st4mc_bhul(st4mc_pat_set(pats, 5, 256, 98, 0, 2), 0);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 100, 108), 1);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 108, 100), 2);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 113, 117), 4);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 97, 98), 24);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 113, 114), 24);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 120, 120), 0);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 256, 98), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_table_occupied(talika), 4);
+    mot = mot + st4mc_bhul(st4mc_table_total_bits(talika), 5);
+    mot = mot + st4mc_bhul(st4mc_table_max_load(talika), 2);
+    st4mc_bhor4(tbuf, 0, 120, 120, 113, 114);
+    st4mc_bhor4(tbuf, 4, 120, 120, 110, 101);
+    st4mc_bhor4(tbuf, 8, 101, 100, 108, 101);
+    mot = mot + st4mc_bhul(st4mc_candidate_mask(talika, tbuf, 12, 2), 24);
+    mot = mot + st4mc_bhul(st4mc_candidate_mask(talika, tbuf, 12, 9), 1);
+    mot = mot + st4mc_bhul(st4mc_candidate_mask(talika, tbuf, 12, 0), 0);
+    mot = mot + st4mc_bhul(st4mc_candidate_mask(talika, tbuf, 12, 11), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_candidate_mask(talika, tbuf, 12, 0 - 1), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_slot_verify(tbuf, 12, needles, pats, 3, 2), 0);
+    mot = mot + st4mc_bhul(st4mc_slot_verify(tbuf, 12, needles, pats, 4, 2), 1);
+    mot = mot + st4mc_bhul(st4mc_slot_verify(tbuf, 12, needles, pats, 0, 9), 1);
+    mot = mot + st4mc_bhul(st4mc_slot_verify(tbuf, 12, needles, pats, 0, 2), 0);
+    mot = mot + st4mc_bhul(st4mc_slot_verify(tbuf, 12, needles, pats, 8, 2), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_slot_verify(tbuf, 12, needles, pats, 4, 11), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_teddy_first(tbuf, 12, needles, pats, 5, talika), 34);
+    mot = mot + st4mc_bhul(st4mc_fol_start(34), 2);
+    mot = mot + st4mc_bhul(st4mc_fol_slot(34), 4);
+    mot = mot + st4mc_bhul(st4mc_teddy_candidates(tbuf, 12, needles, pats, 5, talika), 3);
+    mot = mot + st4mc_bhul(st4mc_teddy_matches(tbuf, 12, needles, pats, 5, talika), 2);
+    st4mc_bhor2(tbuf, 0, 97, 98);
+    mot = mot + st4mc_bhul(st4mc_teddy_first(tbuf, 2, needles, pats, 5, talika), 13);
+    mot = mot + st4mc_bhul(st4mc_teddy_candidates(tbuf, 2, needles, pats, 5, talika), 2);
+    mot = mot + st4mc_bhul(st4mc_teddy_matches(tbuf, 2, needles, pats, 5, talika), 1);
+    st4mc_bhor4(tbuf, 0, 120, 120, 120, 120);
+    st4mc_bhor2(tbuf, 4, 120, 120);
+    mot = mot + st4mc_bhul(st4mc_teddy_first(tbuf, 6, needles, pats, 5, talika), 0);
+    mot = mot + st4mc_bhul(st4mc_teddy_candidates(tbuf, 6, needles, pats, 5, talika), 0);
+    mot = mot + st4mc_bhul(st4mc_teddy_matches(tbuf, 6, needles, pats, 5, talika), 0);
+    st4mc_bhor4(tbuf, 0, 110, 101, 101, 100);
+    st4mc_bhor4(tbuf, 4, 108, 101, 119, 111);
+    st4mc_bhor4(tbuf, 8, 114, 108, 100, 113);
+    st4mc_bhor3(tbuf, 12, 117, 105, 122);
+    mot = mot + st4mc_bhul(st4mc_teddy_first(tbuf, 15, needles, pats, 5, talika), 10);
+    mot = mot + st4mc_bhul(st4mc_teddy_candidates(tbuf, 15, needles, pats, 5, talika), 3);
+    mot = mot + st4mc_bhul(st4mc_teddy_matches(tbuf, 15, needles, pats, 5, talika), 3);
+    mot = mot + st4mc_bhul(st4mc_teddy_first(tbuf, 15, needles, pats, 9, talika), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_teddy_first(tbuf, 15, needles, pats, 0, talika), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_teddy_candidates(tbuf, 15, needles, pats, 9, talika), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_table_build(talika, pats, 9), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 100, 108), 1);
+    mot = mot + st4mc_bhul(st4mc_table_build(talika, pats, 2), 1);
+    mot = mot + st4mc_bhul(st4mc_table_occupied(talika), 2);
+    mot = mot + st4mc_bhul(st4mc_table_total_bits(talika), 2);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 113, 114), 0);
+    st4mc_bhor4(tbuf, 0, 120, 120, 113, 114);
+    st4mc_bhor4(tbuf, 4, 120, 120, 110, 101);
+    st4mc_bhor4(tbuf, 8, 101, 100, 108, 101);
+    mot = mot + st4mc_bhul(st4mc_teddy_first(tbuf, 12, needles, pats, 2, talika), 70);
+    mot = mot + st4mc_bhul(st4mc_teddy_candidates(tbuf, 12, needles, pats, 2, talika), 1);
+    mot = mot + st4mc_bhul(st4mc_teddy_matches(tbuf, 12, needles, pats, 2, talika), 1);
+    mot = mot + st4mc_bhul(st4mc_teddy_setup(talika, pats, needles), 1);
+    st4mc_lekho(pats, 35, 1);
+    mot = mot + st4mc_bhul(st4mc_pat_boidho(pats, 4), 0);
+    mot = mot + st4mc_bhul(st4mc_table_build(talika, pats, 5), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 100, 108), 1);
+    mot = mot + st4mc_bhul(st4mc_teddy_setup(talika, pats, needles), 1);
+    mot = mot + st4mc_bhul(st4mc_table_clear(talika), 1);
+    mot = mot + st4mc_bhul(st4mc_table_occupied(talika), 0);
+    mot = mot + st4mc_bhul(st4mc_table_add(talika, 97, 98, 3), 8);
+    mot = mot + st4mc_bhul(st4mc_table_add(talika, 97, 98, 3), 8);
+    mot = mot + st4mc_bhul(st4mc_table_add(talika, 113, 114, 4), 24);
+    mot = mot + st4mc_bhul(st4mc_table_occupied(talika), 1);
+    mot = mot + st4mc_bhul(st4mc_table_total_bits(talika), 2);
+    mot = mot + st4mc_bhul(st4mc_table_max_load(talika), 2);
+    mot = mot + st4mc_bhul(st4mc_table_add(talika, 97, 98, 8), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_table_add(talika, 256, 98, 3), 0 - 1);
+    mot = mot + st4mc_bhul(st4mc_table_mask(talika, 97, 98), 24);
+    mot = mot + st4mc_bhul(st4mc_teddy_setup(talika, pats, needles), 1);
+    ferot mot;
+}
+
+// Check 7: sob 256 bait ghure rank sima, score gunfol,
+// bucket bhag, chabi ulto, mask jog, ar uchu nibble bodlale
+// bucket eki thaka.
+onirapod kaj st4mc_check_loop(bhul_man: songkhya) -> songkhya {
+    dhoro bodlano mot: songkhya = bhul_man;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano b: songkhya = 0;
+    jotokkhon b <= 255 {
+        gona = gona + 1;
+        dhoro rank_b: songkhya = st4mc_rank(b);
+        jodi rank_b < 1 { mot = mot + 1; }
+        jodi rank_b > 180 { mot = mot + 1; }
+        mot = mot + st4mc_bhul(st4mc_pair_score(b, 101), rank_b * 120);
+        mot = mot + st4mc_bhul(st4mc_low16(b), b % 16);
+        mot = mot + st4mc_bhul(st4mc_bucket(b, 98) % 16, 2);
+        mot = mot + st4mc_bhul(st4mc_bucket(b, 98) / 16, b % 16);
+        mot = mot + st4mc_bhul(st4mc_key_prothom(st4mc_pair_key(b, 98)), b);
+        mot = mot + st4mc_bhul(st4mc_key_ditiyo(st4mc_pair_key(b, 98)), 98);
+        mot = mot + st4mc_bhul(st4mc_mask_has(st4mc_mask_add(0, b % 8), b % 8), 1);
+        jodi b < 240 {
+            mot = mot + st4mc_bhul(st4mc_bucket(b, 98), st4mc_bucket(b + 16, 98));
+        }
+        b = b + 1;
+    }
+    mot = mot + st4mc_bhul(gona, 256);
+    ferot mot;
+}
+
+// Check 8: mishro poth. needle nomuna te jora bachai, mode,
+// pratyashito candidate, ek-bait er tulonay labh, jora
+// khonja ar Teddy ghora eki lekha te, false positive gona.
+onirapod kaj st4mc_check_mishro(tbuf: songkhya, nbuf: songkhya, talika: songkhya, pats: songkhya, needles: songkhya, bhul_man: songkhya) -> songkhya {
+    dhoro bodlano mot: songkhya = bhul_man;
+    st4mc_bhor4(nbuf, 0, 110, 101, 101, 100);
+    st4mc_bhor2(nbuf, 4, 108, 101);
+    dhoro off: songkhya = st4mc_choose_off(nbuf, 6);
+    dhoro score_man: songkhya = st4mc_choose_score(nbuf, 6);
+    mot = mot + st4mc_bhul(off, 3);
+    mot = mot + st4mc_bhul(score_man, 1720);
+    mot = mot + st4mc_bhul(st4mc_mode(6, 100000, score_man), 2);
+    mot = mot + st4mc_bhul(st4mc_mode(6, 20, score_man), 3);
+    mot = mot + st4mc_bhul(st4mc_expected_pair(100000, score_man), 172);
+    mot = mot + st4mc_bhul(st4mc_expected_single(100000, 43), 4300);
+    mot = mot + st4mc_bhul(st4mc_gain_x10(40), 250);
+    jodi st4mc_expected_pair(100000, score_man) >= st4mc_expected_single(100000, 43) { mot = mot + 1; }
+    mot = mot + st4mc_bhul(st4mc_teddy_setup(talika, pats, needles), 1);
+    st4mc_bhor4(tbuf, 0, 120, 120, 113, 114);
+    st4mc_bhor4(tbuf, 4, 120, 120, 110, 101);
+    st4mc_bhor4(tbuf, 8, 101, 100, 108, 101);
+    mot = mot + st4mc_bhul(st4mc_naive_find(tbuf, 12, nbuf, 6), 6);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 12, nbuf, 6, off), 6);
+    mot = mot + st4mc_bhul(st4mc_pair_candidates(tbuf, 12, nbuf, 6, off), 1);
+    mot = mot + st4mc_bhul(st4mc_pair_matches(tbuf, 12, nbuf, 6, off), 1);
+    mot = mot + st4mc_bhul(st4mc_teddy_first(tbuf, 12, needles, pats, 5, talika), 34);
+    mot = mot + st4mc_bhul(st4mc_teddy_candidates(tbuf, 12, needles, pats, 5, talika), 3);
+    mot = mot + st4mc_bhul(st4mc_teddy_matches(tbuf, 12, needles, pats, 5, talika), 2);
+    st4mc_bhor4(tbuf, 0, 120, 120, 120, 100);
+    st4mc_bhor4(tbuf, 4, 108, 120, 110, 101);
+    st4mc_bhor4(tbuf, 8, 101, 100, 108, 101);
+    dhoro candidate: songkhya = st4mc_pair_candidates(tbuf, 12, nbuf, 6, off);
+    dhoro match_gona: songkhya = st4mc_pair_matches(tbuf, 12, nbuf, 6, off);
+    mot = mot + st4mc_bhul(candidate, 2);
+    mot = mot + st4mc_bhul(match_gona, 1);
+    mot = mot + st4mc_bhul(candidate - match_gona, 1);
+    mot = mot + st4mc_bhul(st4mc_pair_find(tbuf, 12, nbuf, 6, off), st4mc_naive_find(tbuf, 12, nbuf, 6));
+    ferot mot;
+}
+
+onirapod kaj st4_memchr2() -> songkhya {
+    dhoro tbuf: songkhya = boraddo(256);
+    dhoro nbuf: songkhya = boraddo(64);
+    dhoro talika: songkhya = boraddo(256);
+    dhoro pats: songkhya = boraddo(64);
+    dhoro needles: songkhya = boraddo(128);
+    dhoro bodlano bhul_man: songkhya = 0;
+    jodi tbuf == 0 { bhul_man = bhul_man + 1; }
+    jodi nbuf == 0 { bhul_man = bhul_man + 1; }
+    jodi talika == 0 { bhul_man = bhul_man + 1; }
+    jodi pats == 0 { bhul_man = bhul_man + 1; }
+    jodi needles == 0 { bhul_man = bhul_man + 1; }
+    jodi bhul_man == 0 {
+        bhul_man = st4mc_check_rank(bhul_man);
+        bhul_man = st4mc_check_mask(bhul_man);
+        bhul_man = st4mc_check_mode(bhul_man);
+        bhul_man = st4mc_check_choose(nbuf, bhul_man);
+        bhul_man = st4mc_check_search(tbuf, nbuf, bhul_man);
+        bhul_man = st4mc_check_teddy(tbuf, talika, pats, needles, bhul_man);
+        bhul_man = st4mc_check_loop(bhul_man);
+        bhul_man = st4mc_check_mishro(tbuf, nbuf, talika, pats, needles, bhul_man);
+    }
+    jodi tbuf != 0 { mukto(tbuf); }
+    jodi nbuf != 0 { mukto(nbuf); }
+    jodi talika != 0 { mukto(talika); }
+    jodi pats != 0 { mukto(pats); }
+    jodi needles != 0 { mukto(needles); }
+    jodi bhul_man == 0 { ferot 1; }
+    ferot 0;
+}

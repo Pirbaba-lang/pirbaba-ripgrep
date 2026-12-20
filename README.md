@@ -63,3 +63,5 @@ pirbaba build src/main.prr pirbaba-ripgrep
 Not chosen yet — owner's choice pending. Reference ripgrep is
 MIT/Unlicense; this is a clean-room-style clone written from its
 documented behavior, no ripgrep source copied.
+
+Step 4: --engine/--generate/--hyperlink-format/real --trim in binary; completions+man in repo; 84 st4 model modules in CI. PCRE2/Unicode/streaming/SIMD model-only, -P lookaround honest exit 2. See docs/PARITY.md Step 4 status.

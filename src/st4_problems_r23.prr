@@ -1,0 +1,1429 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_problems_r23.prr -- Step 4: problem severity and agent-count
+// sizing model for new R23 and later log entries (Banglish).
+// Pure arithmetic decision model only. It does not read or write
+// the problem log, send any message, or start any agent. It models
+// the decisions the logging protocol requires before an entry is
+// sent to the Pirbaba creator chat and before it may close:
+//
+//   log first, work around second, never swallow;
+//   one problem, one entry, ids never reused or renumbered;
+//   classify honestly, because severity and category decide both
+//   urgency and the recommended agent count;
+//   triage first whenever the classification is a guess;
+//   a silent miscompile is a blocker and interrupts everything;
+//   written or fixed upstream is not verified, and an entry closes
+//   only when the repro flips, CI is green on the exact commit,
+//   and the workaround and its marker are removed together;
+//   history is append-only, so entries are never deleted.
+//
+// R1 to R22 already exist, so the next fresh id is R23. Every id
+// this model allocates is R23 or later, gaps are reported rather
+// than filled, and a duplicate always merges into the earlier id.
+//
+// Severity ids, weakest to strongest:
+//   0 cosmetic   docs typo, naming, formatting; batch these
+//   1 minor      awkward API, missing convenience, poor message
+//   2 medium     real friction or a missing piece with a way round
+//   3 major      fragile or unsafe workaround, materially worse
+//   4 blocker    core feature cannot be built, or output is
+//                silently wrong; interrupts the creator sequence
+//
+// Category ids, most dangerous first:
+//   0 miscompile     valid code, wrong result, no error told
+//   1 compiler-bug   valid code rejected, invalid accepted, crash
+//   2 std-gap        one small well-defined std piece missing
+//   3 big-feature    a whole subsystem missing, design first
+//   4 docs           behaviour right, documentation missing
+//   5 tooling        CLI, install, editor, packaging, CI shape
+//   6 ux             it works, but the API shape fights the user
+//   7 unknown        not yet classified; triage decides
+//
+// Agent sizing follows the protocol table. Triage is 3. A small
+// std gap is 10. A compiler bug is 20. A silent miscompile is 50,
+// never fewer, because proving there are no siblings is the work.
+// A big feature is 30 to 50 by scope. Counts include verification:
+// tests, trilingual parity, and bootstrap identity where the
+// compiler itself is touched. Severity mostly moves urgency, not
+// headcount; it only widens the wave where the failure class is
+// known to hide siblings or to block a whole feature area.
+//
+// Status ids follow the lifecycle:
+//   0 OPEN, 1 SENT, 2 TRIAGED, 3 IN_PROGRESS, 4 FIXED_UPSTREAM,
+//   5 VERIFIED, 6 DEFERRED, 7 WONTFIX, 8 DUPLICATE.
+// No entry jumps from OPEN to closed, and FIXED_UPSTREAM is not
+// VERIFIED. DEFERRED may be re-triaged; the other end states are
+// final, and a recurrence earns a fresh id instead of reopening
+// history.
+//
+// Signal conventions used across the model:
+//   workaround: 0 none, 1 fragile or unsafe, 2 solid
+//   correctness: 0 unaffected, 1 degraded, 2 wrong output
+//   scope: 0 small and bounded, 1 medium, 2 large or cross-cutting
+//   touches: extra subsystems beyond the home one, 0 to 3
+//   boolean inputs are exactly 0 or 1; anything else is invalid
+//   and the model answers with the negative sentinel below.
+// All helper names carry the st4p23_ prefix.
+
+// ---- small arithmetic helpers ----
+
+// The invalid-input sentinel, built from a variable so no literal
+// ever stands on the left of an operator in this module.
+onirapod kaj st4p23_neg_one() -> songkhya {
+    dhoro z: songkhya = 0;
+    ferot z - 1;
+}
+
+onirapod kaj st4p23_is_bool(v: songkhya) -> songkhya {
+    jodi v == 0 { ferot 1; }
+    jodi v == 1 { ferot 1; }
+    ferot 0;
+}
+
+// One when a boolean requirement is missing, zero when met.
+// The caller validates the boolean first.
+onirapod kaj st4p23_missing_bool(v: songkhya) -> songkhya {
+    jodi v == 0 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4p23_min2(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < b { ferot a; }
+    ferot b;
+}
+
+onirapod kaj st4p23_max2(a: songkhya, b: songkhya) -> songkhya {
+    jodi a > b { ferot a; }
+    ferot b;
+}
+
+// Clamp v into the closed range lo to hi. An empty range is
+// invalid input, not a guess.
+onirapod kaj st4p23_clamp(v: songkhya, lo: songkhya, hi: songkhya) -> songkhya {
+    jodi lo > hi { ferot st4p23_neg_one(); }
+    jodi v < lo { ferot lo; }
+    jodi v > hi { ferot hi; }
+    ferot v;
+}
+
+// Ceiling division for non-negative counts: whole seats needed
+// when a wave is split into seats of a fixed size.
+onirapod kaj st4p23_ceil_div(n: songkhya, d: songkhya) -> songkhya {
+    jodi n < 0 { ferot st4p23_neg_one(); }
+    jodi d < 1 { ferot st4p23_neg_one(); }
+    ferot (n + d - 1) / d;
+}
+
+// ---- severity table ----
+
+onirapod kaj st4p23_sev_gona() -> songkhya {
+    ferot 5;
+}
+
+onirapod kaj st4p23_sev_valid(sev: songkhya) -> songkhya {
+    jodi sev < 0 { ferot 0; }
+    jodi sev > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Urgency weight per severity. The steps grow faster than the id
+// because a blocker is not merely a little worse than a major:
+// it stops other work, so its queue weight must dominate sums of
+// lesser entries.
+onirapod kaj st4p23_sev_weight(sev: songkhya) -> songkhya {
+    jodi sev == 0 { ferot 1; }
+    jodi sev == 1 { ferot 3; }
+    jodi sev == 2 { ferot 8; }
+    jodi sev == 3 { ferot 20; }
+    jodi sev == 4 { ferot 50; }
+    ferot st4p23_neg_one();
+}
+
+// Label lengths as written in the log: cosmetic, minor, medium,
+// major, blocker.
+onirapod kaj st4p23_sev_label_len(sev: songkhya) -> songkhya {
+    jodi sev == 0 { ferot 8; }
+    jodi sev == 1 { ferot 5; }
+    jodi sev == 2 { ferot 6; }
+    jodi sev == 3 { ferot 5; }
+    jodi sev == 4 { ferot 7; }
+    ferot st4p23_neg_one();
+}
+
+// Days an entry may sit before it is overdue at this severity.
+// A blocker is a same-day problem; cosmetic work may wait for a
+// batch. The clock measures neglect, not fix difficulty.
+onirapod kaj st4p23_sev_sla_days(sev: songkhya) -> songkhya {
+    jodi sev == 0 { ferot 180; }
+    jodi sev == 1 { ferot 90; }
+    jodi sev == 2 { ferot 30; }
+    jodi sev == 3 { ferot 7; }
+    jodi sev == 4 { ferot 1; }
+    ferot st4p23_neg_one();
+}
+
+// Cosmetic and minor entries are batched into one message rather
+// than sent one at a time.
+onirapod kaj st4p23_sev_batchable(sev: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi sev < 2 { ferot 1; }
+    ferot 0;
+}
+
+// Only a blocker interrupts the creator sequence on severity
+// alone. A confirmed miscompile also interrupts, through its
+// category, in the send decision below.
+onirapod kaj st4p23_sev_interrupts(sev: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi sev == 4 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4p23_sev_at_least(sev: songkhya, floor_sev: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_sev_valid(floor_sev) == 0 { ferot st4p23_neg_one(); }
+    jodi sev > floor_sev { ferot 1; }
+    jodi sev == floor_sev { ferot 1; }
+    ferot 0;
+}
+
+// One step up, capped at blocker. Escalation is how overdue or
+// newly understood entries rise; it never invents a sixth level.
+onirapod kaj st4p23_sev_escalate(sev: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    ferot st4p23_min2(sev + 1, 4);
+}
+
+// One step down, floored at cosmetic. Triage may downgrade an
+// over-classified entry, but never below the bottom of the scale.
+onirapod kaj st4p23_sev_lower(sev: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    ferot st4p23_max2(sev - 1, 0);
+}
+
+// ---- category table ----
+
+onirapod kaj st4p23_cat_gona() -> songkhya {
+    ferot 8;
+}
+
+onirapod kaj st4p23_cat_valid(cat: songkhya) -> songkhya {
+    jodi cat < 0 { ferot 0; }
+    jodi cat > 7 { ferot 0; }
+    ferot 1;
+}
+
+// Base agent count for a confirmed entry of this category at the
+// smallest scope, straight from the protocol table. Unknown is
+// triage-sized because classification is the only work that can
+// honestly be sized before triage.
+onirapod kaj st4p23_cat_base_agents(cat: songkhya) -> songkhya {
+    jodi cat == 0 { ferot 50; }
+    jodi cat == 1 { ferot 20; }
+    jodi cat == 2 { ferot 10; }
+    jodi cat == 3 { ferot 30; }
+    jodi cat == 4 { ferot 3; }
+    jodi cat == 5 { ferot 10; }
+    jodi cat == 6 { ferot 10; }
+    jodi cat == 7 { ferot 3; }
+    ferot st4p23_neg_one();
+}
+
+// Ceiling for one wave in this category. Past the ceiling the
+// work must split into sequenced waves; more parallel agents
+// would buy coordination cost, not speed.
+onirapod kaj st4p23_cat_ceiling_agents(cat: songkhya) -> songkhya {
+    jodi cat == 0 { ferot 50; }
+    jodi cat == 1 { ferot 50; }
+    jodi cat == 2 { ferot 20; }
+    jodi cat == 3 { ferot 50; }
+    jodi cat == 4 { ferot 10; }
+    jodi cat == 5 { ferot 20; }
+    jodi cat == 6 { ferot 20; }
+    jodi cat == 7 { ferot 3; }
+    ferot st4p23_neg_one();
+}
+
+// Lowest severity an entry of this category may carry once the
+// category is confirmed. A confirmed miscompile is a blocker by
+// definition; under-classifying it is the one unforgivable error
+// because code built on it is wrong and nobody knows.
+onirapod kaj st4p23_cat_sev_floor(cat: songkhya) -> songkhya {
+    jodi cat == 0 { ferot 4; }
+    jodi cat == 1 { ferot 2; }
+    jodi cat == 2 { ferot 1; }
+    jodi cat == 3 { ferot 2; }
+    jodi cat == 4 { ferot 0; }
+    jodi cat == 5 { ferot 1; }
+    jodi cat == 6 { ferot 1; }
+    jodi cat == 7 { ferot 1; }
+    ferot st4p23_neg_one();
+}
+
+// Queue danger per category, separate from severity weight. A
+// miscompile poisons trust in every result; an unknown entry is
+// dangerous precisely because it might be one.
+onirapod kaj st4p23_cat_danger(cat: songkhya) -> songkhya {
+    jodi cat == 0 { ferot 50; }
+    jodi cat == 1 { ferot 30; }
+    jodi cat == 2 { ferot 10; }
+    jodi cat == 3 { ferot 15; }
+    jodi cat == 4 { ferot 1; }
+    jodi cat == 5 { ferot 8; }
+    jodi cat == 6 { ferot 5; }
+    jodi cat == 7 { ferot 20; }
+    ferot st4p23_neg_one();
+}
+
+// Compiler-touching categories must prove bootstrap identity:
+// the stage built by the old compiler and the stage built by the
+// new one must agree byte for byte.
+onirapod kaj st4p23_cat_needs_bootstrap(cat: songkhya) -> songkhya {
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi cat < 2 { ferot 1; }
+    ferot 0;
+}
+
+// Only a miscompile owes a sibling sweep: the same pattern must
+// be hunted across codegen, with fuzz or property coverage
+// around the trigger, before the fix is believed.
+onirapod kaj st4p23_cat_needs_sibling_sweep(cat: songkhya) -> songkhya {
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi cat == 0 { ferot 1; }
+    ferot 0;
+}
+
+// A big feature needs design before code: the subsystem shape,
+// the trilingual API surface, and what is deliberately left out.
+onirapod kaj st4p23_cat_design_first(cat: songkhya) -> songkhya {
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi cat == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Every confirmed category owes trilingual parity tests, because
+// English, Bangla, and Banglish are one language in three skins.
+// Unknown owes triage first, so parity is not yet owed.
+onirapod kaj st4p23_cat_needs_parity(cat: songkhya) -> songkhya {
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi cat == 7 { ferot 0; }
+    ferot 1;
+}
+
+// ---- deriving severity from observed signals ----
+
+// Severity from what was actually observed, before the category
+// floor is applied. Order matters: silent wrongness first, then
+// a blocked feature with no way round, then fragile workarounds
+// and degraded correctness, then mere friction. A purely
+// cosmetic observation stays cosmetic only when nothing is
+// blocked and correctness is untouched.
+onirapod kaj st4p23_derive_sev(silent_wrong: songkhya, blocks: songkhya, workaround: songkhya, correctness: songkhya, cosmetic_only: songkhya) -> songkhya {
+    jodi st4p23_is_bool(silent_wrong) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(blocks) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(cosmetic_only) == 0 { ferot st4p23_neg_one(); }
+    jodi workaround < 0 { ferot st4p23_neg_one(); }
+    jodi workaround > 2 { ferot st4p23_neg_one(); }
+    jodi correctness < 0 { ferot st4p23_neg_one(); }
+    jodi correctness > 2 { ferot st4p23_neg_one(); }
+    jodi silent_wrong == 1 { ferot 4; }
+    jodi blocks == 1 {
+        jodi workaround == 0 { ferot 4; }
+        jodi workaround == 1 { ferot 3; }
+    }
+    jodi correctness == 2 {
+        jodi workaround == 0 { ferot 4; }
+        ferot 3;
+    }
+    jodi correctness == 1 {
+        jodi workaround == 0 { ferot 3; }
+        ferot 2;
+    }
+    jodi blocks == 1 { ferot 2; }
+    jodi workaround == 1 { ferot 2; }
+    jodi cosmetic_only == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Apply the category floor to a derived severity. The floor can
+// raise an entry, never lower it: observed harm outranks the
+// usual size of its class.
+onirapod kaj st4p23_apply_sev_floor(derived: songkhya, cat: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(derived) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    ferot st4p23_max2(derived, st4p23_cat_sev_floor(cat));
+}
+
+// Final severity for a new entry: derive from signals, then
+// apply the category floor. Six argument words is the language
+// limit this project respects, so this is the widest helper here.
+onirapod kaj st4p23_final_sev(cat: songkhya, silent_wrong: songkhya, blocks: songkhya, workaround: songkhya, correctness: songkhya, cosmetic_only: songkhya) -> songkhya {
+    dhoro derived: songkhya = st4p23_derive_sev(silent_wrong, blocks, workaround, correctness, cosmetic_only);
+    jodi derived < 0 { ferot st4p23_neg_one(); }
+    ferot st4p23_apply_sev_floor(derived, cat);
+}
+
+// ---- triage and uncertainty ----
+
+// Triage comes first whenever any part of the classification is
+// a guess: unknown category, unknown severity, an unshrunk
+// repro, or a miscompile not yet ruled in or out. Do not request
+// a full fix wave for an unconfirmed miscompile, and do not
+// request a small wave for a confirmed one.
+onirapod kaj st4p23_needs_triage(cat_known: songkhya, sev_known: songkhya, repro_ready: songkhya, class_certain: songkhya) -> songkhya {
+    jodi st4p23_is_bool(cat_known) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(sev_known) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(repro_ready) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(class_certain) == 0 { ferot st4p23_neg_one(); }
+    dhoro bodlano missing: songkhya = 0;
+    missing = missing + st4p23_missing_bool(cat_known);
+    missing = missing + st4p23_missing_bool(sev_known);
+    missing = missing + st4p23_missing_bool(repro_ready);
+    missing = missing + st4p23_missing_bool(class_certain);
+    jodi missing > 0 { ferot 1; }
+    ferot 0;
+}
+
+// How many of the four classification questions are still open.
+// Zero means the entry may be sized directly.
+onirapod kaj st4p23_uncertainty_gona(cat_known: songkhya, sev_known: songkhya, repro_ready: songkhya, class_certain: songkhya) -> songkhya {
+    jodi st4p23_is_bool(cat_known) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(sev_known) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(repro_ready) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(class_certain) == 0 { ferot st4p23_neg_one(); }
+    dhoro bodlano missing: songkhya = 0;
+    missing = missing + st4p23_missing_bool(cat_known);
+    missing = missing + st4p23_missing_bool(sev_known);
+    missing = missing + st4p23_missing_bool(repro_ready);
+    missing = missing + st4p23_missing_bool(class_certain);
+    ferot missing;
+}
+
+onirapod kaj st4p23_triage_agents() -> songkhya {
+    ferot 3;
+}
+
+// ---- agent-count sizing ----
+
+onirapod kaj st4p23_scope_valid(scope: songkhya) -> songkhya {
+    jodi scope < 0 { ferot 0; }
+    jodi scope > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Extra agents for scope. A big feature grows by tens because
+// its protocol band is wide; a miscompile is already at the cap
+// and unknown is triage, so neither grows. Docs grow slowly.
+onirapod kaj st4p23_scope_bonus(cat: songkhya, scope: songkhya) -> songkhya {
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_scope_valid(scope) == 0 { ferot st4p23_neg_one(); }
+    jodi cat == 0 { ferot 0; }
+    jodi cat == 7 { ferot 0; }
+    jodi cat == 3 { ferot scope * 10; }
+    jodi cat == 4 { ferot scope * 2; }
+    ferot scope * 5;
+}
+
+// Extra agents that severity honestly adds. A high compiler bug
+// earns a near-miscompile wave because ordinary code failing in
+// the assembler or the expanded source hides siblings; the R21
+// and R22 entries were sized exactly that way. A blocker std gap
+// or big feature earns one step up. Routine severity adds none,
+// because urgency is not headcount.
+onirapod kaj st4p23_sev_bonus(cat: songkhya, sev: songkhya) -> songkhya {
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi cat == 1 {
+        jodi sev == 3 { ferot 20; }
+        jodi sev == 4 { ferot 30; }
+        ferot 0;
+    }
+    jodi cat == 2 {
+        jodi sev == 4 { ferot 10; }
+        ferot 0;
+    }
+    jodi cat == 3 {
+        jodi sev == 4 { ferot 10; }
+        ferot 0;
+    }
+    jodi cat == 5 {
+        jodi sev > 2 { ferot 5; }
+        ferot 0;
+    }
+    jodi cat == 6 {
+        jodi sev > 2 { ferot 5; }
+        ferot 0;
+    }
+    ferot 0;
+}
+
+// Extra agents for each subsystem touched beyond the home one:
+// compiler plus std plus variants is more work than any one of
+// them, and the count must say so before the wave starts.
+onirapod kaj st4p23_touch_bonus(touches: songkhya) -> songkhya {
+    jodi touches < 0 { ferot st4p23_neg_one(); }
+    jodi touches > 3 { ferot st4p23_neg_one(); }
+    ferot touches * 5;
+}
+
+// Recommended agents for one wave. Uncertain or unknown entries
+// get triage, not a guess dressed as a plan. Cosmetic entries
+// get the batch wave. Everything else is base plus scope,
+// severity, and touch bonuses, clamped to the category ceiling
+// so coordination never eats the gain.
+onirapod kaj st4p23_recommend_agents(cat: songkhya, sev: songkhya, scope: songkhya, uncertain: songkhya, touches: songkhya) -> songkhya {
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_scope_valid(scope) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(uncertain) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_touch_bonus(touches) < 0 { ferot st4p23_neg_one(); }
+    jodi uncertain == 1 { ferot st4p23_triage_agents(); }
+    jodi cat == 7 { ferot st4p23_triage_agents(); }
+    jodi sev == 0 { ferot st4p23_triage_agents(); }
+    dhoro bodlano raw: songkhya = st4p23_cat_base_agents(cat);
+    raw = raw + st4p23_scope_bonus(cat, scope);
+    raw = raw + st4p23_sev_bonus(cat, sev);
+    raw = raw + st4p23_touch_bonus(touches);
+    ferot st4p23_clamp(raw, st4p23_triage_agents(), st4p23_cat_ceiling_agents(cat));
+}
+
+// Total agents across both phases when triage must run first:
+// the triage wave, then the confirmed fix wave it sizes. This
+// total may pass the one-wave cap because the phases are
+// sequenced, never parallel.
+onirapod kaj st4p23_total_agents_with_triage(cat: songkhya, sev: songkhya, scope: songkhya, uncertain: songkhya, touches: songkhya) -> songkhya {
+    jodi st4p23_is_bool(uncertain) == 0 { ferot st4p23_neg_one(); }
+    dhoro confirmed: songkhya = st4p23_recommend_agents(cat, sev, scope, 0, touches);
+    jodi confirmed < 0 { ferot st4p23_neg_one(); }
+    jodi uncertain == 1 { ferot confirmed + st4p23_triage_agents(); }
+    ferot confirmed;
+}
+
+// One parallel wave is never smaller than triage and never
+// larger than the miscompile wave.
+onirapod kaj st4p23_agents_clamp(n: songkhya) -> songkhya {
+    ferot st4p23_clamp(n, 3, 50);
+}
+
+onirapod kaj st4p23_wave_ok(n: songkhya) -> songkhya {
+    jodi n < 3 { ferot 0; }
+    jodi n > 50 { ferot 0; }
+    ferot 1;
+}
+
+// A confirmed wave sits inside its category band: at least the
+// base, at most the ceiling. Triage and cosmetic batches are
+// the named exceptions and are not judged by this band.
+onirapod kaj st4p23_agents_in_band(cat: songkhya, n: songkhya) -> songkhya {
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi n < st4p23_cat_base_agents(cat) { ferot 0; }
+    jodi n > st4p23_cat_ceiling_agents(cat) { ferot 0; }
+    ferot 1;
+}
+
+// Seats when a wave is split for coordination, each seat small
+// enough to hold one slice of the work in one head.
+onirapod kaj st4p23_seat_gona(n: songkhya, seat_size: songkhya) -> songkhya {
+    jodi n < 1 { ferot st4p23_neg_one(); }
+    ferot st4p23_ceil_div(n, seat_size);
+}
+
+// Coordination pairs inside one wave. This is why the ceiling
+// exists: pairs grow with the square of the wave while useful
+// parallel work does not.
+onirapod kaj st4p23_coord_pairs(n: songkhya) -> songkhya {
+    jodi n < 1 { ferot st4p23_neg_one(); }
+    ferot n * (n - 1) / 2;
+}
+
+// Waves needed when one wave is capped at 25 for sequencing:
+// a full miscompile effort runs as two sequenced waves of
+// hunt then proof, not one crowd.
+onirapod kaj st4p23_wave_gona(n: songkhya) -> songkhya {
+    jodi n < 1 { ferot st4p23_neg_one(); }
+    ferot st4p23_ceil_div(n, 25);
+}
+
+// How the wave actually run compares with the recommendation,
+// in permille. The log records what was actually run, so the
+// comparison must be a number, not an impression.
+onirapod kaj st4p23_resize_permille(actual: songkhya, recommended: songkhya) -> songkhya {
+    jodi actual < 1 { ferot st4p23_neg_one(); }
+    jodi recommended < 1 { ferot st4p23_neg_one(); }
+    dhoro scaled: songkhya = actual * 1000;
+    ferot scaled / recommended;
+}
+
+// Resize verdict: 0 undersized, 1 right-sized, 2 oversized.
+// The creator may resize a recommendation; this only names how
+// far the resize went so the log can record it honestly.
+onirapod kaj st4p23_resize_verdict(actual: songkhya, recommended: songkhya) -> songkhya {
+    dhoro ratio: songkhya = st4p23_resize_permille(actual, recommended);
+    jodi ratio < 0 { ferot st4p23_neg_one(); }
+    jodi ratio < 700 { ferot 0; }
+    jodi ratio > 1500 { ferot 2; }
+    ferot 1;
+}
+
+// ---- queue priority ----
+
+// Queue priority from severity weight, category danger, whether
+// a feature is blocked, and how weak the workaround is. A solid
+// workaround lowers urgency; no workaround raises it. The score
+// orders the queue, it never reclassifies the entry.
+onirapod kaj st4p23_priority_score(sev: songkhya, cat: songkhya, blocks: songkhya, workaround: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(blocks) == 0 { ferot st4p23_neg_one(); }
+    jodi workaround < 0 { ferot st4p23_neg_one(); }
+    jodi workaround > 2 { ferot st4p23_neg_one(); }
+    dhoro bodlano score: songkhya = st4p23_sev_weight(sev) + st4p23_cat_danger(cat);
+    score = score + blocks * 10;
+    jodi workaround == 0 { score = score + 10; }
+    jodi workaround == 1 { score = score + 5; }
+    ferot score;
+}
+
+// Priority band: 3 act now, 2 next, 1 queue, 0 batch.
+onirapod kaj st4p23_priority_band(score: songkhya) -> songkhya {
+    jodi score < 0 { ferot st4p23_neg_one(); }
+    jodi score > 79 { ferot 3; }
+    jodi score > 39 { ferot 2; }
+    jodi score > 14 { ferot 1; }
+    ferot 0;
+}
+
+// ---- id allocation for R23 and later ----
+
+onirapod kaj st4p23_first_new_id() -> songkhya {
+    ferot 23;
+}
+
+onirapod kaj st4p23_id_valid(id: songkhya) -> songkhya {
+    jodi id < st4p23_first_new_id() { ferot 0; }
+    ferot 1;
+}
+
+// Next id after the last one used. Ids are assigned in order of
+// discovery, never reused and never renumbered, so the next id
+// is always one past the last, and never below R23.
+onirapod kaj st4p23_next_id(last_used: songkhya) -> songkhya {
+    jodi last_used < 0 { ferot st4p23_neg_one(); }
+    ferot st4p23_max2(last_used + 1, st4p23_first_new_id());
+}
+
+// How many ids a candidate allocation would skip. Zero is the
+// only clean allocation; a gap means an id was burned without an
+// entry, which the log must explain rather than hide.
+onirapod kaj st4p23_id_gap(last_used: songkhya, candidate: songkhya) -> songkhya {
+    jodi last_used < 0 { ferot st4p23_neg_one(); }
+    jodi candidate < st4p23_next_id(last_used) { ferot st4p23_neg_one(); }
+    ferot candidate - st4p23_next_id(last_used);
+}
+
+// An id is never reusable, even after its entry closes as a
+// duplicate or wontfix. The dead id stays in history.
+onirapod kaj st4p23_id_reusable(id: songkhya) -> songkhya {
+    jodi st4p23_id_valid(id) == 0 { ferot st4p23_neg_one(); }
+    ferot 0;
+}
+
+// When triage finds two entries share one root cause, the
+// earlier id survives and the later one closes as duplicate.
+onirapod kaj st4p23_duplicate_survivor(a: songkhya, b: songkhya) -> songkhya {
+    jodi st4p23_id_valid(a) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_id_valid(b) == 0 { ferot st4p23_neg_one(); }
+    jodi a == b { ferot st4p23_neg_one(); }
+    ferot st4p23_min2(a, b);
+}
+
+onirapod kaj st4p23_duplicate_loser(a: songkhya, b: songkhya) -> songkhya {
+    jodi st4p23_id_valid(a) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_id_valid(b) == 0 { ferot st4p23_neg_one(); }
+    jodi a == b { ferot st4p23_neg_one(); }
+    ferot st4p23_max2(a, b);
+}
+
+// History is append-only: the update count never shrinks and an
+// entry is never deleted, whatever its status becomes.
+onirapod kaj st4p23_history_ok(old_updates: songkhya, new_updates: songkhya, deleted: songkhya) -> songkhya {
+    jodi old_updates < 0 { ferot st4p23_neg_one(); }
+    jodi new_updates < 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(deleted) == 0 { ferot st4p23_neg_one(); }
+    jodi deleted == 1 { ferot 0; }
+    jodi new_updates < old_updates { ferot 0; }
+    ferot 1;
+}
+
+// ---- status lifecycle ----
+
+onirapod kaj st4p23_status_gona() -> songkhya {
+    ferot 9;
+}
+
+onirapod kaj st4p23_status_valid(status: songkhya) -> songkhya {
+    jodi status < 0 { ferot 0; }
+    jodi status > 8 { ferot 0; }
+    ferot 1;
+}
+
+// Closed for good: verified, wontfix, duplicate. Deferred is
+// parked, not closed, because it may be re-triaged.
+onirapod kaj st4p23_status_closed(status: songkhya) -> songkhya {
+    jodi st4p23_status_valid(status) == 0 { ferot st4p23_neg_one(); }
+    jodi status == 5 { ferot 1; }
+    jodi status == 7 { ferot 1; }
+    jodi status == 8 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4p23_status_parked(status: songkhya) -> songkhya {
+    jodi st4p23_status_valid(status) == 0 { ferot st4p23_neg_one(); }
+    jodi status == 6 { ferot 1; }
+    ferot 0;
+}
+
+// Still moving through the pipeline: open to fixed upstream.
+onirapod kaj st4p23_status_active(status: songkhya) -> songkhya {
+    jodi st4p23_status_valid(status) == 0 { ferot st4p23_neg_one(); }
+    jodi status < 5 { ferot 1; }
+    ferot 0;
+}
+
+// Legal status moves. Forward along the pipeline, sideways into
+// deferred, wontfix, or duplicate while the entry is alive, back
+// from fixed upstream to in progress when verification fails,
+// and from deferred back to triage. End states have no outgoing
+// move; a recurrence gets a fresh id. Staying in place is an
+// appended update, not a transition, so it is not legal here.
+onirapod kaj st4p23_transition_ok(from_status: songkhya, to_status: songkhya) -> songkhya {
+    jodi st4p23_status_valid(from_status) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_status_valid(to_status) == 0 { ferot st4p23_neg_one(); }
+    jodi from_status == 0 {
+        jodi to_status == 1 { ferot 1; }
+        jodi to_status == 6 { ferot 1; }
+        jodi to_status == 7 { ferot 1; }
+        jodi to_status == 8 { ferot 1; }
+        ferot 0;
+    }
+    jodi from_status == 1 {
+        jodi to_status == 2 { ferot 1; }
+        jodi to_status == 6 { ferot 1; }
+        jodi to_status == 7 { ferot 1; }
+        jodi to_status == 8 { ferot 1; }
+        ferot 0;
+    }
+    jodi from_status == 2 {
+        jodi to_status == 3 { ferot 1; }
+        jodi to_status == 6 { ferot 1; }
+        jodi to_status == 7 { ferot 1; }
+        jodi to_status == 8 { ferot 1; }
+        ferot 0;
+    }
+    jodi from_status == 3 {
+        jodi to_status == 4 { ferot 1; }
+        jodi to_status == 6 { ferot 1; }
+        jodi to_status == 7 { ferot 1; }
+        jodi to_status == 8 { ferot 1; }
+        ferot 0;
+    }
+    jodi from_status == 4 {
+        jodi to_status == 5 { ferot 1; }
+        jodi to_status == 3 { ferot 1; }
+        ferot 0;
+    }
+    jodi from_status == 6 {
+        jodi to_status == 2 { ferot 1; }
+        ferot 0;
+    }
+    ferot 0;
+}
+
+// ---- entry completeness and repro quality ----
+
+// Required log fields: title, status, severity, category,
+// discovery note, pinned version, variant, agents requested,
+// expected, actual, minimal repro, impact, workaround note.
+// The checklist counts the ten that decide send-readiness; the
+// title, status, and discovery note exist by construction once
+// an id is allocated.
+onirapod kaj st4p23_required_fields() -> songkhya {
+    ferot 10;
+}
+
+// First half of the send checklist: severity, category, pinned
+// version, variant, agents requested, expected behaviour.
+onirapod kaj st4p23_checklist_a(sev_set: songkhya, cat_set: songkhya, version_pinned: songkhya, variant_set: songkhya, agents_set: songkhya, expected_set: songkhya) -> songkhya {
+    jodi st4p23_is_bool(sev_set) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(cat_set) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(version_pinned) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(variant_set) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(agents_set) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(expected_set) == 0 { ferot st4p23_neg_one(); }
+    dhoro bodlano score: songkhya = sev_set + cat_set;
+    score = score + version_pinned + variant_set;
+    score = score + agents_set + expected_set;
+    ferot score;
+}
+
+// Second half: actual output pasted verbatim, minimal repro,
+// concrete impact, workaround note. Four fields, so the two
+// halves together reach the required ten.
+onirapod kaj st4p23_checklist_b(actual_set: songkhya, repro_set: songkhya, impact_set: songkhya, workaround_set: songkhya) -> songkhya {
+    jodi st4p23_is_bool(actual_set) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(repro_set) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(impact_set) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(workaround_set) == 0 { ferot st4p23_neg_one(); }
+    dhoro bodlano score: songkhya = actual_set + repro_set;
+    score = score + impact_set + workaround_set;
+    ferot score;
+}
+
+onirapod kaj st4p23_completeness_permille(score: songkhya) -> songkhya {
+    jodi score < 0 { ferot st4p23_neg_one(); }
+    jodi score > st4p23_required_fields() { ferot st4p23_neg_one(); }
+    ferot score * 100;
+}
+
+// A repro is good when a stranger can run it and see the problem
+// in under a minute: minimal, self-contained, deterministic,
+// expected against actual in numbers, version pinned, and the
+// exact command or CI run stated. Six qualities, all owed.
+onirapod kaj st4p23_repro_score(minimal: songkhya, self_contained: songkhya, deterministic: songkhya, numbers_shown: songkhya, version_pinned: songkhya, command_stated: songkhya) -> songkhya {
+    jodi st4p23_is_bool(minimal) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(self_contained) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(deterministic) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(numbers_shown) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(version_pinned) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(command_stated) == 0 { ferot st4p23_neg_one(); }
+    dhoro bodlano score: songkhya = minimal + self_contained;
+    score = score + deterministic + numbers_shown;
+    score = score + version_pinned + command_stated;
+    ferot score;
+}
+
+onirapod kaj st4p23_repro_ready(score: songkhya) -> songkhya {
+    jodi score < 0 { ferot st4p23_neg_one(); }
+    jodi score > 6 { ferot st4p23_neg_one(); }
+    jodi score == 6 { ferot 1; }
+    ferot 0;
+}
+
+// Workaround code must carry a marker comment naming the entry
+// id, and a marker without workaround code is stale and must be
+// removed in the change that closes the entry. Marker presence
+// must match workaround presence exactly.
+onirapod kaj st4p23_marker_ok(has_workaround: songkhya, has_marker: songkhya) -> songkhya {
+    jodi st4p23_is_bool(has_workaround) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(has_marker) == 0 { ferot st4p23_neg_one(); }
+    jodi has_workaround == has_marker { ferot 1; }
+    ferot 0;
+}
+
+// ---- send decision ----
+
+// What to do with a freshly logged entry:
+//   0 hold        checklist incomplete, finish the entry first
+//   1 send        ordinary entry, one message to the creator
+//   2 batch       cosmetic or docs, wait for batch companions
+//   3 triage      classification uncertain, triage wave first
+//   4 interrupt   blocker or confirmed miscompile, send same
+//                 day and stop building on the construct
+// Order is deliberate: an incomplete entry is never sent, an
+// uncertain one is never sized, and only a confirmed danger
+// interrupts the creator sequence.
+onirapod kaj st4p23_send_decision(score: songkhya, sev: songkhya, cat: songkhya, uncertain: songkhya) -> songkhya {
+    jodi score < 0 { ferot st4p23_neg_one(); }
+    jodi score > st4p23_required_fields() { ferot st4p23_neg_one(); }
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(uncertain) == 0 { ferot st4p23_neg_one(); }
+    jodi score < st4p23_required_fields() { ferot 0; }
+    jodi uncertain == 1 { ferot 3; }
+    jodi cat == 7 { ferot 3; }
+    jodi sev == 4 { ferot 4; }
+    jodi cat == 0 { ferot 4; }
+    jodi sev == 0 { ferot 2; }
+    jodi cat == 4 {
+        jodi sev < 2 { ferot 2; }
+    }
+    ferot 1;
+}
+
+// A batch is ready when it holds at least two batchable entries.
+// One cosmetic alone waits; a blocker never batches at all.
+onirapod kaj st4p23_batch_ready(sev: songkhya, cat: songkhya, batch_size: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_cat_valid(cat) == 0 { ferot st4p23_neg_one(); }
+    jodi batch_size < 0 { ferot st4p23_neg_one(); }
+    jodi sev > 1 { ferot 0; }
+    jodi cat == 0 { ferot 0; }
+    jodi batch_size < 2 { ferot 0; }
+    ferot 1;
+}
+
+// ---- closing gate and ageing ----
+
+// How many closing conditions are still missing. An entry at
+// fixed upstream closes only when the repro flips from failing
+// to passing on a named version, CI is green on the exact
+// commit, the workaround and marker are removed, and the fix
+// commit and first fixed version are recorded.
+onirapod kaj st4p23_close_blockers(status: songkhya, repro_flips: songkhya, ci_green: songkhya, workaround_removed: songkhya, fix_recorded: songkhya) -> songkhya {
+    jodi st4p23_status_valid(status) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(repro_flips) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(ci_green) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(workaround_removed) == 0 { ferot st4p23_neg_one(); }
+    jodi st4p23_is_bool(fix_recorded) == 0 { ferot st4p23_neg_one(); }
+    dhoro bodlano missing: songkhya = 0;
+    jodi status != 4 { missing = missing + 1; }
+    missing = missing + st4p23_missing_bool(repro_flips);
+    missing = missing + st4p23_missing_bool(ci_green);
+    missing = missing + st4p23_missing_bool(workaround_removed);
+    missing = missing + st4p23_missing_bool(fix_recorded);
+    ferot missing;
+}
+
+onirapod kaj st4p23_can_close(status: songkhya, repro_flips: songkhya, ci_green: songkhya, workaround_removed: songkhya, fix_recorded: songkhya) -> songkhya {
+    dhoro missing: songkhya = st4p23_close_blockers(status, repro_flips, ci_green, workaround_removed, fix_recorded);
+    jodi missing < 0 { ferot st4p23_neg_one(); }
+    jodi missing == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Days left before the entry is overdue; negative means already
+// overdue by that many days.
+onirapod kaj st4p23_days_left(sev: songkhya, days_open: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi days_open < 0 { ferot st4p23_neg_one(); }
+    ferot st4p23_sev_sla_days(sev) - days_open;
+}
+
+onirapod kaj st4p23_overdue(sev: songkhya, days_open: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi days_open < 0 { ferot st4p23_neg_one(); }
+    jodi days_open > st4p23_sev_sla_days(sev) { ferot 1; }
+    ferot 0;
+}
+
+// Neglect escalates severity: past the allowance, one step up;
+// past three allowances, two steps. The cap still holds, so an
+// ancient blocker stays a blocker and simply shouts louder in
+// the priority queue.
+onirapod kaj st4p23_aged_sev(sev: songkhya, days_open: songkhya) -> songkhya {
+    jodi st4p23_sev_valid(sev) == 0 { ferot st4p23_neg_one(); }
+    jodi days_open < 0 { ferot st4p23_neg_one(); }
+    dhoro sla: songkhya = st4p23_sev_sla_days(sev);
+    jodi days_open > sla * 3 { ferot st4p23_sev_escalate(st4p23_sev_escalate(sev)); }
+    jodi days_open > sla { ferot st4p23_sev_escalate(sev); }
+    ferot sev;
+}
+
+// ---- checks ----
+
+// Check 1: severity table -- weights rise, allowances fall,
+// batch and interrupt rules, escalation caps and floors.
+onirapod kaj st4p23_check_sev_table() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4p23_sev_gona() != 5 { ok = 0; }
+    jodi st4p23_sev_weight(0) != 1 { ok = 0; }
+    jodi st4p23_sev_weight(1) != 3 { ok = 0; }
+    jodi st4p23_sev_weight(2) != 8 { ok = 0; }
+    jodi st4p23_sev_weight(3) != 20 { ok = 0; }
+    jodi st4p23_sev_weight(4) != 50 { ok = 0; }
+    jodi st4p23_sev_weight(5) != st4p23_neg_one() { ok = 0; }
+    jodi st4p23_sev_label_len(0) != 8 { ok = 0; }
+    jodi st4p23_sev_label_len(2) != 6 { ok = 0; }
+    jodi st4p23_sev_label_len(4) != 7 { ok = 0; }
+    jodi st4p23_sev_sla_days(4) != 1 { ok = 0; }
+    jodi st4p23_sev_sla_days(3) != 7 { ok = 0; }
+    jodi st4p23_sev_sla_days(0) != 180 { ok = 0; }
+    dhoro bodlano sev: songkhya = 0;
+    jotokkhon sev < 4 {
+        jodi st4p23_sev_weight(sev + 1) > st4p23_sev_weight(sev) { } nahole { ok = 0; }
+        jodi st4p23_sev_sla_days(sev + 1) < st4p23_sev_sla_days(sev) { } nahole { ok = 0; }
+        jodi st4p23_sev_escalate(sev) != sev + 1 { ok = 0; }
+        sev = sev + 1;
+    }
+    jodi st4p23_sev_escalate(4) != 4 { ok = 0; }
+    jodi st4p23_sev_lower(0) != 0 { ok = 0; }
+    jodi st4p23_sev_lower(4) != 3 { ok = 0; }
+    jodi st4p23_sev_batchable(0) != 1 { ok = 0; }
+    jodi st4p23_sev_batchable(1) != 1 { ok = 0; }
+    jodi st4p23_sev_batchable(2) != 0 { ok = 0; }
+    jodi st4p23_sev_interrupts(4) != 1 { ok = 0; }
+    jodi st4p23_sev_interrupts(3) != 0 { ok = 0; }
+    jodi st4p23_sev_at_least(3, 3) != 1 { ok = 0; }
+    jodi st4p23_sev_at_least(2, 3) != 0 { ok = 0; }
+    jodi st4p23_sev_valid(st4p23_neg_one()) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: category table -- base inside ceiling for every
+// category, floors sane, and the obligation flags.
+onirapod kaj st4p23_check_cat_table() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4p23_cat_gona() != 8 { ok = 0; }
+    jodi st4p23_cat_base_agents(0) != 50 { ok = 0; }
+    jodi st4p23_cat_base_agents(1) != 20 { ok = 0; }
+    jodi st4p23_cat_base_agents(2) != 10 { ok = 0; }
+    jodi st4p23_cat_base_agents(3) != 30 { ok = 0; }
+    jodi st4p23_cat_base_agents(4) != 3 { ok = 0; }
+    jodi st4p23_cat_base_agents(7) != 3 { ok = 0; }
+    jodi st4p23_cat_ceiling_agents(3) != 50 { ok = 0; }
+    jodi st4p23_cat_ceiling_agents(2) != 20 { ok = 0; }
+    jodi st4p23_cat_ceiling_agents(7) != 3 { ok = 0; }
+    jodi st4p23_cat_sev_floor(0) != 4 { ok = 0; }
+    jodi st4p23_cat_sev_floor(4) != 0 { ok = 0; }
+    dhoro bodlano cat: songkhya = 0;
+    jotokkhon cat < st4p23_cat_gona() {
+        jodi st4p23_cat_base_agents(cat) > st4p23_cat_ceiling_agents(cat) { ok = 0; }
+        jodi st4p23_cat_base_agents(cat) < 3 { ok = 0; }
+        jodi st4p23_cat_ceiling_agents(cat) > 50 { ok = 0; }
+        jodi st4p23_sev_valid(st4p23_cat_sev_floor(cat)) != 1 { ok = 0; }
+        jodi st4p23_cat_danger(cat) < 1 { ok = 0; }
+        cat = cat + 1;
+    }
+    jodi st4p23_cat_danger(0) > st4p23_cat_danger(1) { } nahole { ok = 0; }
+    jodi st4p23_cat_danger(7) > st4p23_cat_danger(4) { } nahole { ok = 0; }
+    jodi st4p23_cat_needs_bootstrap(0) != 1 { ok = 0; }
+    jodi st4p23_cat_needs_bootstrap(1) != 1 { ok = 0; }
+    jodi st4p23_cat_needs_bootstrap(2) != 0 { ok = 0; }
+    jodi st4p23_cat_needs_sibling_sweep(0) != 1 { ok = 0; }
+    jodi st4p23_cat_needs_sibling_sweep(1) != 0 { ok = 0; }
+    jodi st4p23_cat_design_first(3) != 1 { ok = 0; }
+    jodi st4p23_cat_design_first(2) != 0 { ok = 0; }
+    jodi st4p23_cat_needs_parity(2) != 1 { ok = 0; }
+    jodi st4p23_cat_needs_parity(7) != 0 { ok = 0; }
+    jodi st4p23_cat_valid(8) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: deriving severity from signals, every branch.
+onirapod kaj st4p23_check_derive_sev() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Silent wrongness is a blocker whatever else is true.
+    jodi st4p23_derive_sev(1, 0, 2, 0, 1) != 4 { ok = 0; }
+    jodi st4p23_derive_sev(1, 1, 0, 2, 0) != 4 { ok = 0; }
+    // Blocked with no way round is a blocker; fragile way round
+    // is major; solid way round is medium.
+    jodi st4p23_derive_sev(0, 1, 0, 0, 0) != 4 { ok = 0; }
+    jodi st4p23_derive_sev(0, 1, 1, 0, 0) != 3 { ok = 0; }
+    jodi st4p23_derive_sev(0, 1, 2, 0, 0) != 2 { ok = 0; }
+    // Wrong output without silence: blocker bare, major covered.
+    jodi st4p23_derive_sev(0, 0, 0, 2, 0) != 4 { ok = 0; }
+    jodi st4p23_derive_sev(0, 0, 2, 2, 0) != 3 { ok = 0; }
+    // Degraded correctness: major bare, medium covered.
+    jodi st4p23_derive_sev(0, 0, 0, 1, 0) != 3 { ok = 0; }
+    jodi st4p23_derive_sev(0, 0, 1, 1, 0) != 2 { ok = 0; }
+    // Fragile workaround alone is medium friction.
+    jodi st4p23_derive_sev(0, 0, 1, 0, 0) != 2 { ok = 0; }
+    // Pure cosmetic stays cosmetic; plain friction is minor.
+    jodi st4p23_derive_sev(0, 0, 2, 0, 1) != 0 { ok = 0; }
+    jodi st4p23_derive_sev(0, 0, 2, 0, 0) != 1 { ok = 0; }
+    jodi st4p23_derive_sev(0, 0, 0, 0, 0) != 1 { ok = 0; }
+    // Invalid signals are refused, not guessed.
+    jodi st4p23_derive_sev(2, 0, 2, 0, 0) != st4p23_neg_one() { ok = 0; }
+    jodi st4p23_derive_sev(0, 0, 3, 0, 0) != st4p23_neg_one() { ok = 0; }
+    jodi st4p23_derive_sev(0, 0, 2, st4p23_neg_one(), 0) != st4p23_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: category floors raise, never lower; final severity
+// for the worked shapes from the protocol examples.
+onirapod kaj st4p23_check_final_sev() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4p23_apply_sev_floor(1, 0) != 4 { ok = 0; }
+    jodi st4p23_apply_sev_floor(4, 4) != 4 { ok = 0; }
+    jodi st4p23_apply_sev_floor(0, 4) != 0 { ok = 0; }
+    jodi st4p23_apply_sev_floor(1, 1) != 2 { ok = 0; }
+    jodi st4p23_apply_sev_floor(3, 2) != 3 { ok = 0; }
+    // Confirmed miscompile, quiet signals: still a blocker.
+    jodi st4p23_final_sev(0, 0, 0, 2, 0, 0) != 4 { ok = 0; }
+    // Missing readdir shape: std gap, blocked feature, fragile
+    // raw-syscall workaround: major.
+    jodi st4p23_final_sev(2, 0, 1, 1, 0, 0) != 3 { ok = 0; }
+    // Missing regex shape: big feature, blocked, no workaround.
+    jodi st4p23_final_sev(3, 0, 1, 0, 0, 0) != 4 { ok = 0; }
+    // Undocumented argv shape: docs, plain friction, minor.
+    jodi st4p23_final_sev(4, 0, 0, 2, 0, 0) != 1 { ok = 0; }
+    // Docs typo: cosmetic, and the floor lets it stay there.
+    jodi st4p23_final_sev(4, 0, 0, 2, 0, 1) != 0 { ok = 0; }
+    // Compiler rejects valid code, solid workaround: medium
+    // floor holds even though signals alone say minor.
+    jodi st4p23_final_sev(1, 0, 0, 2, 0, 0) != 2 { ok = 0; }
+    jodi st4p23_final_sev(9, 0, 0, 2, 0, 0) != st4p23_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: recommended agent counts, exact protocol shapes.
+onirapod kaj st4p23_check_recommend() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Triage first: uncertainty or unknown always sizes to 3,
+    // even when the suspicion is a miscompile.
+    jodi st4p23_recommend_agents(0, 4, 2, 1, 3) != 3 { ok = 0; }
+    jodi st4p23_recommend_agents(7, 2, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4p23_triage_agents() != 3 { ok = 0; }
+    // Confirmed miscompile: 50, never fewer, never more.
+    jodi st4p23_recommend_agents(0, 4, 0, 0, 0) != 50 { ok = 0; }
+    jodi st4p23_recommend_agents(0, 4, 2, 0, 3) != 50 { ok = 0; }
+    // Compiler bug: 20 routine, 40 at major, 50 at blocker or
+    // when major scope is wide. The R21 and R22 shape is major
+    // with wide scope, and it lands on the full wave.
+    jodi st4p23_recommend_agents(1, 2, 0, 0, 0) != 20 { ok = 0; }
+    jodi st4p23_recommend_agents(1, 3, 0, 0, 0) != 40 { ok = 0; }
+    jodi st4p23_recommend_agents(1, 3, 2, 0, 0) != 50 { ok = 0; }
+    jodi st4p23_recommend_agents(1, 4, 0, 0, 0) != 50 { ok = 0; }
+    jodi st4p23_recommend_agents(1, 2, 1, 0, 1) != 30 { ok = 0; }
+    // Small std gap: 10, growing with scope to the 20 ceiling;
+    // a blocker std gap steps straight to the ceiling.
+    jodi st4p23_recommend_agents(2, 2, 0, 0, 0) != 10 { ok = 0; }
+    jodi st4p23_recommend_agents(2, 2, 1, 0, 0) != 15 { ok = 0; }
+    jodi st4p23_recommend_agents(2, 2, 2, 0, 0) != 20 { ok = 0; }
+    jodi st4p23_recommend_agents(2, 4, 0, 0, 0) != 20 { ok = 0; }
+    jodi st4p23_recommend_agents(2, 3, 0, 0, 0) != 10 { ok = 0; }
+    // Big feature: the 30 to 50 band by scope.
+    jodi st4p23_recommend_agents(3, 2, 0, 0, 0) != 30 { ok = 0; }
+    jodi st4p23_recommend_agents(3, 2, 1, 0, 0) != 40 { ok = 0; }
+    jodi st4p23_recommend_agents(3, 2, 2, 0, 0) != 50 { ok = 0; }
+    jodi st4p23_recommend_agents(3, 4, 0, 0, 0) != 40 { ok = 0; }
+    // Docs: cosmetic batches at 3, minor grows slowly, ceiling 10.
+    jodi st4p23_recommend_agents(4, 0, 2, 0, 3) != 3 { ok = 0; }
+    jodi st4p23_recommend_agents(4, 1, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4p23_recommend_agents(4, 1, 2, 0, 0) != 7 { ok = 0; }
+    jodi st4p23_recommend_agents(4, 1, 2, 0, 3) != 10 { ok = 0; }
+    // Tooling and ux: 10 base, major steps up, ceiling 20.
+    jodi st4p23_recommend_agents(5, 1, 0, 0, 0) != 10 { ok = 0; }
+    jodi st4p23_recommend_agents(5, 3, 0, 0, 0) != 15 { ok = 0; }
+    jodi st4p23_recommend_agents(6, 1, 2, 0, 0) != 20 { ok = 0; }
+    jodi st4p23_recommend_agents(6, 3, 2, 0, 3) != 20 { ok = 0; }
+    // Cosmetic anything batches; invalid input is refused.
+    jodi st4p23_recommend_agents(1, 0, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4p23_recommend_agents(2, 2, 3, 0, 0) != st4p23_neg_one() { ok = 0; }
+    jodi st4p23_recommend_agents(2, 2, 0, 0, 4) != st4p23_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: sizing is monotone in scope and severity, and every
+// confirmed recommendation respects the wave cap and, except
+// the cosmetic batch, its category band floor.
+onirapod kaj st4p23_check_recommend_shape() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano cat: songkhya = 0;
+    dhoro bodlano combos: songkhya = 0;
+    jotokkhon cat < 7 {
+        dhoro bodlano sev: songkhya = 1;
+        jotokkhon sev < 5 {
+            dhoro bodlano scope: songkhya = 0;
+            jotokkhon scope < 3 {
+                combos = combos + 1;
+                dhoro n: songkhya = st4p23_recommend_agents(cat, sev, scope, 0, 0);
+                jodi st4p23_wave_ok(n) != 1 { ok = 0; }
+                jodi n < st4p23_cat_base_agents(cat) { ok = 0; }
+                jodi n > st4p23_cat_ceiling_agents(cat) { ok = 0; }
+                jodi scope < 2 {
+                    jodi st4p23_recommend_agents(cat, sev, scope + 1, 0, 0) < n { ok = 0; }
+                }
+                jodi sev < 4 {
+                    jodi st4p23_recommend_agents(cat, sev + 1, scope, 0, 0) < n { ok = 0; }
+                }
+                scope = scope + 1;
+            }
+            sev = sev + 1;
+        }
+        cat = cat + 1;
+    }
+    jodi combos != 84 { ok = 0; }
+    // Touches never shrink a wave.
+    jodi st4p23_recommend_agents(2, 2, 0, 0, 2) < st4p23_recommend_agents(2, 2, 0, 0, 0) { ok = 0; }
+    jodi st4p23_agents_in_band(2, 10) != 1 { ok = 0; }
+    jodi st4p23_agents_in_band(2, 9) != 0 { ok = 0; }
+    jodi st4p23_agents_in_band(2, 21) != 0 { ok = 0; }
+    jodi st4p23_agents_clamp(1) != 3 { ok = 0; }
+    jodi st4p23_agents_clamp(80) != 50 { ok = 0; }
+    jodi st4p23_agents_clamp(20) != 20 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: triage totals, seats, coordination pairs, waves,
+// and resize verdicts.
+onirapod kaj st4p23_check_wave_math() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Uncertain miscompile suspicion: 3 triage, then 50 if
+    // confirmed, 53 across the sequenced phases.
+    jodi st4p23_total_agents_with_triage(0, 4, 0, 1, 0) != 53 { ok = 0; }
+    jodi st4p23_total_agents_with_triage(0, 4, 0, 0, 0) != 50 { ok = 0; }
+    jodi st4p23_total_agents_with_triage(2, 2, 0, 1, 0) != 13 { ok = 0; }
+    jodi st4p23_needs_triage(1, 1, 1, 1) != 0 { ok = 0; }
+    jodi st4p23_needs_triage(0, 1, 1, 1) != 1 { ok = 0; }
+    jodi st4p23_needs_triage(1, 1, 0, 1) != 1 { ok = 0; }
+    jodi st4p23_uncertainty_gona(1, 1, 1, 1) != 0 { ok = 0; }
+    jodi st4p23_uncertainty_gona(0, 0, 1, 0) != 3 { ok = 0; }
+    jodi st4p23_uncertainty_gona(0, 0, 0, 0) != 4 { ok = 0; }
+    jodi st4p23_seat_gona(50, 10) != 5 { ok = 0; }
+    jodi st4p23_seat_gona(30, 10) != 3 { ok = 0; }
+    jodi st4p23_seat_gona(31, 10) != 4 { ok = 0; }
+    jodi st4p23_seat_gona(3, 10) != 1 { ok = 0; }
+    jodi st4p23_seat_gona(10, 0) != st4p23_neg_one() { ok = 0; }
+    jodi st4p23_coord_pairs(3) != 3 { ok = 0; }
+    jodi st4p23_coord_pairs(10) != 45 { ok = 0; }
+    jodi st4p23_coord_pairs(50) != 1225 { ok = 0; }
+    jodi st4p23_coord_pairs(1) != 0 { ok = 0; }
+    jodi st4p23_wave_gona(50) != 2 { ok = 0; }
+    jodi st4p23_wave_gona(25) != 1 { ok = 0; }
+    jodi st4p23_wave_gona(26) != 2 { ok = 0; }
+    jodi st4p23_resize_permille(50, 50) != 1000 { ok = 0; }
+    jodi st4p23_resize_permille(10, 50) != 200 { ok = 0; }
+    jodi st4p23_resize_verdict(50, 50) != 1 { ok = 0; }
+    jodi st4p23_resize_verdict(10, 50) != 0 { ok = 0; }
+    jodi st4p23_resize_verdict(50, 10) != 2 { ok = 0; }
+    jodi st4p23_resize_verdict(20, 20) != 1 { ok = 0; }
+    jodi st4p23_resize_verdict(0, 20) != st4p23_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: queue priority -- exact scores, bands, and monotone
+// growth in severity and in workaround weakness.
+onirapod kaj st4p23_check_priority() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Blocker miscompile, blocked, no workaround: the maximum.
+    jodi st4p23_priority_score(4, 0, 1, 0) != 120 { ok = 0; }
+    // Cosmetic docs with a solid way round: the minimum.
+    jodi st4p23_priority_score(0, 4, 0, 2) != 2 { ok = 0; }
+    // Major std gap, blocked, fragile workaround.
+    jodi st4p23_priority_score(3, 2, 1, 1) != 45 { ok = 0; }
+    // Medium unknown, not blocked, no workaround yet.
+    jodi st4p23_priority_score(2, 7, 0, 0) != 38 { ok = 0; }
+    jodi st4p23_priority_band(120) != 3 { ok = 0; }
+    jodi st4p23_priority_band(80) != 3 { ok = 0; }
+    jodi st4p23_priority_band(79) != 2 { ok = 0; }
+    jodi st4p23_priority_band(45) != 2 { ok = 0; }
+    jodi st4p23_priority_band(38) != 1 { ok = 0; }
+    jodi st4p23_priority_band(15) != 1 { ok = 0; }
+    jodi st4p23_priority_band(14) != 0 { ok = 0; }
+    jodi st4p23_priority_band(2) != 0 { ok = 0; }
+    dhoro bodlano sev: songkhya = 0;
+    jotokkhon sev < 4 {
+        jodi st4p23_priority_score(sev + 1, 2, 0, 2) > st4p23_priority_score(sev, 2, 0, 2) { } nahole { ok = 0; }
+        sev = sev + 1;
+    }
+    jodi st4p23_priority_score(2, 2, 0, 0) > st4p23_priority_score(2, 2, 0, 1) { } nahole { ok = 0; }
+    jodi st4p23_priority_score(2, 2, 0, 1) > st4p23_priority_score(2, 2, 0, 2) { } nahole { ok = 0; }
+    jodi st4p23_priority_score(2, 2, 1, 2) > st4p23_priority_score(2, 2, 0, 2) { } nahole { ok = 0; }
+    jodi st4p23_priority_score(2, 9, 0, 2) != st4p23_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: R23 and later id allocation, duplicates, history.
+onirapod kaj st4p23_check_ids() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4p23_first_new_id() != 23 { ok = 0; }
+    // R22 was the last entry, so the next fresh id is R23.
+    jodi st4p23_next_id(22) != 23 { ok = 0; }
+    jodi st4p23_next_id(23) != 24 { ok = 0; }
+    jodi st4p23_next_id(40) != 41 { ok = 0; }
+    jodi st4p23_next_id(0) != 23 { ok = 0; }
+    jodi st4p23_id_valid(23) != 1 { ok = 0; }
+    jodi st4p23_id_valid(22) != 0 { ok = 0; }
+    jodi st4p23_id_gap(22, 23) != 0 { ok = 0; }
+    jodi st4p23_id_gap(22, 25) != 2 { ok = 0; }
+    jodi st4p23_id_gap(22, 22) != st4p23_neg_one() { ok = 0; }
+    jodi st4p23_id_reusable(23) != 0 { ok = 0; }
+    jodi st4p23_id_reusable(30) != 0 { ok = 0; }
+    // Duplicate merges into the earlier id, whichever order the
+    // pair is presented in.
+    jodi st4p23_duplicate_survivor(27, 23) != 23 { ok = 0; }
+    jodi st4p23_duplicate_survivor(23, 27) != 23 { ok = 0; }
+    jodi st4p23_duplicate_loser(27, 23) != 27 { ok = 0; }
+    jodi st4p23_duplicate_survivor(23, 23) != st4p23_neg_one() { ok = 0; }
+    // Append-only: updates grow or hold, deletion never allowed.
+    jodi st4p23_history_ok(2, 3, 0) != 1 { ok = 0; }
+    jodi st4p23_history_ok(3, 3, 0) != 1 { ok = 0; }
+    jodi st4p23_history_ok(3, 2, 0) != 0 { ok = 0; }
+    jodi st4p23_history_ok(2, 3, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: status lifecycle -- the full transition matrix has
+// exactly nineteen legal moves, no jump from open to closed,
+// end states are final, deferred re-triages.
+onirapod kaj st4p23_check_status() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4p23_status_gona() != 9 { ok = 0; }
+    dhoro bodlano from_status: songkhya = 0;
+    dhoro bodlano legal: songkhya = 0;
+    jotokkhon from_status < st4p23_status_gona() {
+        dhoro bodlano to_status: songkhya = 0;
+        jotokkhon to_status < st4p23_status_gona() {
+            jodi st4p23_transition_ok(from_status, to_status) == 1 { legal = legal + 1; }
+            jodi from_status == to_status {
+                jodi st4p23_transition_ok(from_status, to_status) != 0 { ok = 0; }
+            }
+            to_status = to_status + 1;
+        }
+        from_status = from_status + 1;
+    }
+    jodi legal != 19 { ok = 0; }
+    // The happy pipeline, step by step.
+    jodi st4p23_transition_ok(0, 1) != 1 { ok = 0; }
+    jodi st4p23_transition_ok(1, 2) != 1 { ok = 0; }
+    jodi st4p23_transition_ok(2, 3) != 1 { ok = 0; }
+    jodi st4p23_transition_ok(3, 4) != 1 { ok = 0; }
+    jodi st4p23_transition_ok(4, 5) != 1 { ok = 0; }
+    // No skipping: open cannot close, sent cannot fix, triaged
+    // cannot verify, fixed upstream is not verified.
+    jodi st4p23_transition_ok(0, 5) != 0 { ok = 0; }
+    jodi st4p23_transition_ok(0, 3) != 0 { ok = 0; }
+    jodi st4p23_transition_ok(1, 4) != 0 { ok = 0; }
+    jodi st4p23_transition_ok(2, 5) != 0 { ok = 0; }
+    jodi st4p23_transition_ok(3, 5) != 0 { ok = 0; }
+    // Verification failure goes back to in progress.
+    jodi st4p23_transition_ok(4, 3) != 1 { ok = 0; }
+    // Deferred re-triages and does nothing else.
+    jodi st4p23_transition_ok(6, 2) != 1 { ok = 0; }
+    jodi st4p23_transition_ok(6, 3) != 0 { ok = 0; }
+    jodi st4p23_transition_ok(6, 5) != 0 { ok = 0; }
+    // End states are final.
+    jodi st4p23_transition_ok(5, 0) != 0 { ok = 0; }
+    jodi st4p23_transition_ok(7, 2) != 0 { ok = 0; }
+    jodi st4p23_transition_ok(8, 2) != 0 { ok = 0; }
+    jodi st4p23_status_closed(5) != 1 { ok = 0; }
+    jodi st4p23_status_closed(7) != 1 { ok = 0; }
+    jodi st4p23_status_closed(8) != 1 { ok = 0; }
+    jodi st4p23_status_closed(6) != 0 { ok = 0; }
+    jodi st4p23_status_parked(6) != 1 { ok = 0; }
+    jodi st4p23_status_active(0) != 1 { ok = 0; }
+    jodi st4p23_status_active(4) != 1 { ok = 0; }
+    jodi st4p23_status_active(5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: completeness, repro quality, markers, and the send
+// decision in every branch.
+onirapod kaj st4p23_check_send() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4p23_required_fields() != 10 { ok = 0; }
+    dhoro full_a: songkhya = st4p23_checklist_a(1, 1, 1, 1, 1, 1);
+    dhoro full_b: songkhya = st4p23_checklist_b(1, 1, 1, 1);
+    jodi full_a != 6 { ok = 0; }
+    jodi full_b != 4 { ok = 0; }
+    jodi full_a + full_b != st4p23_required_fields() { ok = 0; }
+    jodi st4p23_checklist_a(1, 0, 1, 1, 0, 1) != 4 { ok = 0; }
+    jodi st4p23_checklist_b(1, 0, 1, 0) != 2 { ok = 0; }
+    jodi st4p23_completeness_permille(10) != 1000 { ok = 0; }
+    jodi st4p23_completeness_permille(7) != 700 { ok = 0; }
+    jodi st4p23_completeness_permille(11) != st4p23_neg_one() { ok = 0; }
+    jodi st4p23_repro_score(1, 1, 1, 1, 1, 1) != 6 { ok = 0; }
+    jodi st4p23_repro_ready(6) != 1 { ok = 0; }
+    jodi st4p23_repro_ready(5) != 0 { ok = 0; }
+    jodi st4p23_marker_ok(1, 1) != 1 { ok = 0; }
+    jodi st4p23_marker_ok(0, 0) != 1 { ok = 0; }
+    jodi st4p23_marker_ok(1, 0) != 0 { ok = 0; }
+    jodi st4p23_marker_ok(0, 1) != 0 { ok = 0; }
+    // Incomplete entry holds, even a blocker: finish it first,
+    // then it interrupts. The hold is minutes, not a queue.
+    jodi st4p23_send_decision(9, 4, 0, 0) != 0 { ok = 0; }
+    jodi st4p23_send_decision(0, 2, 2, 0) != 0 { ok = 0; }
+    // Uncertain classification triages before any sizing, and
+    // an unknown category triages even if called certain.
+    jodi st4p23_send_decision(10, 4, 0, 1) != 3 { ok = 0; }
+    jodi st4p23_send_decision(10, 2, 7, 0) != 3 { ok = 0; }
+    // Confirmed blocker or miscompile interrupts same day.
+    jodi st4p23_send_decision(10, 4, 2, 0) != 4 { ok = 0; }
+    jodi st4p23_send_decision(10, 4, 0, 0) != 4 { ok = 0; }
+    // Cosmetic and low docs batch; ordinary entries send.
+    jodi st4p23_send_decision(10, 0, 4, 0) != 2 { ok = 0; }
+    jodi st4p23_send_decision(10, 1, 4, 0) != 2 { ok = 0; }
+    jodi st4p23_send_decision(10, 2, 4, 0) != 1 { ok = 0; }
+    jodi st4p23_send_decision(10, 2, 2, 0) != 1 { ok = 0; }
+    jodi st4p23_send_decision(10, 3, 1, 0) != 1 { ok = 0; }
+    jodi st4p23_batch_ready(0, 4, 2) != 1 { ok = 0; }
+    jodi st4p23_batch_ready(0, 4, 1) != 0 { ok = 0; }
+    jodi st4p23_batch_ready(4, 2, 5) != 0 { ok = 0; }
+    jodi st4p23_batch_ready(1, 0, 5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 12: closing gate, ageing and escalation, and one full
+// simulated life of an R23 entry from allocation to verified,
+// plus a deferred entry returning through triage.
+onirapod kaj st4p23_check_close_and_life() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // All four closing conditions met at fixed upstream: close.
+    jodi st4p23_can_close(4, 1, 1, 1, 1) != 1 { ok = 0; }
+    jodi st4p23_close_blockers(4, 1, 1, 1, 1) != 0 { ok = 0; }
+    // Each missing condition blocks, and is counted.
+    jodi st4p23_can_close(4, 0, 1, 1, 1) != 0 { ok = 0; }
+    jodi st4p23_can_close(4, 1, 0, 1, 1) != 0 { ok = 0; }
+    jodi st4p23_can_close(4, 1, 1, 0, 1) != 0 { ok = 0; }
+    jodi st4p23_can_close(4, 1, 1, 1, 0) != 0 { ok = 0; }
+    jodi st4p23_close_blockers(4, 0, 0, 1, 1) != 2 { ok = 0; }
+    // Right conditions, wrong status: still blocked. Fixed
+    // upstream is not verified, and in progress cannot close.
+    jodi st4p23_can_close(3, 1, 1, 1, 1) != 0 { ok = 0; }
+    jodi st4p23_close_blockers(3, 1, 1, 1, 1) != 1 { ok = 0; }
+    // Ageing: allowance, overdue edge, escalation steps.
+    jodi st4p23_days_left(3, 7) != 0 { ok = 0; }
+    jodi st4p23_days_left(3, 10) != st4p23_neg_one() * 3 { ok = 0; }
+    jodi st4p23_overdue(3, 7) != 0 { ok = 0; }
+    jodi st4p23_overdue(3, 8) != 1 { ok = 0; }
+    jodi st4p23_overdue(4, 1) != 0 { ok = 0; }
+    jodi st4p23_overdue(4, 2) != 1 { ok = 0; }
+    jodi st4p23_aged_sev(2, 30) != 2 { ok = 0; }
+    jodi st4p23_aged_sev(2, 31) != 3 { ok = 0; }
+    jodi st4p23_aged_sev(2, 91) != 4 { ok = 0; }
+    jodi st4p23_aged_sev(4, 100) != 4 { ok = 0; }
+    jodi st4p23_aged_sev(0, 181) != 1 { ok = 0; }
+    // Simulated life: allocate R23, classify a major compiler
+    // bug with wide scope, size the wave, walk the pipeline.
+    dhoro id: songkhya = st4p23_next_id(22);
+    jodi id != 23 { ok = 0; }
+    dhoro sev: songkhya = st4p23_final_sev(1, 0, 1, 1, 0, 0);
+    jodi sev != 3 { ok = 0; }
+    dhoro agents: songkhya = st4p23_recommend_agents(1, sev, 2, 0, 0);
+    jodi agents != 50 { ok = 0; }
+    jodi st4p23_send_decision(10, sev, 1, 0) != 1 { ok = 0; }
+    dhoro bodlano status: songkhya = 0;
+    dhoro bodlano steps: songkhya = 0;
+    jotokkhon status < 5 {
+        dhoro nxt: songkhya = status + 1;
+        jodi st4p23_transition_ok(status, nxt) != 1 { ok = 0; }
+        status = nxt;
+        steps = steps + 1;
+    }
+    jodi steps != 5 { ok = 0; }
+    jodi st4p23_status_closed(status) != 1 { ok = 0; }
+    // A deferred entry returns only through triage, then may
+    // proceed to the fix wave.
+    jodi st4p23_transition_ok(2, 6) != 1 { ok = 0; }
+    jodi st4p23_transition_ok(6, 2) != 1 { ok = 0; }
+    jodi st4p23_transition_ok(2, 3) != 1 { ok = 0; }
+    // The next allocation after R23 is R24, gapless.
+    jodi st4p23_next_id(id) != 24 { ok = 0; }
+    jodi st4p23_id_gap(id, 24) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Entry: 1 only when every check passes.
+onirapod kaj st4_problems_r23() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4p23_check_sev_table();
+    passed = passed + st4p23_check_cat_table();
+    passed = passed + st4p23_check_derive_sev();
+    passed = passed + st4p23_check_final_sev();
+    passed = passed + st4p23_check_recommend();
+    passed = passed + st4p23_check_recommend_shape();
+    passed = passed + st4p23_check_wave_math();
+    passed = passed + st4p23_check_priority();
+    passed = passed + st4p23_check_ids();
+    passed = passed + st4p23_check_status();
+    passed = passed + st4p23_check_send();
+    passed = passed + st4p23_check_close_and_life();
+    jodi passed == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

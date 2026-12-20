@@ -1,0 +1,1014 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_parallel_tune.prr -- Step 4 selftest: parallel tuning-er
+// hisab model (Banglish). Tin-ta proshner uttor songkhya diye:
+//   ek, koyta thread chalabo -- file gona ar mot akar (KiB)
+//       onujayi, core gona-r seema mene;
+//   dui, work stealing-e dol (batch) koto boro hobe -- shurute
+//       boro, shesher dike chhoto (guided), ar churi-te onner
+//       sari theke koyta neya labhjonok;
+//   tin, deterministic merge-er dam koto -- folafol sajano
+//       krome chharte hole tulona, buffer ar opekkha-r khoroch,
+//       jekhane shesh howar krome chharle ei dam pray nai.
+// Shesh-e ekta khoroch model ache: serial khoroch, parallel
+// khoroch (bhag kora kaj jog thread bosano jog daabi jog merge),
+// speedup, Amdahl-er seema, ar sei model ghure sera thread
+// gona ar sera dol akaar khuje ber kora. Shob khoroch ek-i
+// kalponik ekoke, tai tulona-i ashol, porom man noy.
+// Shob helper-er prefix: st4pt_ (st4_parallel_tune chara,
+// jeta entry point). Shudhu jog biyog gun bhag baki ar tulona.
+
+// Rinattok ek: oboidho proshner ferot. Literal bame rekhe
+// biyog na kore shunno theke biyog kore banano.
+onirapod kaj st4pt_rin() -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Dui maner chhoto-ta.
+onirapod kaj st4pt_chhoto(a: songkhya, b: songkhya) -> songkhya {
+    jodi b < a { ferot b; }
+    ferot a;
+}
+
+// Dui maner boro-ta.
+onirapod kaj st4pt_boro(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < b { ferot b; }
+    ferot a;
+}
+
+// Man-ke nichu ar uchu seemar moddhe atkano. Seema ulta
+// hole (nichu uchu-r beshi) oboidho, ferot rin ek.
+onirapod kaj st4pt_atkano(man: songkhya, nichu: songkhya, uchu: songkhya) -> songkhya {
+    jodi uchu < nichu { ferot st4pt_rin(); }
+    jodi man < nichu { ferot nichu; }
+    jodi uchu < man { ferot uchu; }
+    ferot man;
+}
+
+// Uporer dike round kora bhag: ceil(a / b). a rinattok ba
+// b ek-er kom hole oboidho.
+onirapod kaj st4pt_ceil_bhag(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < 0 { ferot st4pt_rin(); }
+    jodi b < 1 { ferot st4pt_rin(); }
+    ferot (a + b - 1) / b;
+}
+
+// Dui maner parthokko, chinho chara.
+onirapod kaj st4pt_parthokko(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < b { ferot b - a; }
+    ferot a - b;
+}
+
+// Hajar-bhag (permille): ongsho mot-er koy hajar-bhag.
+// Ongsho mot-er beshi hote pare, tokhon man hajar peroy.
+onirapod kaj st4pt_hajar_bhag(ongsho: songkhya, mot: songkhya) -> songkhya {
+    jodi ongsho < 0 { ferot st4pt_rin(); }
+    jodi mot < 1 { ferot st4pt_rin(); }
+    ferot (ongsho * 1000) / mot;
+}
+
+// Ceil log2: n porjonto pouchate koybar dwigun korte hoy.
+// Ek hole shunno, karon dwigun laglo-i noy. Merge-e k-way
+// tulona-r govirota ei diye mapa hoy.
+onirapod kaj st4pt_ceil_log2(n: songkhya) -> songkhya {
+    jodi n < 1 { ferot st4pt_rin(); }
+    dhoro bodlano ghat: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon ghat < n {
+        ghat = ghat * 2;
+        dhap = dhap + 1;
+        jodi dhap > 62 { ferot st4pt_rin(); }
+    }
+    ferot dhap;
+}
+
+// Thread gona ek theke choushotti-r moddhe atkano: kom
+// chaile ek, beshi chaile choushotti. Er beshi thread-e
+// bosano ar merge-er dam-i labh kheye fele.
+onirapod kaj st4pt_thread_atkano(chaowa: songkhya) -> songkhya {
+    ferot st4pt_atkano(chaowa, 1, 64);
+}
+
+// Auto thread gona: core jana thakle core-i, kintu baro-r
+// beshi noy -- tarpor theke file khola, memory band ar
+// merge-er chap-e labh kome ashe. Core ajana (shunno ba
+// rinattok) hole majhari char dhora hoy.
+onirapod kaj st4pt_thread_auto(core: songkhya) -> songkhya {
+    jodi core < 1 { ferot 4; }
+    ferot st4pt_chhoto(st4pt_thread_atkano(core), 12);
+}
+
+// Kajer ekok: somantoral-e bhag kora jay emon tukro koyta.
+// Prottek file ekta ekok, kintu boro file chunk-e bhag hoy
+// bole proti hajar KiB-te aro ekta ekok. Tai ekta bishal
+// file-o onek thread khete pare, onek chhoto file-o pare.
+// File nai mane ekok nai.
+onirapod kaj st4pt_kajer_ekok(file_gona: songkhya, mot_kib: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    jodi mot_kib < 0 { ferot st4pt_rin(); }
+    jodi file_gona == 0 { ferot 0; }
+    ferot st4pt_boro(file_gona, st4pt_ceil_bhag(mot_kib, 1024));
+}
+
+// Karjokor thread: chaowa atkano gona, kintu kajer ekok-er
+// beshi thread rekhe labh nai, tara boshei thakbe. Kaj na
+// thakleo pool-er akar ek, shunno noy.
+onirapod kaj st4pt_thread_karjokor(chaowa: songkhya, file_gona: songkhya, mot_kib: songkhya) -> songkhya {
+    dhoro ekok: songkhya = st4pt_kajer_ekok(file_gona, mot_kib);
+    jodi ekok < 1 { ferot 1; }
+    ferot st4pt_chhoto(st4pt_thread_atkano(chaowa), ekok);
+}
+
+// Boshe thaka thread: ekok-er cheye thread beshi hole
+// baki-ra kaj pay noy. File na thakle shobai boshe.
+onirapod kaj st4pt_thread_boshe(thread_gona: songkhya, file_gona: songkhya, mot_kib: songkhya) -> songkhya {
+    dhoro ekok: songkhya = st4pt_kajer_ekok(file_gona, mot_kib);
+    jodi ekok < 0 { ferot st4pt_rin(); }
+    dhoro atkano: songkhya = st4pt_thread_atkano(thread_gona);
+    jodi ekok < atkano { ferot atkano - ekok; }
+    ferot 0;
+}
+
+// Thread byabohar hajar-bhag-e: koy hajar-bhag thread
+// sotti kaj pachche. Ekok thread-er beshi hole puro hajar.
+onirapod kaj st4pt_thread_byabohar_hajar(thread_gona: songkhya, file_gona: songkhya, mot_kib: songkhya) -> songkhya {
+    dhoro ekok: songkhya = st4pt_kajer_ekok(file_gona, mot_kib);
+    jodi ekok < 0 { ferot st4pt_rin(); }
+    dhoro atkano: songkhya = st4pt_thread_atkano(thread_gona);
+    ferot st4pt_hajar_bhag(st4pt_chhoto(atkano, ekok), atkano);
+}
+
+// Dana-r cap: prottek thread-er ontoto char-te file ba
+// ontoto duisho chhappanno KiB kaj thaka uchit, nahole
+// bosano ar daabi-r dam kaj-er cheye beshi hoye jay.
+// Dui maper boro-ta-i cap, ek theke choushotti-r moddhe.
+onirapod kaj st4pt_thread_cap_dana(file_gona: songkhya, mot_kib: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    jodi mot_kib < 0 { ferot st4pt_rin(); }
+    jodi file_gona == 0 { ferot 1; }
+    dhoro file_cap: songkhya = st4pt_ceil_bhag(file_gona, 4);
+    dhoro kib_cap: songkhya = st4pt_ceil_bhag(mot_kib, 256);
+    ferot st4pt_atkano(st4pt_boro(file_cap, kib_cap), 1, 64);
+}
+
+// Suparish kora thread gona: auto gona, dana-r cap ar
+// kajer ekok -- tin seemar chhoto-ta, ontoto ek. Chhoto
+// kaje ek thread-i sera, boro kaje auto porjonto othe.
+onirapod kaj st4pt_thread_suparish(core: songkhya, file_gona: songkhya, mot_kib: songkhya) -> songkhya {
+    dhoro ekok: songkhya = st4pt_kajer_ekok(file_gona, mot_kib);
+    jodi ekok < 0 { ferot st4pt_rin(); }
+    jodi ekok == 0 { ferot 1; }
+    dhoro seema: songkhya = st4pt_chhoto(st4pt_thread_auto(core), st4pt_thread_cap_dana(file_gona, mot_kib));
+    ferot st4pt_boro(1, st4pt_chhoto(seema, ekok));
+}
+
+// Proti thread-e file koyta, uporer dike round kore.
+// Thread gona atkano man-e neya hoy.
+onirapod kaj st4pt_file_proti_thread(file_gona: songkhya, thread_gona: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    ferot st4pt_ceil_bhag(file_gona, st4pt_thread_atkano(thread_gona));
+}
+
+// Proti thread-e KiB koyta, uporer dike round kore.
+onirapod kaj st4pt_kib_proti_thread(mot_kib: songkhya, thread_gona: songkhya) -> songkhya {
+    jodi mot_kib < 0 { ferot st4pt_rin(); }
+    ferot st4pt_ceil_bhag(mot_kib, st4pt_thread_atkano(thread_gona));
+}
+
+// Oversubscribe kina: core-er cheye thread beshi hole
+// tara ek-i core-er jonno lorai kore, context switch bare.
+// Core ajana hole bichar kora jay noy, ferot shunno.
+onirapod kaj st4pt_oversubscribe_kina(thread_gona: songkhya, core: songkhya) -> songkhya {
+    jodi core < 1 { ferot 0; }
+    jodi core < st4pt_thread_atkano(thread_gona) { ferot 1; }
+    ferot 0;
+}
+
+// Core-er cheye barti thread koyta. Core ajana ba thread
+// kom hole shunno.
+onirapod kaj st4pt_thread_barti(thread_gona: songkhya, core: songkhya) -> songkhya {
+    jodi core < 1 { ferot 0; }
+    dhoro atkano: songkhya = st4pt_thread_atkano(thread_gona);
+    jodi core < atkano { ferot atkano - core; }
+    ferot 0;
+}
+
+// Shurur dol akaar: file-gulo thread proti char dol-e
+// bhag, jate prottek thread koyekbar daabi korte pare ar
+// shesh-e ekjon bishal dol niye atke na thake. Ek theke
+// choushotti-r moddhe atkano, file na thakle shunno.
+onirapod kaj st4pt_dol_shuru(file_gona: songkhya, thread_gona: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    jodi file_gona == 0 { ferot 0; }
+    dhoro bhajok: songkhya = st4pt_thread_atkano(thread_gona) * 4;
+    ferot st4pt_atkano(st4pt_ceil_bhag(file_gona, bhajok), 1, 64);
+}
+
+// Guided dol akaar: baki kaj onujayi dol kome. Baki-ke
+// thread-er dwigun diye bhag -- shurute dol boro bole
+// daabi kom, shesher dike dol chhoto bole lej-e bhar
+// shamyo thake. Baki shunno hole dol shunno.
+onirapod kaj st4pt_dol_guided(baki: songkhya, thread_gona: songkhya) -> songkhya {
+    jodi baki < 0 { ferot st4pt_rin(); }
+    jodi baki == 0 { ferot 0; }
+    dhoro bhajok: songkhya = st4pt_thread_atkano(thread_gona) * 2;
+    ferot st4pt_atkano(st4pt_ceil_bhag(baki, bhajok), 1, 64);
+}
+
+// Akar onujayi dol: lokkho KiB puron korte koyta file
+// lagbe, gor file akaar diye hisab. Chhoto file hole dol
+// boro, boro file hole dol ek. Gor shunno mane file pray
+// khali, tokhon sorbochcho dol-i neya jay.
+onirapod kaj st4pt_dol_bait_onujayi(gor_kib: songkhya, lokkho_kib: songkhya) -> songkhya {
+    jodi gor_kib < 0 { ferot st4pt_rin(); }
+    jodi lokkho_kib < 1 { ferot st4pt_rin(); }
+    jodi gor_kib == 0 { ferot 64; }
+    ferot st4pt_atkano(st4pt_ceil_bhag(lokkho_kib, gor_kib), 1, 64);
+}
+
+// Dol-ke baki kaj-e atkano: shesher dol chhoto hote pare,
+// baki-r beshi daabi kora jay noy.
+onirapod kaj st4pt_dol_atkano_baki(dol: songkhya, baki: songkhya) -> songkhya {
+    jodi baki < 0 { ferot st4pt_rin(); }
+    jodi dol < 1 { ferot 0; }
+    ferot st4pt_chhoto(dol, baki);
+}
+
+// Mot dol koyta lagbe: file bhag dol akaar, upore round.
+onirapod kaj st4pt_dol_gona_mot(file_gona: songkhya, dol: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    jodi dol < 1 { ferot st4pt_rin(); }
+    ferot st4pt_ceil_bhag(file_gona, dol);
+}
+
+// Daabi overhead: prottek dol daabi-te atomic counter-e
+// ekbar haat dite hoy, tar dam dol gona gun proti daabi
+// khoroch. Dol boro hole daabi kom, overhead kom.
+onirapod kaj st4pt_daabi_overhead(file_gona: songkhya, dol: songkhya, proti_daabi: songkhya) -> songkhya {
+    jodi proti_daabi < 0 { ferot st4pt_rin(); }
+    dhoro dol_gona: songkhya = st4pt_dol_gona_mot(file_gona, dol);
+    jodi dol_gona < 0 { ferot st4pt_rin(); }
+    ferot dol_gona * proti_daabi;
+}
+
+// Lej-e boshe thaka ghor: dol-gulo thread-e dheu hishebe
+// cholle shesh dheu-te koyta ghor khali thake. Dol gona
+// thread diye bhag na mille lej-e keu boshe thake.
+onirapod kaj st4pt_lej_boshe_ghor(file_gona: songkhya, thread_gona: songkhya, dol: songkhya) -> songkhya {
+    dhoro dol_gona: songkhya = st4pt_dol_gona_mot(file_gona, dol);
+    jodi dol_gona < 0 { ferot st4pt_rin(); }
+    jodi dol_gona == 0 { ferot 0; }
+    dhoro atkano: songkhya = st4pt_thread_atkano(thread_gona);
+    dhoro dheu: songkhya = st4pt_ceil_bhag(dol_gona, atkano);
+    ferot dheu * atkano - dol_gona;
+}
+
+// Lej-er bosha hajar-bhag-e: mot ghor-er koy hajar-bhag
+// khali gelo. Boro hole dol chhoto kore lej shamyo ana
+// uchit, chhoto hole daabi overhead-i boro chinta.
+onirapod kaj st4pt_lej_boshe_hajar(file_gona: songkhya, thread_gona: songkhya, dol: songkhya) -> songkhya {
+    dhoro dol_gona: songkhya = st4pt_dol_gona_mot(file_gona, dol);
+    jodi dol_gona < 0 { ferot st4pt_rin(); }
+    jodi dol_gona == 0 { ferot 0; }
+    dhoro atkano: songkhya = st4pt_thread_atkano(thread_gona);
+    dhoro dheu: songkhya = st4pt_ceil_bhag(dol_gona, atkano);
+    ferot st4pt_hajar_bhag(st4pt_lej_boshe_ghor(file_gona, thread_gona, dol), dheu * atkano);
+}
+
+// Dol akaar-er khoroch model: daabi overhead jog lej-er
+// dam. Daabi proti sholo ekok, lej-er dam dol akaar gun
+// thread gun dui -- dol boro hole shesh thread toto beshi
+// kaj niye atke thake, bakira boshe. Dui diker tan-e
+// majhkhane sera akaar thake.
+onirapod kaj st4pt_dol_khoroch(file_gona: songkhya, thread_gona: songkhya, dol: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    jodi dol < 1 { ferot st4pt_rin(); }
+    jodi file_gona == 0 { ferot 0; }
+    dhoro daabi: songkhya = st4pt_daabi_overhead(file_gona, dol, 16);
+    dhoro lej: songkhya = dol * st4pt_thread_atkano(thread_gona) * 2;
+    ferot daabi + lej;
+}
+
+// Sera dol akaar: ek theke choushotti porjonto ghure
+// khoroch model-e chhoto-ta khuje. Soman khoroch hole
+// chhoto dol-i jete, karon lej-e shamyo bhalo thake.
+onirapod kaj st4pt_dol_sera(file_gona: songkhya, thread_gona: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    jodi file_gona == 0 { ferot 0; }
+    dhoro bodlano sera: songkhya = 1;
+    dhoro bodlano sera_khoroch: songkhya = st4pt_dol_khoroch(file_gona, thread_gona, 1);
+    dhoro bodlano dol: songkhya = 2;
+    jotokkhon dol <= 64 {
+        dhoro khoroch: songkhya = st4pt_dol_khoroch(file_gona, thread_gona, dol);
+        jodi khoroch < sera_khoroch {
+            sera_khoroch = khoroch;
+            sera = dol;
+        }
+        dol = dol + 1;
+    }
+    ferot sera;
+}
+
+// Simulation: guided dol-e daabi korte korte mot koyta
+// file pawa gelo. Thik thakle ferot file gona-i, ektao
+// beshi noy kom noy.
+onirapod kaj st4pt_simul_guided_pawa(file_gona: songkhya, thread_gona: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    dhoro bodlano baki: songkhya = file_gona;
+    dhoro bodlano pawa: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon baki > 0 {
+        dhoro dol: songkhya = st4pt_dol_atkano_baki(st4pt_dol_guided(baki, thread_gona), baki);
+        pawa = pawa + dol;
+        baki = baki - dol;
+        dhap = dhap + 1;
+        jodi dhap > file_gona + 2 { baki = 0; pawa = st4pt_rin(); }
+    }
+    ferot pawa;
+}
+
+// Simulation: guided dol-e koyta daabi laglo. Dol kome
+// ashe bole daabi gona sthir dol-er cheye beshi, kintu
+// ekta ekta daabi-r cheye onek kom.
+onirapod kaj st4pt_simul_guided_daabi(file_gona: songkhya, thread_gona: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    dhoro bodlano baki: songkhya = file_gona;
+    dhoro bodlano daabi: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon baki > 0 {
+        dhoro dol: songkhya = st4pt_dol_atkano_baki(st4pt_dol_guided(baki, thread_gona), baki);
+        baki = baki - dol;
+        daabi = daabi + 1;
+        dhap = dhap + 1;
+        jodi dhap > file_gona + 2 { baki = 0; daabi = st4pt_rin(); }
+    }
+    ferot daabi;
+}
+
+// Churi-te koyta ney: onner sari-r ordhek, upore round,
+// kintu sorbochcho seema-r beshi noy. Dui ba tar beshi
+// thakle onner kache ontoto ekta rekhe jay, jate she
+// khali haate na pore. Ekta thakle shetai ney.
+onirapod kaj st4pt_churi_gona(onner_baki: songkhya, sorbochcho: songkhya) -> songkhya {
+    jodi onner_baki < 0 { ferot st4pt_rin(); }
+    jodi sorbochcho < 1 { ferot st4pt_rin(); }
+    jodi onner_baki == 0 { ferot 0; }
+    dhoro bodlano neya: songkhya = st4pt_chhoto(st4pt_ceil_bhag(onner_baki, 2), sorbochcho);
+    jodi onner_baki >= 2 {
+        neya = st4pt_chhoto(neya, onner_baki - 1);
+    }
+    ferot neya;
+}
+
+// Churi-r por onner sari-te koyta thake.
+onirapod kaj st4pt_churi_pore_baki(onner_baki: songkhya, sorbochcho: songkhya) -> songkhya {
+    dhoro neya: songkhya = st4pt_churi_gona(onner_baki, sorbochcho);
+    jodi neya < 0 { ferot st4pt_rin(); }
+    ferot onner_baki - neya;
+}
+
+// Churi-r por bhar-er parthokko: onner baki ar churi
+// kora ongsho-r byabodhan. Ordhek nile parthokko shunno
+// ba ek, seema badha dile parthokko boro theke jay.
+onirapod kaj st4pt_churi_parthokko_pore(onner_baki: songkhya, sorbochcho: songkhya) -> songkhya {
+    dhoro neya: songkhya = st4pt_churi_gona(onner_baki, sorbochcho);
+    jodi neya < 0 { ferot st4pt_rin(); }
+    ferot st4pt_parthokko(onner_baki - neya, neya);
+}
+
+// Churi labhjonok kina: onner sari-te ontoto char-te kaj
+// thakte hobe, ar churi kora kaj-er dam sthir churi
+// khoroch-er beshi hote hobe. Nahole boshe thakai bhalo,
+// chhoto sari niye tana-tani-te shudhu overhead bare.
+onirapod kaj st4pt_churi_labh_kina(onner_baki: songkhya, sorbochcho: songkhya, proti_file: songkhya, sthir_khoroch: songkhya) -> songkhya {
+    jodi proti_file < 0 { ferot 0; }
+    jodi sthir_khoroch < 0 { ferot 0; }
+    jodi onner_baki < 4 { ferot 0; }
+    dhoro neya: songkhya = st4pt_churi_gona(onner_baki, sorbochcho);
+    jodi neya < 1 { ferot 0; }
+    jodi sthir_khoroch < neya * proti_file { ferot 1; }
+    ferot 0;
+}
+
+// Simulation: ek-i sari theke bar bar churi kore baki
+// ek-e namate koy round laglo. Seema chhoto hole round
+// beshi, ordhek nile round log-er moto kome.
+onirapod kaj st4pt_simul_churi_round(onner_baki: songkhya, sorbochcho: songkhya) -> songkhya {
+    jodi onner_baki < 0 { ferot st4pt_rin(); }
+    jodi sorbochcho < 1 { ferot st4pt_rin(); }
+    dhoro bodlano baki: songkhya = onner_baki;
+    dhoro bodlano round_gona: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon baki > 1 {
+        baki = baki - st4pt_churi_gona(baki, sorbochcho);
+        round_gona = round_gona + 1;
+        dhap = dhap + 1;
+        jodi dhap > onner_baki + 2 { baki = 0; round_gona = st4pt_rin(); }
+    }
+    ferot round_gona;
+}
+
+// Simulation: oi churi-gulo-te mot koyta kaj sore gelo.
+// Baki ek-e namle sore jawa holo mot biyog ek.
+onirapod kaj st4pt_simul_churi_sora(onner_baki: songkhya, sorbochcho: songkhya) -> songkhya {
+    jodi onner_baki < 0 { ferot st4pt_rin(); }
+    jodi sorbochcho < 1 { ferot st4pt_rin(); }
+    dhoro bodlano baki: songkhya = onner_baki;
+    dhoro bodlano sora: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon baki > 1 {
+        dhoro neya: songkhya = st4pt_churi_gona(baki, sorbochcho);
+        sora = sora + neya;
+        baki = baki - neya;
+        dhap = dhap + 1;
+        jodi dhap > onner_baki + 2 { baki = 0; sora = st4pt_rin(); }
+    }
+    ferot sora;
+}
+
+// Merge-e dol koyta: thread proti ekta kore folafol-dol,
+// kintu file-er cheye beshi dol hoy noy, file na thakle
+// dol-o nai.
+onirapod kaj st4pt_merge_dol_gona(thread_gona: songkhya, file_gona: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    jodi file_gona == 0 { ferot 0; }
+    ferot st4pt_chhoto(st4pt_thread_atkano(thread_gona), file_gona);
+}
+
+// Merge-e tulona gona: prottek mil-ke dol-gulor moddhe
+// sajano jayga khujte log govirota-r tulona lage, tai
+// mil gun ceil log2 dol. Ek dol hole tulona nai.
+onirapod kaj st4pt_merge_tulona_gona(mil_gona: songkhya, dol_gona: songkhya) -> songkhya {
+    jodi mil_gona < 0 { ferot st4pt_rin(); }
+    jodi dol_gona < 1 { ferot st4pt_rin(); }
+    ferot mil_gona * st4pt_ceil_log2(dol_gona);
+}
+
+// Deterministic merge-er barti khoroch: shesh howar krome
+// chharle barti pray nai, ferot shunno. Sajano krome
+// chharle tulona-r dam jog proti dol-e sholo ekok
+// sajano khoroch. Mil na thakleo dol sajano-r dam thake.
+onirapod kaj st4pt_merge_khoroch(mil_gona: songkhya, dol_gona: songkhya, deterministic: songkhya) -> songkhya {
+    jodi mil_gona < 0 { ferot st4pt_rin(); }
+    jodi dol_gona < 1 { ferot st4pt_rin(); }
+    jodi deterministic == 0 { ferot 0; }
+    ferot st4pt_merge_tulona_gona(mil_gona, dol_gona) + dol_gona * 16;
+}
+
+// Deterministic howar barti dam: sajano merge biyog
+// shesh-krom merge. Eta-i sthir krom-er mulyo.
+onirapod kaj st4pt_merge_det_barti(mil_gona: songkhya, dol_gona: songkhya) -> songkhya {
+    dhoro det: songkhya = st4pt_merge_khoroch(mil_gona, dol_gona, 1);
+    dhoro nondet: songkhya = st4pt_merge_khoroch(mil_gona, dol_gona, 0);
+    jodi det < 0 { ferot st4pt_rin(); }
+    ferot det - nondet;
+}
+
+// Reorder buffer-e atke thaka mil: prothom dol shesh-e
+// ele bakider folafol dhore rakhte hoy. Kharap obosthay
+// mot mil-er dol biyog ek bhag dol ongsho buffer-e thake.
+onirapod kaj st4pt_merge_buffer_mil(mil_gona: songkhya, dol_gona: songkhya) -> songkhya {
+    jodi mil_gona < 0 { ferot st4pt_rin(); }
+    jodi dol_gona < 1 { ferot st4pt_rin(); }
+    ferot mil_gona * (dol_gona - 1) / dol_gona;
+}
+
+// Buffer-er bait: atke thaka mil gun proti mil-er bait.
+// Thread barle buffer bare, tai boro folafol-e merge-er
+// memory chap thread gona diye seemito rakhte hoy.
+onirapod kaj st4pt_merge_buffer_bait(mil_gona: songkhya, dol_gona: songkhya, proti_mil_bait: songkhya) -> songkhya {
+    jodi proti_mil_bait < 0 { ferot st4pt_rin(); }
+    dhoro buffer_mil: songkhya = st4pt_merge_buffer_mil(mil_gona, dol_gona);
+    jodi buffer_mil < 0 { ferot st4pt_rin(); }
+    ferot buffer_mil * proti_mil_bait;
+}
+
+// Merge khoroch mot khoroch-er koy hajar-bhag. Boro hole
+// thread komano ba shesh-krom chhara bhabha uchit.
+onirapod kaj st4pt_merge_ongsho_hajar(merge_khoroch: songkhya, mot_khoroch: songkhya) -> songkhya {
+    ferot st4pt_hajar_bhag(merge_khoroch, mot_khoroch);
+}
+
+// Ekta dol ekhon chhara jay kina: tar krom porer protya-
+// shito krom-er shathe mille-i chhara jay, age shesh
+// korleo pala na ele opekkha. Etei krom nirdharito thake.
+onirapod kaj st4pt_merge_chharte_parbe(dol_krom: songkhya, porer_krom: songkhya) -> songkhya {
+    jodi dol_krom < 0 { ferot 0; }
+    jodi porer_krom < 0 { ferot 0; }
+    jodi dol_krom == porer_krom { ferot 1; }
+    ferot 0;
+}
+
+// Opekkha kora dol koyta: porer krom-er age koyta dol
+// periye geche, tara buffer-e boshe ache.
+onirapod kaj st4pt_merge_opekkha_dol(dol_krom: songkhya, porer_krom: songkhya) -> songkhya {
+    jodi dol_krom < 0 { ferot st4pt_rin(); }
+    jodi porer_krom < 0 { ferot st4pt_rin(); }
+    jodi porer_krom < dol_krom { ferot dol_krom - porer_krom; }
+    ferot 0;
+}
+
+// Opekkha-r khoroch: opekkha kora dol gun proti dol-er
+// mil, mane buffer-e atke thaka mil-er poriman. Mathar
+// dol deri korle ei khoroch bare, tai boro file age
+// shuru kora ba dol chhoto rakha labh dey.
+onirapod kaj st4pt_merge_opekkha_khoroch(opekkha_dol: songkhya, proti_dol_mil: songkhya) -> songkhya {
+    jodi opekkha_dol < 0 { ferot st4pt_rin(); }
+    jodi proti_dol_mil < 0 { ferot st4pt_rin(); }
+    ferot opekkha_dol * proti_dol_mil;
+}
+
+// Serial khoroch model: proti file khola-te chobbish
+// ekok, proti KiB scan-e dui ekok, proti mil sajano-te
+// tin ekok. Ek thread-e puro kaj-er dam eta-i.
+onirapod kaj st4pt_serial_khoroch(file_gona: songkhya, mot_kib: songkhya, mil_gona: songkhya) -> songkhya {
+    jodi file_gona < 0 { ferot st4pt_rin(); }
+    jodi mot_kib < 0 { ferot st4pt_rin(); }
+    jodi mil_gona < 0 { ferot st4pt_rin(); }
+    ferot (file_gona * 24) + (mot_kib * 2) + (mil_gona * 3);
+}
+
+// Parallel khoroch model: serial kaj karjokor thread-e
+// bhag, jog proti thread bosano-te eksho bish ekok, jog
+// guided dol daabi-te proti daabi aat ekok, jog merge-er
+// barti dam. Thread barle bhag kome, kintu bosano ar
+// merge bare -- majhkhane sera jayga thake.
+onirapod kaj st4pt_parallel_khoroch(file_gona: songkhya, mot_kib: songkhya, mil_gona: songkhya, thread_gona: songkhya, deterministic: songkhya) -> songkhya {
+    dhoro serial: songkhya = st4pt_serial_khoroch(file_gona, mot_kib, mil_gona);
+    jodi serial < 0 { ferot st4pt_rin(); }
+    dhoro atkano: songkhya = st4pt_thread_atkano(thread_gona);
+    dhoro karjokor: songkhya = st4pt_thread_karjokor(thread_gona, file_gona, mot_kib);
+    dhoro bhag_kaj: songkhya = st4pt_ceil_bhag(serial, karjokor);
+    dhoro bosano: songkhya = atkano * 120;
+    dhoro bodlano daabi: songkhya = 0;
+    jodi file_gona > 0 {
+        daabi = st4pt_daabi_overhead(file_gona, st4pt_dol_shuru(file_gona, thread_gona), 8);
+    }
+    dhoro bodlano merge: songkhya = 0;
+    jodi file_gona > 0 {
+        merge = st4pt_merge_khoroch(mil_gona, st4pt_merge_dol_gona(thread_gona, file_gona), deterministic);
+    }
+    ferot bhag_kaj + bosano + daabi + merge;
+}
+
+// Speedup shoto-gun-e: serial bhag parallel, shoto diye
+// gun kore rakha jate bhognangsho na lage. Dui shoto
+// mane dwigun goti.
+onirapod kaj st4pt_speedup_x100(serial: songkhya, parallel: songkhya) -> songkhya {
+    jodi serial < 0 { ferot st4pt_rin(); }
+    jodi parallel < 1 { ferot st4pt_rin(); }
+    ferot (serial * 100) / parallel;
+}
+
+// Dokkhota hajar-bhag-e: speedup thread gona diye bhag.
+// Puro hajar mane prottek thread puropuri kaj-e legeche,
+// kom mane overhead ba opekkha kheyechhe.
+onirapod kaj st4pt_dokkhota_hajar(serial: songkhya, parallel: songkhya, thread_gona: songkhya) -> songkhya {
+    jodi serial < 0 { ferot st4pt_rin(); }
+    jodi parallel < 1 { ferot st4pt_rin(); }
+    dhoro bhajok: songkhya = parallel * st4pt_thread_atkano(thread_gona);
+    ferot (serial * 1000) / bhajok;
+}
+
+// Amdahl-er seema shoto-gun-e: serial ongsho hajar-bhag-e
+// deya. Serial ongsho thakle thread jotoi baruk speedup
+// ekta seema peroy noy. Serial shunno hole speedup
+// thread-er shoman, puro serial hole ek-i thake.
+onirapod kaj st4pt_amdahl_x100(serial_hajar: songkhya, thread_gona: songkhya) -> songkhya {
+    jodi serial_hajar < 0 { ferot st4pt_rin(); }
+    jodi serial_hajar > 1000 { ferot st4pt_rin(); }
+    dhoro atkano: songkhya = st4pt_thread_atkano(thread_gona);
+    dhoro mot_hajar: songkhya = 1000;
+    dhoro bhajok: songkhya = serial_hajar + (mot_hajar - serial_hajar) / atkano;
+    jodi bhajok < 1 { ferot st4pt_rin(); }
+    dhoro lob: songkhya = 100000;
+    ferot lob / bhajok;
+}
+
+// Khoroch model-e sera thread gona: ek theke core porjonto
+// ghure parallel khoroch-er chhoto-ta khuje. Core ajana
+// hole baro porjonto dekhe. Soman khoroch hole chhoto
+// thread gona-i jete, karon chap kom.
+onirapod kaj st4pt_thread_sera_khoroche(file_gona: songkhya, mot_kib: songkhya, mil_gona: songkhya, deterministic: songkhya, core: songkhya) -> songkhya {
+    jodi st4pt_serial_khoroch(file_gona, mot_kib, mil_gona) < 0 { ferot st4pt_rin(); }
+    dhoro bodlano uchu: songkhya = 12;
+    jodi core >= 1 { uchu = st4pt_thread_atkano(core); }
+    dhoro bodlano sera: songkhya = 1;
+    dhoro bodlano sera_khoroch: songkhya = st4pt_parallel_khoroch(file_gona, mot_kib, mil_gona, 1, deterministic);
+    dhoro bodlano thread_gona: songkhya = 2;
+    jotokkhon thread_gona <= uchu {
+        dhoro khoroch: songkhya = st4pt_parallel_khoroch(file_gona, mot_kib, mil_gona, thread_gona, deterministic);
+        jodi khoroch < sera_khoroch {
+            sera_khoroch = khoroch;
+            sera = thread_gona;
+        }
+        thread_gona = thread_gona + 1;
+    }
+    ferot sera;
+}
+
+// Mode suparish: shunno mane serial-i bhalo, ek mane
+// parallel labhjonok. Sera parallel khoroch serial-er
+// cheye kom holei parallel, nahole bosano ar merge-er
+// dam labh kheye fele bole serial.
+onirapod kaj st4pt_mode_suparish(file_gona: songkhya, mot_kib: songkhya, mil_gona: songkhya, core: songkhya) -> songkhya {
+    dhoro serial: songkhya = st4pt_serial_khoroch(file_gona, mot_kib, mil_gona);
+    jodi serial < 0 { ferot st4pt_rin(); }
+    dhoro sera: songkhya = st4pt_thread_sera_khoroche(file_gona, mot_kib, mil_gona, 1, core);
+    dhoro parallel: songkhya = st4pt_parallel_khoroch(file_gona, mot_kib, mil_gona, sera, 1);
+    jodi parallel < serial { ferot 1; }
+    ferot 0;
+}
+
+// Check ek: bhitti -- atkano, ceil bhag, parthokko,
+// hajar-bhag, ceil log2 ar tader oboidho man.
+onirapod kaj st4pt_check_bhitti() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pt_rin() != st4pt_rin() { ok = 0; }
+    dhoro rin_jog: songkhya = st4pt_rin() + 1;
+    jodi rin_jog != 0 { ok = 0; }
+    jodi st4pt_chhoto(3, 7) != 3 { ok = 0; }
+    jodi st4pt_chhoto(7, 3) != 3 { ok = 0; }
+    jodi st4pt_boro(3, 7) != 7 { ok = 0; }
+    jodi st4pt_boro(7, 7) != 7 { ok = 0; }
+    jodi st4pt_atkano(5, 1, 10) != 5 { ok = 0; }
+    jodi st4pt_atkano(0, 1, 10) != 1 { ok = 0; }
+    jodi st4pt_atkano(99, 1, 10) != 10 { ok = 0; }
+    jodi st4pt_atkano(5, 10, 1) != st4pt_rin() { ok = 0; }
+    jodi st4pt_ceil_bhag(10, 5) != 2 { ok = 0; }
+    jodi st4pt_ceil_bhag(11, 5) != 3 { ok = 0; }
+    jodi st4pt_ceil_bhag(0, 5) != 0 { ok = 0; }
+    jodi st4pt_ceil_bhag(1, 5) != 1 { ok = 0; }
+    jodi st4pt_ceil_bhag(10, 0) != st4pt_rin() { ok = 0; }
+    jodi st4pt_ceil_bhag(st4pt_rin(), 5) != st4pt_rin() { ok = 0; }
+    jodi st4pt_parthokko(3, 10) != 7 { ok = 0; }
+    jodi st4pt_parthokko(10, 3) != 7 { ok = 0; }
+    jodi st4pt_parthokko(4, 4) != 0 { ok = 0; }
+    jodi st4pt_hajar_bhag(1, 3) != 333 { ok = 0; }
+    jodi st4pt_hajar_bhag(1000, 1000) != 1000 { ok = 0; }
+    jodi st4pt_hajar_bhag(1500, 1000) != 1500 { ok = 0; }
+    jodi st4pt_hajar_bhag(0, 10) != 0 { ok = 0; }
+    jodi st4pt_hajar_bhag(1, 0) != st4pt_rin() { ok = 0; }
+    jodi st4pt_ceil_log2(1) != 0 { ok = 0; }
+    jodi st4pt_ceil_log2(2) != 1 { ok = 0; }
+    jodi st4pt_ceil_log2(3) != 2 { ok = 0; }
+    jodi st4pt_ceil_log2(4) != 2 { ok = 0; }
+    jodi st4pt_ceil_log2(5) != 3 { ok = 0; }
+    jodi st4pt_ceil_log2(8) != 3 { ok = 0; }
+    jodi st4pt_ceil_log2(9) != 4 { ok = 0; }
+    jodi st4pt_ceil_log2(64) != 6 { ok = 0; }
+    jodi st4pt_ceil_log2(65) != 7 { ok = 0; }
+    jodi st4pt_ceil_log2(1000) != 10 { ok = 0; }
+    jodi st4pt_ceil_log2(0) != st4pt_rin() { ok = 0; }
+    ferot ok;
+}
+
+// Check dui: thread suparish -- auto seema, dana cap,
+// kajer ekok, chhoto kaje serial, bishal ek file-e
+// chunk diye onek thread.
+onirapod kaj st4pt_check_suparish() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pt_thread_atkano(0) != 1 { ok = 0; }
+    jodi st4pt_thread_atkano(st4pt_rin() * 5) != 1 { ok = 0; }
+    jodi st4pt_thread_atkano(8) != 8 { ok = 0; }
+    jodi st4pt_thread_atkano(64) != 64 { ok = 0; }
+    jodi st4pt_thread_atkano(65) != 64 { ok = 0; }
+    jodi st4pt_thread_auto(8) != 8 { ok = 0; }
+    jodi st4pt_thread_auto(32) != 12 { ok = 0; }
+    jodi st4pt_thread_auto(12) != 12 { ok = 0; }
+    jodi st4pt_thread_auto(1) != 1 { ok = 0; }
+    jodi st4pt_thread_auto(0) != 4 { ok = 0; }
+    jodi st4pt_thread_auto(st4pt_rin()) != 4 { ok = 0; }
+    jodi st4pt_kajer_ekok(100, 10240) != 100 { ok = 0; }
+    jodi st4pt_kajer_ekok(1, 102400) != 100 { ok = 0; }
+    jodi st4pt_kajer_ekok(4, 100) != 4 { ok = 0; }
+    jodi st4pt_kajer_ekok(0, 1000) != 0 { ok = 0; }
+    jodi st4pt_kajer_ekok(10, 0) != 10 { ok = 0; }
+    jodi st4pt_kajer_ekok(st4pt_rin(), 10) != st4pt_rin() { ok = 0; }
+    jodi st4pt_thread_cap_dana(100, 10240) != 40 { ok = 0; }
+    jodi st4pt_thread_cap_dana(4, 100) != 1 { ok = 0; }
+    jodi st4pt_thread_cap_dana(16, 0) != 4 { ok = 0; }
+    jodi st4pt_thread_cap_dana(17, 0) != 5 { ok = 0; }
+    jodi st4pt_thread_cap_dana(0, 0) != 1 { ok = 0; }
+    jodi st4pt_thread_suparish(8, 100, 10240) != 8 { ok = 0; }
+    jodi st4pt_thread_suparish(8, 4, 100) != 1 { ok = 0; }
+    jodi st4pt_thread_suparish(8, 4, 10000) != 8 { ok = 0; }
+    jodi st4pt_thread_suparish(32, 1000, 100000) != 12 { ok = 0; }
+    jodi st4pt_thread_suparish(0, 1000, 100000) != 4 { ok = 0; }
+    jodi st4pt_thread_suparish(8, 0, 0) != 1 { ok = 0; }
+    jodi st4pt_thread_suparish(8, 1, 10) != 1 { ok = 0; }
+    jodi st4pt_thread_suparish(8, 1, 102400) != 8 { ok = 0; }
+    jodi st4pt_thread_suparish(2, 100, 10240) != 2 { ok = 0; }
+    jodi st4pt_thread_suparish(16, 32, 8192) != 12 { ok = 0; }
+    jodi st4pt_thread_suparish(8, 16, 0) != 4 { ok = 0; }
+    jodi st4pt_thread_suparish(1, 1000, 100000) != 1 { ok = 0; }
+    jodi st4pt_thread_suparish(64, 1000, 1000000) != 12 { ok = 0; }
+    ferot ok;
+}
+
+// Check tin: karjokor thread, boshe thaka, byabohar,
+// proti thread-e kaj, oversubscribe.
+onirapod kaj st4pt_check_karjokor() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pt_thread_karjokor(8, 100, 10240) != 8 { ok = 0; }
+    jodi st4pt_thread_karjokor(8, 4, 100) != 4 { ok = 0; }
+    jodi st4pt_thread_karjokor(8, 1, 102400) != 8 { ok = 0; }
+    jodi st4pt_thread_karjokor(100, 1000, 100000) != 64 { ok = 0; }
+    jodi st4pt_thread_karjokor(8, 0, 0) != 1 { ok = 0; }
+    jodi st4pt_thread_karjokor(0, 100, 10240) != 1 { ok = 0; }
+    jodi st4pt_thread_boshe(8, 4, 100) != 4 { ok = 0; }
+    jodi st4pt_thread_boshe(8, 100, 10240) != 0 { ok = 0; }
+    jodi st4pt_thread_boshe(8, 8, 0) != 0 { ok = 0; }
+    jodi st4pt_thread_boshe(12, 5, 0) != 7 { ok = 0; }
+    jodi st4pt_thread_boshe(8, 0, 0) != 8 { ok = 0; }
+    jodi st4pt_thread_byabohar_hajar(8, 100, 10240) != 1000 { ok = 0; }
+    jodi st4pt_thread_byabohar_hajar(8, 4, 100) != 500 { ok = 0; }
+    jodi st4pt_thread_byabohar_hajar(12, 5, 0) != 416 { ok = 0; }
+    jodi st4pt_thread_byabohar_hajar(8, 0, 0) != 0 { ok = 0; }
+    jodi st4pt_file_proti_thread(100, 8) != 13 { ok = 0; }
+    jodi st4pt_file_proti_thread(96, 8) != 12 { ok = 0; }
+    jodi st4pt_file_proti_thread(0, 8) != 0 { ok = 0; }
+    jodi st4pt_kib_proti_thread(10240, 8) != 1280 { ok = 0; }
+    jodi st4pt_kib_proti_thread(100, 8) != 13 { ok = 0; }
+    jodi st4pt_oversubscribe_kina(16, 8) != 1 { ok = 0; }
+    jodi st4pt_oversubscribe_kina(8, 8) != 0 { ok = 0; }
+    jodi st4pt_oversubscribe_kina(4, 8) != 0 { ok = 0; }
+    jodi st4pt_oversubscribe_kina(16, 0) != 0 { ok = 0; }
+    jodi st4pt_thread_barti(16, 8) != 8 { ok = 0; }
+    jodi st4pt_thread_barti(4, 8) != 0 { ok = 0; }
+    jodi st4pt_thread_barti(16, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check char: dol akaar -- shuru, guided, bait onujayi,
+// baki-te atkano, dol gona, daabi overhead, lej-er bosha.
+onirapod kaj st4pt_check_dol() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pt_dol_shuru(100, 4) != 7 { ok = 0; }
+    jodi st4pt_dol_shuru(100, 8) != 4 { ok = 0; }
+    jodi st4pt_dol_shuru(1000, 8) != 32 { ok = 0; }
+    jodi st4pt_dol_shuru(10, 8) != 1 { ok = 0; }
+    jodi st4pt_dol_shuru(10000, 8) != 64 { ok = 0; }
+    jodi st4pt_dol_shuru(0, 8) != 0 { ok = 0; }
+    jodi st4pt_dol_guided(100, 4) != 13 { ok = 0; }
+    jodi st4pt_dol_guided(100, 8) != 7 { ok = 0; }
+    jodi st4pt_dol_guided(1000, 8) != 63 { ok = 0; }
+    jodi st4pt_dol_guided(10, 8) != 1 { ok = 0; }
+    jodi st4pt_dol_guided(0, 8) != 0 { ok = 0; }
+    // Baki komle guided dol bare noy.
+    jodi st4pt_dol_guided(100, 8) <= st4pt_dol_guided(10, 8) { ok = 0; }
+    jodi st4pt_dol_bait_onujayi(1, 256) != 64 { ok = 0; }
+    jodi st4pt_dol_bait_onujayi(10, 256) != 26 { ok = 0; }
+    jodi st4pt_dol_bait_onujayi(100, 256) != 3 { ok = 0; }
+    jodi st4pt_dol_bait_onujayi(1000, 256) != 1 { ok = 0; }
+    jodi st4pt_dol_bait_onujayi(0, 256) != 64 { ok = 0; }
+    jodi st4pt_dol_bait_onujayi(4, 64) != 16 { ok = 0; }
+    jodi st4pt_dol_bait_onujayi(10, 0) != st4pt_rin() { ok = 0; }
+    jodi st4pt_dol_atkano_baki(64, 10) != 10 { ok = 0; }
+    jodi st4pt_dol_atkano_baki(4, 10) != 4 { ok = 0; }
+    jodi st4pt_dol_atkano_baki(4, 0) != 0 { ok = 0; }
+    jodi st4pt_dol_atkano_baki(0, 10) != 0 { ok = 0; }
+    jodi st4pt_dol_gona_mot(100, 7) != 15 { ok = 0; }
+    jodi st4pt_dol_gona_mot(100, 4) != 25 { ok = 0; }
+    jodi st4pt_dol_gona_mot(0, 4) != 0 { ok = 0; }
+    jodi st4pt_dol_gona_mot(100, 0) != st4pt_rin() { ok = 0; }
+    jodi st4pt_daabi_overhead(100, 7, 8) != 120 { ok = 0; }
+    jodi st4pt_daabi_overhead(100, 100, 8) != 8 { ok = 0; }
+    jodi st4pt_lej_boshe_ghor(100, 4, 7) != 1 { ok = 0; }
+    jodi st4pt_lej_boshe_ghor(100, 8, 4) != 7 { ok = 0; }
+    jodi st4pt_lej_boshe_ghor(1000, 8, 32) != 0 { ok = 0; }
+    jodi st4pt_lej_boshe_ghor(96, 8, 4) != 0 { ok = 0; }
+    jodi st4pt_lej_boshe_ghor(0, 8, 4) != 0 { ok = 0; }
+    jodi st4pt_lej_boshe_hajar(100, 8, 4) != 218 { ok = 0; }
+    jodi st4pt_lej_boshe_hajar(10, 8, 1) != 375 { ok = 0; }
+    jodi st4pt_lej_boshe_hajar(96, 8, 4) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check panch: churi -- ordhek neya, seema, baki,
+// parthokko, labh kina, simulation round ar sora.
+onirapod kaj st4pt_check_churi() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pt_churi_gona(0, 8) != 0 { ok = 0; }
+    jodi st4pt_churi_gona(1, 8) != 1 { ok = 0; }
+    jodi st4pt_churi_gona(2, 8) != 1 { ok = 0; }
+    jodi st4pt_churi_gona(3, 8) != 2 { ok = 0; }
+    jodi st4pt_churi_gona(7, 8) != 4 { ok = 0; }
+    jodi st4pt_churi_gona(100, 8) != 8 { ok = 0; }
+    jodi st4pt_churi_gona(100, 64) != 50 { ok = 0; }
+    jodi st4pt_churi_gona(100, 1) != 1 { ok = 0; }
+    jodi st4pt_churi_gona(100, 0) != st4pt_rin() { ok = 0; }
+    jodi st4pt_churi_pore_baki(7, 8) != 3 { ok = 0; }
+    jodi st4pt_churi_pore_baki(100, 64) != 50 { ok = 0; }
+    jodi st4pt_churi_pore_baki(100, 8) != 92 { ok = 0; }
+    jodi st4pt_churi_pore_baki(1, 8) != 0 { ok = 0; }
+    // Neya jog baki soman mot, hariye jay noy.
+    jodi st4pt_churi_gona(37, 8) + st4pt_churi_pore_baki(37, 8) != 37 { ok = 0; }
+    jodi st4pt_churi_parthokko_pore(100, 64) != 0 { ok = 0; }
+    jodi st4pt_churi_parthokko_pore(7, 8) != 1 { ok = 0; }
+    jodi st4pt_churi_parthokko_pore(100, 8) != 84 { ok = 0; }
+    jodi st4pt_churi_labh_kina(100, 8, 24, 100) != 1 { ok = 0; }
+    jodi st4pt_churi_labh_kina(7, 8, 10, 100) != 0 { ok = 0; }
+    jodi st4pt_churi_labh_kina(3, 8, 1000, 1) != 0 { ok = 0; }
+    jodi st4pt_churi_labh_kina(100, 64, 24, 100) != 1 { ok = 0; }
+    jodi st4pt_churi_labh_kina(0, 8, 24, 100) != 0 { ok = 0; }
+    jodi st4pt_simul_churi_round(100, 64) != 6 { ok = 0; }
+    jodi st4pt_simul_churi_round(100, 8) != 14 { ok = 0; }
+    jodi st4pt_simul_churi_round(7, 8) != 2 { ok = 0; }
+    jodi st4pt_simul_churi_round(1, 8) != 0 { ok = 0; }
+    jodi st4pt_simul_churi_round(0, 8) != 0 { ok = 0; }
+    jodi st4pt_simul_churi_round(1000, 64) != 20 { ok = 0; }
+    jodi st4pt_simul_churi_round(16, 4) != 5 { ok = 0; }
+    jodi st4pt_simul_churi_sora(100, 64) != 99 { ok = 0; }
+    jodi st4pt_simul_churi_sora(100, 8) != 99 { ok = 0; }
+    jodi st4pt_simul_churi_sora(7, 8) != 6 { ok = 0; }
+    jodi st4pt_simul_churi_sora(1, 8) != 0 { ok = 0; }
+    jodi st4pt_simul_churi_sora(0, 8) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check chhoy: deterministic merge -- dol gona, tulona,
+// khoroch, buffer, ongsho, pala ar opekkha.
+onirapod kaj st4pt_check_merge() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pt_merge_dol_gona(8, 100) != 8 { ok = 0; }
+    jodi st4pt_merge_dol_gona(8, 4) != 4 { ok = 0; }
+    jodi st4pt_merge_dol_gona(8, 0) != 0 { ok = 0; }
+    jodi st4pt_merge_dol_gona(100, 10) != 10 { ok = 0; }
+    jodi st4pt_merge_tulona_gona(1000, 8) != 3000 { ok = 0; }
+    jodi st4pt_merge_tulona_gona(1000, 1) != 0 { ok = 0; }
+    jodi st4pt_merge_tulona_gona(1000, 2) != 1000 { ok = 0; }
+    jodi st4pt_merge_tulona_gona(100, 3) != 200 { ok = 0; }
+    jodi st4pt_merge_khoroch(1000, 8, 1) != 3128 { ok = 0; }
+    jodi st4pt_merge_khoroch(1000, 8, 0) != 0 { ok = 0; }
+    jodi st4pt_merge_khoroch(1000, 1, 1) != 16 { ok = 0; }
+    jodi st4pt_merge_khoroch(1000, 16, 1) != 4256 { ok = 0; }
+    jodi st4pt_merge_khoroch(0, 8, 1) != 128 { ok = 0; }
+    jodi st4pt_merge_khoroch(100, 3, 1) != 248 { ok = 0; }
+    jodi st4pt_merge_khoroch(1000, 0, 1) != st4pt_rin() { ok = 0; }
+    jodi st4pt_merge_det_barti(1000, 8) != 3128 { ok = 0; }
+    // Dol dwigun hole merge khoroch bare.
+    jodi st4pt_merge_khoroch(1000, 16, 1) <= st4pt_merge_khoroch(1000, 8, 1) { ok = 0; }
+    jodi st4pt_merge_buffer_mil(1000, 8) != 875 { ok = 0; }
+    jodi st4pt_merge_buffer_mil(1000, 1) != 0 { ok = 0; }
+    jodi st4pt_merge_buffer_mil(100, 4) != 75 { ok = 0; }
+    jodi st4pt_merge_buffer_mil(999, 3) != 666 { ok = 0; }
+    jodi st4pt_merge_buffer_bait(1000, 8, 80) != 70000 { ok = 0; }
+    jodi st4pt_merge_buffer_bait(100, 4, 50) != 3750 { ok = 0; }
+    jodi st4pt_merge_ongsho_hajar(3128, 5836) != 535 { ok = 0; }
+    jodi st4pt_merge_ongsho_hajar(0, 5836) != 0 { ok = 0; }
+    jodi st4pt_merge_chharte_parbe(2, 2) != 1 { ok = 0; }
+    jodi st4pt_merge_chharte_parbe(3, 2) != 0 { ok = 0; }
+    jodi st4pt_merge_chharte_parbe(1, 2) != 0 { ok = 0; }
+    jodi st4pt_merge_opekkha_dol(5, 2) != 3 { ok = 0; }
+    jodi st4pt_merge_opekkha_dol(2, 2) != 0 { ok = 0; }
+    jodi st4pt_merge_opekkha_dol(1, 2) != 0 { ok = 0; }
+    jodi st4pt_merge_opekkha_khoroch(3, 100) != 300 { ok = 0; }
+    jodi st4pt_merge_opekkha_khoroch(0, 100) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check shaat: khoroch model -- serial, parallel, thread
+// barle khoroch kome abar bare, speedup, dokkhota, Amdahl.
+onirapod kaj st4pt_check_khoroch() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pt_serial_khoroch(100, 10240, 500) != 24380 { ok = 0; }
+    jodi st4pt_serial_khoroch(0, 0, 0) != 0 { ok = 0; }
+    jodi st4pt_serial_khoroch(4, 100, 10) != 326 { ok = 0; }
+    jodi st4pt_serial_khoroch(st4pt_rin(), 10, 0) != st4pt_rin() { ok = 0; }
+    jodi st4pt_parallel_khoroch(100, 10240, 500, 1, 1) != 24548 { ok = 0; }
+    jodi st4pt_parallel_khoroch(100, 10240, 500, 2, 1) != 13026 { ok = 0; }
+    jodi st4pt_parallel_khoroch(100, 10240, 500, 4, 1) != 7759 { ok = 0; }
+    jodi st4pt_parallel_khoroch(100, 10240, 500, 8, 1) != 5836 { ok = 0; }
+    jodi st4pt_parallel_khoroch(100, 10240, 500, 8, 0) != 4208 { ok = 0; }
+    jodi st4pt_parallel_khoroch(100, 10240, 500, 32, 1) != 8414 { ok = 0; }
+    // Deterministic merge-er dam parallel khoroch-eo dekha jay.
+    jodi st4pt_parallel_khoroch(100, 10240, 500, 8, 1) - st4pt_parallel_khoroch(100, 10240, 500, 8, 0) != 1628 { ok = 0; }
+    // Thread beshi hole bosano ar merge labh kheye fele.
+    jodi st4pt_parallel_khoroch(100, 10240, 500, 32, 1) <= st4pt_parallel_khoroch(100, 10240, 500, 8, 1) { ok = 0; }
+    jodi st4pt_parallel_khoroch(1000, 102400, 5000, 8, 1) != 46819 { ok = 0; }
+    jodi st4pt_parallel_khoroch(4, 100, 10, 2, 1) != 477 { ok = 0; }
+    jodi st4pt_parallel_khoroch(0, 0, 0, 8, 1) != 960 { ok = 0; }
+    jodi st4pt_speedup_x100(24380, 5836) != 417 { ok = 0; }
+    jodi st4pt_speedup_x100(243800, 46819) != 520 { ok = 0; }
+    jodi st4pt_speedup_x100(326, 477) != 68 { ok = 0; }
+    jodi st4pt_speedup_x100(100, 100) != 100 { ok = 0; }
+    jodi st4pt_speedup_x100(100, 0) != st4pt_rin() { ok = 0; }
+    jodi st4pt_dokkhota_hajar(24380, 5836, 8) != 522 { ok = 0; }
+    jodi st4pt_dokkhota_hajar(243800, 46819, 8) != 650 { ok = 0; }
+    jodi st4pt_dokkhota_hajar(326, 477, 2) != 341 { ok = 0; }
+    jodi st4pt_amdahl_x100(0, 8) != 800 { ok = 0; }
+    jodi st4pt_amdahl_x100(100, 8) != 471 { ok = 0; }
+    jodi st4pt_amdahl_x100(500, 8) != 177 { ok = 0; }
+    jodi st4pt_amdahl_x100(1000, 8) != 100 { ok = 0; }
+    jodi st4pt_amdahl_x100(100, 1) != 100 { ok = 0; }
+    jodi st4pt_amdahl_x100(250, 4) != 228 { ok = 0; }
+    jodi st4pt_amdahl_x100(50, 16) != 917 { ok = 0; }
+    jodi st4pt_amdahl_x100(1001, 8) != st4pt_rin() { ok = 0; }
+    // Serial ongsho barle Amdahl seema kome.
+    jodi st4pt_amdahl_x100(500, 8) >= st4pt_amdahl_x100(100, 8) { ok = 0; }
+    ferot ok;
+}
+
+// Check aat: sera khonja -- sera dol, guided simulation,
+// sera thread, mode suparish. Mil beshi hole deterministic
+// merge-er chap-e sera thread kome ashe.
+onirapod kaj st4pt_check_sera() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pt_dol_khoroch(100, 4, 13) != 232 { ok = 0; }
+    jodi st4pt_dol_khoroch(100, 4, 8) != 272 { ok = 0; }
+    jodi st4pt_dol_khoroch(1000, 8, 28) != 1024 { ok = 0; }
+    jodi st4pt_dol_khoroch(1000, 8, 32) != 1024 { ok = 0; }
+    jodi st4pt_dol_khoroch(0, 8, 4) != 0 { ok = 0; }
+    jodi st4pt_dol_sera(100, 4) != 13 { ok = 0; }
+    jodi st4pt_dol_sera(100, 8) != 10 { ok = 0; }
+    jodi st4pt_dol_sera(1000, 8) != 28 { ok = 0; }
+    jodi st4pt_dol_sera(16, 4) != 4 { ok = 0; }
+    jodi st4pt_dol_sera(256, 8) != 16 { ok = 0; }
+    jodi st4pt_dol_sera(10000, 8) != 64 { ok = 0; }
+    jodi st4pt_dol_sera(1, 1) != 1 { ok = 0; }
+    jodi st4pt_dol_sera(0, 8) != 0 { ok = 0; }
+    jodi st4pt_simul_guided_pawa(100, 4) != 100 { ok = 0; }
+    jodi st4pt_simul_guided_pawa(1000, 8) != 1000 { ok = 0; }
+    jodi st4pt_simul_guided_pawa(0, 4) != 0 { ok = 0; }
+    jodi st4pt_simul_guided_daabi(100, 4) != 24 { ok = 0; }
+    jodi st4pt_simul_guided_daabi(100, 8) != 39 { ok = 0; }
+    jodi st4pt_simul_guided_daabi(1000, 8) != 74 { ok = 0; }
+    jodi st4pt_simul_guided_daabi(10, 8) != 10 { ok = 0; }
+    jodi st4pt_simul_guided_daabi(7, 3) != 6 { ok = 0; }
+    jodi st4pt_thread_sera_khoroche(100, 10240, 500, 1, 8) != 8 { ok = 0; }
+    jodi st4pt_thread_sera_khoroche(1000, 102400, 5000, 1, 8) != 8 { ok = 0; }
+    jodi st4pt_thread_sera_khoroche(4, 100, 10, 1, 8) != 2 { ok = 0; }
+    jodi st4pt_thread_sera_khoroche(10000, 1048576, 20000, 1, 32) != 32 { ok = 0; }
+    jodi st4pt_thread_sera_khoroche(100, 10240, 5000, 1, 8) != 4 { ok = 0; }
+    jodi st4pt_thread_sera_khoroche(100, 10240, 500, 0, 8) != 8 { ok = 0; }
+    jodi st4pt_thread_sera_khoroche(1, 10, 0, 1, 8) != 1 { ok = 0; }
+    jodi st4pt_thread_sera_khoroche(100, 10240, 500, 1, 0) != 8 { ok = 0; }
+    jodi st4pt_mode_suparish(100, 10240, 500, 8) != 1 { ok = 0; }
+    jodi st4pt_mode_suparish(1000, 102400, 5000, 8) != 1 { ok = 0; }
+    jodi st4pt_mode_suparish(4, 100, 10, 8) != 0 { ok = 0; }
+    jodi st4pt_mode_suparish(1, 10, 0, 8) != 0 { ok = 0; }
+    jodi st4pt_mode_suparish(0, 0, 0, 8) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check noy: ghure dekha -- onek jora-y niyom-gulo thake:
+// karjokor jog boshe soman thread, suparish auto-r moddhe,
+// guided simulation-e pawa file-i, sera dol-er khoroch
+// pranto-r cheye beshi noy, churi-te sora mot biyog ek,
+// sera thread-er khoroch ek thread ar auto duitar-i
+// cheye beshi noy.
+onirapod kaj st4pt_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano file_gona: songkhya = 1;
+    jotokkhon file_gona <= 40 {
+        dhoro mot_kib: songkhya = file_gona * 100;
+        dhoro bodlano thread_gona: songkhya = 1;
+        jotokkhon thread_gona <= 9 {
+            dhoro karjokor: songkhya = st4pt_thread_karjokor(thread_gona, file_gona, mot_kib);
+            dhoro boshe: songkhya = st4pt_thread_boshe(thread_gona, file_gona, mot_kib);
+            jodi karjokor + boshe != thread_gona { ok = 0; }
+            jodi karjokor < 1 { ok = 0; }
+            jodi st4pt_thread_byabohar_hajar(thread_gona, file_gona, mot_kib) > 1000 { ok = 0; }
+            dhoro dol: songkhya = st4pt_dol_guided(file_gona, thread_gona);
+            jodi dol < 1 { ok = 0; }
+            jodi dol > 64 { ok = 0; }
+            thread_gona = thread_gona + 1;
+        }
+        dhoro suparish: songkhya = st4pt_thread_suparish(8, file_gona, mot_kib);
+        jodi suparish < 1 { ok = 0; }
+        jodi suparish > st4pt_thread_auto(8) { ok = 0; }
+        jodi st4pt_simul_guided_pawa(file_gona, 3) != file_gona { ok = 0; }
+        dhoro sera_dol: songkhya = st4pt_dol_sera(file_gona, 4);
+        jodi st4pt_dol_khoroch(file_gona, 4, sera_dol) > st4pt_dol_khoroch(file_gona, 4, 1) { ok = 0; }
+        jodi st4pt_dol_khoroch(file_gona, 4, sera_dol) > st4pt_dol_khoroch(file_gona, 4, 64) { ok = 0; }
+        jodi st4pt_simul_churi_sora(file_gona, 8) != file_gona - 1 { ok = 0; }
+        dhoro sera_thread: songkhya = st4pt_thread_sera_khoroche(file_gona, mot_kib, 50, 1, 8);
+        dhoro sera_khoroch: songkhya = st4pt_parallel_khoroch(file_gona, mot_kib, 50, sera_thread, 1);
+        jodi sera_khoroch > st4pt_parallel_khoroch(file_gona, mot_kib, 50, 1, 1) { ok = 0; }
+        jodi sera_khoroch > st4pt_parallel_khoroch(file_gona, mot_kib, 50, 8, 1) { ok = 0; }
+        file_gona = file_gona + 1;
+    }
+    ferot ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj st4_parallel_tune() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4pt_check_bhitti();
+    passed = passed + st4pt_check_suparish();
+    passed = passed + st4pt_check_karjokor();
+    passed = passed + st4pt_check_dol();
+    passed = passed + st4pt_check_churi();
+    passed = passed + st4pt_check_merge();
+    passed = passed + st4pt_check_khoroch();
+    passed = passed + st4pt_check_sera();
+    passed = passed + st4pt_check_ghure();
+    jodi passed == 9 {
+        ferot 1;
+    }
+    ferot 0;
+}

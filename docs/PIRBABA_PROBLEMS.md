@@ -192,3 +192,13 @@ to the Pirbaba creator chat; this repo never patches the compiler.
 - Workaround: Step 3 selftest modules run as per-module binaries in
   CI (scripts/run_st3_selftests.py); main --selftest keeps 40/40.
 - Severity: high (no limit stated, error unlocated). Agents: 50.
+
+## Step 4 note
+
+R1-R22 fixes are in released Pirbaba v0.11.0. This repo's workarounds
+(raw getdents64/stat syscalls, /proc/self/environ, ioctl isatty) are
+removed only where CI proves the new std APIs in the shipped binary;
+until then they remain, tracked per-problem above. No new R23+
+problem was isolated in Step 4 integration; PCRE2 dlopen (R17),
+Unicode tables (R19), and memchr/SIMD (R13) remain the blockers for
+the model-only modules.

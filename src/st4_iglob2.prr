@@ -1,0 +1,906 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_iglob2.prr -- Step 4 selftest: --iglob (case-insensitive
+// glob) ar negation precedence-er model. Shob helper-er prefix
+// st4il_, entry st4_iglob2. Ferot man: neowa hole 1, baad hole
+// 0, oboidho input hole rin ek.
+//
+// Mul dharona, upstream rg-r override glob onujayi:
+//   --glob PATTERN    case-sensitive glob
+//   --iglob PATTERN   case-insensitive glob
+// Dui flag ek-i kromer talikay mishe thake, jekrom e command
+// line e esheche. Prottek entry nijer case niyom boye ney:
+// pore asha --iglob ager --glob ke case-sensitive banay na,
+// ar pore asha --glob ager --iglob ke sensitive kore na.
+//
+// Negation: pattern-er shurur ekta unescaped bang chinno
+// entry-take baad deowar (negated) entry banay, baki ongsho
+// asol pattern. Bang chara entry holo neowar (positive,
+// whitelist) entry. Shurute porpor duti bang thakle prothomta
+// negation, ditiyota pattern-er literal ongsho. Escaped bang
+// diye shuru pattern positive, ar tar prothom byte literal
+// bang. Khali pattern, ba shudhu bang diye gothito pattern,
+// oboidho.
+//
+// Precedence: path-er shathe mila entry-gulor modhye shesh
+// miltai siddhanto dey (last match wins). Shesh mil positive
+// hole path neowa hoy, negated hole baad. Tai positive-er
+// pore negated dile baad, negated-er pore positive dile abar
+// fire ashe (re-include), jotobar khushi ultano jay. General
+// pattern ar specific pattern-er modhye keu emnite jete na,
+// krom-i jete: specific re-include kaj korte hole shetake
+// general baad-er pore rakhte hobe.
+//
+// Kono entry-i na mille: talikay ontoto ekta positive entry
+// thaklei path baad, karon positive entry whitelist banay.
+// Shei positive pore negated diye ultano holeo whitelist
+// thekei jay, tai onno path tokhono baad. Shudhu negated
+// entry thakle, ba talika khali hole, na-mila path neowa hoy.
+//
+// Case folding: shudhu ASCII boro horof A theke Z chhoto
+// horofe name. Digit, chinno, slash, ar ASCII-r baire-r byte
+// bodlay na, tai digit ba chinno-r jora kokhono soman hoy na
+// shudhu tader maner tofat horof-er tofat-er soman bole.
+// Folding pattern ar path, duidik ei lage, class-er bhitoreo:
+// boro horof-er class chhoto horof milay, chhoto horof-er
+// class boro horof milay, ar negated class duita rup-i baad
+// dey. Escaped horof-o fold hoy. Sensitive entry te kichui
+// fold hoy na.
+//
+// Glob token: tara segment-er modhye jekono doirgho khay
+// kintu slash par hoy na, porpor duti ba beshi tara slash
+// shoho par hoy, proshno chinno thik ekta byte khay kintu
+// slash noy, borgobondhoni class ekta byte milay, class-er
+// shurur bang ba caret class ultay dey, backslash porer
+// byte-ke literal banay. Bondho na howa class-e khola
+// borgobondhoni literal. Negated class slash kokhono milay
+// na, positive class-e slash thakle tobei slash mile.
+// Duti tara diye ghera slash alada kore milte hoy, tai
+// majhkhane duti tara thaka pattern shorashori pasher
+// segment milay na, glob.prr-er niyom-er shathe mil rekhe.
+//
+// Path niyom: pattern-e slash na thakle sheta path-er shesh
+// segment (basename) milay, jekono govirotay. Pattern-e
+// slash thakle puro relative path milay. Shurur slash ba
+// dot-slash anchored bojhay ar baad jay, path-er shurur
+// dot-slash-o baad jay. Shesher slash directory-only bojhay:
+// sheta khule fele baki pattern milano hoy, kintu shudhu
+// directory holei. Directory baad dile tar bhitorer file
+// pruned hobe kina sheta caller-er kaj, ekhane prottek path
+// alada kore bichar hoy.
+//
+// Model-er talika encoding: entry-gulo newline diye alada,
+// prottek entry-r prothom byte G hole sensitive, I hole
+// insensitive, baki ongsho pattern (negation shoho). Khali
+// entry, ajana prothom byte, ba sheshe newline thakle puro
+// talika oboidho, emonki bhul entry mil-er pore thakleo,
+// karon puro talika age jachai hoy bole dhora hoyeche.
+
+// Rin ek, literal baam dike na rekhe.
+onirapod kaj st4il_rin_ek() -> songkhya {
+    dhoro bodlano shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Buffer-er i-tomo byte poro.
+onirapod kaj st4il_byte(ptr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(ptr, i);
+    }
+    ferot v;
+}
+
+// Case fold: insensitive hole ASCII boro horof chhoto hoy,
+// sensitive hole byte jemon ache temon. Oboidho flag-e rin ek.
+onirapod kaj st4il_fold(c: songkhya, insensitive: songkhya) -> songkhya {
+    jodi insensitive == 0 { ferot c; }
+    jodi insensitive != 1 { ferot st4il_rin_ek(); }
+    jodi c >= 65 {
+        jodi c <= 90 {
+            ferot c + 32;
+        }
+    }
+    ferot c;
+}
+
+// Dui byte soman kina, entry-r case niyom onujayi.
+onirapod kaj st4il_soman(a: songkhya, b: songkhya, insensitive: songkhya) -> songkhya {
+    jodi st4il_fold(a, insensitive) == st4il_fold(b, insensitive) {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// pat[pi] khola borgobondhoni dhore class parse kore ch milay.
+// Ferot: dhonattok hole milche, man class-er porer index.
+// Rinattok hole mile ni, man porer index-er rin rup.
+// Shunno hole class bondho hoy ni, borgobondhoni literal.
+// Range-er dui pranto ar ch, tintei fold kore tulona hoy, tai
+// ulto range (boro theke chhoto pranto) kichui milay na.
+onirapod kaj st4il_class(pat: songkhya, patlen: songkhya, pi: songkhya, ch: songkhya, insensitive: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pi + 1;
+    dhoro bodlano neg: songkhya = 0;
+    dhoro bodlano matched: songkhya = 0;
+    dhoro bodlano first: songkhya = 1;
+    dhoro bodlano fch: songkhya = st4il_fold(ch, insensitive);
+    jodi i < patlen {
+        dhoro c0: songkhya = st4il_byte(pat, i);
+        jodi c0 == 94 {
+            neg = 1;
+            i = i + 1;
+        }
+        jodi c0 == 33 {
+            neg = 1;
+            i = i + 1;
+        }
+    }
+    jotokkhon i < patlen {
+        dhoro c: songkhya = st4il_byte(pat, i);
+        jodi c == 93 {
+            jodi first == 0 {
+                dhoro bodlano hit: songkhya = matched;
+                jodi neg == 1 {
+                    dhoro bodlano ek: songkhya = 1;
+                    hit = ek - matched;
+                }
+                jodi ch == 47 {
+                    jodi neg == 1 {
+                        hit = 0;
+                    }
+                }
+                jodi hit == 1 {
+                    ferot i + 1;
+                }
+                dhoro bodlano shunno: songkhya = 0;
+                ferot shunno - (i + 1);
+            }
+        }
+        dhoro bodlano lo: songkhya = c;
+        jodi c == 92 {
+            jodi patlen > i + 1 {
+                i = i + 1;
+                lo = st4il_byte(pat, i);
+            }
+        }
+        i = i + 1;
+        first = 0;
+        dhoro bodlano rng: songkhya = 0;
+        jodi i < patlen {
+            jodi st4il_byte(pat, i) == 45 {
+                jodi patlen > i + 1 {
+                    jodi st4il_byte(pat, i + 1) != 93 {
+                        rng = 1;
+                    }
+                }
+            }
+        }
+        jodi rng == 1 {
+            i = i + 1;
+            dhoro bodlano hi: songkhya = st4il_byte(pat, i);
+            jodi hi == 92 {
+                jodi patlen > i + 1 {
+                    i = i + 1;
+                    hi = st4il_byte(pat, i);
+                }
+            }
+            i = i + 1;
+            jodi st4il_fold(lo, insensitive) <= fch {
+                jodi fch <= st4il_fold(hi, insensitive) {
+                    matched = 1;
+                }
+            }
+        } nahole {
+            jodi st4il_soman(lo, ch, insensitive) == 1 {
+                matched = 1;
+            }
+        }
+    }
+    ferot 0;
+}
+
+// pat[p0..] diye txt[t0..] milay, puro ongsho jure. Tara pele
+// recursion diye backtrack kore: tara kototuku khabe tar
+// prottek sombhabona chesta kore. Ekta tara slash par hoy na,
+// porpor duti ba beshi tara slash par hoy.
+onirapod kaj st4il_from(pat: songkhya, patlen: songkhya, p0: songkhya, txt: songkhya, tlen: songkhya, t0: songkhya, insensitive: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = p0;
+    dhoro bodlano t: songkhya = t0;
+    jotokkhon p < patlen {
+        dhoro c: songkhya = st4il_byte(pat, p);
+        jodi c == 42 {
+            dhoro bodlano stars: songkhya = 0;
+            dhoro bodlano chol: songkhya = 1;
+            jotokkhon chol == 1 {
+                jodi p < patlen {
+                    jodi st4il_byte(pat, p) == 42 {
+                        stars = stars + 1;
+                        p = p + 1;
+                    } nahole {
+                        chol = 0;
+                    }
+                } nahole {
+                    chol = 0;
+                }
+            }
+            jodi p >= patlen {
+                jodi stars >= 2 {
+                    ferot 1;
+                }
+                dhoro bodlano k: songkhya = t;
+                jotokkhon k < tlen {
+                    jodi st4il_byte(txt, k) == 47 {
+                        ferot 0;
+                    }
+                    k = k + 1;
+                }
+                ferot 1;
+            }
+            dhoro bodlano k: songkhya = t;
+            dhoro bodlano chol2: songkhya = 1;
+            jotokkhon chol2 == 1 {
+                jodi st4il_from(pat, patlen, p, txt, tlen, k, insensitive) == 1 {
+                    ferot 1;
+                }
+                jodi k >= tlen {
+                    chol2 = 0;
+                } nahole {
+                    jodi stars >= 2 {
+                        k = k + 1;
+                    } nahole {
+                        jodi st4il_byte(txt, k) == 47 {
+                            chol2 = 0;
+                        } nahole {
+                            k = k + 1;
+                        }
+                    }
+                }
+            }
+            ferot 0;
+        }
+        jodi t >= tlen {
+            ferot 0;
+        }
+        dhoro ch: songkhya = st4il_byte(txt, t);
+        jodi c == 63 {
+            jodi ch == 47 {
+                ferot 0;
+            }
+            p = p + 1;
+            t = t + 1;
+        } nahole {
+            jodi c == 91 {
+                dhoro r: songkhya = st4il_class(pat, patlen, p, ch, insensitive);
+                jodi r == 0 {
+                    jodi ch != 91 {
+                        ferot 0;
+                    }
+                    p = p + 1;
+                    t = t + 1;
+                } nahole {
+                    jodi r < 0 {
+                        ferot 0;
+                    }
+                    p = r;
+                    t = t + 1;
+                }
+            } nahole {
+                jodi c == 92 {
+                    jodi patlen > p + 1 {
+                        jodi st4il_soman(st4il_byte(pat, p + 1), ch, insensitive) == 0 {
+                            ferot 0;
+                        }
+                        p = p + 2;
+                        t = t + 1;
+                    } nahole {
+                        jodi ch != 92 {
+                            ferot 0;
+                        }
+                        p = p + 1;
+                        t = t + 1;
+                    }
+                } nahole {
+                    jodi st4il_soman(c, ch, insensitive) == 0 {
+                        ferot 0;
+                    }
+                    p = p + 1;
+                    t = t + 1;
+                }
+            }
+        }
+    }
+    jodi t == tlen {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Puro pattern diye puro lekha mile kina, basename ba negation
+// chara. Oboidho doirgho ba flag hole rin ek.
+onirapod kaj st4il_match_buf(pat: songkhya, patlen: songkhya, txt: songkhya, tlen: songkhya, insensitive: songkhya) -> songkhya {
+    jodi patlen < 0 { ferot st4il_rin_ek(); }
+    jodi tlen < 0 { ferot st4il_rin_ek(); }
+    jodi insensitive != 0 {
+        jodi insensitive != 1 { ferot st4il_rin_ek(); }
+    }
+    ferot st4il_from(pat, patlen, 0, txt, tlen, 0, insensitive);
+}
+
+// Buffer-e slash ache kina.
+onirapod kaj st4il_has_slash(ptr: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        jodi st4il_byte(ptr, i) == 47 {
+            ferot 1;
+        }
+        i = i + 1;
+    }
+    ferot 0;
+}
+
+// Shesh segment kotha theke shuru: shesh slash-er porer index,
+// slash na thakle shunno.
+onirapod kaj st4il_basename_start(ptr: songkhya, len: songkhya) -> songkhya {
+    dhoro bodlano start: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < len {
+        jodi st4il_byte(ptr, i) == 47 {
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    ferot start;
+}
+
+// Entry negated kina: shurur unescaped bang thaklei. Khali
+// pattern oboidho bole rin ek. Escaped bang negated noy.
+onirapod kaj st4il_negated(ptr: songkhya, len: songkhya) -> songkhya {
+    jodi len <= 0 { ferot st4il_rin_ek(); }
+    jodi st4il_byte(ptr, 0) == 33 {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Ekta entry path-er shathe mile kina, negation-er chinno
+// baad diye baki pattern diye. Mil hole 1, na hole 0,
+// oboidho pattern ba man hole rin ek. Slashhin pattern
+// basename milay, slashwala puro path, shesher slash
+// directory-only.
+onirapod kaj st4il_entry_match(ptr: songkhya, len: songkhya, path: songkhya, pathlen: songkhya, insensitive: songkhya, isdir: songkhya) -> songkhya {
+    jodi len <= 0 { ferot st4il_rin_ek(); }
+    jodi pathlen <= 0 { ferot st4il_rin_ek(); }
+    jodi insensitive != 0 {
+        jodi insensitive != 1 { ferot st4il_rin_ek(); }
+    }
+    jodi isdir != 0 {
+        jodi isdir != 1 { ferot st4il_rin_ek(); }
+    }
+    dhoro bodlano off: songkhya = 0;
+    dhoro bodlano plen: songkhya = len;
+    jodi st4il_negated(ptr, len) == 1 {
+        off = 1;
+        plen = len - 1;
+    }
+    jodi plen <= 0 { ferot st4il_rin_ek(); }
+    // Shesher slash: directory-only, slashgulo khule felo.
+    dhoro bodlano dironly: songkhya = 0;
+    dhoro bodlano chol: songkhya = 1;
+    jotokkhon chol == 1 {
+        chol = 0;
+        jodi plen > 0 {
+            jodi st4il_byte(ptr, off + plen - 1) == 47 {
+                dironly = 1;
+                plen = plen - 1;
+                chol = 1;
+            }
+        }
+    }
+    jodi plen <= 0 { ferot st4il_rin_ek(); }
+    jodi dironly == 1 {
+        jodi isdir == 0 {
+            ferot 0;
+        }
+    }
+    // Shurur slash ba dot-slash: anchored, baad jay.
+    chol = 1;
+    jotokkhon chol == 1 {
+        chol = 0;
+        jodi plen > 0 {
+            jodi st4il_byte(ptr, off) == 47 {
+                off = off + 1;
+                plen = plen - 1;
+                chol = 1;
+            }
+        }
+        jodi plen > 1 {
+            jodi st4il_byte(ptr, off) == 46 {
+                jodi st4il_byte(ptr, off + 1) == 47 {
+                    off = off + 2;
+                    plen = plen - 2;
+                    chol = 1;
+                }
+            }
+        }
+    }
+    jodi plen <= 0 { ferot st4il_rin_ek(); }
+    // Path-er shurur dot-slash baad jay.
+    dhoro bodlano poff: songkhya = 0;
+    dhoro bodlano tlen: songkhya = pathlen;
+    chol = 1;
+    jotokkhon chol == 1 {
+        chol = 0;
+        jodi tlen > 1 {
+            jodi st4il_byte(path, poff) == 46 {
+                jodi st4il_byte(path, poff + 1) == 47 {
+                    poff = poff + 2;
+                    tlen = tlen - 2;
+                    chol = 1;
+                }
+            }
+        }
+    }
+    jodi tlen <= 0 { ferot st4il_rin_ek(); }
+    jodi st4il_has_slash(ptr + off, plen) == 1 {
+        ferot st4il_match_buf(ptr + off, plen, path + poff, tlen, insensitive);
+    }
+    dhoro bstart: songkhya = st4il_basename_start(path + poff, tlen);
+    ferot st4il_match_buf(ptr + off, plen, path + poff + bstart, tlen - bstart, insensitive);
+}
+
+// Mul siddhanto: entry talika ar path diye neowa hobe kina.
+// Shesh mil jete, na mille positive thaklei baad, shudhu
+// negated ba khali talikay neowa. Oboidho hole rin ek.
+onirapod kaj st4il_decide(list: &lekha, path: &lekha, isdir: songkhya) -> songkhya {
+    jodi isdir != 0 {
+        jodi isdir != 1 { ferot st4il_rin_ek(); }
+    }
+    jodi path.doirgho() <= 0 { ferot st4il_rin_ek(); }
+    jodi list.doirgho() == 0 {
+        ferot 1;
+    }
+    dhoro bodlano list_ptr: songkhya = 0;
+    dhoro bodlano path_ptr: songkhya = 0;
+    onirapod {
+        list_ptr = lekha_thikana(list);
+        path_ptr = lekha_thikana(path);
+    }
+    dhoro bodlano any_positive: songkhya = 0;
+    dhoro bodlano matched_any: songkhya = 0;
+    dhoro bodlano siddhanto: songkhya = 0;
+    dhoro bodlano start: songkhya = 0;
+    dhoro bodlano chol: songkhya = 1;
+    jotokkhon chol == 1 {
+        // Entry-r shesh khujo: newline ba talikar shesh.
+        dhoro bodlano shesh: songkhya = start;
+        dhoro bodlano khuj: songkhya = 1;
+        jotokkhon khuj == 1 {
+            jodi shesh >= list.doirgho() {
+                khuj = 0;
+            } nahole {
+                jodi st4il_byte(list_ptr, shesh) == 10 {
+                    khuj = 0;
+                } nahole {
+                    shesh = shesh + 1;
+                }
+            }
+        }
+        dhoro seglen: songkhya = shesh - start;
+        jodi seglen <= 0 { ferot st4il_rin_ek(); }
+        dhoro dhoron: songkhya = st4il_byte(list_ptr, start);
+        dhoro bodlano insensitive: songkhya = 0;
+        jodi dhoron == 73 {
+            insensitive = 1;
+        } nahole {
+            jodi dhoron != 71 { ferot st4il_rin_ek(); }
+        }
+        dhoro patlen: songkhya = seglen - 1;
+        jodi patlen <= 0 { ferot st4il_rin_ek(); }
+        dhoro neg: songkhya = st4il_negated(list_ptr + start + 1, patlen);
+        jodi neg < 0 { ferot st4il_rin_ek(); }
+        jodi neg == 0 {
+            any_positive = 1;
+        }
+        dhoro m: songkhya = st4il_entry_match(list_ptr + start + 1, patlen, path_ptr, path.doirgho(), insensitive, isdir);
+        jodi m < 0 { ferot st4il_rin_ek(); }
+        jodi m == 1 {
+            matched_any = 1;
+            jodi neg == 1 {
+                siddhanto = 0;
+            } nahole {
+                siddhanto = 1;
+            }
+        }
+        jodi shesh >= list.doirgho() {
+            chol = 0;
+        } nahole {
+            start = shesh + 1;
+            // Sheshe newline mane tar pore khali entry, oboidho.
+            jodi start >= list.doirgho() { ferot st4il_rin_ek(); }
+        }
+    }
+    jodi matched_any == 1 {
+        ferot siddhanto;
+    }
+    jodi any_positive == 1 {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Raw puro-match check: chaowa man pele 1, nahole 0.
+onirapod kaj st4il_expect_match(pat: &lekha, txt: &lekha, insensitive: songkhya, want: songkhya) -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    dhoro bodlano txt_ptr: songkhya = 0;
+    onirapod {
+        pat_ptr = lekha_thikana(pat);
+        txt_ptr = lekha_thikana(txt);
+    }
+    dhoro got: songkhya = st4il_match_buf(pat_ptr, pat.doirgho(), txt_ptr, txt.doirgho(), insensitive);
+    jodi got == want {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Siddhanto check: chaowa man pele 1, nahole 0.
+onirapod kaj st4il_expect(list: &lekha, path: &lekha, isdir: songkhya, want: songkhya) -> songkhya {
+    jodi st4il_decide(list, path, isdir) == want {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Pawa man chaowa man-er soman na hole byartho ek bare.
+onirapod kaj st4il_jachai(peyechi: songkhya, chai: songkhya, byartho: songkhya) -> songkhya {
+    jodi peyechi == chai { ferot byartho; }
+    ferot byartho + 1;
+}
+
+// Check 1: fold -- boro horof name, baki sob thake, sensitive
+// kichu bodlay na, chinno-r jora soman hoy na.
+onirapod kaj st4il_check_fold() -> songkhya {
+    dhoro bodlano byartho: songkhya = 0;
+    byartho = st4il_jachai(st4il_fold(65, 1), 97, byartho);
+    byartho = st4il_jachai(st4il_fold(90, 1), 122, byartho);
+    byartho = st4il_jachai(st4il_fold(77, 1), 109, byartho);
+    byartho = st4il_jachai(st4il_fold(97, 1), 97, byartho);
+    byartho = st4il_jachai(st4il_fold(122, 1), 122, byartho);
+    byartho = st4il_jachai(st4il_fold(64, 1), 64, byartho);
+    byartho = st4il_jachai(st4il_fold(91, 1), 91, byartho);
+    byartho = st4il_jachai(st4il_fold(96, 1), 96, byartho);
+    byartho = st4il_jachai(st4il_fold(123, 1), 123, byartho);
+    byartho = st4il_jachai(st4il_fold(48, 1), 48, byartho);
+    byartho = st4il_jachai(st4il_fold(47, 1), 47, byartho);
+    byartho = st4il_jachai(st4il_fold(200, 1), 200, byartho);
+    byartho = st4il_jachai(st4il_fold(65, 0), 65, byartho);
+    byartho = st4il_jachai(st4il_fold(90, 0), 90, byartho);
+    byartho = st4il_jachai(st4il_fold(65, 2), st4il_rin_ek(), byartho);
+    byartho = st4il_jachai(st4il_soman(65, 97, 1), 1, byartho);
+    byartho = st4il_jachai(st4il_soman(97, 65, 1), 1, byartho);
+    byartho = st4il_jachai(st4il_soman(65, 98, 1), 0, byartho);
+    byartho = st4il_jachai(st4il_soman(64, 96, 1), 0, byartho);
+    byartho = st4il_jachai(st4il_soman(91, 123, 1), 0, byartho);
+    byartho = st4il_jachai(st4il_soman(200, 232, 1), 0, byartho);
+    byartho = st4il_jachai(st4il_soman(65, 97, 0), 0, byartho);
+    byartho = st4il_jachai(st4il_soman(65, 65, 0), 1, byartho);
+    // Ghure dekha: prottek boro horof nijer chhoto rup-er soman,
+    // fold dubar korle eki fol, ar puro ASCII te shudhu boro
+    // horofgulo-i bodlay.
+    dhoro bodlano bodlano_gona: songkhya = 0;
+    dhoro bodlano c: songkhya = 0;
+    jotokkhon c <= 127 {
+        jodi st4il_fold(c, 1) != c {
+            bodlano_gona = bodlano_gona + 1;
+        }
+        jodi st4il_fold(st4il_fold(c, 1), 1) != st4il_fold(c, 1) {
+            byartho = byartho + 1;
+        }
+        jodi c >= 65 {
+            jodi c <= 90 {
+                jodi st4il_fold(c, 1) != c + 32 {
+                    byartho = byartho + 1;
+                }
+                jodi st4il_soman(c, c + 32, 1) != 1 {
+                    byartho = byartho + 1;
+                }
+                jodi st4il_soman(c, c + 32, 0) != 0 {
+                    byartho = byartho + 1;
+                }
+            }
+        }
+        c = c + 1;
+    }
+    byartho = st4il_jachai(bodlano_gona, 26, byartho);
+    jodi byartho == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: literal insensitive bonam sensitive, dot literal,
+// digit ar chinno bodlay na, khali ar doirgho.
+onirapod kaj st4il_check_literal() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4il_expect_match("*.PRR", "main.prr", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("*.prr", "MAIN.PRR", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("*.PRR", "main.prr", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("*.PRR", "main.PRR", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("README", "readme", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("ReadMe.Md", "rEaDmE.mD", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("README", "readme", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("README", "READMEE", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("README", "READM", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("*.prr", "globXprr", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("a1_b-c.txt", "A1_B-C.TXT", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("a1.txt", "a2.txt", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("", "", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("", "a", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("A", "", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("ABC", "abd", 1, 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: tara ar proshno chinno -- segment sima, duti tara
+// slash par hoy, backtracking, case mishe.
+onirapod kaj st4il_check_tara() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4il_expect_match("*", "", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("*", "Main.PRR", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("*", "a/b", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("**", "a/B/c.TXT", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("***", "a/b", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("SRC/*.PRR", "src/Main.prr", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("SRC/*.PRR", "src/sub/Main.prr", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("SRC/**/*.PRR", "src/a/b/Main.prr", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("SRC/**/*.PRR", "src/Main.prr", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("a/**/B", "a/b", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("a/**/B", "A/x/y/b", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("**/*.LOG", "deep/nested/A.log", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("*.PRR", ".prr", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("A*C", "abbbc", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("A*B*C", "axxByyc", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("A*B*C", "acb", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("*A*A*B", "aaab", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("*A*B", "ba", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("?", "a", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("?", "/", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("?", "", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("?.PRR", "A.prr", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("?.PRR", "AB.prr", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("?A", "xa", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("?A", "xB", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("SRC/?.PRR", "src/a.prr", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("a?c", "a/c", 1, 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: class -- range fold, negated class dui rup-i baad
+// dey, pranter chinno literal, slash-er niyom, bondho na
+// howa class.
+onirapod kaj st4il_check_class() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4il_expect_match("[A-Z]*.txt", "abc.TXT", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[a-z]*.txt", "ABC.txt", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[A-Z]", "a", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[ABC]", "b", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[abc]", "B", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[ABC]", "d", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[A-M]", "m", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[A-M]", "n", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[a-m]", "M", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[!a]", "A", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[!a]", "b", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[^A-Z]", "b", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[^A-Z]", "7", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[!A-M]", "m", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[!A-M]", "N", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[!a]", "A", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[]A]", "]", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[]A]", "a", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[]A]", "b", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[-A]", "-", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[-A]", "a", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[A-]", "-", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[A-]", "a", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[/]", "/", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[A/]", "/", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[!/]", "/", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[!a]", "/", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[Z-A]", "z", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[Z-A]", "m", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("[A-z]", "Z", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[\\A]", "a", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[\\]]", "]", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[\\\\]", "\\", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[A", "[a", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[", "[", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("[A", "a", 1, 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: escape -- wildcard literal hoy, escaped horof
+// fold hoy, shesher eka backslash nijei literal.
+onirapod kaj st4il_check_escape() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4il_expect_match("\\*.PRR", "*.prr", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("\\*.PRR", "x.prr", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("\\A", "a", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("\\A", "a", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("\\!foo", "!FOO", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("\\?", "?", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("\\?", "a", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect_match("\\[A]", "[a]", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("\\\\", "\\", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("A\\", "a\\", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect_match("A\\", "a", 1, 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: path niyom -- slashhin pattern basename, slashwala
+// anchored, shurur slash ar dot-slash, directory-only.
+onirapod kaj st4il_check_path() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4il_expect("I*.PRR", "src/deep/Main.Prr", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I*.PRR", "src/main.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("IREADME", "docs/readme", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("IREADME", "docs/README2", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("G*.PRR", "src/main.prr", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("G*.PRR", "src/main.PRR", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("Isrc/*.PRR", "SRC/Main.prr", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("Isrc/*.PRR", "other/Main.prr", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("Isrc/*.PRR", "src/sub/Main.prr", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("Isrc/*.PRR", "./src/Main.prr", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I/SRC/*.PRR", "src/main.prr", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I/SRC/*.PRR", "x/src/main.prr", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I./src/*.PRR", "src/MAIN.PRR", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I**", "a/b/C.txt", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I*", "a/b/C.txt", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("Ibuild/", "build", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect("Ibuild/", "build", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("Ibuild/", "src/BUILD", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect("Ibuild/", "src/build/main.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!build/", "src/build", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!build/", "build", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!build/", "src/other", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect("Isrc/build/", "SRC/BUILD", 1, 1) == 0 { ok = 0; }
+    jodi st4il_expect("Isrc/build/", "x/src/build", 1, 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: negation-er mul rup -- shudhu negated, sensitive
+// negated-er fank, duti bang, escaped bang, oboidho talika.
+onirapod kaj st4il_check_negation() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4il_expect("I!*.LOG", "a.log", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.LOG", "deep/A.LOG", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.LOG", "a.txt", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G!*.LOG", "a.log", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G!*.LOG", "A.LOG", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!!*.log", "!a.log", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!!*.log", "!A.LOG", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!!*.log", "a.log", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I\\!*.log", "!a.LOG", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I\\!*.log", "a.log", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("", "a.txt", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I", "a.txt", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("I!", "a.txt", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("G", "a.txt", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("G!", "a.txt", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("X*.rs", "a.rs", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\n", "a.rs", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("\nI*.rs", "a.rs", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\n\nG*.txt", "a.rs", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nX", "a.rs", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("I!/", "build", 1, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs", "a.rs", 2, st4il_rin_ek()) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs", "", 0, st4il_rin_ek()) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: precedence -- shesh mil jete, re-include, general
+// bonam specific, bar bar ultano, sob baad theke fire asha.
+onirapod kaj st4il_check_precedence() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4il_expect("I*.rs\nI!test_*.rs", "test_a.RS", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nI!test_*.rs", "a.rs", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nI!test_*.rs", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!test_*.rs\nI*.rs", "test_a.rs", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!test_*.rs\nI*.rs", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.log\nIkeep.log", "KEEP.LOG", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.log\nIkeep.log", "other.log", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.log\nIkeep.log", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("Ikeep.log\nI!*.log", "keep.log", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("Ikeep.log\nI!*.log", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nI!*.rs\nI*.rs", "A.RS", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.rs\nI*.rs\nI!*.rs", "a.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.rs\nI*.rs\nI!*.rs", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I**\nI!*.log", "a.txt", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I**\nI!*.log", "deep/A.LOG", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!**\nI*.rs", "deep/a.RS", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!**\nI*.rs", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!**", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I**\nI!**", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!**\nI**", "a.txt", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!src/**\nIsrc/keep.rs", "src/keep.RS", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!src/**\nIsrc/keep.rs", "src/a.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!src/**\nIsrc/keep.rs", "other.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("Isrc/keep.rs\nI!src/**", "src/keep.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nI*.rs", "a.RS", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.rs\nI!*.rs", "a.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.rs\nI!*.rs", "a.txt", 0, 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: sensitive ar insensitive entry mishe -- prottek
+// entry nijer case niyom rakhe, krom siddhanto dey, tai
+// ek-i jora ulto krom e ulto fol dite pare.
+onirapod kaj st4il_check_mishro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4il_expect("G*.RS\nI!*.rs", "a.RS", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("G*.RS\nI!*.rs", "a.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("G*.RS\nI!*.rs", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.rs\nG*.RS", "a.RS", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.rs\nG*.RS", "a.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("G!*.RS\nI*.rs", "a.RS", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G!*.RS\nI*.rs", "a.rs", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G!*.RS\nI*.rs", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nG!*.RS", "a.RS", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nG!*.RS", "a.rs", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G*.rs\nI!*.RS", "a.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("G*.rs\nI!*.RS", "a.RS", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.RS\nG*.rs", "a.rs", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.RS\nG*.rs", "a.RS", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.log\nGKEEP.log", "KEEP.log", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.log\nGKEEP.log", "keep.LOG", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.log\nGKEEP.log", "Keep.log", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I*.log\nG!KEEP.log", "KEEP.log", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I*.log\nG!KEEP.log", "keep.log", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I*.log\nG!KEEP.log", "KEEP.LOG", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G!KEEP.log\nI*.log", "KEEP.log", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G!*.log\nI*.LOG", "a.log", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G!*.log\nI*.LOG", "a.txt", 0, 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: na-mila path-er default -- positive thaklei
+// whitelist, ultano positive-o whitelist, shudhu negated
+// hole neowa, directory-only positive-o whitelist banay.
+onirapod kaj st4il_check_default() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4il_expect("I*.zzz", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.zzz", "a.txt", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nI!*.rs", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nI!*.rs", "a.rs", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("G*.rs\nG!*.rs", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.log\nI!*.tmp", "a.txt", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.log\nI!*.tmp", "a.TMP", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I*.rs\nI!*.log", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!*.log\nI*.rs", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("Ibuild/", "a.txt", 0, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!build/", "a.txt", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("I!build/\nI!*.log", "src/build", 1, 0) == 0 { ok = 0; }
+    jodi st4il_expect("I!build/\nI!*.log", "src/main.rs", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G!*.RS", "a.rs", 0, 1) == 0 { ok = 0; }
+    jodi st4il_expect("G!*.RS\nI!*.tmp", "a.rs", 0, 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_iglob2() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st4il_check_fold();
+    pass_gona = pass_gona + st4il_check_literal();
+    pass_gona = pass_gona + st4il_check_tara();
+    pass_gona = pass_gona + st4il_check_class();
+    pass_gona = pass_gona + st4il_check_escape();
+    pass_gona = pass_gona + st4il_check_path();
+    pass_gona = pass_gona + st4il_check_negation();
+    pass_gona = pass_gona + st4il_check_precedence();
+    pass_gona = pass_gona + st4il_check_mishro();
+    pass_gona = pass_gona + st4il_check_default();
+    jodi pass_gona == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,748 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_flag_pre2.prr -- Step 4 selftest, dwitiyo rup: pre,
+// pre-glob ar search-zip potaka-r sommilito dispatch model
+// (Banglish). Ekhane asol fork, exec ba pipe chalano hoy na;
+// shudhu songkhya code diye siddhanto porikkha kora hoy, jate
+// pore asol chalok boshanor somoy niyom-gulo age thekei
+// porishkar thake. Shob helper-er prefix st4pr_; entry
+// st4_flag_pre2 pass hole ek, nahole shunno ferot dey.
+//
+// Extension code: none shunno, gz ek, bz2 dui, xz tin,
+// zst char, lz4 panch, lzma chhoy, br shat, pdf at, txt noy,
+// rs dosh, docx egaro, tar baro, ochena extension nirannobboi.
+// Zip chalok code extension code-er shathe eki, gz theke br
+// porjonto shat-ta; baki boidho extension-e chalok nai.
+// Mode code: shunno mane sorasori pora, ek mane pre command,
+// dui mane search-zip decompressor. File dhoron: ek sadharon
+// file, dui stdin, tin directory.
+// Dispatch fol: shunno sorasori khonja, ek pre command-er
+// stdout khonja, dui decompressor-er stdout khonja, tin file
+// baad, ar oboidho obosthay neg-ek.
+// Glob slot: shunno khali, extension code-er soman positive
+// slot oi extension dhore, nirannobboi mane star ba shob file,
+// negative slot negated glob, neg-nirannobboi mane star-er
+// negation ba shob baad. Sorbochcho tin slot ei model-e.
+//
+// Mul niyom:
+// - Pre ar search-zip ekshathe chole na. Shesh chalu korar
+//   adesh jete: pre-er pore search-zip ele decompressor,
+//   search-zip-er pore pre ele pre command.
+// - Bondho korar adesh shudhu nijer mode bondho kore.
+//   Search-zip chalu thakle no-pre take bondho kore na, pre
+//   chalu thakle no-search-zip take bondho kore na. Kintu
+//   ekbar onno mode diye batil hole purono mode fire ashe na:
+//   pre, tarpor search-zip, tarpor no-search-zip hole fol
+//   sorasori pora, pre noy.
+// - Pre-glob shudhu pre mode-e probhab fele. Pre chara pre-glob
+//   thakle bhul noy, shudhu kono probhab nai. Search-zip
+//   mode-eo pre-glob upekkha kora hoy.
+// - Pre mode-e glob na mille file sorasori pora hoy; tokhon
+//   search-zip-e pore jawa hoy na. Jemon pre-glob shudhu
+//   pdf hole gz file decompress-o hoy na, pre-o hoy na.
+// - Search-zip shudhu shesh extension dekhe chole, file-er
+//   bhitore-r magic bait dekhe noy. Tai txt naam-e gzip
+//   thakleo sorasori, ar gz naam-e sadharon lekha thakleo
+//   decompressor-er kache jay.
+// - Extension mil hubohu ar chhoto haater: boro haater GZ
+//   mile na. Ei model-er talika canonical shat-ta zip
+//   extension; tgz, txz, tbz2, gzip, zstd ochena hishebe
+//   gonno, jotokkhon oracle diye alias pin na hoy.
+// - Stdin-e pre ba decompressor chole na, karon path nai.
+//   Directory-te khonja-i hoy na.
+// - Negated glob positive glob-er upor jete, star thakleo.
+
+// Man-er negative rup, literal baam dike na rekhe.
+onirapod kaj st4pr_neg(man: songkhya) -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - man;
+}
+
+// Extension code boidho kina: shunno theke baro, ba ochena
+// chinno nirannobboi.
+onirapod kaj st4pr_ext_boidho_kina(ext: songkhya) -> songkhya {
+    jodi ext == 99 { ferot 1; }
+    jodi ext < 0 { ferot 0; }
+    jodi ext > 12 { ferot 0; }
+    ferot 1;
+}
+
+// Bait boidho kina: shunno theke dosho panchanno.
+onirapod kaj st4pr_bait_boidho_kina(bait: songkhya) -> songkhya {
+    jodi bait < 0 { ferot 0; }
+    jodi bait > 255 { ferot 0; }
+    ferot 1;
+}
+
+// Dui bait base-256 hishebe pack koro; oboidho baite neg-ek.
+onirapod kaj st4pr_pack2(a: songkhya, b: songkhya) -> songkhya {
+    jodi st4pr_bait_boidho_kina(a) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_bait_boidho_kina(b) == 0 { ferot st4pr_neg(1); }
+    dhoro bodlano fol: songkhya = a * 256;
+    fol = fol + b;
+    ferot fol;
+}
+
+// Tin bait pack koro.
+onirapod kaj st4pr_pack3(a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    jodi st4pr_bait_boidho_kina(a) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_bait_boidho_kina(b) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_bait_boidho_kina(c) == 0 { ferot st4pr_neg(1); }
+    dhoro bodlano fol: songkhya = a * 65536;
+    dhoro majh: songkhya = b * 256;
+    fol = fol + majh;
+    fol = fol + c;
+    ferot fol;
+}
+
+// Char bait pack koro.
+onirapod kaj st4pr_pack4(a: songkhya, b: songkhya, c: songkhya, d: songkhya) -> songkhya {
+    jodi st4pr_bait_boidho_kina(a) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_bait_boidho_kina(b) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_bait_boidho_kina(c) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_bait_boidho_kina(d) == 0 { ferot st4pr_neg(1); }
+    dhoro bodlano fol: songkhya = a * 16777216;
+    dhoro dwitiyo: songkhya = b * 65536;
+    dhoro tritiyo: songkhya = c * 256;
+    fol = fol + dwitiyo;
+    fol = fol + tritiyo;
+    fol = fol + d;
+    ferot fol;
+}
+
+// Packed extension ar tar lomba theke extension code.
+// Lombaa shunno hole extension nai. Char-er beshi lomba hole
+// ochena, karon talika-r kono extension eto lomba noy.
+// Packed man lomba-r shathe na mille oboidho. Talika-r
+// packed man-gulo bait theke hisheb kora, jemon gz mane
+// bait eksho-tin ar eksho-baish, packed chhabbish hajar
+// charsho-nobboi.
+onirapod kaj st4pr_ext_code_packed(packed: songkhya, lomba: songkhya) -> songkhya {
+    jodi packed < 0 { ferot st4pr_neg(1); }
+    jodi lomba < 0 { ferot st4pr_neg(1); }
+    jodi lomba == 0 {
+        jodi packed == 0 { ferot 0; }
+        ferot st4pr_neg(1);
+    }
+    jodi lomba > 4 { ferot 99; }
+    jodi lomba == 2 {
+        jodi packed < 256 { ferot st4pr_neg(1); }
+        jodi packed > 65535 { ferot st4pr_neg(1); }
+        jodi packed == 26490 { ferot 1; }
+        jodi packed == 30842 { ferot 3; }
+        jodi packed == 25202 { ferot 7; }
+        jodi packed == 29299 { ferot 10; }
+        ferot 99;
+    }
+    jodi lomba == 3 {
+        jodi packed < 65536 { ferot st4pr_neg(1); }
+        jodi packed > 16777215 { ferot st4pr_neg(1); }
+        jodi packed == 6453810 { ferot 2; }
+        jodi packed == 8024948 { ferot 4; }
+        jodi packed == 7109172 { ferot 5; }
+        jodi packed == 7365734 { ferot 8; }
+        jodi packed == 7633012 { ferot 9; }
+        jodi packed == 7627122 { ferot 12; }
+        ferot 99;
+    }
+    jodi packed < 16777216 { ferot st4pr_neg(1); }
+    jodi packed > 4294967295 { ferot st4pr_neg(1); }
+    jodi packed == 1819962721 { ferot 6; }
+    jodi packed == 1685021560 { ferot 11; }
+    ferot 99;
+}
+
+// Extension code onujayi lomba. Ochena extension-er lomba
+// jana nai bole neg-ek; oboidho code-eo neg-ek.
+onirapod kaj st4pr_ext_lomba(ext: songkhya) -> songkhya {
+    jodi st4pr_ext_boidho_kina(ext) == 0 { ferot st4pr_neg(1); }
+    jodi ext == 0 { ferot 0; }
+    jodi ext == 1 { ferot 2; }
+    jodi ext == 2 { ferot 3; }
+    jodi ext == 3 { ferot 2; }
+    jodi ext == 4 { ferot 3; }
+    jodi ext == 5 { ferot 3; }
+    jodi ext == 6 { ferot 4; }
+    jodi ext == 7 { ferot 2; }
+    jodi ext == 8 { ferot 3; }
+    jodi ext == 9 { ferot 3; }
+    jodi ext == 10 { ferot 2; }
+    jodi ext == 11 { ferot 4; }
+    jodi ext == 12 { ferot 3; }
+    ferot st4pr_neg(1);
+}
+
+// Extension onujayi zip chalok: gz theke br porjonto eki
+// code, baki boidho extension-e shunno, oboidho-te neg-ek.
+onirapod kaj st4pr_zip_chalok(ext: songkhya) -> songkhya {
+    jodi st4pr_ext_boidho_kina(ext) == 0 { ferot st4pr_neg(1); }
+    jodi ext >= 1 {
+        jodi ext <= 7 { ferot ext; }
+    }
+    ferot 0;
+}
+
+// Glob slot boidho kina: khali, ek theke baro, star, tader
+// negative rup. Star-er negation-o boidho, shob baad dey.
+onirapod kaj st4pr_glob_boidho_kina(glob_code: songkhya) -> songkhya {
+    jodi glob_code == 99 { ferot 1; }
+    jodi glob_code == st4pr_neg(99) { ferot 1; }
+    jodi glob_code >= 0 {
+        jodi glob_code <= 12 { ferot 1; }
+        ferot 0;
+    }
+    jodi glob_code >= st4pr_neg(12) { ferot 1; }
+    ferot 0;
+}
+
+// Positive glob slot extension dhore kina. Star shob dhore,
+// extension-hin ar ochena shoho. Khali ba negated slot
+// positive hishebe dhore na. Oboidho code-e neg-ek.
+onirapod kaj st4pr_glob_match_kina(glob_code: songkhya, ext: songkhya) -> songkhya {
+    jodi st4pr_glob_boidho_kina(glob_code) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_ext_boidho_kina(ext) == 0 { ferot st4pr_neg(1); }
+    jodi glob_code == 99 { ferot 1; }
+    jodi glob_code < 1 { ferot 0; }
+    jodi glob_code == ext { ferot 1; }
+    ferot 0;
+}
+
+// Negated glob slot extension baad dey kina. Neg-star shob
+// baad dey. Oboidho code-e neg-ek.
+onirapod kaj st4pr_glob_baad_kina(glob_code: songkhya, ext: songkhya) -> songkhya {
+    jodi st4pr_glob_boidho_kina(glob_code) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_ext_boidho_kina(ext) == 0 { ferot st4pr_neg(1); }
+    jodi glob_code == st4pr_neg(99) { ferot 1; }
+    jodi glob_code >= 0 { ferot 0; }
+    jodi glob_code + ext == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Tin slot-e kono positive glob ache kina, star shoho.
+onirapod kaj st4pr_positive_ache_kina(a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    jodi a > 0 { ferot 1; }
+    jodi b > 0 { ferot 1; }
+    jodi c > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Pre mode-e ei extension preprocess hobe kina. Negated
+// mil-le kokhono noy. Positive glob thakle milte hobe.
+// Positive na thakle, glob khali hok ba shudhu negated hok,
+// baki shob preprocess hoy. Oboidho code-e neg-ek.
+onirapod kaj st4pr_pre_glob_mile(ext: songkhya, a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    jodi st4pr_ext_boidho_kina(ext) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_glob_boidho_kina(a) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_glob_boidho_kina(b) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_glob_boidho_kina(c) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_glob_baad_kina(a, ext) == 1 { ferot 0; }
+    jodi st4pr_glob_baad_kina(b, ext) == 1 { ferot 0; }
+    jodi st4pr_glob_baad_kina(c, ext) == 1 { ferot 0; }
+    jodi st4pr_positive_ache_kina(a, b, c) == 0 { ferot 1; }
+    jodi st4pr_glob_match_kina(a, ext) == 1 { ferot 1; }
+    jodi st4pr_glob_match_kina(b, ext) == 1 { ferot 1; }
+    jodi st4pr_glob_match_kina(c, ext) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Mode code boidho kina: shunno, ek ba dui.
+onirapod kaj st4pr_mode_boidho_kina(mode: songkhya) -> songkhya {
+    jodi mode < 0 { ferot 0; }
+    jodi mode > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Potaka adesh lagao. Adesh ek mane pre chalu, dui mane
+// no-pre ba khali pre, tin mane search-zip chalu, char mane
+// no-search-zip. Chalu korar adesh onno mode batil kore.
+// Bondho korar adesh shudhu nijer mode bondho kore, onno
+// mode thakle take chhuye na, ar batil purono mode-o
+// ferot ane na. Oboidho mode ba adesh-e neg-ek.
+onirapod kaj st4pr_event_lagao(mode: songkhya, event: songkhya) -> songkhya {
+    jodi st4pr_mode_boidho_kina(mode) == 0 { ferot st4pr_neg(1); }
+    jodi event < 1 { ferot st4pr_neg(1); }
+    jodi event > 4 { ferot st4pr_neg(1); }
+    jodi event == 1 { ferot 1; }
+    jodi event == 3 { ferot 2; }
+    jodi event == 2 {
+        jodi mode == 1 { ferot 0; }
+        ferot mode;
+    }
+    jodi mode == 2 { ferot 0; }
+    ferot mode;
+}
+
+// Mul dispatch ekta file-er jonno. Age shob code jachai,
+// tai oboidho obostha directory ba stdin holeo neg-ek.
+// Directory baad, stdin sorasori. Mode shunno hole glob
+// shoho shob upekkha kore sorasori. Mode dui hole shudhu
+// zip extension decompress, glob upekkha. Mode ek hole
+// pre-glob mille pre, na mille sorasori, zip-e pore na.
+onirapod kaj st4pr_dispatch(mode: songkhya, file_dhoron: songkhya, ext: songkhya, a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    jodi st4pr_mode_boidho_kina(mode) == 0 { ferot st4pr_neg(1); }
+    jodi file_dhoron < 1 { ferot st4pr_neg(1); }
+    jodi file_dhoron > 3 { ferot st4pr_neg(1); }
+    jodi st4pr_ext_boidho_kina(ext) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_glob_boidho_kina(a) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_glob_boidho_kina(b) == 0 { ferot st4pr_neg(1); }
+    jodi st4pr_glob_boidho_kina(c) == 0 { ferot st4pr_neg(1); }
+    jodi file_dhoron == 3 { ferot 3; }
+    jodi file_dhoron == 2 { ferot 0; }
+    jodi mode == 0 { ferot 0; }
+    jodi mode == 2 {
+        jodi st4pr_zip_chalok(ext) > 0 { ferot 2; }
+        ferot 0;
+    }
+    jodi st4pr_pre_glob_mile(ext, a, b, c) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Dispatch fol-e child chalate hobe kina: pre ba zip hole
+// ek, sorasori ba baad hole shunno, oboidho fol-e neg-ek.
+onirapod kaj st4pr_spawn_kina(fol: songkhya) -> songkhya {
+    jodi fol < 0 { ferot st4pr_neg(1); }
+    jodi fol > 3 { ferot st4pr_neg(1); }
+    jodi fol == 1 { ferot 1; }
+    jodi fol == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Char file-er dole koyta child chalate hobe. Proti pre ba
+// zip file-e thik ekta, sorasori ba baad file-e ektao noy.
+// Oboidho fol thakle neg-ek.
+onirapod kaj st4pr_spawn_gona(a: songkhya, b: songkhya, c: songkhya, d: songkhya) -> songkhya {
+    jodi st4pr_spawn_kina(a) < 0 { ferot st4pr_neg(1); }
+    jodi st4pr_spawn_kina(b) < 0 { ferot st4pr_neg(1); }
+    jodi st4pr_spawn_kina(c) < 0 { ferot st4pr_neg(1); }
+    jodi st4pr_spawn_kina(d) < 0 { ferot st4pr_neg(1); }
+    dhoro bodlano gona: songkhya = 0;
+    gona = gona + st4pr_spawn_kina(a);
+    gona = gona + st4pr_spawn_kina(b);
+    gona = gona + st4pr_spawn_kina(c);
+    gona = gona + st4pr_spawn_kina(d);
+    ferot gona;
+}
+
+// Child shesh howar por fol: shunno mane stdout khonja
+// jabe, ek mane error janiye file baad, neg-ek mane oboidho
+// code. Sorasori ba baad file-e child-i nai, tai exit ba
+// signal shunno na hole sheta oboidho obostha. Child
+// non-zero exit ba signal-e morle khali fol chupchap
+// grohon kora hoy na.
+onirapod kaj st4pr_child_fol(fol: songkhya, exit_code: songkhya, signal_code: songkhya) -> songkhya {
+    jodi st4pr_spawn_kina(fol) < 0 { ferot st4pr_neg(1); }
+    jodi exit_code < 0 { ferot st4pr_neg(1); }
+    jodi exit_code > 255 { ferot st4pr_neg(1); }
+    jodi signal_code < 0 { ferot st4pr_neg(1); }
+    jodi signal_code > 64 { ferot st4pr_neg(1); }
+    jodi st4pr_spawn_kina(fol) == 0 {
+        jodi exit_code != 0 { ferot st4pr_neg(1); }
+        jodi signal_code != 0 { ferot st4pr_neg(1); }
+        ferot 0;
+    }
+    jodi signal_code != 0 { ferot 1; }
+    jodi exit_code != 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check ek: packed extension talika, lomba ar zip chalok.
+// Bait man-gulo ASCII code: jemon g eksho-tin, z
+// eksho-baish, b atannobboi, p eksho-baro, t eksho-kuri.
+onirapod kaj st4pr_check_packed() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pr_pack2(103, 122) != 26490 { ok = 0; }
+    jodi st4pr_pack2(120, 122) != 30842 { ok = 0; }
+    jodi st4pr_pack2(98, 114) != 25202 { ok = 0; }
+    jodi st4pr_pack2(114, 115) != 29299 { ok = 0; }
+    jodi st4pr_pack3(98, 122, 50) != 6453810 { ok = 0; }
+    jodi st4pr_pack3(122, 115, 116) != 8024948 { ok = 0; }
+    jodi st4pr_pack3(108, 122, 52) != 7109172 { ok = 0; }
+    jodi st4pr_pack3(112, 100, 102) != 7365734 { ok = 0; }
+    jodi st4pr_pack3(116, 120, 116) != 7633012 { ok = 0; }
+    jodi st4pr_pack3(116, 97, 114) != 7627122 { ok = 0; }
+    jodi st4pr_pack4(108, 122, 109, 97) != 1819962721 { ok = 0; }
+    jodi st4pr_pack4(100, 111, 99, 120) != 1685021560 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack2(103, 122), 2) != 1 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(98, 122, 50), 3) != 2 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack2(120, 122), 2) != 3 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(122, 115, 116), 3) != 4 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(108, 122, 52), 3) != 5 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack4(108, 122, 109, 97), 4) != 6 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack2(98, 114), 2) != 7 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(112, 100, 102), 3) != 8 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(116, 120, 116), 3) != 9 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack2(114, 115), 2) != 10 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack4(100, 111, 99, 120), 4) != 11 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(116, 97, 114), 3) != 12 { ok = 0; }
+    jodi st4pr_ext_code_packed(0, 0) != 0 { ok = 0; }
+    jodi st4pr_ext_lomba(0) != 0 { ok = 0; }
+    jodi st4pr_ext_lomba(1) != 2 { ok = 0; }
+    jodi st4pr_ext_lomba(2) != 3 { ok = 0; }
+    jodi st4pr_ext_lomba(3) != 2 { ok = 0; }
+    jodi st4pr_ext_lomba(4) != 3 { ok = 0; }
+    jodi st4pr_ext_lomba(5) != 3 { ok = 0; }
+    jodi st4pr_ext_lomba(6) != 4 { ok = 0; }
+    jodi st4pr_ext_lomba(7) != 2 { ok = 0; }
+    jodi st4pr_ext_lomba(8) != 3 { ok = 0; }
+    jodi st4pr_ext_lomba(9) != 3 { ok = 0; }
+    jodi st4pr_ext_lomba(10) != 2 { ok = 0; }
+    jodi st4pr_ext_lomba(11) != 4 { ok = 0; }
+    jodi st4pr_ext_lomba(12) != 3 { ok = 0; }
+    jodi st4pr_ext_lomba(99) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_ext_lomba(13) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_zip_chalok(1) != 1 { ok = 0; }
+    jodi st4pr_zip_chalok(2) != 2 { ok = 0; }
+    jodi st4pr_zip_chalok(3) != 3 { ok = 0; }
+    jodi st4pr_zip_chalok(4) != 4 { ok = 0; }
+    jodi st4pr_zip_chalok(5) != 5 { ok = 0; }
+    jodi st4pr_zip_chalok(6) != 6 { ok = 0; }
+    jodi st4pr_zip_chalok(7) != 7 { ok = 0; }
+    jodi st4pr_zip_chalok(0) != 0 { ok = 0; }
+    jodi st4pr_zip_chalok(8) != 0 { ok = 0; }
+    jodi st4pr_zip_chalok(12) != 0 { ok = 0; }
+    jodi st4pr_zip_chalok(99) != 0 { ok = 0; }
+    jodi st4pr_zip_chalok(13) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_zip_chalok(st4pr_neg(1)) != st4pr_neg(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check dui: kachakachi bhul extension, boro haat, alias,
+// lomba ar packed sima. Kono-tai zip talika-y dhoke na.
+onirapod kaj st4pr_check_near_miss() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pr_ext_code_packed(st4pr_pack2(71, 90), 2) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack2(103, 90), 2) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack2(71, 122), 2) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(103, 122, 122), 3) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(103, 122, 50), 3) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack2(98, 122), 2) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(98, 122, 51), 3) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(120, 122, 122), 3) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack4(122, 115, 116, 100), 4) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack4(103, 122, 105, 112), 4) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(116, 103, 122), 3) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(116, 120, 122), 3) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack4(116, 98, 122, 50), 4) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack3(108, 122, 109), 3) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack4(108, 122, 109, 98), 4) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack2(98, 115), 2) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack4(112, 100, 102, 120), 4) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(0, 5) != 99 { ok = 0; }
+    jodi st4pr_ext_code_packed(26490, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_ext_code_packed(26490, st4pr_neg(1)) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_neg(1), 2) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_ext_code_packed(255, 2) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_ext_code_packed(65536, 2) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_ext_code_packed(65535, 3) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_ext_code_packed(16777216, 3) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_ext_code_packed(16777215, 4) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_ext_code_packed(4294967296, 4) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_pack2(256, 122) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_pack2(103, st4pr_neg(1)) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_pack3(98, 122, 256) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_pack4(108, 122, 109, st4pr_neg(1)) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_pack2(0, 0) != 0 { ok = 0; }
+    jodi st4pr_ext_code_packed(st4pr_pack2(0, 0), 2) != st4pr_neg(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check tin: glob code boidhota, positive mil ar negated
+// baad, star shoho.
+onirapod kaj st4pr_check_glob() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pr_glob_boidho_kina(0) != 1 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(1) != 1 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(12) != 1 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(99) != 1 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(st4pr_neg(1)) != 1 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(st4pr_neg(12)) != 1 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(st4pr_neg(99)) != 1 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(13) != 0 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(st4pr_neg(13)) != 0 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(98) != 0 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(st4pr_neg(98)) != 0 { ok = 0; }
+    jodi st4pr_glob_boidho_kina(100) != 0 { ok = 0; }
+    jodi st4pr_glob_match_kina(8, 8) != 1 { ok = 0; }
+    jodi st4pr_glob_match_kina(8, 9) != 0 { ok = 0; }
+    jodi st4pr_glob_match_kina(1, 1) != 1 { ok = 0; }
+    jodi st4pr_glob_match_kina(12, 12) != 1 { ok = 0; }
+    jodi st4pr_glob_match_kina(99, 0) != 1 { ok = 0; }
+    jodi st4pr_glob_match_kina(99, 1) != 1 { ok = 0; }
+    jodi st4pr_glob_match_kina(99, 99) != 1 { ok = 0; }
+    jodi st4pr_glob_match_kina(0, 8) != 0 { ok = 0; }
+    jodi st4pr_glob_match_kina(st4pr_neg(8), 8) != 0 { ok = 0; }
+    jodi st4pr_glob_match_kina(st4pr_neg(99), 8) != 0 { ok = 0; }
+    jodi st4pr_glob_match_kina(13, 8) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_glob_match_kina(8, 13) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_glob_baad_kina(st4pr_neg(8), 8) != 1 { ok = 0; }
+    jodi st4pr_glob_baad_kina(st4pr_neg(8), 9) != 0 { ok = 0; }
+    jodi st4pr_glob_baad_kina(st4pr_neg(1), 1) != 1 { ok = 0; }
+    jodi st4pr_glob_baad_kina(st4pr_neg(99), 0) != 1 { ok = 0; }
+    jodi st4pr_glob_baad_kina(st4pr_neg(99), 99) != 1 { ok = 0; }
+    jodi st4pr_glob_baad_kina(8, 8) != 0 { ok = 0; }
+    jodi st4pr_glob_baad_kina(0, 8) != 0 { ok = 0; }
+    jodi st4pr_glob_baad_kina(99, 8) != 0 { ok = 0; }
+    jodi st4pr_glob_baad_kina(st4pr_neg(13), 8) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_glob_baad_kina(st4pr_neg(8), 13) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_positive_ache_kina(0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_positive_ache_kina(8, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_positive_ache_kina(0, 99, 0) != 1 { ok = 0; }
+    jodi st4pr_positive_ache_kina(st4pr_neg(8), st4pr_neg(9), 0) != 0 { ok = 0; }
+    jodi st4pr_positive_ache_kina(st4pr_neg(99), 0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check char: pre-glob mil-er shomonnoy, negated jeta shoho.
+onirapod kaj st4pr_check_pre_glob() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pr_pre_glob_mile(0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(99, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, 8, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(9, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(1, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(0, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(99, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, 8, 9, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(9, 8, 9, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(10, 8, 9, 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(0, 99, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(99, 99, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(9, st4pr_neg(9), 0, 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, st4pr_neg(9), 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(0, st4pr_neg(9), 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(99, st4pr_neg(9), 0, 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, 99, st4pr_neg(9), 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(9, 99, st4pr_neg(9), 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(0, 99, st4pr_neg(9), 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, 8, st4pr_neg(8), 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(9, 8, st4pr_neg(8), 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, 8, st4pr_neg(9), 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(9, 8, st4pr_neg(9), 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(1, 8, st4pr_neg(9), 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, st4pr_neg(99), 0, 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(0, st4pr_neg(99), 0, 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(99, st4pr_neg(99), 0, 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, st4pr_neg(8), st4pr_neg(9), 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(9, st4pr_neg(8), st4pr_neg(9), 0) != 0 { ok = 0; }
+    jodi st4pr_pre_glob_mile(1, st4pr_neg(8), st4pr_neg(9), 0) != 1 { ok = 0; }
+    jodi st4pr_pre_glob_mile(13, 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_pre_glob_mile(8, 13, 0, 0) != st4pr_neg(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check panch: mode bodol-er puro talika ar adesh-er krom.
+// Shesh chalu adesh jete, bondho adesh onno mode chhuye na,
+// batil mode fire ashe na.
+onirapod kaj st4pr_check_event() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pr_event_lagao(0, 1) != 1 { ok = 0; }
+    jodi st4pr_event_lagao(0, 2) != 0 { ok = 0; }
+    jodi st4pr_event_lagao(0, 3) != 2 { ok = 0; }
+    jodi st4pr_event_lagao(0, 4) != 0 { ok = 0; }
+    jodi st4pr_event_lagao(1, 1) != 1 { ok = 0; }
+    jodi st4pr_event_lagao(1, 2) != 0 { ok = 0; }
+    jodi st4pr_event_lagao(1, 3) != 2 { ok = 0; }
+    jodi st4pr_event_lagao(1, 4) != 1 { ok = 0; }
+    jodi st4pr_event_lagao(2, 1) != 1 { ok = 0; }
+    jodi st4pr_event_lagao(2, 2) != 2 { ok = 0; }
+    jodi st4pr_event_lagao(2, 3) != 2 { ok = 0; }
+    jodi st4pr_event_lagao(2, 4) != 0 { ok = 0; }
+    jodi st4pr_event_lagao(st4pr_event_lagao(1, 3), 4) != 0 { ok = 0; }
+    jodi st4pr_event_lagao(st4pr_event_lagao(2, 1), 2) != 0 { ok = 0; }
+    jodi st4pr_event_lagao(st4pr_event_lagao(0, 3), 2) != 2 { ok = 0; }
+    jodi st4pr_event_lagao(st4pr_event_lagao(0, 1), 4) != 1 { ok = 0; }
+    jodi st4pr_event_lagao(st4pr_event_lagao(st4pr_event_lagao(0, 1), 3), 1) != 1 { ok = 0; }
+    jodi st4pr_event_lagao(st4pr_event_lagao(st4pr_event_lagao(0, 3), 1), 3) != 2 { ok = 0; }
+    jodi st4pr_event_lagao(3, 1) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_event_lagao(st4pr_neg(1), 1) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_event_lagao(0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_event_lagao(0, 5) != st4pr_neg(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check chhoy: mode shunno ar pre mode-er dispatch.
+// Pre-glob ekla thakle probhab nai, bhul-o noy.
+onirapod kaj st4pr_check_dispatch_pre() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pr_dispatch(0, 1, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(0, 1, 8, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(0, 1, 8, 99, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(0, 1, 99, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(0, 2, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(0, 3, 1, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 8, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 99, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(1, 2, 8, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(1, 3, 8, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 8, 8, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 1, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 9, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 0, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 8, 99, st4pr_neg(9), 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 9, 99, st4pr_neg(9), 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 1, 99, st4pr_neg(9), 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 8, st4pr_neg(99), 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 8, 8, st4pr_neg(8), 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check shat: search-zip dispatch ar pre-r shathe sanghat.
+// Zip mode-e pre-glob upekkha, pre mode-e glob na mille
+// zip-e pore jawa hoy na.
+onirapod kaj st4pr_check_dispatch_zip() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano ext: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon ext <= 7 {
+        jodi st4pr_dispatch(2, 1, ext, 0, 0, 0) == 2 { gona = gona + 1; }
+        ext = ext + 1;
+    }
+    jodi gona != 7 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 8, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 9, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 10, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 11, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 12, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 99, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 1, 8, 0, 0) != 2 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 8, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 1, st4pr_neg(99), 0, 0) != 2 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 1, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(2, 2, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(2, 3, 1, 0, 0, 0) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check at: oboidho dispatch, ar event theke paowa mode
+// diye dispatch. Oboidho code directory ba stdin holeo
+// age dhora pore.
+onirapod kaj st4pr_check_dispatch_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pr_dispatch(3, 1, 1, 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(st4pr_neg(1), 1, 1, 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(0, 0, 1, 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(0, 4, 1, 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(0, 1, 13, 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(0, 1, 98, 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(0, 1, st4pr_neg(1), 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 8, 13, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 8, st4pr_neg(13), 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 1, 98, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(3, 3, 1, 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(0, 2, 13, 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_dispatch(st4pr_event_lagao(st4pr_event_lagao(1, 3), 4), 1, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(st4pr_event_lagao(2, 2), 1, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4pr_dispatch(st4pr_event_lagao(1, 4), 1, 8, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(st4pr_event_lagao(0, 1), 1, 8, 8, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(st4pr_event_lagao(0, 3), 1, 8, 8, 0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check noy: spawn gona ar child fol. Pre ar zip dutotei
+// ekta kore child, byartho child mane error shoho baad.
+onirapod kaj st4pr_check_child() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pr_spawn_kina(0) != 0 { ok = 0; }
+    jodi st4pr_spawn_kina(1) != 1 { ok = 0; }
+    jodi st4pr_spawn_kina(2) != 1 { ok = 0; }
+    jodi st4pr_spawn_kina(3) != 0 { ok = 0; }
+    jodi st4pr_spawn_kina(4) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_spawn_kina(st4pr_neg(1)) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_spawn_gona(1, 2, 0, 3) != 2 { ok = 0; }
+    jodi st4pr_spawn_gona(0, 0, 3, 3) != 0 { ok = 0; }
+    jodi st4pr_spawn_gona(1, 1, 2, 2) != 4 { ok = 0; }
+    jodi st4pr_spawn_gona(2, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_spawn_gona(1, 4, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_spawn_gona(st4pr_neg(1), 0, 0, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_child_fol(1, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_child_fol(2, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_child_fol(1, 1, 0) != 1 { ok = 0; }
+    jodi st4pr_child_fol(2, 255, 0) != 1 { ok = 0; }
+    jodi st4pr_child_fol(1, 0, 9) != 1 { ok = 0; }
+    jodi st4pr_child_fol(2, 1, 9) != 1 { ok = 0; }
+    jodi st4pr_child_fol(0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_child_fol(3, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_child_fol(0, 1, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_child_fol(3, 0, 9) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_child_fol(1, 256, 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_child_fol(1, st4pr_neg(1), 0) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_child_fol(2, 0, 65) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_child_fol(2, 0, st4pr_neg(1)) != st4pr_neg(1) { ok = 0; }
+    jodi st4pr_child_fol(4, 0, 0) != st4pr_neg(1) { ok = 0; }
+    ferot ok;
+}
+
+// Check dosh: puro extension talika ghure gona. Zip-e shat,
+// pre-te glob chara tero, pdf glob-e ek, neg-txt glob-e
+// baro, mode shunno-te shob sorasori. Ochena extension
+// alada kore jog kora hoyeche.
+onirapod kaj st4pr_check_sweep() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano ext: songkhya = 0;
+    dhoro bodlano zip_gona: songkhya = 0;
+    dhoro bodlano pre_gona: songkhya = 0;
+    dhoro bodlano raw_gona: songkhya = 0;
+    dhoro bodlano pdf_gona: songkhya = 0;
+    dhoro bodlano negtxt_gona: songkhya = 0;
+    dhoro bodlano lomba_mot: songkhya = 0;
+    dhoro bodlano chalok_mot: songkhya = 0;
+    jotokkhon ext <= 12 {
+        jodi st4pr_dispatch(2, 1, ext, 0, 0, 0) == 2 { zip_gona = zip_gona + 1; }
+        jodi st4pr_dispatch(1, 1, ext, 0, 0, 0) == 1 { pre_gona = pre_gona + 1; }
+        jodi st4pr_dispatch(0, 1, ext, 0, 0, 0) == 0 { raw_gona = raw_gona + 1; }
+        jodi st4pr_dispatch(1, 1, ext, 8, 0, 0) == 1 { pdf_gona = pdf_gona + 1; }
+        jodi st4pr_dispatch(1, 1, ext, st4pr_neg(9), 0, 0) == 1 { negtxt_gona = negtxt_gona + 1; }
+        jodi ext >= 1 { lomba_mot = lomba_mot + st4pr_ext_lomba(ext); }
+        chalok_mot = chalok_mot + st4pr_zip_chalok(ext);
+        ext = ext + 1;
+    }
+    jodi zip_gona != 7 { ok = 0; }
+    jodi pre_gona != 13 { ok = 0; }
+    jodi raw_gona != 13 { ok = 0; }
+    jodi pdf_gona != 1 { ok = 0; }
+    jodi negtxt_gona != 12 { ok = 0; }
+    jodi lomba_mot != 34 { ok = 0; }
+    jodi chalok_mot != 28 { ok = 0; }
+    jodi st4pr_dispatch(2, 1, 99, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 99, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 99, 8, 0, 0) != 0 { ok = 0; }
+    jodi st4pr_dispatch(1, 1, 99, st4pr_neg(9), 0, 0) != 1 { ok = 0; }
+    dhoro bodlano mode: songkhya = 0;
+    dhoro bodlano gz_mot: songkhya = 0;
+    dhoro bodlano pdf_mot: songkhya = 0;
+    jotokkhon mode <= 2 {
+        gz_mot = gz_mot + st4pr_dispatch(mode, 1, 1, 0, 0, 0);
+        pdf_mot = pdf_mot + st4pr_dispatch(mode, 1, 8, 0, 0, 0);
+        mode = mode + 1;
+    }
+    jodi gz_mot != 3 { ok = 0; }
+    jodi pdf_mot != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj st4_flag_pre2() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4pr_check_packed();
+    passed = passed + st4pr_check_near_miss();
+    passed = passed + st4pr_check_glob();
+    passed = passed + st4pr_check_pre_glob();
+    passed = passed + st4pr_check_event();
+    passed = passed + st4pr_check_dispatch_pre();
+    passed = passed + st4pr_check_dispatch_zip();
+    passed = passed + st4pr_check_dispatch_oboidho();
+    passed = passed + st4pr_check_child();
+    passed = passed + st4pr_check_sweep();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

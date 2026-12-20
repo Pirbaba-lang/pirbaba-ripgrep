@@ -1,0 +1,1063 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_type_match.prr -- Step 4 selftest: type glob matching
+// precedence model (Banglish). -t, -T, --type-add ar
+// --type-clear ekshathe thakle konta jete, shei niyom ekhane
+// pure arithmetic diye sajano. Shob helper-er prefix st4tm_,
+// entry st4_type_match. Bitwise nai, literal-left tulona nai.
+//
+// Ghotona (command line-er ekta flag) tin onker code:
+// code = shreni * 100 + dhoron * 10 + maan.
+//   shreni 1 = -t dhoron        (maan 0)
+//   shreni 2 = -T dhoron        (maan 0)
+//   shreni 3 = --type-add 'dhoron:*.maan'   (maan glob id)
+//   shreni 4 = --type-clear dhoron          (maan 0)
+//   shreni 5 = --type-add 'dhoron:include:maan'
+//              (maan onno dhoron id)
+//   shreni 6 = -t all           (dhoron 0, maan 0)
+//   shreni 7 = -T all           (dhoron 0, maan 0)
+// Ghotona-krom base-1000 slot-e pack kora, prothom ghotona
+// sobcheye daner slot-e, mot sorbochcho 6 ta ghotona. Mot-er
+// baire pack kora slot dhora hoy na. Config file-er flag ar
+// command line-er flag eki krom-ei ashe, tai alada kore
+// config-er kono bishesh niyom ekhane nai: ja age, she age.
+//
+// Dhoron id: 1 rust, 2 html, 3 md, 4 toml, 5 lock,
+// 6 web (shurute nai), 7 combo (shurute nai), 8 src
+// (shurute nai). Glob ba file-extension id: 1 rs, 2 foo,
+// 3 html, 4 htm, 5 md, 6 lock, 7 toml, 8 bar, 9 ochena.
+// Shurur (built-in) sangya: rust {rs}, html {html, htm},
+// md {md}, toml {lock, toml}, lock {lock}. Tai lock
+// extension toml ar lock duijoneri. File bolte ekhane tar
+// extension id bojhano hoy; asol glob milano (filename-er
+// upore, literal separator shoho) ei model-er baire. Brace
+// glob '*.{rs,foo}' mane duti jog ghotona, ar include-er
+// comma talika 'combo:include:html,md' mane duti include
+// ghotona por por.
+//
+// Siddhanto code: 1 file dhukbe, 0 file baad, 2 ripgrep
+// error (ochena dhoron bachai, ba include-e ochena utso),
+// 3 model-er baire input (oboidho code, mot, extension).
+//
+// Niyomgulo, upstream TypesBuilder-er acharon onujayi:
+// 1. Sangya ghotona (--type-add, --type-clear) krom onujayi
+//    tokhon-i kaj kore. --type-add thaka dhoron-e glob jog
+//    kore (built-in shoho), na thakle notun dhoron banay.
+//    --type-clear dhoron-ta puropuri muche dey; pore abar
+//    --type-add dile dhoron shudhu notun glob niye fire
+//    ashe. Ochena dhoron clear kora bhul noy, kichui hoy na.
+// 2. Include tokhonkar chhobi (snapshot) ney: utso dhoron-er
+//    shei muhurter glob-gulo lokkho dhoron-e jog hoy. Pore
+//    utso-te glob jog ba clear hole ager copy bodlay na.
+//    Utso shei muhurte sangyayito na thakle error (2), pore
+//    sangyayito holeo shei error jay na. Nijeke include
+//    korte hole nijeke age thekei thakte hobe.
+// 3. Bachai ghotona (-t, -T) shudhu nam mone rakhe; glob
+//    milano hoy shesh sangya diye. Tai -t web age diye pore
+//    --type-add 'web:*.foo' dileo chole, ar -t rust-er pore
+//    clear kore notun glob dile bachai notun glob-ei mile.
+//    Kintu sheshe dhoron na thakle (clear kore ar ferot na
+//    anle, ba kokhonoi na thakle) error (2), -t hok ba -T.
+// 4. File-er shathe mila bachai-gulor modhye shesh-ta jete:
+//    shesh mil -t hole dhoke, -T hole baad. Dhoron alada
+//    holeo eki kotha, jemon lock extension-e -t toml -T lock
+//    baad dey, ulta krom ney. Ekbar-o -t thakle na-mila file
+//    baad (bachai-tala), shei -t pore -T diye ultano holeo.
+//    Shudhu -T thakle na-mila file dhoke. Sangya deowa ba
+//    clear kora ekla kichui bachai kore na.
+// 5. -t all ar -T all shei muhurte sangyayito dhoron-gulor
+//    nam-e khule jay (snapshot). Pore jog kora dhoron tar
+//    bhitore dhoke na; age clear kora dhoron-o na. Kintu
+//    nam-gulor glob shesh sangya diye mile, tai snapshot-er
+//    dhoron clear kore notun glob diye ferot anle notun
+//    glob-ei mile, ar ferot na anle error (2). Khali
+//    snapshot-e -t all kono tala dey na.
+// 6. Directory-te type niyom chole na: file baad holeo
+//    directory dhoke (1). Kintu error (2) directory-r agei
+//    ashe, karon matcher bananoi byartho hoy.
+
+// Rinattok maan banano, literal-left na likhe.
+onirapod kaj st4tm_rin(maan: songkhya) -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - maan;
+}
+
+// 0 hole 1, 1 hole 0, literal-left na likhe.
+onirapod kaj st4tm_ulta(maan: songkhya) -> songkhya {
+    dhoro ek: songkhya = 1;
+    ferot ek - maan;
+}
+
+// 1000-er idx-tomo ghat, slot ber korar jonno.
+onirapod kaj st4tm_ghat1000(idx: songkhya) -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < idx {
+        fol = fol * 1000;
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// Krom theke idx number slot-er ghotona code.
+onirapod kaj st4tm_ghotona_at(krom: songkhya, idx: songkhya) -> songkhya {
+    ferot (krom / st4tm_ghat1000(idx)) % 1000;
+}
+
+// Ghotona code theke shreni (1..7).
+onirapod kaj st4tm_shreni(code: songkhya) -> songkhya {
+    ferot code / 100;
+}
+
+// Ghotona code theke dhoron id.
+onirapod kaj st4tm_dhoron_of(code: songkhya) -> songkhya {
+    ferot (code / 10) % 10;
+}
+
+// Ghotona code theke maan (glob id ba onno dhoron id).
+onirapod kaj st4tm_maan_of(code: songkhya) -> songkhya {
+    ferot code % 10;
+}
+
+// -t ghotona banano.
+onirapod kaj st4tm_t(dhoron: songkhya) -> songkhya {
+    ferot dhoron * 10 + 100;
+}
+
+// -T ghotona banano.
+onirapod kaj st4tm_tna(dhoron: songkhya) -> songkhya {
+    ferot dhoron * 10 + 200;
+}
+
+// --type-add 'dhoron:*.glob' ghotona banano.
+onirapod kaj st4tm_jog(dhoron: songkhya, glob: songkhya) -> songkhya {
+    ferot dhoron * 10 + glob + 300;
+}
+
+// --type-clear ghotona banano.
+onirapod kaj st4tm_moch(dhoron: songkhya) -> songkhya {
+    ferot dhoron * 10 + 400;
+}
+
+// --type-add 'dhoron:include:onno' ghotona banano.
+onirapod kaj st4tm_nik(dhoron: songkhya, onno: songkhya) -> songkhya {
+    ferot dhoron * 10 + onno + 500;
+}
+
+// -t all ghotona banano.
+onirapod kaj st4tm_tshob() -> songkhya {
+    ferot 600;
+}
+
+// -T all ghotona banano.
+onirapod kaj st4tm_tnashob() -> songkhya {
+    ferot 700;
+}
+
+// Dui ghotona krom-e pack kora, prothom-ta daner slot-e.
+onirapod kaj st4tm_guchao2(a: songkhya, b: songkhya) -> songkhya {
+    ferot a + b * 1000;
+}
+
+// Tin ghotona krom-e pack kora.
+onirapod kaj st4tm_guchao3(a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    ferot a + b * 1000 + c * 1000000;
+}
+
+// Char ghotona krom-e pack kora.
+onirapod kaj st4tm_guchao4(a: songkhya, b: songkhya, c: songkhya, d: songkhya) -> songkhya {
+    ferot a + b * 1000 + c * 1000000 + d * 1000000000;
+}
+
+// Panch ghotona-r shesh-ta alada kore jog kora hoy, jate
+// ekta kaj-e char-er beshi argument na lage.
+onirapod kaj st4tm_guchao5b(agerta: songkhya, e: songkhya) -> songkhya {
+    ferot agerta + e * 1000000000000;
+}
+
+// Chhoy ghotona-r shesh-ta jog kora.
+onirapod kaj st4tm_guchao6b(agerta: songkhya, f: songkhya) -> songkhya {
+    ferot agerta + f * 1000000000000000;
+}
+
+// Dhoron id boidho kina: 1 theke 8.
+onirapod kaj st4tm_dhoron_boidho(dhoron: songkhya) -> songkhya {
+    jodi dhoron < 1 { ferot 0; }
+    jodi dhoron > 8 { ferot 0; }
+    ferot 1;
+}
+
+// Ekta ghotona code model-er bhitore kina.
+onirapod kaj st4tm_boidho_ghotona(code: songkhya) -> songkhya {
+    dhoro shreni: songkhya = st4tm_shreni(code);
+    dhoro dhoron: songkhya = st4tm_dhoron_of(code);
+    dhoro maan: songkhya = st4tm_maan_of(code);
+    jodi code < 100 { ferot 0; }
+    jodi code > 799 { ferot 0; }
+    jodi shreni == 6 {
+        jodi code == 600 { ferot 1; }
+        ferot 0;
+    }
+    jodi shreni == 7 {
+        jodi code == 700 { ferot 1; }
+        ferot 0;
+    }
+    jodi st4tm_dhoron_boidho(dhoron) == 0 { ferot 0; }
+    jodi shreni == 1 {
+        jodi maan == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi shreni == 2 {
+        jodi maan == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi shreni == 4 {
+        jodi maan == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi shreni == 3 {
+        jodi maan < 1 { ferot 0; }
+        jodi maan > 9 { ferot 0; }
+        ferot 1;
+    }
+    jodi shreni == 5 {
+        ferot st4tm_dhoron_boidho(maan);
+    }
+    ferot 0;
+}
+
+// Puro input boidho kina: mot 0..6, krom rinattok noy,
+// prottek slot boidho ghotona, extension 1..9,
+// directory chinno 0 ba 1.
+onirapod kaj st4tm_boidho_input(krom: songkhya, mot: songkhya, ext: songkhya, dir_kina: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi mot > 6 { ferot 0; }
+    jodi krom < 0 { ferot 0; }
+    jodi ext < 1 { ferot 0; }
+    jodi ext > 9 { ferot 0; }
+    jodi dir_kina < 0 { ferot 0; }
+    jodi dir_kina > 1 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < mot {
+        jodi st4tm_boidho_ghotona(st4tm_ghotona_at(krom, i)) == 0 { ok = 0; }
+        i = i + 1;
+    }
+    ferot ok;
+}
+
+// Shurute dhoron sangyayito kina: 1..5 built-in, 6..8 nai.
+onirapod kaj st4tm_builtin_ache(dhoron: songkhya) -> songkhya {
+    jodi dhoron < 1 { ferot 0; }
+    jodi dhoron > 5 { ferot 0; }
+    ferot 1;
+}
+
+// Built-in sangyay dhoron extension dhore kina.
+onirapod kaj st4tm_builtin_mile(dhoron: songkhya, ext: songkhya) -> songkhya {
+    jodi dhoron == 1 {
+        jodi ext == 1 { ferot 1; }
+        ferot 0;
+    }
+    jodi dhoron == 2 {
+        jodi ext == 3 { ferot 1; }
+        jodi ext == 4 { ferot 1; }
+        ferot 0;
+    }
+    jodi dhoron == 3 {
+        jodi ext == 5 { ferot 1; }
+        ferot 0;
+    }
+    jodi dhoron == 4 {
+        jodi ext == 6 { ferot 1; }
+        jodi ext == 7 { ferot 1; }
+        ferot 0;
+    }
+    jodi dhoron == 5 {
+        jodi ext == 6 { ferot 1; }
+        ferot 0;
+    }
+    ferot 0;
+}
+
+// Prothom upto-ta ghotona-r por dhoron sangyayito kina.
+// Jog ba include ele ache, clear ele nai, baki ghotona
+// sangya bodlay na.
+onirapod kaj st4tm_ache_at(krom: songkhya, upto: songkhya, dhoron: songkhya) -> songkhya {
+    dhoro bodlano ache: songkhya = st4tm_builtin_ache(dhoron);
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < upto {
+        dhoro code: songkhya = st4tm_ghotona_at(krom, i);
+        jodi st4tm_dhoron_of(code) == dhoron {
+            jodi st4tm_shreni(code) == 3 { ache = 1; }
+            jodi st4tm_shreni(code) == 5 { ache = 1; }
+            jodi st4tm_shreni(code) == 4 { ache = 0; }
+        }
+        i = i + 1;
+    }
+    ferot ache;
+}
+
+// Prothom upto-ta ghotona-r por dhoron-er glob talikay
+// extension ache kina. Clear shob muche dey, jog shudhu
+// nijer glob-ta bosay, include utso-r tokhonkar obostha
+// copy kore (tai nijeke chhoto upto diye abar daka hoy).
+onirapod kaj st4tm_mile_at(krom: songkhya, upto: songkhya, dhoron: songkhya, ext: songkhya) -> songkhya {
+    dhoro bodlano ache: songkhya = st4tm_builtin_mile(dhoron, ext);
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < upto {
+        dhoro code: songkhya = st4tm_ghotona_at(krom, i);
+        jodi st4tm_dhoron_of(code) == dhoron {
+            jodi st4tm_shreni(code) == 4 { ache = 0; }
+            jodi st4tm_shreni(code) == 3 {
+                jodi st4tm_maan_of(code) == ext { ache = 1; }
+            }
+            jodi st4tm_shreni(code) == 5 {
+                jodi st4tm_mile_at(krom, i, st4tm_maan_of(code), ext) == 1 { ache = 1; }
+            }
+        }
+        i = i + 1;
+    }
+    ferot ache;
+}
+
+// Kono include-er utso shei muhurte na thakle error ache.
+onirapod kaj st4tm_include_bhul(krom: songkhya, mot: songkhya) -> songkhya {
+    dhoro bodlano bhul_ache: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < mot {
+        dhoro code: songkhya = st4tm_ghotona_at(krom, i);
+        jodi st4tm_shreni(code) == 5 {
+            jodi st4tm_ache_at(krom, i, st4tm_maan_of(code)) == 0 { bhul_ache = 1; }
+        }
+        i = i + 1;
+    }
+    ferot bhul_ache;
+}
+
+// idx number all-ghotona-r snapshot-er kono dhoron sheshe
+// na thakle error ache.
+onirapod kaj st4tm_shob_bhul_at(krom: songkhya, mot: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano bhul_ache: songkhya = 0;
+    dhoro bodlano dhoron: songkhya = 1;
+    jotokkhon dhoron <= 8 {
+        jodi st4tm_ache_at(krom, idx, dhoron) == 1 {
+            jodi st4tm_ache_at(krom, mot, dhoron) == 0 { bhul_ache = 1; }
+        }
+        dhoron = dhoron + 1;
+    }
+    ferot bhul_ache;
+}
+
+// Bachai kora nam sheshe na thakle error ache. -t ar -T
+// duijoneri khetre eki, all-er khetre snapshot-er prottek
+// nam sheshe thakte hobe.
+onirapod kaj st4tm_bachai_bhul(krom: songkhya, mot: songkhya) -> songkhya {
+    dhoro bodlano bhul_ache: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < mot {
+        dhoro code: songkhya = st4tm_ghotona_at(krom, i);
+        jodi st4tm_shreni(code) == 1 {
+            jodi st4tm_ache_at(krom, mot, st4tm_dhoron_of(code)) == 0 { bhul_ache = 1; }
+        }
+        jodi st4tm_shreni(code) == 2 {
+            jodi st4tm_ache_at(krom, mot, st4tm_dhoron_of(code)) == 0 { bhul_ache = 1; }
+        }
+        jodi st4tm_shreni(code) == 6 {
+            jodi st4tm_shob_bhul_at(krom, mot, i) == 1 { bhul_ache = 1; }
+        }
+        jodi st4tm_shreni(code) == 7 {
+            jodi st4tm_shob_bhul_at(krom, mot, i) == 1 { bhul_ache = 1; }
+        }
+        i = i + 1;
+    }
+    ferot bhul_ache;
+}
+
+// idx number all-ghotona-r snapshot-e ontoto ekta dhoron
+// chilo kina.
+onirapod kaj st4tm_shob_khali_na(krom: songkhya, idx: songkhya) -> songkhya {
+    dhoro bodlano ache: songkhya = 0;
+    dhoro bodlano dhoron: songkhya = 1;
+    jotokkhon dhoron <= 8 {
+        jodi st4tm_ache_at(krom, idx, dhoron) == 1 { ache = 1; }
+        dhoron = dhoron + 1;
+    }
+    ferot ache;
+}
+
+// Bachai-tala ache kina: ekta -t, ba khali-noy -t all.
+onirapod kaj st4tm_tala_ache(krom: songkhya, mot: songkhya) -> songkhya {
+    dhoro bodlano ache: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < mot {
+        dhoro code: songkhya = st4tm_ghotona_at(krom, i);
+        jodi st4tm_shreni(code) == 1 { ache = 1; }
+        jodi st4tm_shreni(code) == 6 {
+            jodi st4tm_shob_khali_na(krom, i) == 1 { ache = 1; }
+        }
+        i = i + 1;
+    }
+    ferot ache;
+}
+
+// idx number all-ghotona file-e mile kina: snapshot-er
+// jekono dhoron shesh sangyay extension dhorlei mile.
+onirapod kaj st4tm_shob_mile(krom: songkhya, mot: songkhya, idx: songkhya, ext: songkhya) -> songkhya {
+    dhoro bodlano mileche: songkhya = 0;
+    dhoro bodlano dhoron: songkhya = 1;
+    jotokkhon dhoron <= 8 {
+        jodi st4tm_ache_at(krom, idx, dhoron) == 1 {
+            jodi st4tm_mile_at(krom, mot, dhoron, ext) == 1 { mileche = 1; }
+        }
+        dhoron = dhoron + 1;
+    }
+    ferot mileche;
+}
+
+// idx number ghotona bachai hole file-e mile kina.
+// Sangya ghotona kokhonoi bachai hishebe mile na.
+onirapod kaj st4tm_bachai_mile(krom: songkhya, mot: songkhya, idx: songkhya, ext: songkhya) -> songkhya {
+    dhoro code: songkhya = st4tm_ghotona_at(krom, idx);
+    jodi st4tm_shreni(code) == 1 {
+        ferot st4tm_mile_at(krom, mot, st4tm_dhoron_of(code), ext);
+    }
+    jodi st4tm_shreni(code) == 2 {
+        ferot st4tm_mile_at(krom, mot, st4tm_dhoron_of(code), ext);
+    }
+    jodi st4tm_shreni(code) == 6 {
+        ferot st4tm_shob_mile(krom, mot, idx, ext);
+    }
+    jodi st4tm_shreni(code) == 7 {
+        ferot st4tm_shob_mile(krom, mot, idx, ext);
+    }
+    ferot 0;
+}
+
+// Shesh mila bachai ki bollo: 1 dhoke, 0 baad, 2 keu mile ni.
+onirapod kaj st4tm_shesh_kotha(krom: songkhya, mot: songkhya, ext: songkhya) -> songkhya {
+    dhoro bodlano shesh: songkhya = 2;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < mot {
+        dhoro code: songkhya = st4tm_ghotona_at(krom, i);
+        jodi st4tm_bachai_mile(krom, mot, i, ext) == 1 {
+            jodi st4tm_shreni(code) == 1 { shesh = 1; }
+            jodi st4tm_shreni(code) == 6 { shesh = 1; }
+            jodi st4tm_shreni(code) == 2 { shesh = 0; }
+            jodi st4tm_shreni(code) == 7 { shesh = 0; }
+        }
+        i = i + 1;
+    }
+    ferot shesh;
+}
+
+// Mul siddhanto: 1 dhoke, 0 baad, 2 ripgrep error,
+// 3 model-er baire input. Error directory-r age ashe.
+onirapod kaj st4tm_shiddhanto(krom: songkhya, mot: songkhya, ext: songkhya, dir_kina: songkhya) -> songkhya {
+    jodi st4tm_boidho_input(krom, mot, ext, dir_kina) == 0 { ferot 3; }
+    jodi st4tm_include_bhul(krom, mot) == 1 { ferot 2; }
+    jodi st4tm_bachai_bhul(krom, mot) == 1 { ferot 2; }
+    jodi dir_kina == 1 { ferot 1; }
+    dhoro shesh: songkhya = st4tm_shesh_kotha(krom, mot, ext);
+    jodi shesh != 2 { ferot shesh; }
+    jodi st4tm_tala_ache(krom, mot) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// File hishebe siddhanto, directory noy.
+onirapod kaj st4tm_fol(krom: songkhya, mot: songkhya, ext: songkhya) -> songkhya {
+    ferot st4tm_shiddhanto(krom, mot, ext, 0);
+}
+
+// Check 1: code banano, pack kora, boidhota.
+onirapod kaj st4tm_check_code() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm_t(1) != 110 { ok = 0; }
+    jodi st4tm_tna(1) != 210 { ok = 0; }
+    jodi st4tm_jog(6, 2) != 362 { ok = 0; }
+    jodi st4tm_moch(1) != 410 { ok = 0; }
+    jodi st4tm_nik(6, 2) != 562 { ok = 0; }
+    jodi st4tm_tshob() != 600 { ok = 0; }
+    jodi st4tm_tnashob() != 700 { ok = 0; }
+    dhoro krom: songkhya = st4tm_guchao3(st4tm_t(1), st4tm_jog(6, 2), st4tm_tna(1));
+    jodi krom != 210362110 { ok = 0; }
+    jodi st4tm_ghotona_at(krom, 0) != 110 { ok = 0; }
+    jodi st4tm_ghotona_at(krom, 1) != 362 { ok = 0; }
+    jodi st4tm_ghotona_at(krom, 2) != 210 { ok = 0; }
+    jodi st4tm_shreni(562) != 5 { ok = 0; }
+    jodi st4tm_dhoron_of(562) != 6 { ok = 0; }
+    jodi st4tm_maan_of(562) != 2 { ok = 0; }
+    jodi st4tm_ghat1000(0) != 1 { ok = 0; }
+    jodi st4tm_ghat1000(1) != 1000 { ok = 0; }
+    jodi st4tm_ghat1000(3) != 1000000000 { ok = 0; }
+    jodi st4tm_ghat1000(5) != 1000000000000000 { ok = 0; }
+    jodi st4tm_boidho_ghotona(110) != 1 { ok = 0; }
+    jodi st4tm_boidho_ghotona(369) != 1 { ok = 0; }
+    jodi st4tm_boidho_ghotona(600) != 1 { ok = 0; }
+    jodi st4tm_boidho_ghotona(0) != 0 { ok = 0; }
+    jodi st4tm_boidho_ghotona(800) != 0 { ok = 0; }
+    jodi st4tm_boidho_ghotona(190) != 0 { ok = 0; }
+    jodi st4tm_boidho_ghotona(111) != 0 { ok = 0; }
+    jodi st4tm_boidho_ghotona(360) != 0 { ok = 0; }
+    jodi st4tm_boidho_ghotona(569) != 0 { ok = 0; }
+    jodi st4tm_boidho_ghotona(610) != 0 { ok = 0; }
+    jodi st4tm_boidho_input(krom, 3, 1, 0) != 1 { ok = 0; }
+    jodi st4tm_boidho_input(0, 0, 9, 1) != 1 { ok = 0; }
+    jodi st4tm_boidho_input(krom, 7, 1, 0) != 0 { ok = 0; }
+    jodi st4tm_boidho_input(krom, 3, 0, 0) != 0 { ok = 0; }
+    jodi st4tm_boidho_input(krom, 3, 10, 0) != 0 { ok = 0; }
+    jodi st4tm_boidho_input(krom, 3, 1, 2) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: built-in sangya, khali krom, sangya ekla bachai
+// kore na.
+onirapod kaj st4tm_check_builtin() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm_fol(0, 0, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(0, 0, 9) != 1 { ok = 0; }
+    // Shudhu sangya: web banano, rust clear, include -- keui
+    // bachai noy, tai shob file dhoke.
+    jodi st4tm_fol(st4tm_jog(6, 2), 1, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_jog(6, 2), 1, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_moch(1), 1, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_nik(6, 2), 1, 3) != 1 { ok = 0; }
+    // Built-in bachai.
+    jodi st4tm_fol(st4tm_t(1), 1, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(1), 1, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(1), 1, 9) != 0 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(2), 1, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(2), 1, 4) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(2), 1, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(4), 1, 6) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(4), 1, 7) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(4), 1, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(5), 1, 6) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(5), 1, 7) != 0 { ok = 0; }
+    jodi st4tm_ache_at(0, 0, 1) != 1 { ok = 0; }
+    jodi st4tm_ache_at(0, 0, 6) != 0 { ok = 0; }
+    jodi st4tm_mile_at(0, 0, 4, 6) != 1 { ok = 0; }
+    jodi st4tm_mile_at(0, 0, 5, 7) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: -t ar -T, shesh mila bachai jete, tala thake.
+onirapod kaj st4tm_check_t_tna() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro a: songkhya = st4tm_guchao2(st4tm_t(1), st4tm_tna(1));
+    dhoro b: songkhya = st4tm_guchao2(st4tm_tna(1), st4tm_t(1));
+    jodi st4tm_fol(a, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(a, 2, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(a, 2, 9) != 0 { ok = 0; }
+    jodi st4tm_fol(b, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(b, 2, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(b, 2, 9) != 0 { ok = 0; }
+    dhoro c: songkhya = st4tm_guchao3(st4tm_t(1), st4tm_tna(1), st4tm_t(1));
+    dhoro d: songkhya = st4tm_guchao3(st4tm_tna(1), st4tm_t(1), st4tm_tna(1));
+    jodi st4tm_fol(c, 3, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(d, 3, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(d, 3, 3) != 0 { ok = 0; }
+    // Dui -t: duijoneri file dhoke.
+    dhoro e: songkhya = st4tm_guchao2(st4tm_t(1), st4tm_t(3));
+    jodi st4tm_fol(e, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(e, 2, 5) != 1 { ok = 0; }
+    jodi st4tm_fol(e, 2, 3) != 0 { ok = 0; }
+    // -T age, -t pore: tala ashe, onno dhoron baad.
+    dhoro f: songkhya = st4tm_guchao2(st4tm_tna(1), st4tm_t(3));
+    jodi st4tm_fol(f, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(f, 2, 5) != 1 { ok = 0; }
+    jodi st4tm_fol(f, 2, 3) != 0 { ok = 0; }
+    // -t age, -T pore onno dhoron-e.
+    dhoro g: songkhya = st4tm_guchao2(st4tm_t(1), st4tm_tna(3));
+    jodi st4tm_fol(g, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(g, 2, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(g, 2, 3) != 0 { ok = 0; }
+    // Shudhu -T: baad deowa chara shob dhoke.
+    dhoro h: songkhya = st4tm_guchao2(st4tm_tna(1), st4tm_tna(3));
+    jodi st4tm_fol(h, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(h, 2, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(h, 2, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(h, 2, 9) != 1 { ok = 0; }
+    // Ek extension, dui dhoron (lock): shesh bachai jete.
+    dhoro k: songkhya = st4tm_guchao2(st4tm_t(4), st4tm_tna(5));
+    dhoro m: songkhya = st4tm_guchao2(st4tm_tna(5), st4tm_t(4));
+    jodi st4tm_fol(k, 2, 6) != 0 { ok = 0; }
+    jodi st4tm_fol(k, 2, 7) != 1 { ok = 0; }
+    jodi st4tm_fol(k, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(m, 2, 6) != 1 { ok = 0; }
+    jodi st4tm_fol(m, 2, 7) != 1 { ok = 0; }
+    dhoro n: songkhya = st4tm_guchao2(st4tm_t(5), st4tm_tna(4));
+    dhoro p: songkhya = st4tm_guchao2(st4tm_tna(4), st4tm_t(5));
+    jodi st4tm_fol(n, 2, 6) != 0 { ok = 0; }
+    jodi st4tm_fol(n, 2, 7) != 0 { ok = 0; }
+    jodi st4tm_fol(p, 2, 6) != 1 { ok = 0; }
+    jodi st4tm_fol(p, 2, 7) != 0 { ok = 0; }
+    // Ek-i bachai dubar: fol bodlay na.
+    dhoro q: songkhya = st4tm_guchao2(st4tm_t(1), st4tm_t(1));
+    dhoro r: songkhya = st4tm_guchao2(st4tm_tna(1), st4tm_tna(1));
+    jodi st4tm_fol(q, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(r, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(r, 2, 3) != 1 { ok = 0; }
+    jodi st4tm_tala_ache(a, 2) != 1 { ok = 0; }
+    jodi st4tm_tala_ache(h, 2) != 0 { ok = 0; }
+    jodi st4tm_shesh_kotha(a, 2, 3) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: --type-add jog kore, bachai age-pore jekhanei
+// hok shesh sangya diye mile.
+onirapod kaj st4tm_check_jog() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Built-in-e jog: rust ekhon rs ar foo duijoneri.
+    dhoro a: songkhya = st4tm_guchao2(st4tm_jog(1, 2), st4tm_t(1));
+    dhoro b: songkhya = st4tm_guchao2(st4tm_t(1), st4tm_jog(1, 2));
+    jodi st4tm_fol(a, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(a, 2, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(a, 2, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(b, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(b, 2, 2) != 1 { ok = 0; }
+    // Notun dhoron, bachai sangya-r ageo chole.
+    dhoro c: songkhya = st4tm_guchao2(st4tm_jog(6, 2), st4tm_t(6));
+    dhoro d: songkhya = st4tm_guchao2(st4tm_t(6), st4tm_jog(6, 2));
+    jodi st4tm_fol(c, 2, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(c, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(d, 2, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(d, 2, 1) != 0 { ok = 0; }
+    // Ek dhoron-e duti jog joma hoy.
+    dhoro e: songkhya = st4tm_guchao3(st4tm_jog(6, 2), st4tm_jog(6, 8), st4tm_t(6));
+    jodi st4tm_fol(e, 3, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(e, 3, 8) != 1 { ok = 0; }
+    jodi st4tm_fol(e, 3, 1) != 0 { ok = 0; }
+    // Ek-i glob dubar jog: fol eki.
+    dhoro f: songkhya = st4tm_guchao3(st4tm_jog(6, 2), st4tm_jog(6, 2), st4tm_t(6));
+    jodi st4tm_fol(f, 3, 2) != 1 { ok = 0; }
+    // Onno dhoron-er extension nijer kore neowa.
+    dhoro g: songkhya = st4tm_guchao2(st4tm_jog(6, 1), st4tm_t(6));
+    dhoro h: songkhya = st4tm_guchao2(st4tm_jog(6, 1), st4tm_tna(6));
+    jodi st4tm_fol(g, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(h, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(h, 2, 3) != 1 { ok = 0; }
+    // Ochena extension-er glob-o jog kora jay.
+    dhoro k: songkhya = st4tm_guchao2(st4tm_jog(6, 9), st4tm_t(6));
+    jodi st4tm_fol(k, 2, 9) != 1 { ok = 0; }
+    jodi st4tm_fol(k, 2, 1) != 0 { ok = 0; }
+    // Jog bachai noy: web baniye rust bachai korle foo baad.
+    dhoro m: songkhya = st4tm_guchao2(st4tm_jog(6, 2), st4tm_t(1));
+    jodi st4tm_fol(m, 2, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(m, 2, 1) != 1 { ok = 0; }
+    // Built-in-e jog kore -T dile jog kora glob-o baad.
+    dhoro n: songkhya = st4tm_guchao2(st4tm_jog(2, 8), st4tm_tna(2));
+    jodi st4tm_fol(n, 2, 8) != 0 { ok = 0; }
+    jodi st4tm_fol(n, 2, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(n, 2, 1) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: --type-clear muche dey, pore jog dile shudhu
+// notun glob, ferot na anle bachai-te error.
+onirapod kaj st4tm_check_moch() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Clear kore ferot na anle -t ar -T duijonei error,
+    // bachai clear-er age hok ba pore.
+    dhoro a: songkhya = st4tm_guchao2(st4tm_moch(1), st4tm_t(1));
+    dhoro b: songkhya = st4tm_guchao2(st4tm_t(1), st4tm_moch(1));
+    dhoro c: songkhya = st4tm_guchao2(st4tm_moch(1), st4tm_tna(1));
+    jodi st4tm_fol(a, 2, 1) != 2 { ok = 0; }
+    jodi st4tm_fol(b, 2, 1) != 2 { ok = 0; }
+    jodi st4tm_fol(c, 2, 1) != 2 { ok = 0; }
+    jodi st4tm_fol(st4tm_t(6), 1, 2) != 2 { ok = 0; }
+    jodi st4tm_fol(st4tm_tna(6), 1, 2) != 2 { ok = 0; }
+    // Clear-er por jog: shudhu notun glob, purono rs baad.
+    dhoro d: songkhya = st4tm_guchao3(st4tm_moch(1), st4tm_jog(1, 2), st4tm_t(1));
+    jodi st4tm_fol(d, 3, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(d, 3, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(d, 3, 3) != 0 { ok = 0; }
+    // Jog, clear, abar jog: majher glob-o muche jay.
+    dhoro e: songkhya = st4tm_guchao4(st4tm_jog(1, 2), st4tm_moch(1), st4tm_jog(1, 8), st4tm_t(1));
+    jodi st4tm_fol(e, 4, 8) != 1 { ok = 0; }
+    jodi st4tm_fol(e, 4, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(e, 4, 1) != 0 { ok = 0; }
+    // Jog kore clear kore ferot na anle error.
+    dhoro f: songkhya = st4tm_guchao3(st4tm_jog(1, 2), st4tm_moch(1), st4tm_t(1));
+    jodi st4tm_fol(f, 3, 2) != 2 { ok = 0; }
+    // Ochena dhoron clear kora bhul noy.
+    dhoro g: songkhya = st4tm_guchao3(st4tm_moch(6), st4tm_jog(6, 2), st4tm_t(6));
+    jodi st4tm_fol(g, 3, 2) != 1 { ok = 0; }
+    dhoro h: songkhya = st4tm_guchao4(st4tm_moch(6), st4tm_moch(6), st4tm_jog(6, 2), st4tm_t(6));
+    jodi st4tm_fol(h, 4, 2) != 1 { ok = 0; }
+    dhoro k: songkhya = st4tm_guchao4(st4tm_moch(1), st4tm_moch(1), st4tm_jog(1, 2), st4tm_t(1));
+    jodi st4tm_fol(k, 4, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(k, 4, 1) != 0 { ok = 0; }
+    // Bachai age, clear-jog pore: bachai notun sangya pay.
+    dhoro m: songkhya = st4tm_guchao3(st4tm_t(1), st4tm_moch(1), st4tm_jog(1, 2));
+    jodi st4tm_fol(m, 3, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(m, 3, 1) != 0 { ok = 0; }
+    // Onno dhoron clear korle bachai-r khoti nai, ar clear
+    // nije file baad dey na.
+    dhoro n: songkhya = st4tm_guchao2(st4tm_moch(3), st4tm_t(1));
+    dhoro p: songkhya = st4tm_guchao2(st4tm_moch(3), st4tm_tna(1));
+    jodi st4tm_fol(n, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(n, 2, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(p, 2, 5) != 1 { ok = 0; }
+    jodi st4tm_fol(p, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(p, 2, 3) != 1 { ok = 0; }
+    // Notun sangya-te -T: notun glob baad, purono dhoke.
+    dhoro q: songkhya = st4tm_guchao3(st4tm_moch(1), st4tm_jog(1, 2), st4tm_tna(1));
+    jodi st4tm_fol(q, 3, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(q, 3, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(q, 3, 3) != 1 { ok = 0; }
+    // Dui glob-er dhoron clear-jog: duijon puronoy baad.
+    dhoro r: songkhya = st4tm_guchao3(st4tm_moch(2), st4tm_jog(2, 8), st4tm_t(2));
+    jodi st4tm_fol(r, 3, 8) != 1 { ok = 0; }
+    jodi st4tm_fol(r, 3, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(r, 3, 4) != 0 { ok = 0; }
+    // Ek dabi-dar clear hole onno dabi-dar thake.
+    dhoro s: songkhya = st4tm_guchao2(st4tm_moch(5), st4tm_t(4));
+    dhoro u: songkhya = st4tm_guchao2(st4tm_moch(4), st4tm_t(5));
+    jodi st4tm_fol(s, 2, 6) != 1 { ok = 0; }
+    jodi st4tm_fol(s, 2, 7) != 1 { ok = 0; }
+    jodi st4tm_fol(u, 2, 6) != 1 { ok = 0; }
+    jodi st4tm_fol(u, 2, 7) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: include snapshot -- copy tokhonkar, pore utso
+// bodlale copy bodlay na, ochena utso error.
+onirapod kaj st4tm_check_nik() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Sadharan include, bachai ageo chole.
+    dhoro a: songkhya = st4tm_guchao2(st4tm_nik(6, 2), st4tm_t(6));
+    dhoro b: songkhya = st4tm_guchao2(st4tm_t(6), st4tm_nik(6, 2));
+    jodi st4tm_fol(a, 2, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(a, 2, 4) != 1 { ok = 0; }
+    jodi st4tm_fol(a, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(b, 2, 3) != 1 { ok = 0; }
+    // Include-er pore utso-te jog: copy sheta pay na.
+    dhoro c: songkhya = st4tm_guchao3(st4tm_nik(6, 2), st4tm_jog(2, 8), st4tm_t(6));
+    jodi st4tm_fol(c, 3, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(c, 3, 8) != 0 { ok = 0; }
+    // Jog-er pore include: copy jog kora glob-o pay.
+    dhoro d: songkhya = st4tm_guchao3(st4tm_jog(2, 8), st4tm_nik(6, 2), st4tm_t(6));
+    jodi st4tm_fol(d, 3, 8) != 1 { ok = 0; }
+    jodi st4tm_fol(d, 3, 3) != 1 { ok = 0; }
+    // Include-er pore utso clear: copy thake, kintu utso
+    // bachai korle error.
+    dhoro e: songkhya = st4tm_guchao3(st4tm_nik(6, 2), st4tm_moch(2), st4tm_t(6));
+    dhoro f: songkhya = st4tm_guchao3(st4tm_nik(6, 2), st4tm_moch(2), st4tm_t(2));
+    jodi st4tm_fol(e, 3, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(f, 3, 3) != 2 { ok = 0; }
+    // Clear-jog-er pore include: shudhu notun sangya copy.
+    dhoro g: songkhya = st4tm_guchao4(st4tm_moch(2), st4tm_jog(2, 8), st4tm_nik(6, 2), st4tm_t(6));
+    jodi st4tm_fol(g, 4, 8) != 1 { ok = 0; }
+    jodi st4tm_fol(g, 4, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(g, 4, 4) != 0 { ok = 0; }
+    // Ochena utso error, bachai na thakleo, pore sangya
+    // dileo error jay na.
+    jodi st4tm_fol(st4tm_nik(6, 7), 1, 3) != 2 { ok = 0; }
+    jodi st4tm_fol(st4tm_nik(6, 6), 1, 3) != 2 { ok = 0; }
+    dhoro h: songkhya = st4tm_guchao3(st4tm_nik(7, 6), st4tm_jog(6, 2), st4tm_t(7));
+    jodi st4tm_fol(h, 3, 2) != 2 { ok = 0; }
+    dhoro k: songkhya = st4tm_guchao2(st4tm_moch(2), st4tm_nik(6, 2));
+    jodi st4tm_fol(k, 2, 3) != 2 { ok = 0; }
+    // Nijeke include: thakle chole, fol bodlay na.
+    dhoro m: songkhya = st4tm_guchao3(st4tm_jog(6, 2), st4tm_nik(6, 6), st4tm_t(6));
+    jodi st4tm_fol(m, 3, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(m, 3, 1) != 0 { ok = 0; }
+    // Shringkhol include: combo web theke, web html theke.
+    // Majhe web-e jog hole combo sheta pay ki na, krom bole.
+    dhoro n: songkhya = st4tm_guchao4(st4tm_nik(6, 2), st4tm_nik(7, 6), st4tm_jog(6, 8), st4tm_t(7));
+    dhoro p: songkhya = st4tm_guchao4(st4tm_nik(6, 2), st4tm_jog(6, 8), st4tm_nik(7, 6), st4tm_t(7));
+    jodi st4tm_fol(n, 4, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(n, 4, 8) != 0 { ok = 0; }
+    jodi st4tm_fol(p, 4, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(p, 4, 8) != 1 { ok = 0; }
+    // Include ar nijer jog joma hoy, jekono krome.
+    dhoro q: songkhya = st4tm_guchao3(st4tm_nik(6, 2), st4tm_jog(6, 2), st4tm_t(6));
+    dhoro r: songkhya = st4tm_guchao3(st4tm_jog(6, 2), st4tm_nik(6, 3), st4tm_t(6));
+    jodi st4tm_fol(q, 3, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(q, 3, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(r, 3, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(r, 3, 5) != 1 { ok = 0; }
+    jodi st4tm_fol(r, 3, 3) != 0 { ok = 0; }
+    // Built-in-e include jog kore, muche dey na.
+    dhoro s: songkhya = st4tm_guchao2(st4tm_nik(3, 1), st4tm_t(3));
+    jodi st4tm_fol(s, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(s, 2, 5) != 1 { ok = 0; }
+    jodi st4tm_fol(s, 2, 3) != 0 { ok = 0; }
+    // Lokkho clear hole copy-o jay; abar jog dile shudhu sheta.
+    dhoro u: songkhya = st4tm_guchao3(st4tm_nik(6, 2), st4tm_moch(6), st4tm_t(6));
+    dhoro v: songkhya = st4tm_guchao4(st4tm_nik(6, 2), st4tm_moch(6), st4tm_jog(6, 2), st4tm_t(6));
+    jodi st4tm_fol(u, 3, 3) != 2 { ok = 0; }
+    jodi st4tm_fol(v, 4, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(v, 4, 3) != 0 { ok = 0; }
+    // Duti include por por: comma talika-r soman.
+    dhoro w: songkhya = st4tm_guchao3(st4tm_nik(7, 2), st4tm_nik(7, 3), st4tm_t(7));
+    jodi st4tm_fol(w, 3, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(w, 3, 5) != 1 { ok = 0; }
+    jodi st4tm_fol(w, 3, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: -t all ar -T all snapshot -- nam tokhonkar,
+// glob shesh sangya-r.
+onirapod kaj st4tm_check_shob() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm_fol(st4tm_tshob(), 1, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_tshob(), 1, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_tshob(), 1, 6) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_tshob(), 1, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(st4tm_tshob(), 1, 9) != 0 { ok = 0; }
+    jodi st4tm_fol(st4tm_tnashob(), 1, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(st4tm_tnashob(), 1, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(st4tm_tnashob(), 1, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(st4tm_tnashob(), 1, 9) != 1 { ok = 0; }
+    // Jog age hole notun dhoron all-e dhoke, pore hole na.
+    dhoro a: songkhya = st4tm_guchao2(st4tm_jog(6, 2), st4tm_tshob());
+    dhoro b: songkhya = st4tm_guchao2(st4tm_tshob(), st4tm_jog(6, 2));
+    jodi st4tm_fol(a, 2, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(a, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(a, 2, 8) != 0 { ok = 0; }
+    jodi st4tm_fol(b, 2, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(b, 2, 1) != 1 { ok = 0; }
+    dhoro c: songkhya = st4tm_guchao2(st4tm_jog(6, 2), st4tm_tnashob());
+    dhoro d: songkhya = st4tm_guchao2(st4tm_tnashob(), st4tm_jog(6, 2));
+    jodi st4tm_fol(c, 2, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(c, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(c, 2, 8) != 1 { ok = 0; }
+    jodi st4tm_fol(d, 2, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(d, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(d, 2, 8) != 1 { ok = 0; }
+    // Snapshot-er dhoron clear kore ferot na anle error;
+    // clear age hole shei nam snapshot-ei nai.
+    dhoro e: songkhya = st4tm_guchao2(st4tm_tshob(), st4tm_moch(1));
+    dhoro f: songkhya = st4tm_guchao2(st4tm_moch(1), st4tm_tshob());
+    jodi st4tm_fol(e, 2, 5) != 2 { ok = 0; }
+    jodi st4tm_fol(e, 2, 1) != 2 { ok = 0; }
+    jodi st4tm_fol(f, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(f, 2, 5) != 1 { ok = 0; }
+    jodi st4tm_fol(f, 2, 2) != 0 { ok = 0; }
+    dhoro g: songkhya = st4tm_guchao2(st4tm_tnashob(), st4tm_moch(1));
+    dhoro h: songkhya = st4tm_guchao2(st4tm_moch(1), st4tm_tnashob());
+    jodi st4tm_fol(g, 2, 5) != 2 { ok = 0; }
+    jodi st4tm_fol(h, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(h, 2, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(h, 2, 2) != 1 { ok = 0; }
+    // All bonam ekta dhoron: porer bachai jete.
+    dhoro k: songkhya = st4tm_guchao2(st4tm_tshob(), st4tm_tna(3));
+    dhoro m: songkhya = st4tm_guchao2(st4tm_tna(3), st4tm_tshob());
+    jodi st4tm_fol(k, 2, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(k, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(k, 2, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(m, 2, 5) != 1 { ok = 0; }
+    jodi st4tm_fol(m, 2, 1) != 1 { ok = 0; }
+    dhoro n: songkhya = st4tm_guchao2(st4tm_tnashob(), st4tm_t(1));
+    dhoro p: songkhya = st4tm_guchao2(st4tm_t(1), st4tm_tnashob());
+    jodi st4tm_fol(n, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(n, 2, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(n, 2, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(p, 2, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(p, 2, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(p, 2, 2) != 0 { ok = 0; }
+    // Snapshot nam, shesh glob: clear-jog-e notun glob mile.
+    dhoro q: songkhya = st4tm_guchao3(st4tm_tshob(), st4tm_moch(1), st4tm_jog(1, 2));
+    jodi st4tm_fol(q, 3, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(q, 3, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(q, 3, 5) != 1 { ok = 0; }
+    // Notun dhoron all-e dhuke clear hole error; clear age
+    // hole notun dhoron all-er baire thake.
+    dhoro r: songkhya = st4tm_guchao3(st4tm_jog(6, 2), st4tm_tshob(), st4tm_moch(6));
+    dhoro s: songkhya = st4tm_guchao3(st4tm_moch(6), st4tm_tshob(), st4tm_jog(6, 2));
+    jodi st4tm_fol(r, 3, 2) != 2 { ok = 0; }
+    jodi st4tm_fol(r, 3, 1) != 2 { ok = 0; }
+    jodi st4tm_fol(s, 3, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(s, 3, 1) != 1 { ok = 0; }
+    // All-er pore alada bachai diye pore jog kora dhoron
+    // bachano ba baad deowa jay.
+    dhoro u: songkhya = st4tm_guchao3(st4tm_tshob(), st4tm_jog(6, 2), st4tm_t(6));
+    dhoro v: songkhya = st4tm_guchao3(st4tm_tshob(), st4tm_jog(6, 2), st4tm_tna(6));
+    jodi st4tm_fol(u, 3, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(u, 3, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(v, 3, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(v, 3, 1) != 1 { ok = 0; }
+    // Shob built-in clear kore -t all: khali snapshot,
+    // tala nai, shob dhoke. -T all-eo eki.
+    dhoro bodlano w: songkhya = st4tm_guchao4(st4tm_moch(1), st4tm_moch(2), st4tm_moch(3), st4tm_moch(4));
+    w = st4tm_guchao5b(w, st4tm_moch(5));
+    dhoro w_t: songkhya = st4tm_guchao6b(w, st4tm_tshob());
+    dhoro w_tna: songkhya = st4tm_guchao6b(w, st4tm_tnashob());
+    jodi st4tm_fol(w_t, 6, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(w_t, 6, 2) != 1 { ok = 0; }
+    jodi st4tm_fol(w_tna, 6, 1) != 1 { ok = 0; }
+    jodi st4tm_tala_ache(w_t, 6) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: jog ba include diye banano overlap-eo shesh
+// mila bachai jete.
+onirapod kaj st4tm_check_overlap() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // md ekhon rs-o dhore: -T md sheshe rs baad, age hole
+    // -t rust rs bachay.
+    dhoro a: songkhya = st4tm_guchao3(st4tm_jog(3, 1), st4tm_t(1), st4tm_tna(3));
+    dhoro b: songkhya = st4tm_guchao3(st4tm_jog(3, 1), st4tm_tna(3), st4tm_t(1));
+    jodi st4tm_fol(a, 3, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(a, 3, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(a, 3, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(b, 3, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(b, 3, 5) != 0 { ok = 0; }
+    // rust ekhon md-o dhore.
+    dhoro c: songkhya = st4tm_guchao3(st4tm_jog(1, 5), st4tm_tna(3), st4tm_t(1));
+    dhoro d: songkhya = st4tm_guchao3(st4tm_jog(1, 5), st4tm_t(1), st4tm_tna(3));
+    jodi st4tm_fol(c, 3, 5) != 1 { ok = 0; }
+    jodi st4tm_fol(c, 3, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(d, 3, 5) != 0 { ok = 0; }
+    jodi st4tm_fol(d, 3, 1) != 1 { ok = 0; }
+    // Include diye web html-er hubehu copy: shesh bachai jete.
+    dhoro e: songkhya = st4tm_guchao3(st4tm_nik(6, 2), st4tm_t(2), st4tm_tna(6));
+    dhoro f: songkhya = st4tm_guchao3(st4tm_nik(6, 2), st4tm_tna(6), st4tm_t(2));
+    jodi st4tm_fol(e, 3, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(e, 3, 4) != 0 { ok = 0; }
+    jodi st4tm_fol(f, 3, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(f, 3, 4) != 1 { ok = 0; }
+    // Angshik overlap: web shudhu html dhore, htm noy.
+    dhoro g: songkhya = st4tm_guchao3(st4tm_jog(6, 3), st4tm_t(2), st4tm_tna(6));
+    dhoro h: songkhya = st4tm_guchao3(st4tm_jog(6, 3), st4tm_tna(6), st4tm_t(2));
+    jodi st4tm_fol(g, 3, 3) != 0 { ok = 0; }
+    jodi st4tm_fol(g, 3, 4) != 1 { ok = 0; }
+    jodi st4tm_fol(h, 3, 3) != 1 { ok = 0; }
+    jodi st4tm_fol(h, 3, 4) != 1 { ok = 0; }
+    // Ek-i glob dui notun dhoron-e.
+    dhoro k: songkhya = st4tm_guchao4(st4tm_jog(6, 2), st4tm_jog(7, 2), st4tm_t(6), st4tm_tna(7));
+    dhoro m: songkhya = st4tm_guchao4(st4tm_jog(6, 2), st4tm_jog(7, 2), st4tm_tna(7), st4tm_t(6));
+    jodi st4tm_fol(k, 4, 2) != 0 { ok = 0; }
+    jodi st4tm_fol(m, 4, 2) != 1 { ok = 0; }
+    // Bachai sangya-r age, overlap pore banano: tobu shesh
+    // mila bachai-i kotha bole, karon glob shesh sangya-r.
+    dhoro n: songkhya = st4tm_guchao3(st4tm_t(1), st4tm_tna(3), st4tm_jog(3, 1));
+    dhoro p: songkhya = st4tm_guchao3(st4tm_tna(3), st4tm_t(1), st4tm_jog(3, 1));
+    jodi st4tm_fol(n, 3, 1) != 0 { ok = 0; }
+    jodi st4tm_fol(p, 3, 1) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: directory, error-er agradhikar, oboidho input,
+// mot-er baire slot.
+onirapod kaj st4tm_check_dir_bhul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Directory-te type niyom chole na.
+    jodi st4tm_shiddhanto(st4tm_t(1), 1, 3, 1) != 1 { ok = 0; }
+    jodi st4tm_shiddhanto(st4tm_tna(1), 1, 1, 1) != 1 { ok = 0; }
+    jodi st4tm_shiddhanto(st4tm_tshob(), 1, 2, 1) != 1 { ok = 0; }
+    jodi st4tm_shiddhanto(0, 0, 9, 1) != 1 { ok = 0; }
+    // Kintu error directory-r age ashe.
+    dhoro a: songkhya = st4tm_guchao2(st4tm_moch(1), st4tm_t(1));
+    jodi st4tm_shiddhanto(a, 2, 1, 1) != 2 { ok = 0; }
+    jodi st4tm_shiddhanto(st4tm_nik(6, 7), 1, 3, 1) != 2 { ok = 0; }
+    dhoro b: songkhya = st4tm_guchao2(st4tm_tshob(), st4tm_moch(1));
+    jodi st4tm_shiddhanto(b, 2, 5, 1) != 2 { ok = 0; }
+    // Oboidho input-e 3, error-er shathe guliye noy.
+    jodi st4tm_shiddhanto(st4tm_t(1), 7, 1, 0) != 3 { ok = 0; }
+    jodi st4tm_shiddhanto(st4tm_t(1), st4tm_rin(1), 1, 0) != 3 { ok = 0; }
+    jodi st4tm_shiddhanto(st4tm_rin(5), 1, 1, 0) != 3 { ok = 0; }
+    jodi st4tm_shiddhanto(st4tm_t(1), 1, 0, 0) != 3 { ok = 0; }
+    jodi st4tm_shiddhanto(st4tm_t(1), 1, 10, 0) != 3 { ok = 0; }
+    jodi st4tm_shiddhanto(st4tm_t(1), 1, 1, 2) != 3 { ok = 0; }
+    jodi st4tm_shiddhanto(190, 1, 1, 0) != 3 { ok = 0; }
+    jodi st4tm_shiddhanto(800, 1, 1, 0) != 3 { ok = 0; }
+    // Mot-er baire pack kora slot dhora hoy na, oboidho
+    // slot holeo na.
+    dhoro c: songkhya = st4tm_guchao2(st4tm_t(1), st4tm_tna(1));
+    jodi st4tm_fol(c, 1, 1) != 1 { ok = 0; }
+    jodi st4tm_fol(c, 2, 1) != 0 { ok = 0; }
+    dhoro d: songkhya = st4tm_guchao2(st4tm_t(1), 800);
+    jodi st4tm_fol(d, 1, 1) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Built-in jekono dhoron extension dhore kina.
+onirapod kaj st4tm_builtin_jekono(ext: songkhya) -> songkhya {
+    dhoro bodlano mileche: songkhya = 0;
+    dhoro bodlano dhoron: songkhya = 1;
+    jotokkhon dhoron <= 5 {
+        jodi st4tm_builtin_mile(dhoron, ext) == 1 { mileche = 1; }
+        dhoron = dhoron + 1;
+    }
+    ferot mileche;
+}
+
+// Check 10: ghure dekha -- prottek built-in dhoron ar
+// extension-e -t, -T, ar duijoneri dui krom; all-er union.
+onirapod kaj st4tm_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano dhoron: songkhya = 1;
+    jotokkhon dhoron <= 5 {
+        dhoro bodlano ext: songkhya = 1;
+        jotokkhon ext <= 9 {
+            dhoro asha: songkhya = st4tm_builtin_mile(dhoron, ext);
+            dhoro ulta: songkhya = st4tm_ulta(asha);
+            jora = jora + 1;
+            jodi st4tm_fol(st4tm_t(dhoron), 1, ext) != asha { ok = 0; }
+            jodi st4tm_fol(st4tm_tna(dhoron), 1, ext) != ulta { ok = 0; }
+            dhoro a: songkhya = st4tm_guchao2(st4tm_t(dhoron), st4tm_tna(dhoron));
+            dhoro b: songkhya = st4tm_guchao2(st4tm_tna(dhoron), st4tm_t(dhoron));
+            jodi st4tm_fol(a, 2, ext) != 0 { ok = 0; }
+            jodi st4tm_fol(b, 2, ext) != asha { ok = 0; }
+            ext = ext + 1;
+        }
+        dhoron = dhoron + 1;
+    }
+    jodi jora != 45 { ok = 0; }
+    dhoro bodlano ext2: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon ext2 <= 9 {
+        dhoro asha2: songkhya = st4tm_builtin_jekono(ext2);
+        dhoro ulta2: songkhya = st4tm_ulta(asha2);
+        gona = gona + 1;
+        jodi st4tm_fol(st4tm_tshob(), 1, ext2) != asha2 { ok = 0; }
+        jodi st4tm_fol(st4tm_tnashob(), 1, ext2) != ulta2 { ok = 0; }
+        ext2 = ext2 + 1;
+    }
+    jodi gona != 9 { ok = 0; }
+    // Clear-jog ghure dekha: prottek built-in dhoron clear
+    // kore foo jog dile shudhu foo mile, purono extension
+    // ar mile na.
+    dhoro bodlano dhoron2: songkhya = 1;
+    dhoro bodlano gona2: songkhya = 0;
+    jotokkhon dhoron2 <= 5 {
+        dhoro krom: songkhya = st4tm_guchao3(st4tm_moch(dhoron2), st4tm_jog(dhoron2, 2), st4tm_t(dhoron2));
+        gona2 = gona2 + 1;
+        jodi st4tm_fol(krom, 3, 2) != 1 { ok = 0; }
+        dhoro bodlano ext3: songkhya = 1;
+        jotokkhon ext3 <= 9 {
+            jodi ext3 != 2 {
+                jodi st4tm_fol(krom, 3, ext3) != 0 { ok = 0; }
+            }
+            ext3 = ext3 + 1;
+        }
+        dhoron2 = dhoron2 + 1;
+    }
+    jodi gona2 != 5 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_type_match() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4tm_check_code();
+    passed = passed + st4tm_check_builtin();
+    passed = passed + st4tm_check_t_tna();
+    passed = passed + st4tm_check_jog();
+    passed = passed + st4tm_check_moch();
+    passed = passed + st4tm_check_nik();
+    passed = passed + st4tm_check_shob();
+    passed = passed + st4tm_check_overlap();
+    passed = passed + st4tm_check_dir_bhul();
+    passed = passed + st4tm_check_ghure();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

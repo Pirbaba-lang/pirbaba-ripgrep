@@ -1,0 +1,732 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_flag_quiet2.prr -- Step 4 selftest: -q/--quiet, --files,
+// -l/-c output mode-er agradhikar (precedence) + exit code model
+// (Banglish). Upstream rg-r niyom onujayi sajano.
+//
+// Tin-ta alada stor (layer), ek slot-e shob noy -- etai mul kotha:
+//
+//   1. Chup stor (-q/--quiet): alada boolean overlay. Chaalu hole
+//      stdout-e kichui ashe na, dhoron jai hok: line noy, -c-r
+//      gona noy, -l-r poth noy, --files-er talikao noy. -l/-c/
+//      --files pore dileo chup bondho hoy na (bondho korar flag
+//      ei model-e nai), ar -q pore dileo ager dhoron muche jay
+//      na, shudhu adrishya hoye jay. Krom tai output-e matter
+//      kore na: -ql ar -lq, -qc ar -cq, -q --files ar
+//      --files -q -- shob ek-i fol, kichui chhapay na.
+//      Chup mane stderr-o bondho noy: bhul-barta stderr-e jetei
+//      pare, sheta bondho kore --no-messages, -q noy.
+//
+//   2. --files stor: shobcheye uporer dhoron-slot. Ekbar ele
+//      -l/-c ar jite na, age thakleo pore thakleo: -l --files
+//      ar --files -l duita-i talika mode, -c diyeo eki. Karon
+//      --files khonja-i kore na, tai naksha (pattern) lage na,
+//      prothom positional jukti-tai poth, ar file-er bhitore
+//      pora hoy na. -l/-c sekhane adrishya theke jay, kokhono
+//      fire ashe na (bondho korar flag nai bole).
+//
+//   3. Khonja dhoron slot: shadharon line (default), -c gona,
+//      -l mil-ache file-er poth. -c ar -l ek-i slot-e lekhe,
+//      shesh flag-i jite: -c -l hole talika, -l -c hole gona.
+//      Bundle-eo baam theke daane eki niyom (-cl talika,
+//      -lc gona). Eki flag bar bar dile eki fol (idempotent).
+//
+// Obostha (state) ek songkhya-y: chup-ke dosh diye gun kore dhoron jog, jekhane
+// dhoron 0 = shadharon, 1 = -c, 2 = -l, 3 = --files. Boidho
+// obostha tai 0,1,2,3,10,11,12,13. Flag chinno: 1 = -q/--quiet,
+// 2 = --files, 3 = -l/--files-with-matches, 4 = -c/--count.
+// Ber dhoron (asol stdout): 0 line, 1 gona, 2 talika-poth,
+// 3 files-poth, 4 kichui noy (chup).
+//
+// Safal (success) mane dhoron onujayi bodlay: khonja dhorone
+// (0, 1, 2, chup hok ba na hok) ontoto ekta mil; --files-e
+// ontoto ekta talikay-othar-moto file (bhitore mil ache kina
+// proshnoi noy). -c-te gona shunno hole kichu chhapay na
+// (--include-zero ei model-er baire), -l-e mil-chhara file-er
+// poth ashe na, shadharon-e mil-chhara line ashe na; kintu
+// exit code tin khetrei mil ache kina diyei thik hoy.
+//
+// Thama (early stop) duto store alada:
+//   - File-er bhitore: -l prothom mil pelei shei file chhere
+//     dey (poth chhapanor jonno ek mil-i jotheshto), -q-o tai.
+//     -c-ke puro file porte hoy (gona lagbe), shadharon-keo
+//     (shob mil-line lagbe). --files bhitore porei na.
+//   - Puro run: shudhu -q prothom safalei theme jay -- khonja
+//     mode-e prothom mil, --files mode-e prothom talika-file.
+//     -l/-c/shadharon/--files safal peleo baki file chole,
+//     nahole talika/gona/line apurno theke jeto. Tai -q-te
+//     safaler porer bhul kokhono dekha-i hoy na, ar safaler
+//     ager bhul exit code-eo jite na (niche dekho).
+//
+// Exit code:
+//   0 = safal, kono bhul noy.
+//   1 = safal noy, bhul-o noy (mil nai / talika khali).
+//   2 = bhul: babohar-bhul (ojana flag, khonja mode-e naksha
+//       nai, bhul naksha), ba norom bhul (poth nai, pora jay
+//       ni) -- mil/talika thakleo 2, ekta-i byatikrom chhara:
+//   Byatikrom: -q chaalu ar safal hole norom bhul thakleo 0.
+//   Eta -q --files-eo chole, sekhane safal mane talika-file.
+//   Kintu babohar-bhul -q diyeo bache na: khonja shuru-i hoy
+//   ni, tai safal bole kichu thaktei pare na, code 2-i.
+//   -q-te safal na hole norom bhul thakle 2, na thakle 1 --
+//   chup thaka mane bhul lukano noy.
+// Shob helper-er prefix: st4qt_ (entry st4_flag_quiet2 chara).
+
+// Obostha boidho kina: dhoron 0..3, chup thakle tar upore 10.
+onirapod kaj st4qt_obostha_boidho(obostha: songkhya) -> songkhya {
+    jodi obostha < 0 { ferot 0; }
+    jodi obostha <= 3 { ferot 1; }
+    jodi obostha < 10 { ferot 0; }
+    jodi obostha <= 13 { ferot 1; }
+    ferot 0;
+}
+
+// Chup ongsho ber kora: oboidho obostha hole -1.
+onirapod kaj st4qt_chup(obostha: songkhya) -> songkhya {
+    jodi st4qt_obostha_boidho(obostha) == 0 { ferot 0 - 1; }
+    jodi obostha >= 10 { ferot 1; }
+    ferot 0;
+}
+
+// Dhoron ongsho ber kora: oboidho obostha hole -1.
+onirapod kaj st4qt_dhoron(obostha: songkhya) -> songkhya {
+    jodi st4qt_obostha_boidho(obostha) == 0 { ferot 0 - 1; }
+    jodi obostha >= 10 { ferot obostha - 10; }
+    ferot obostha;
+}
+
+// Chup ar dhoron theke obostha banano. Dutoi boidho na hole -1.
+onirapod kaj st4qt_banano(chup: songkhya, dhoron: songkhya) -> songkhya {
+    jodi chup < 0 { ferot 0 - 1; }
+    jodi chup > 1 { ferot 0 - 1; }
+    jodi dhoron < 0 { ferot 0 - 1; }
+    jodi dhoron > 3 { ferot 0 - 1; }
+    ferot chup-ke dosh diye gun kore dhoron jog;
+}
+
+// Ekta flag lagano. -q shudhu chup chaalu kore, dhoron chhoye
+// na. --files dhoron 3 kore, chup chhoye na. -l/-c dhoron
+// slot-e lekhe, kintu dhoron age thekei 3 (--files) hole
+// kichui bodlay na. Oboidho obostha/flag hole -1.
+onirapod kaj st4qt_flag_lagao(obostha: songkhya, flag: songkhya) -> songkhya {
+    dhoro chup: songkhya = st4qt_chup(obostha);
+    dhoro dhoron: songkhya = st4qt_dhoron(obostha);
+    jodi chup < 0 { ferot 0 - 1; }
+    jodi flag < 1 { ferot 0 - 1; }
+    jodi flag > 4 { ferot 0 - 1; }
+    jodi flag == 1 { ferot st4qt_banano(1, dhoron); }
+    jodi flag == 2 { ferot st4qt_banano(chup, 3); }
+    jodi dhoron == 3 { ferot obostha; }
+    jodi flag == 3 { ferot st4qt_banano(chup, 2); }
+    ferot st4qt_banano(chup, 1);
+}
+
+// Duto flag por por lagano (bundle ba alada, krom baam-daane).
+onirapod kaj st4qt_duti(obostha: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    ferot st4qt_flag_lagao(st4qt_flag_lagao(obostha, a), b);
+}
+
+// Tin-te flag por por lagano.
+onirapod kaj st4qt_tinti(obostha: songkhya, a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    ferot st4qt_flag_lagao(st4qt_duti(obostha, a, b), c);
+}
+
+// Asol stdout dhoron: chup hole 4 (kichui noy), nahole dhoron
+// nijei (0 line, 1 gona, 2 talika-poth, 3 files-poth).
+onirapod kaj st4qt_ber_dhoron(obostha: songkhya) -> songkhya {
+    jodi st4qt_chup(obostha) < 0 { ferot 0 - 1; }
+    jodi st4qt_chup(obostha) == 1 { ferot 4; }
+    ferot st4qt_dhoron(obostha);
+}
+
+// Stdout-e kichu aste pare kina: chup hole kokhonoi na.
+onirapod kaj st4qt_stdout_ache(obostha: songkhya) -> songkhya {
+    dhoro ber: songkhya = st4qt_ber_dhoron(obostha);
+    jodi ber < 0 { ferot 0 - 1; }
+    jodi ber == 4 { ferot 0; }
+    ferot 1;
+}
+
+// Naksha lage kina: --files-e lage na, chup thakleo na; baki
+// shob khonja dhorone lage, -q/-l/-c diyeo lage.
+onirapod kaj st4qt_naksha_lage(obostha: songkhya) -> songkhya {
+    dhoro dhoron: songkhya = st4qt_dhoron(obostha);
+    jodi dhoron < 0 { ferot 0 - 1; }
+    jodi dhoron == 3 { ferot 0; }
+    ferot 1;
+}
+
+// Prothom positional jukti poth kina: shudhu --files-e hya,
+// nahole sheta naksha.
+onirapod kaj st4qt_prothom_poth_kina(obostha: songkhya) -> songkhya {
+    dhoro dhoron: songkhya = st4qt_dhoron(obostha);
+    jodi dhoron < 0 { ferot 0 - 1; }
+    jodi dhoron == 3 { ferot 1; }
+    ferot 0;
+}
+
+// File-er bhitore khonja hoy kina: --files-e hoy na, -q
+// khonja mode-e hoy (mil na pele theme jawa jay na).
+onirapod kaj st4qt_bhitore_khonje(obostha: songkhya) -> songkhya {
+    ferot st4qt_naksha_lage(obostha);
+}
+
+// Safal mane ki: 1 = ontoto ekta mil, 2 = ontoto ekta
+// talikay-othar file. Chup ei mane bodlay na.
+onirapod kaj st4qt_safal_mane(obostha: songkhya) -> songkhya {
+    dhoro dhoron: songkhya = st4qt_dhoron(obostha);
+    jodi dhoron < 0 { ferot 0 - 1; }
+    jodi dhoron == 3 { ferot 2; }
+    ferot 1;
+}
+
+// Ekta file/entry theke ki chhapabe: 0 kichui noy, 1 mil-line,
+// 2 gona-line, 3 mil-ache poth, 4 talika-poth. file_safal
+// khonja mode-e shei file-er mil-gona, --files-e entry-ta
+// talikay uthbe kina (1 ba 0). Chup hole shobshomoy 0, safal
+// jotoi hok. Gona shunno hole -c kichu chhapay na, mil
+// chhara file -l-eo ashe na. Rinattok gona oboidho, -1.
+onirapod kaj st4qt_file_chhapa(obostha: songkhya, file_safal: songkhya) -> songkhya {
+    dhoro ber: songkhya = st4qt_ber_dhoron(obostha);
+    jodi ber < 0 { ferot 0 - 1; }
+    jodi file_safal < 0 { ferot 0 - 1; }
+    jodi ber == 4 { ferot 0; }
+    jodi file_safal == 0 { ferot 0; }
+    jodi ber == 0 { ferot 1; }
+    jodi ber == 1 { ferot 2; }
+    jodi ber == 2 { ferot 3; }
+    ferot 4;
+}
+
+// Prothom mil pelei shei file pora thama jay kina: -l ar -q
+// khonja mode-e hya; -c/shadharon-e na (puro file lagbe);
+// --files-e proshnoi othe na, bhitore porai hoy na, tai 0.
+onirapod kaj st4qt_prothom_mile_file_thama(obostha: songkhya) -> songkhya {
+    dhoro dhoron: songkhya = st4qt_dhoron(obostha);
+    jodi dhoron < 0 { ferot 0 - 1; }
+    jodi dhoron == 3 { ferot 0; }
+    jodi st4qt_chup(obostha) == 1 { ferot 1; }
+    jodi dhoron == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Prothom safalei puro run thama jay kina: shudhu -q-te hya,
+// dhoron jai hok. -l/-c/--files safal peleo cholte thake.
+onirapod kaj st4qt_prothom_safale_run_thama(obostha: songkhya) -> songkhya {
+    ferot st4qt_chup(obostha);
+}
+
+// Ekhon run theme jabe kina: -q ar safal gona shunno na holei.
+onirapod kaj st4qt_run_thama_kina(obostha: songkhya, safal_gona: songkhya) -> songkhya {
+    jodi st4qt_chup(obostha) < 0 { ferot 0 - 1; }
+    jodi safal_gona < 0 { ferot 0 - 1; }
+    jodi st4qt_chup(obostha) == 0 { ferot 0; }
+    jodi safal_gona == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Safal gona jog: -q-te ekbar safal hole run theme geche, tai
+// porer safal ar gona hoy na (dekha-i hoy ni). Rinattok
+// input oboidho, -1.
+onirapod kaj st4qt_safal_jog(obostha: songkhya, ager: songkhya, notun: songkhya) -> songkhya {
+    jodi st4qt_chup(obostha) < 0 { ferot 0 - 1; }
+    jodi ager < 0 { ferot 0 - 1; }
+    jodi notun < 0 { ferot 0 - 1; }
+    jodi st4qt_run_thama_kina(obostha, ager) == 1 { ferot ager; }
+    ferot ager + notun;
+}
+
+// Norom bhul gona jog: -q-te safaler porer bhul dekha hoy na,
+// tai gona bare na. Safaler ager bhul kintu gona hoy, jodio
+// shesh code-e sheta here jay. Rinattok input oboidho, -1.
+onirapod kaj st4qt_bhul_jog(obostha: songkhya, safal_gona: songkhya, ager: songkhya, notun: songkhya) -> songkhya {
+    jodi st4qt_chup(obostha) < 0 { ferot 0 - 1; }
+    jodi safal_gona < 0 { ferot 0 - 1; }
+    jodi ager < 0 { ferot 0 - 1; }
+    jodi notun < 0 { ferot 0 - 1; }
+    jodi st4qt_run_thama_kina(obostha, safal_gona) == 1 { ferot ager; }
+    ferot ager + notun;
+}
+
+// Babohar-bhul kina: ojana/bhul flag, khonja mode-e naksha
+// nai, ba khonja mode-e bhul naksha. --files-e naksha na
+// thaka bhul noy, ar naksha-r bhulo sekhane khonja atkay na
+// karon naksha babohar-i hoy na. Oboidho obosthao bhul.
+onirapod kaj st4qt_babohar_bhul(obostha: songkhya, bhul_flag: songkhya, naksha_ache: songkhya, naksha_bhul: songkhya) -> songkhya {
+    jodi st4qt_obostha_boidho(obostha) == 0 { ferot 1; }
+    jodi bhul_flag != 0 { ferot 1; }
+    jodi st4qt_naksha_lage(obostha) == 1 {
+        jodi naksha_ache == 0 { ferot 1; }
+        jodi naksha_bhul != 0 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// -q-r bhul-mochon chaalu kina: chup ar safal hole norom bhul
+// exit code-e jite na. Babohar-bhul ekhane ashe na.
+onirapod kaj st4qt_bhul_mochon_kina(obostha: songkhya, safal_gona: songkhya) -> songkhya {
+    ferot st4qt_run_thama_kina(obostha, safal_gona);
+}
+
+// Stderr-e bhul-barta jabe kina: -q stdout bondho kore,
+// stderr noy; --no-messages thaklei shudhu bondho. Man
+// dutoi 0 ba 1 na hole -1.
+onirapod kaj st4qt_stderr_dekha(chup: songkhya, no_messages: songkhya) -> songkhya {
+    jodi chup < 0 { ferot 0 - 1; }
+    jodi chup > 1 { ferot 0 - 1; }
+    jodi no_messages < 0 { ferot 0 - 1; }
+    jodi no_messages > 1 { ferot 0 - 1; }
+    jodi no_messages == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Shesh exit code. Babohar-bhul sobar upore (2, -q diyeo
+// bache na). Tarpor -q+safal norom bhul-ke haray (0).
+// Tarpor norom bhul (2), tarpor safal (0), sheshe 1.
+// Rinattok gona oboidho input, shetao 2.
+onirapod kaj st4qt_shesh_code(obostha: songkhya, safal_gona: songkhya, bhul_gona: songkhya, babohar_bhul: songkhya) -> songkhya {
+    jodi st4qt_obostha_boidho(obostha) == 0 { ferot 2; }
+    jodi babohar_bhul != 0 { ferot 2; }
+    jodi safal_gona < 0 { ferot 2; }
+    jodi bhul_gona < 0 { ferot 2; }
+    jodi st4qt_bhul_mochon_kina(obostha, safal_gona) == 1 { ferot 0; }
+    jodi bhul_gona != 0 { ferot 2; }
+    jodi safal_gona != 0 { ferot 0; }
+    ferot 1;
+}
+
+// Check 1: stor-er agradhikar jora-jora. -q jekhanei ashuk
+// output bondho; --files -l/-c-ke du dik thekei haray; -l/-c
+// nijeder modhye shesh-ta jite; punorabritti-te bodol nai.
+onirapod kaj st4qt_check_stor() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4qt_flag_lagao(0, 1) != 10 { ok = 0; }
+    jodi st4qt_flag_lagao(0, 2) != 3 { ok = 0; }
+    jodi st4qt_flag_lagao(0, 3) != 2 { ok = 0; }
+    jodi st4qt_flag_lagao(0, 4) != 1 { ok = 0; }
+    // -ql / -lq, -qc / -cq: dhoron alada theke geleo ber ek.
+    jodi st4qt_duti(0, 1, 3) != 12 { ok = 0; }
+    jodi st4qt_duti(0, 3, 1) != 12 { ok = 0; }
+    jodi st4qt_duti(0, 1, 4) != 11 { ok = 0; }
+    jodi st4qt_duti(0, 4, 1) != 11 { ok = 0; }
+    jodi st4qt_ber_dhoron(st4qt_duti(0, 1, 3)) != 4 { ok = 0; }
+    jodi st4qt_ber_dhoron(st4qt_duti(0, 3, 1)) != 4 { ok = 0; }
+    jodi st4qt_ber_dhoron(st4qt_duti(0, 1, 4)) != 4 { ok = 0; }
+    jodi st4qt_ber_dhoron(st4qt_duti(0, 4, 1)) != 4 { ok = 0; }
+    // -q --files / --files -q: duita-i 13, ber bondho.
+    jodi st4qt_duti(0, 1, 2) != 13 { ok = 0; }
+    jodi st4qt_duti(0, 2, 1) != 13 { ok = 0; }
+    jodi st4qt_ber_dhoron(13) != 4 { ok = 0; }
+    // --files bonam -l/-c: krom jai hok talika mode-i thake.
+    jodi st4qt_duti(0, 2, 3) != 3 { ok = 0; }
+    jodi st4qt_duti(0, 3, 2) != 3 { ok = 0; }
+    jodi st4qt_duti(0, 2, 4) != 3 { ok = 0; }
+    jodi st4qt_duti(0, 4, 2) != 3 { ok = 0; }
+    jodi st4qt_tinti(0, 3, 2, 4) != 3 { ok = 0; }
+    jodi st4qt_tinti(0, 4, 2, 3) != 3 { ok = 0; }
+    jodi st4qt_tinti(0, 1, 2, 3) != 13 { ok = 0; }
+    jodi st4qt_tinti(0, 3, 1, 2) != 13 { ok = 0; }
+    // -l/-c nijeder modhye shesh jite, bundle krom shoho.
+    jodi st4qt_duti(0, 4, 3) != 2 { ok = 0; }
+    jodi st4qt_duti(0, 3, 4) != 1 { ok = 0; }
+    jodi st4qt_tinti(0, 4, 3, 4) != 1 { ok = 0; }
+    jodi st4qt_tinti(0, 3, 4, 3) != 2 { ok = 0; }
+    // Pore -l/-c dileo chup khole na, pore -q dileo dhoron thake.
+    jodi st4qt_flag_lagao(10, 3) != 12 { ok = 0; }
+    jodi st4qt_flag_lagao(12, 4) != 11 { ok = 0; }
+    jodi st4qt_flag_lagao(11, 3) != 12 { ok = 0; }
+    jodi st4qt_stdout_ache(12) != 0 { ok = 0; }
+    jodi st4qt_stdout_ache(11) != 0 { ok = 0; }
+    // Punorabritti idempotent.
+    jodi st4qt_duti(0, 1, 1) != 10 { ok = 0; }
+    jodi st4qt_duti(0, 2, 2) != 3 { ok = 0; }
+    jodi st4qt_duti(0, 3, 3) != 2 { ok = 0; }
+    jodi st4qt_duti(0, 4, 4) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: -q-r ortho. Stdout bondho, kintu khonja chole,
+// naksha lage, stderr khola. Safal mane mil, prothom milei
+// file-o thame run-o thame; mil na pele thama jay na.
+onirapod kaj st4qt_check_chup() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4qt_ber_dhoron(10) != 4 { ok = 0; }
+    jodi st4qt_stdout_ache(10) != 0 { ok = 0; }
+    jodi st4qt_naksha_lage(10) != 1 { ok = 0; }
+    jodi st4qt_prothom_poth_kina(10) != 0 { ok = 0; }
+    jodi st4qt_bhitore_khonje(10) != 1 { ok = 0; }
+    jodi st4qt_safal_mane(10) != 1 { ok = 0; }
+    jodi st4qt_file_chhapa(10, 5) != 0 { ok = 0; }
+    jodi st4qt_file_chhapa(10, 0) != 0 { ok = 0; }
+    jodi st4qt_prothom_mile_file_thama(10) != 1 { ok = 0; }
+    jodi st4qt_prothom_safale_run_thama(10) != 1 { ok = 0; }
+    jodi st4qt_run_thama_kina(10, 0) != 0 { ok = 0; }
+    jodi st4qt_run_thama_kina(10, 1) != 1 { ok = 0; }
+    jodi st4qt_run_thama_kina(0, 9) != 0 { ok = 0; }
+    // -q stderr bondho kore na, --no-messages kore.
+    jodi st4qt_stderr_dekha(1, 0) != 1 { ok = 0; }
+    jodi st4qt_stderr_dekha(1, 1) != 0 { ok = 0; }
+    jodi st4qt_stderr_dekha(0, 0) != 1 { ok = 0; }
+    jodi st4qt_stderr_dekha(0, 1) != 0 { ok = 0; }
+    // -q -l / -q -c-teo eki: naksha lage, safal mane mil.
+    jodi st4qt_naksha_lage(12) != 1 { ok = 0; }
+    jodi st4qt_naksha_lage(11) != 1 { ok = 0; }
+    jodi st4qt_safal_mane(12) != 1 { ok = 0; }
+    jodi st4qt_safal_mane(11) != 1 { ok = 0; }
+    jodi st4qt_file_chhapa(12, 3) != 0 { ok = 0; }
+    jodi st4qt_file_chhapa(11, 3) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: --files-er ortho. Naksha lage na, prothom jukti
+// poth, bhitore khonja hoy na, safal mane talika-file.
+// -l/-c pashe thakleo eki, -q thakle talika adrishya kintu
+// safaler mane eki ar prothom file-ei run thame.
+onirapod kaj st4qt_check_files() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4qt_ber_dhoron(3) != 3 { ok = 0; }
+    jodi st4qt_stdout_ache(3) != 1 { ok = 0; }
+    jodi st4qt_naksha_lage(3) != 0 { ok = 0; }
+    jodi st4qt_prothom_poth_kina(3) != 1 { ok = 0; }
+    jodi st4qt_bhitore_khonje(3) != 0 { ok = 0; }
+    jodi st4qt_safal_mane(3) != 2 { ok = 0; }
+    jodi st4qt_file_chhapa(3, 1) != 4 { ok = 0; }
+    jodi st4qt_file_chhapa(3, 0) != 0 { ok = 0; }
+    jodi st4qt_prothom_mile_file_thama(3) != 0 { ok = 0; }
+    jodi st4qt_prothom_safale_run_thama(3) != 0 { ok = 0; }
+    jodi st4qt_run_thama_kina(3, 7) != 0 { ok = 0; }
+    // -l/-c shoho --files: naksha tokhono lage na.
+    jodi st4qt_naksha_lage(st4qt_duti(0, 3, 2)) != 0 { ok = 0; }
+    jodi st4qt_naksha_lage(st4qt_duti(0, 2, 4)) != 0 { ok = 0; }
+    jodi st4qt_safal_mane(st4qt_duti(0, 4, 2)) != 2 { ok = 0; }
+    // -q --files: talika ashe na, kintu prothom file-ei thame.
+    jodi st4qt_naksha_lage(13) != 0 { ok = 0; }
+    jodi st4qt_prothom_poth_kina(13) != 1 { ok = 0; }
+    jodi st4qt_bhitore_khonje(13) != 0 { ok = 0; }
+    jodi st4qt_safal_mane(13) != 2 { ok = 0; }
+    jodi st4qt_file_chhapa(13, 1) != 0 { ok = 0; }
+    jodi st4qt_prothom_safale_run_thama(13) != 1 { ok = 0; }
+    jodi st4qt_run_thama_kina(13, 0) != 0 { ok = 0; }
+    jodi st4qt_run_thama_kina(13, 1) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: -l/-c/shadharon file-proti acharon. -l mil thakle
+// poth, na thakle kichui na, ar prothom mile file thame kintu
+// run thame na. -c gona chhapay, shunno hole kichui na, puro
+// file porte hoy. Shadharon line chhapay, puro file pore.
+onirapod kaj st4qt_check_lc() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4qt_ber_dhoron(2) != 2 { ok = 0; }
+    jodi st4qt_file_chhapa(2, 1) != 3 { ok = 0; }
+    jodi st4qt_file_chhapa(2, 8) != 3 { ok = 0; }
+    jodi st4qt_file_chhapa(2, 0) != 0 { ok = 0; }
+    jodi st4qt_prothom_mile_file_thama(2) != 1 { ok = 0; }
+    jodi st4qt_prothom_safale_run_thama(2) != 0 { ok = 0; }
+    jodi st4qt_ber_dhoron(1) != 1 { ok = 0; }
+    jodi st4qt_file_chhapa(1, 1) != 2 { ok = 0; }
+    jodi st4qt_file_chhapa(1, 8) != 2 { ok = 0; }
+    jodi st4qt_file_chhapa(1, 0) != 0 { ok = 0; }
+    jodi st4qt_prothom_mile_file_thama(1) != 0 { ok = 0; }
+    jodi st4qt_prothom_safale_run_thama(1) != 0 { ok = 0; }
+    jodi st4qt_ber_dhoron(0) != 0 { ok = 0; }
+    jodi st4qt_file_chhapa(0, 2) != 1 { ok = 0; }
+    jodi st4qt_file_chhapa(0, 0) != 0 { ok = 0; }
+    jodi st4qt_prothom_mile_file_thama(0) != 0 { ok = 0; }
+    jodi st4qt_prothom_safale_run_thama(0) != 0 { ok = 0; }
+    jodi st4qt_stdout_ache(0) != 1 { ok = 0; }
+    jodi st4qt_stdout_ache(1) != 1 { ok = 0; }
+    jodi st4qt_stdout_ache(2) != 1 { ok = 0; }
+    // Shesh flag onujayi file-chhapa bodlay.
+    jodi st4qt_file_chhapa(st4qt_duti(0, 4, 3), 2) != 3 { ok = 0; }
+    jodi st4qt_file_chhapa(st4qt_duti(0, 3, 4), 2) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: exit code-er puro talika. Chup chhara bhul sobar
+// upore; chup+safal norom bhul-ke haray khonja ar --files
+// duita-tei; chup kintu safal na hole bhul 2, bhul na hole 1;
+// babohar-bhul kokhonoi bache na.
+onirapod kaj st4qt_check_code() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Shadharon / -l / -c: eki code-talika.
+    jodi st4qt_shesh_code(0, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4qt_shesh_code(0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4qt_shesh_code(0, 1, 1, 0) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(0, 0, 1, 0) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(2, 3, 1, 0) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(1, 3, 0, 0) != 0 { ok = 0; }
+    jodi st4qt_shesh_code(1, 0, 0, 0) != 1 { ok = 0; }
+    // --files: talika uthle 0, khali hole 1, bhul hole 2.
+    jodi st4qt_shesh_code(3, 4, 0, 0) != 0 { ok = 0; }
+    jodi st4qt_shesh_code(3, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4qt_shesh_code(3, 4, 1, 0) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(3, 0, 1, 0) != 2 { ok = 0; }
+    // -q khonja: safal hole bhul thakleo 0, safal na hole
+    // bhul onujayi 2 ba 1. -q -l / -q -c-teo eki.
+    jodi st4qt_shesh_code(10, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4qt_shesh_code(10, 1, 2, 0) != 0 { ok = 0; }
+    jodi st4qt_shesh_code(10, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4qt_shesh_code(10, 0, 1, 0) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(12, 1, 1, 0) != 0 { ok = 0; }
+    jodi st4qt_shesh_code(11, 1, 1, 0) != 0 { ok = 0; }
+    jodi st4qt_shesh_code(12, 0, 1, 0) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(11, 0, 0, 0) != 1 { ok = 0; }
+    // -q --files: talika-file pelei bhul thakleo 0.
+    jodi st4qt_shesh_code(13, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4qt_shesh_code(13, 1, 1, 0) != 0 { ok = 0; }
+    jodi st4qt_shesh_code(13, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4qt_shesh_code(13, 0, 1, 0) != 2 { ok = 0; }
+    // Babohar-bhul: -q+safal diyeo bache na, --files-eo na.
+    jodi st4qt_shesh_code(10, 1, 0, 1) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(13, 1, 0, 1) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(0, 1, 0, 1) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(3, 1, 0, 1) != 2 { ok = 0; }
+    // Babohar-bhul kakhon hoy: bhul flag shob mode-ei; naksha
+    // nai/bhul shudhu khonja mode-e, --files-e noy.
+    jodi st4qt_babohar_bhul(10, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4qt_babohar_bhul(12, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4qt_babohar_bhul(0, 0, 1, 1) != 1 { ok = 0; }
+    jodi st4qt_babohar_bhul(3, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4qt_babohar_bhul(13, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4qt_babohar_bhul(3, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4qt_babohar_bhul(13, 0, 0, 1) != 0 { ok = 0; }
+    jodi st4qt_babohar_bhul(0, 0, 1, 0) != 0 { ok = 0; }
+    // Bhul-mochon shudhu chup+safalei.
+    jodi st4qt_bhul_mochon_kina(10, 1) != 1 { ok = 0; }
+    jodi st4qt_bhul_mochon_kina(13, 1) != 1 { ok = 0; }
+    jodi st4qt_bhul_mochon_kina(10, 0) != 0 { ok = 0; }
+    jodi st4qt_bhul_mochon_kina(0, 1) != 0 { ok = 0; }
+    jodi st4qt_bhul_mochon_kina(3, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: ghotona-krom (sequence). -q-te bhul, tarpor mil,
+// tarpor bhul: dwitiyo bhul dekha hoy na, code 0. Mil age
+// eleo eki. Chup chhara eki krome code 2. -q --files-eo
+// prothom talika-file-er porer bhul adrishya.
+onirapod kaj st4qt_check_krom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano safal: songkhya = 0;
+    dhoro bodlano bhul: songkhya = 0;
+    // -q: bhul, mil, bhul, mil.
+    bhul = st4qt_bhul_jog(10, safal, bhul, 1);
+    safal = st4qt_safal_jog(10, safal, 1);
+    bhul = st4qt_bhul_jog(10, safal, bhul, 1);
+    safal = st4qt_safal_jog(10, safal, 5);
+    jodi bhul != 1 { ok = 0; }
+    jodi safal != 1 { ok = 0; }
+    jodi st4qt_shesh_code(10, safal, bhul, 0) != 0 { ok = 0; }
+    // -q: mil, bhul -- bhul gona-i hoy na.
+    safal = st4qt_safal_jog(10, 0, 1);
+    bhul = st4qt_bhul_jog(10, safal, 0, 3);
+    jodi bhul != 0 { ok = 0; }
+    jodi st4qt_shesh_code(10, safal, bhul, 0) != 0 { ok = 0; }
+    // -q: mil nai, bhul ache -- code 2; kichui nai -- 1.
+    safal = st4qt_safal_jog(10, 0, 0);
+    bhul = st4qt_bhul_jog(10, safal, 0, 1);
+    jodi st4qt_shesh_code(10, safal, bhul, 0) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(10, 0, 0, 0) != 1 { ok = 0; }
+    // -l chup chhara: mil, bhul, mil -- shob gona hoy, code 2.
+    safal = st4qt_safal_jog(2, 0, 1);
+    bhul = st4qt_bhul_jog(2, safal, 0, 1);
+    safal = st4qt_safal_jog(2, safal, 1);
+    jodi safal != 2 { ok = 0; }
+    jodi bhul != 1 { ok = 0; }
+    jodi st4qt_shesh_code(2, safal, bhul, 0) != 2 { ok = 0; }
+    // --files chup chhara: talika, bhul -- talika chhapay, 2.
+    safal = st4qt_safal_jog(3, 0, 2);
+    bhul = st4qt_bhul_jog(3, safal, 0, 1);
+    jodi st4qt_shesh_code(3, safal, bhul, 0) != 2 { ok = 0; }
+    // -q --files: bhul, talika-file, bhul -- code 0.
+    safal = 0;
+    bhul = st4qt_bhul_jog(13, safal, 0, 1);
+    safal = st4qt_safal_jog(13, safal, 1);
+    bhul = st4qt_bhul_jog(13, safal, bhul, 1);
+    jodi bhul != 1 { ok = 0; }
+    jodi safal != 1 { ok = 0; }
+    jodi st4qt_shesh_code(13, safal, bhul, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: shob boidho obostha (8) ar shob flag (4) ghure
+// dekha, 32 rupantar. Chup kokhono khole na, --files dhoron
+// kokhono chhare na, -l/-c --files-ke harate pare na, ber
+// bondho thik chup thaklei, naksha lage thik --files na holei.
+onirapod kaj st4qt_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano suchi: songkhya = 0;
+    jotokkhon suchi < 8 {
+        dhoro bodlano obostha: songkhya = suchi;
+        jodi suchi >= 4 { obostha = suchi + 6; }
+        jodi st4qt_obostha_boidho(obostha) != 1 { ok = 0; }
+        jodi st4qt_banano(st4qt_chup(obostha), st4qt_dhoron(obostha)) != obostha { ok = 0; }
+        jodi st4qt_stdout_ache(obostha) + st4qt_chup(obostha) != 1 { ok = 0; }
+        jodi st4qt_dhoron(obostha) == 3 {
+            jodi st4qt_naksha_lage(obostha) != 0 { ok = 0; }
+            jodi st4qt_safal_mane(obostha) != 2 { ok = 0; }
+        }
+        jodi st4qt_dhoron(obostha) != 3 {
+            jodi st4qt_naksha_lage(obostha) != 1 { ok = 0; }
+            jodi st4qt_safal_mane(obostha) != 1 { ok = 0; }
+        }
+        dhoro bodlano flag: songkhya = 1;
+        jotokkhon flag <= 4 {
+            dhoro bodlano notun: songkhya = st4qt_flag_lagao(obostha, flag);
+            gona = gona + 1;
+            jodi st4qt_obostha_boidho(notun) != 1 { ok = 0; }
+            jodi st4qt_chup(obostha) == 1 {
+                jodi st4qt_chup(notun) != 1 { ok = 0; }
+            }
+            jodi flag == 1 {
+                jodi st4qt_chup(notun) != 1 { ok = 0; }
+                jodi st4qt_dhoron(notun) != st4qt_dhoron(obostha) { ok = 0; }
+            }
+            jodi flag == 2 {
+                jodi st4qt_dhoron(notun) != 3 { ok = 0; }
+                jodi st4qt_chup(notun) != st4qt_chup(obostha) { ok = 0; }
+            }
+            jodi st4qt_dhoron(obostha) == 3 {
+                jodi flag == 3 {
+                    jodi notun != obostha { ok = 0; }
+                }
+                jodi flag == 4 {
+                    jodi notun != obostha { ok = 0; }
+                }
+            }
+            jodi st4qt_dhoron(obostha) != 3 {
+                jodi flag == 3 {
+                    jodi st4qt_dhoron(notun) != 2 { ok = 0; }
+                }
+                jodi flag == 4 {
+                    jodi st4qt_dhoron(notun) != 1 { ok = 0; }
+                }
+            }
+            flag = flag + 1;
+        }
+        suchi = suchi + 1;
+    }
+    jodi gona != 32 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: tin flag-er shob krom (64) ar exit code-er shob
+// jora (8 obostha, safal, bhul, babohar protteke 0 ba 1, mot 64).
+// Krome -q thaklei chup, --files thaklei dhoron 3, nahole
+// shesh -l/-c. Code-e babohar-bhul 2, chup+safal 0, bhul 2,
+// safal 0, nahole 1. Oboidho man alada kore jachai.
+onirapod kaj st4qt_check_shob_krom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano a: songkhya = 1;
+    jotokkhon a <= 4 {
+        dhoro bodlano b: songkhya = 1;
+        jotokkhon b <= 4 {
+            dhoro bodlano c: songkhya = 1;
+            jotokkhon c <= 4 {
+                dhoro bodlano obostha: songkhya = st4qt_tinti(0, a, b, c);
+                gona = gona + 1;
+                dhoro bodlano chup_asha: songkhya = 0;
+                jodi a == 1 { chup_asha = 1; }
+                jodi b == 1 { chup_asha = 1; }
+                jodi c == 1 { chup_asha = 1; }
+                jodi st4qt_chup(obostha) != chup_asha { ok = 0; }
+                dhoro bodlano files_ache: songkhya = 0;
+                jodi a == 2 { files_ache = 1; }
+                jodi b == 2 { files_ache = 1; }
+                jodi c == 2 { files_ache = 1; }
+                jodi files_ache == 1 {
+                    jodi st4qt_dhoron(obostha) != 3 { ok = 0; }
+                }
+                dhoro bodlano dhoron_asha: songkhya = 0;
+                jodi files_ache == 0 {
+                    jodi a == 3 { dhoron_asha = 2; }
+                    jodi a == 4 { dhoron_asha = 1; }
+                    jodi b == 3 { dhoron_asha = 2; }
+                    jodi b == 4 { dhoron_asha = 1; }
+                    jodi c == 3 { dhoron_asha = 2; }
+                    jodi c == 4 { dhoron_asha = 1; }
+                    jodi st4qt_dhoron(obostha) != dhoron_asha { ok = 0; }
+                }
+                jodi chup_asha == 1 {
+                    jodi st4qt_ber_dhoron(obostha) != 4 { ok = 0; }
+                }
+                c = c + 1;
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    jodi gona != 64 { ok = 0; }
+    dhoro bodlano code_gona: songkhya = 0;
+    dhoro bodlano suchi: songkhya = 0;
+    jotokkhon suchi < 8 {
+        dhoro bodlano obostha2: songkhya = suchi;
+        jodi suchi >= 4 { obostha2 = suchi + 6; }
+        dhoro bodlano safal: songkhya = 0;
+        jotokkhon safal <= 1 {
+            dhoro bodlano bhul: songkhya = 0;
+            jotokkhon bhul <= 1 {
+                dhoro bodlano babohar: songkhya = 0;
+                jotokkhon babohar <= 1 {
+                    dhoro bodlano code: songkhya = st4qt_shesh_code(obostha2, safal, bhul, babohar);
+                    code_gona = code_gona + 1;
+                    dhoro bodlano asha: songkhya = 1;
+                    jodi safal == 1 { asha = 0; }
+                    jodi bhul == 1 { asha = 2; }
+                    jodi st4qt_chup(obostha2) == 1 {
+                        jodi safal == 1 { asha = 0; }
+                    }
+                    jodi babohar == 1 { asha = 2; }
+                    jodi code != asha { ok = 0; }
+                    babohar = babohar + 1;
+                }
+                bhul = bhul + 1;
+            }
+            safal = safal + 1;
+        }
+        suchi = suchi + 1;
+    }
+    jodi code_gona != 64 { ok = 0; }
+    // Oboidho obostha/flag/gona: -1 ba code 2, chupchap noy.
+    jodi st4qt_obostha_boidho(4) != 0 { ok = 0; }
+    jodi st4qt_obostha_boidho(9) != 0 { ok = 0; }
+    jodi st4qt_obostha_boidho(14) != 0 { ok = 0; }
+    jodi st4qt_obostha_boidho(0 - 1) != 0 { ok = 0; }
+    jodi st4qt_chup(7) != 0 - 1 { ok = 0; }
+    jodi st4qt_dhoron(7) != 0 - 1 { ok = 0; }
+    jodi st4qt_banano(2, 0) != 0 - 1 { ok = 0; }
+    jodi st4qt_banano(0, 4) != 0 - 1 { ok = 0; }
+    jodi st4qt_flag_lagao(0, 0) != 0 - 1 { ok = 0; }
+    jodi st4qt_flag_lagao(0, 5) != 0 - 1 { ok = 0; }
+    jodi st4qt_flag_lagao(7, 1) != 0 - 1 { ok = 0; }
+    jodi st4qt_ber_dhoron(7) != 0 - 1 { ok = 0; }
+    jodi st4qt_file_chhapa(0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4qt_safal_jog(10, 0 - 1, 1) != 0 - 1 { ok = 0; }
+    jodi st4qt_bhul_jog(10, 0, 0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4qt_stderr_dekha(2, 0) != 0 - 1 { ok = 0; }
+    jodi st4qt_shesh_code(7, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(10, 0 - 1, 0, 0) != 2 { ok = 0; }
+    jodi st4qt_shesh_code(10, 1, 0 - 1, 0) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_flag_quiet2() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4qt_check_stor();
+    passed = passed + st4qt_check_chup();
+    passed = passed + st4qt_check_files();
+    passed = passed + st4qt_check_lc();
+    passed = passed + st4qt_check_code();
+    passed = passed + st4qt_check_krom();
+    passed = passed + st4qt_check_ghure();
+    passed = passed + st4qt_check_shob_krom();
+    jodi passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

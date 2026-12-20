@@ -1,0 +1,943 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_binary_notice2.prr -- Step 4 selftest: binary notice parity
+// model (Banglish). Shob helper-er prefix st4bn_, entry point
+// st4_binary_notice2. Byte scan ekhane nai: prothom NUL-er
+// obosthan, file-er mot lomba ar prothom match-er span input
+// hishebe ashe, notice, line, thama ar exit siddhanto ber hoy.
+// Shob hisheb khanti songkhya jog, biyog, gun, bhag ar bhagshesh
+// diye; kono bit-er kaj nai.
+//
+// Obostha code: 0 sadharano, 1 --binary, 2 -a ba --text,
+// 3 binary upekkha (ignore). Code 3 ripgrep-er potaka noy: sheta
+// GNU grep-er -I ba --binary-files=without-match achoroner
+// tulona-model. Ripgrep-e -I mane --no-filename, tai sheta
+// obostha bodlay na, shudhu naam chhapa bodlay. Ei parthokko
+// model-e alada kore rakha hoyeche jate duto -I goliye na jay.
+// Utso code: 0 ghure pawa (recursive), 1 sorashori naam diye
+// deya (explicit). Stdin sorashori deyar motoi dhora hoy.
+// Naam code: 0 auto, 1 -H ba --with-filename, 2 -I ba
+// --no-filename.
+// Detection code: 0 quit, 1 convert, 2 nai, 3 skip.
+// Output code: 0 kichui noy, 1 shudhu match line, 2 shudhu
+// notice, 3 line shoho notice.
+// Match somporko code: 0 match nai, 1 NUL-er age, 2 NUL periye
+// jay, 3 NUL-e ba NUL-er pore, 4 NUL nai kintu match ache.
+//
+// Niyom-er sar:
+//   Sadharano obosthay ghure pawa file-e detection quit:
+//   prothom NUL-e khonja theme jay. Match NUL-er age shesh hole
+//   line chhapa hoy ar notice-o ashe. Match NUL perole, NUL-e
+//   shuru hole ba puropuri NUL-er pore thakle sheta dekha-i hoy
+//   na: output nai, exit 1, jodio file-e match chilo.
+//   Sadharano obosthay sorashori deya file --binary-r moto
+//   convert achoron kore, ar --binary ghure pawa file-eo eki
+//   convert achoron ane: NUL periye khonja chole. Match age
+//   thakle line shoho notice, match NUL-e, periye ba pore thakle
+//   shudhu notice ar match-er sheshe khonja theme jay. Match
+//   ekebarei na thakle puro file khonja hoy, notice ashe na.
+//   -a ba --text-e detection nai: du utso-tei puro file khonja
+//   hoy, match jekhanei hok line chhapa hoy, notice kokhonoi
+//   noy. --binary ar -a eki jayga dokhol kore bole shesh potaka
+//   jete; eki potaka bar bar dile fol bodlay na.
+//   Ignore obosthay prothom 8192 byte-er janalar bhitore NUL
+//   thakle file puropuri bad: match NUL-er age thakleo output
+//   nai, exit 1. Janalar baire prothom NUL thakle file lekha
+//   hishebe khonja hoy. Quit ar convert detection-e janala noy,
+//   prothom NUL jekhanei hok shetai detection bindu.
+//   -I khonja, detection, output code, thama ba exit bodlay na.
+//   Sheta match line-er naam-uposorgo bondho kore, ar notice
+//   naam chhara chhapa hoy: naam shoho notice holo
+//   "Binary file X matches", naam chhara "Binary file matches".
+//   Auto naam-e ghure pawa file-e ba ekadhik sorashori file-e
+//   line-e naam ashe, ekti sorashori file-e ashe na; kintu
+//   notice auto obosthay naam shoho-i ashe, kebol -I dilei
+//   naam chhara hoy.
+// Oboidho input-e siddhanto helper minus-one ferot dey, exit
+// code helper 2 ferot dey, boidhota helper 0 ferot dey.
+
+// ---- moulik man ----
+
+onirapod kaj st4bn_minus_one() -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Binary janala: prothom koy byte-e NUL thakle ignore obosthay
+// file binary bole bad jay.
+onirapod kaj st4bn_janala() -> songkhya {
+    ferot 8192;
+}
+
+onirapod kaj st4bn_obostha_sadharano() -> songkhya {
+    ferot 0;
+}
+
+onirapod kaj st4bn_obostha_binary() -> songkhya {
+    ferot 1;
+}
+
+onirapod kaj st4bn_obostha_lekha() -> songkhya {
+    ferot 2;
+}
+
+onirapod kaj st4bn_obostha_upekkha() -> songkhya {
+    ferot 3;
+}
+
+onirapod kaj st4bn_utso_ghure() -> songkhya {
+    ferot 0;
+}
+
+onirapod kaj st4bn_utso_sorashori() -> songkhya {
+    ferot 1;
+}
+
+onirapod kaj st4bn_naam_auto() -> songkhya {
+    ferot 0;
+}
+
+onirapod kaj st4bn_naam_shoho() -> songkhya {
+    ferot 1;
+}
+
+onirapod kaj st4bn_naam_chhara() -> songkhya {
+    ferot 2;
+}
+
+// ---- boidhota ----
+
+onirapod kaj st4bn_boidho_flag_kina(flag: songkhya) -> songkhya {
+    jodi flag == 0 { ferot 1; }
+    jodi flag == 1 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4bn_boidho_obostha_kina(obostha: songkhya) -> songkhya {
+    jodi obostha < 0 { ferot 0; }
+    jodi obostha > 3 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4bn_boidho_utso_kina(utso: songkhya) -> songkhya {
+    jodi utso == 0 { ferot 1; }
+    jodi utso == 1 { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4bn_boidho_naam_kina(naam_obostha: songkhya) -> songkhya {
+    jodi naam_obostha < 0 { ferot 0; }
+    jodi naam_obostha > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Kacha input boidho kina: obostha 0 theke 3, utso 0 ba 1,
+// mot rinattok noy, nul hoy minus-one nahole file-er bhitore,
+// match hoy dutai minus-one nahole ordho-khola span file-er
+// bhitore. Khali match span-o boidho.
+onirapod kaj st4bn_input_boidho_kina(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st4bn_boidho_obostha_kina(obostha) == 0 { ferot 0; }
+    jodi st4bn_boidho_utso_kina(utso) == 0 { ferot 0; }
+    jodi mot < 0 { ferot 0; }
+    jodi nul_obosthan != st4bn_minus_one() {
+        jodi nul_obosthan < 0 { ferot 0; }
+        jodi mot <= nul_obosthan { ferot 0; }
+    }
+    jodi match_shuru == st4bn_minus_one() {
+        jodi match_shesh != st4bn_minus_one() { ferot 0; }
+        ferot 1;
+    }
+    jodi match_shuru < 0 { ferot 0; }
+    jodi match_shesh < match_shuru { ferot 0; }
+    jodi mot < match_shesh { ferot 0; }
+    ferot 1;
+}
+
+// Janalar bhitore NUL kina: ignore obosthar binary chinno.
+// NUL na thakle ba janalar baire thakle 0, bhitore thakle 1,
+// oboidho hole minus-one.
+onirapod kaj st4bn_janalay_binary_kina(nul_obosthan: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4bn_minus_one(); }
+    jodi nul_obosthan < st4bn_minus_one() { ferot st4bn_minus_one(); }
+    jodi nul_obosthan == st4bn_minus_one() { ferot 0; }
+    jodi mot <= nul_obosthan { ferot st4bn_minus_one(); }
+    jodi nul_obosthan < st4bn_janala() { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4bn_nul_ache_kina(nul_obosthan: songkhya) -> songkhya {
+    jodi nul_obosthan < 0 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4bn_match_ache_kina(match_shuru: songkhya) -> songkhya {
+    jodi match_shuru < 0 { ferot 0; }
+    ferot 1;
+}
+
+// ---- karjokor obostha ar detection ----
+
+// Karjokor obostha: sadharano obosthay sorashori deya file
+// --binary-r moto hoy, ghure pawa file sadharano-i thake.
+// Baki obostha du utso-tei ek. Oboidho hole minus-one.
+onirapod kaj st4bn_karjokor_obostha(obostha: songkhya, utso: songkhya) -> songkhya {
+    jodi st4bn_boidho_obostha_kina(obostha) == 0 { ferot st4bn_minus_one(); }
+    jodi st4bn_boidho_utso_kina(utso) == 0 { ferot st4bn_minus_one(); }
+    jodi obostha == st4bn_obostha_sadharano() {
+        jodi utso == st4bn_utso_sorashori() { ferot st4bn_obostha_binary(); }
+    }
+    ferot obostha;
+}
+
+// Detection code karjokor obostha thekei ashe: sadharano quit,
+// binary convert, lekha nai, upekkha skip. Code-gulo obostha
+// code-er soman bole karjokor obostha-i ferot jay.
+onirapod kaj st4bn_detection(obostha: songkhya, utso: songkhya) -> songkhya {
+    ferot st4bn_karjokor_obostha(obostha, utso);
+}
+
+// ---- match ar NUL-er somporko ----
+
+// Match NUL-er sapekkhe kothay. Match NUL-e shesh hole age
+// dhora hoy, karon span NUL byte-ke chhoye na. Khali match
+// thik NUL-e hole sheta NUL-e ba pore dhora hoy, karon quit
+// detection NUL-e pouchonor age sheta dekhe ni. Khali match
+// NUL-er age hole age dhora hoy.
+onirapod kaj st4bn_somporko(nul_obosthan: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi nul_obosthan < st4bn_minus_one() { ferot st4bn_minus_one(); }
+    jodi match_shuru == st4bn_minus_one() {
+        jodi match_shesh != st4bn_minus_one() { ferot st4bn_minus_one(); }
+        ferot 0;
+    }
+    jodi match_shuru < 0 { ferot st4bn_minus_one(); }
+    jodi match_shesh < match_shuru { ferot st4bn_minus_one(); }
+    jodi nul_obosthan == st4bn_minus_one() { ferot 4; }
+    jodi match_shuru < nul_obosthan {
+        jodi match_shesh <= nul_obosthan { ferot 1; }
+        ferot 2;
+    }
+    ferot 3;
+}
+
+// Match dhora porlo kina, orthat fol-e gonno holo kina.
+// Lekha ar convert obosthay match thaklei dhora pore. Quit
+// obosthay kebol NUL-er ager ba NUL-chhara match dhora pore.
+// Upekkha obosthay janalar bhitore NUL thakle kichui dhora
+// pore na, janalar baire NUL thakle match dhora pore.
+onirapod kaj st4bn_match_dhora_kina(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st4bn_input_boidho_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh) == 0 { ferot st4bn_minus_one(); }
+    jodi st4bn_match_ache_kina(match_shuru) == 0 { ferot 0; }
+    dhoro karjokor: songkhya = st4bn_karjokor_obostha(obostha, utso);
+    jodi karjokor == st4bn_obostha_lekha() { ferot 1; }
+    jodi karjokor == st4bn_obostha_binary() { ferot 1; }
+    jodi karjokor == st4bn_obostha_upekkha() {
+        jodi st4bn_janalay_binary_kina(nul_obosthan, mot) == 1 { ferot 0; }
+        ferot 1;
+    }
+    dhoro somporko: songkhya = st4bn_somporko(nul_obosthan, match_shuru, match_shesh);
+    jodi somporko == 1 { ferot 1; }
+    jodi somporko == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Match line chhapa hobe kina. Lekha obosthay shob match-er
+// line chhapa hoy. Convert ar quit obosthay kebol NUL-er ager
+// ba NUL-chhara match-er line chhapa hoy; NUL perono ba porer
+// match-er line chhapa hoy na, notice-i tar bodli. Upekkha
+// obosthay janalar binary file-e line-o noy, onno file-e line.
+onirapod kaj st4bn_line_kina(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st4bn_input_boidho_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh) == 0 { ferot st4bn_minus_one(); }
+    jodi st4bn_match_ache_kina(match_shuru) == 0 { ferot 0; }
+    dhoro karjokor: songkhya = st4bn_karjokor_obostha(obostha, utso);
+    jodi karjokor == st4bn_obostha_lekha() { ferot 1; }
+    jodi karjokor == st4bn_obostha_upekkha() {
+        jodi st4bn_janalay_binary_kina(nul_obosthan, mot) == 1 { ferot 0; }
+        ferot 1;
+    }
+    dhoro somporko: songkhya = st4bn_somporko(nul_obosthan, match_shuru, match_shesh);
+    jodi somporko == 1 { ferot 1; }
+    jodi somporko == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Notice chhapa hobe kina. Shudhu quit ba convert obosthay,
+// NUL thakle, ar match dhora porle. Tai ghure pawa sadharano
+// file-e match age thakle line shoho notice, match pore thakle
+// notice-o noy karon match dhora-i pore ni. Sorashori ba
+// --binary file-e match age, periye ba pore jekhanei hok
+// notice ashe. Lekha ar upekkha obosthay notice kokhonoi noy,
+// NUL na thakle ba match na thakleo noy.
+onirapod kaj st4bn_notice_kina(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st4bn_input_boidho_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh) == 0 { ferot st4bn_minus_one(); }
+    dhoro karjokor: songkhya = st4bn_karjokor_obostha(obostha, utso);
+    jodi karjokor == st4bn_obostha_lekha() { ferot 0; }
+    jodi karjokor == st4bn_obostha_upekkha() { ferot 0; }
+    jodi st4bn_nul_ache_kina(nul_obosthan) == 0 { ferot 0; }
+    ferot st4bn_match_dhora_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+}
+
+// Output code: line thakle 1 jog, notice thakle 2 jog.
+onirapod kaj st4bn_output_code(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    dhoro line: songkhya = st4bn_line_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+    dhoro notice: songkhya = st4bn_notice_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+    jodi line < 0 { ferot st4bn_minus_one(); }
+    jodi notice < 0 { ferot st4bn_minus_one(); }
+    ferot line + notice * 2;
+}
+
+// Exit code: match dhora porle 0, na porle 1, oboidho hole 2.
+// Notice manei match dhora poreche, tai notice-e exit 0.
+onirapod kaj st4bn_exit_code(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    dhoro dhora: songkhya = st4bn_match_dhora_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+    jodi dhora < 0 { ferot 2; }
+    jodi dhora == 1 { ferot 0; }
+    ferot 1;
+}
+
+// ---- khonja kothay theme jay ----
+
+// Scan kora ongsho holo shuru theke ferot man porjonto.
+// Lekha obosthay puro file. Upekkha obosthay janalar binary
+// file-e kichui scan hoy na, onno file-e puro file. Quit
+// obosthay prothom NUL-e theme jay, NUL na thakle puro file.
+// Convert obosthay NUL na thakle ba match na thakle puro file
+// khonja hoy; match NUL-er age thakle NUL-e theme jay; match
+// NUL-e, periye ba pore thakle match-er sheshe theme jay.
+onirapod kaj st4bn_thama_obosthan(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st4bn_input_boidho_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh) == 0 { ferot st4bn_minus_one(); }
+    dhoro karjokor: songkhya = st4bn_karjokor_obostha(obostha, utso);
+    jodi karjokor == st4bn_obostha_lekha() { ferot mot; }
+    jodi karjokor == st4bn_obostha_upekkha() {
+        jodi st4bn_janalay_binary_kina(nul_obosthan, mot) == 1 { ferot 0; }
+        ferot mot;
+    }
+    jodi st4bn_nul_ache_kina(nul_obosthan) == 0 { ferot mot; }
+    jodi karjokor == st4bn_obostha_sadharano() { ferot nul_obosthan; }
+    jodi st4bn_match_ache_kina(match_shuru) == 0 { ferot mot; }
+    jodi st4bn_somporko(nul_obosthan, match_shuru, match_shesh) == 1 { ferot nul_obosthan; }
+    ferot match_shesh;
+}
+
+// File shesh howar agei khonja theme gelo kina.
+onirapod kaj st4bn_agei_thamlo_kina(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    dhoro thama: songkhya = st4bn_thama_obosthan(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+    jodi thama < 0 { ferot st4bn_minus_one(); }
+    jodi thama < mot { ferot 1; }
+    ferot 0;
+}
+
+// Na-scan kora baki ongsho: mot theke thama biyog.
+onirapod kaj st4bn_baki_ongsho(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    dhoro thama: songkhya = st4bn_thama_obosthan(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+    jodi thama < 0 { ferot st4bn_minus_one(); }
+    ferot mot - thama;
+}
+
+// Porer match-gulor line kotodur chhapa hote pare, tar scope
+// code: 0 kono line noy, 1 kebol NUL-er ager ongsho, 2 puro
+// file. Prothom match-er span diyei scope bojha jay na bole
+// eta obostha, utso ar NUL diye alada ber kora hoy.
+onirapod kaj st4bn_line_scope(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    jodi st4bn_input_boidho_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh) == 0 { ferot st4bn_minus_one(); }
+    dhoro karjokor: songkhya = st4bn_karjokor_obostha(obostha, utso);
+    jodi karjokor == st4bn_obostha_lekha() { ferot 2; }
+    jodi karjokor == st4bn_obostha_upekkha() {
+        jodi st4bn_janalay_binary_kina(nul_obosthan, mot) == 1 { ferot 0; }
+        ferot 2;
+    }
+    jodi st4bn_nul_ache_kina(nul_obosthan) == 0 { ferot 2; }
+    ferot 1;
+}
+
+// Notice koybar asbe: match jotoguloi hok, notice ekbar-i.
+onirapod kaj st4bn_notice_gona(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya) -> songkhya {
+    ferot st4bn_notice_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+}
+
+// ---- potaka ghotona ar chalti obostha ----
+
+// Ghotona code: 1 --binary, 2 -a ba --text, 3 --no-binary,
+// 4 --no-text, 5 -I ba --no-filename, 6 -H ba --with-filename.
+// Chalti obostha ek songkhya-y rakha hoy: naam code gun 10 jog
+// obostha code. Bhag ar bhagshesh diye duto alada kora hoy.
+onirapod kaj st4bn_boidho_ghotona_kina(ghotona: songkhya) -> songkhya {
+    jodi ghotona < 1 { ferot 0; }
+    jodi ghotona > 6 { ferot 0; }
+    ferot 1;
+}
+
+onirapod kaj st4bn_chalti_banao(obostha: songkhya, naam_obostha: songkhya) -> songkhya {
+    jodi st4bn_boidho_obostha_kina(obostha) == 0 { ferot st4bn_minus_one(); }
+    jodi st4bn_boidho_naam_kina(naam_obostha) == 0 { ferot st4bn_minus_one(); }
+    ferot naam_obostha * 10 + obostha;
+}
+
+onirapod kaj st4bn_chalti_obostha(chalti: songkhya) -> songkhya {
+    jodi chalti < 0 { ferot st4bn_minus_one(); }
+    dhoro obostha: songkhya = chalti % 10;
+    dhoro naam_obostha: songkhya = chalti / 10;
+    jodi st4bn_boidho_obostha_kina(obostha) == 0 { ferot st4bn_minus_one(); }
+    jodi st4bn_boidho_naam_kina(naam_obostha) == 0 { ferot st4bn_minus_one(); }
+    ferot obostha;
+}
+
+onirapod kaj st4bn_chalti_naam(chalti: songkhya) -> songkhya {
+    jodi chalti < 0 { ferot st4bn_minus_one(); }
+    dhoro obostha: songkhya = chalti % 10;
+    dhoro naam_obostha: songkhya = chalti / 10;
+    jodi st4bn_boidho_obostha_kina(obostha) == 0 { ferot st4bn_minus_one(); }
+    jodi st4bn_boidho_naam_kina(naam_obostha) == 0 { ferot st4bn_minus_one(); }
+    ferot naam_obostha;
+}
+
+// Ekta potaka ghotona chalti obosthay bosano. --binary ar -a
+// eki jayga dokhol kore bole shesh-ta jete. --no-binary kebol
+// binary obostha-ke sadharano kore, lekha obostha chhoye na;
+// --no-text ulto-ta kore. -I ar -H kebol naam code bodlay,
+// obostha chhoye na. Oboidho hole minus-one.
+onirapod kaj st4bn_ghotona_bosao(chalti: songkhya, ghotona: songkhya) -> songkhya {
+    jodi st4bn_boidho_ghotona_kina(ghotona) == 0 { ferot st4bn_minus_one(); }
+    dhoro bodlano obostha: songkhya = st4bn_chalti_obostha(chalti);
+    dhoro bodlano naam_obostha: songkhya = st4bn_chalti_naam(chalti);
+    jodi obostha < 0 { ferot st4bn_minus_one(); }
+    jodi naam_obostha < 0 { ferot st4bn_minus_one(); }
+    jodi ghotona == 1 { obostha = st4bn_obostha_binary(); }
+    jodi ghotona == 2 { obostha = st4bn_obostha_lekha(); }
+    jodi ghotona == 3 {
+        jodi obostha == st4bn_obostha_binary() { obostha = st4bn_obostha_sadharano(); }
+    }
+    jodi ghotona == 4 {
+        jodi obostha == st4bn_obostha_lekha() { obostha = st4bn_obostha_sadharano(); }
+    }
+    jodi ghotona == 5 { naam_obostha = st4bn_naam_chhara(); }
+    jodi ghotona == 6 { naam_obostha = st4bn_naam_shoho(); }
+    ferot st4bn_chalti_banao(obostha, naam_obostha);
+}
+
+// Chhoto potakar akkhor code theke ghotona: a holo 97, I holo
+// 73, H holo 72. Onno akkhor ei model-er baire, minus-one.
+onirapod kaj st4bn_akkhor_ghotona(code: songkhya) -> songkhya {
+    jodi code == 97 { ferot 2; }
+    jodi code == 73 { ferot 5; }
+    jodi code == 72 { ferot 6; }
+    ferot st4bn_minus_one();
+}
+
+// GNU grep-er -I jey obostha ane, tar code. Ripgrep-er -I
+// ghotona 5, sheta obostha noy naam bodlay.
+onirapod kaj st4bn_gnu_i_obostha() -> songkhya {
+    ferot st4bn_obostha_upekkha();
+}
+
+onirapod kaj st4bn_ripgrep_i_ghotona() -> songkhya {
+    ferot 5;
+}
+
+// ---- naam chhapa ar notice-er lomba ----
+
+// Match line-e naam-uposorgo asbe kina. Naam shoho hole
+// shobshomoy, naam chhara hole kokhonoi noy, auto hole ghure
+// pawa file-e ba ekadhik sorashori file-e ashe. Sorashori
+// file-er gona kompokkhe 1 hote hobe.
+onirapod kaj st4bn_line_e_naam_kina(naam_obostha: songkhya, utso: songkhya, sorashori_gona: songkhya) -> songkhya {
+    jodi st4bn_boidho_naam_kina(naam_obostha) == 0 { ferot st4bn_minus_one(); }
+    jodi st4bn_boidho_utso_kina(utso) == 0 { ferot st4bn_minus_one(); }
+    jodi sorashori_gona < 1 { ferot st4bn_minus_one(); }
+    jodi naam_obostha == st4bn_naam_shoho() { ferot 1; }
+    jodi naam_obostha == st4bn_naam_chhara() { ferot 0; }
+    jodi utso == st4bn_utso_ghure() { ferot 1; }
+    jodi sorashori_gona > 1 { ferot 1; }
+    ferot 0;
+}
+
+// Line-er naam-uposorgo lomba: naam ashle naam-er lomba jog
+// ekta colon, na ashle 0.
+onirapod kaj st4bn_line_uposorgo_lomba(naam_obostha: songkhya, utso: songkhya, sorashori_gona: songkhya, naam_lomba: songkhya) -> songkhya {
+    jodi naam_lomba < 1 { ferot st4bn_minus_one(); }
+    dhoro naam_ache: songkhya = st4bn_line_e_naam_kina(naam_obostha, utso, sorashori_gona);
+    jodi naam_ache < 0 { ferot st4bn_minus_one(); }
+    jodi naam_ache == 1 { ferot naam_lomba + 1; }
+    ferot 0;
+}
+
+// Notice-e naam thakbe kina: kebol -I dilei naam chhara hoy,
+// auto ar -H dutotei naam thake.
+onirapod kaj st4bn_notice_e_naam_kina(naam_obostha: songkhya) -> songkhya {
+    jodi st4bn_boidho_naam_kina(naam_obostha) == 0 { ferot st4bn_minus_one(); }
+    jodi naam_obostha == st4bn_naam_chhara() { ferot 0; }
+    ferot 1;
+}
+
+// Notice-er age ongsho lomba: "Binary file " te 12 byte.
+onirapod kaj st4bn_notice_age_lomba() -> songkhya {
+    ferot 12;
+}
+
+// Notice-er pore ongsho lomba: " matches" e 8 byte.
+onirapod kaj st4bn_notice_pore_lomba() -> songkhya {
+    ferot 8;
+}
+
+// Naam chhara notice lomba: "Binary file matches" e 19 byte.
+onirapod kaj st4bn_notice_naam_chhara_lomba() -> songkhya {
+    ferot 19;
+}
+
+// Puro notice lomba newline chhara. Naam shoho hole age jog
+// naam jog pore, naam chhara hole 19. Naam shoho notice-e
+// khali naam oboidho.
+onirapod kaj st4bn_notice_lomba(naam_obostha: songkhya, naam_lomba: songkhya) -> songkhya {
+    jodi naam_lomba < 0 { ferot st4bn_minus_one(); }
+    dhoro naam_ache: songkhya = st4bn_notice_e_naam_kina(naam_obostha);
+    jodi naam_ache < 0 { ferot st4bn_minus_one(); }
+    jodi naam_ache == 0 { ferot st4bn_notice_naam_chhara_lomba(); }
+    jodi naam_lomba < 1 { ferot st4bn_minus_one(); }
+    ferot st4bn_notice_age_lomba() + naam_lomba + st4bn_notice_pore_lomba();
+}
+
+onirapod kaj st4bn_notice_lomba_newline(naam_obostha: songkhya, naam_lomba: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st4bn_notice_lomba(naam_obostha, naam_lomba);
+    jodi lomba < 0 { ferot st4bn_minus_one(); }
+    ferot lomba + 1;
+}
+
+// Output-er naam-somporkito ongsho lomba: line ashle tar
+// uposorgo, notice ashle notice shoho newline. Line-er body
+// ekhane gonno noy.
+onirapod kaj st4bn_naam_ongsho_lomba(obostha: songkhya, utso: songkhya, nul_obosthan: songkhya, mot: songkhya, match_shuru: songkhya, match_shesh: songkhya, naam_obostha: songkhya, sorashori_gona: songkhya, naam_lomba: songkhya) -> songkhya {
+    dhoro line: songkhya = st4bn_line_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+    dhoro notice: songkhya = st4bn_notice_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+    dhoro uposorgo: songkhya = st4bn_line_uposorgo_lomba(naam_obostha, utso, sorashori_gona, naam_lomba);
+    dhoro notice_lomba: songkhya = st4bn_notice_lomba_newline(naam_obostha, naam_lomba);
+    jodi line < 0 { ferot st4bn_minus_one(); }
+    jodi notice < 0 { ferot st4bn_minus_one(); }
+    jodi uposorgo < 0 { ferot st4bn_minus_one(); }
+    jodi notice_lomba < 0 { ferot st4bn_minus_one(); }
+    ferot line * uposorgo + notice * notice_lomba;
+}
+
+// ---- check-gulo ----
+
+// Check 1: code, boidhota ar janala.
+onirapod kaj st4bn_check_code_janala() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4bn_janala() != 8192 { ok = 0; }
+    jodi st4bn_obostha_sadharano() != 0 { ok = 0; }
+    jodi st4bn_obostha_binary() != 1 { ok = 0; }
+    jodi st4bn_obostha_lekha() != 2 { ok = 0; }
+    jodi st4bn_obostha_upekkha() != 3 { ok = 0; }
+    jodi st4bn_boidho_obostha_kina(3) != 1 { ok = 0; }
+    jodi st4bn_boidho_obostha_kina(4) != 0 { ok = 0; }
+    jodi st4bn_boidho_utso_kina(1) != 1 { ok = 0; }
+    jodi st4bn_boidho_utso_kina(2) != 0 { ok = 0; }
+    jodi st4bn_boidho_naam_kina(2) != 1 { ok = 0; }
+    jodi st4bn_boidho_naam_kina(3) != 0 { ok = 0; }
+    jodi st4bn_boidho_flag_kina(1) != 1 { ok = 0; }
+    jodi st4bn_boidho_flag_kina(2) != 0 { ok = 0; }
+    jodi st4bn_input_boidho_kina(0, 0, st4bn_minus_one(), 0, st4bn_minus_one(), st4bn_minus_one()) != 1 { ok = 0; }
+    jodi st4bn_input_boidho_kina(0, 0, 10, 10, st4bn_minus_one(), st4bn_minus_one()) != 0 { ok = 0; }
+    jodi st4bn_input_boidho_kina(0, 0, st4bn_minus_one(), 10, 5, 4) != 0 { ok = 0; }
+    jodi st4bn_input_boidho_kina(0, 0, st4bn_minus_one(), 10, st4bn_minus_one(), 3) != 0 { ok = 0; }
+    jodi st4bn_input_boidho_kina(4, 0, st4bn_minus_one(), 10, 0, 1) != 0 { ok = 0; }
+    jodi st4bn_janalay_binary_kina(0, 10) != 1 { ok = 0; }
+    jodi st4bn_janalay_binary_kina(8191, 20000) != 1 { ok = 0; }
+    jodi st4bn_janalay_binary_kina(8192, 20000) != 0 { ok = 0; }
+    jodi st4bn_janalay_binary_kina(9000, 20000) != 0 { ok = 0; }
+    jodi st4bn_janalay_binary_kina(st4bn_minus_one(), 20000) != 0 { ok = 0; }
+    jodi st4bn_janalay_binary_kina(10, 10) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_janalay_binary_kina(st4bn_minus_one() - 1, 10) != st4bn_minus_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: potaka ghotona, chalti obostha, shesh potaka jete,
+// -I obostha chhoye na, GNU -I alada obostha.
+onirapod kaj st4bn_check_potaka() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano chalti: songkhya = st4bn_chalti_banao(0, 0);
+    jodi chalti != 0 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 1);
+    jodi st4bn_chalti_obostha(chalti) != 1 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 2);
+    jodi st4bn_chalti_obostha(chalti) != 2 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 2);
+    jodi st4bn_chalti_obostha(chalti) != 2 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 1);
+    jodi st4bn_chalti_obostha(chalti) != 1 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 5);
+    jodi chalti != 21 { ok = 0; }
+    jodi st4bn_chalti_obostha(chalti) != 1 { ok = 0; }
+    jodi st4bn_chalti_naam(chalti) != 2 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 6);
+    jodi chalti != 11 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 3);
+    jodi chalti != 10 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 4);
+    jodi chalti != 10 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 2);
+    chalti = st4bn_ghotona_bosao(chalti, 3);
+    jodi st4bn_chalti_obostha(chalti) != 2 { ok = 0; }
+    chalti = st4bn_ghotona_bosao(chalti, 4);
+    jodi st4bn_chalti_obostha(chalti) != 0 { ok = 0; }
+    jodi st4bn_akkhor_ghotona(97) != 2 { ok = 0; }
+    jodi st4bn_akkhor_ghotona(73) != 5 { ok = 0; }
+    jodi st4bn_akkhor_ghotona(72) != 6 { ok = 0; }
+    jodi st4bn_akkhor_ghotona(65) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_gnu_i_obostha() != 3 { ok = 0; }
+    jodi st4bn_ripgrep_i_ghotona() != 5 { ok = 0; }
+    jodi st4bn_ghotona_bosao(0, 0) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_ghotona_bosao(0, 7) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_ghotona_bosao(4, 1) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_ghotona_bosao(30, 1) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_chalti_banao(0, 3) != st4bn_minus_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: karjokor obostha ar detection, du utso mile.
+onirapod kaj st4bn_check_karjokor() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4bn_karjokor_obostha(0, 0) != 0 { ok = 0; }
+    jodi st4bn_karjokor_obostha(0, 1) != 1 { ok = 0; }
+    jodi st4bn_karjokor_obostha(1, 0) != 1 { ok = 0; }
+    jodi st4bn_karjokor_obostha(1, 1) != 1 { ok = 0; }
+    jodi st4bn_karjokor_obostha(2, 0) != 2 { ok = 0; }
+    jodi st4bn_karjokor_obostha(2, 1) != 2 { ok = 0; }
+    jodi st4bn_karjokor_obostha(3, 0) != 3 { ok = 0; }
+    jodi st4bn_karjokor_obostha(3, 1) != 3 { ok = 0; }
+    jodi st4bn_detection(0, 0) != 0 { ok = 0; }
+    jodi st4bn_detection(0, 1) != 1 { ok = 0; }
+    jodi st4bn_detection(2, 0) != 2 { ok = 0; }
+    jodi st4bn_detection(3, 1) != 3 { ok = 0; }
+    jodi st4bn_karjokor_obostha(4, 0) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_karjokor_obostha(0, 2) != st4bn_minus_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: match ar NUL-er somporko, pranto shoho.
+onirapod kaj st4bn_check_somporko() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4bn_somporko(5, 1, 3) != 1 { ok = 0; }
+    jodi st4bn_somporko(5, 3, 5) != 1 { ok = 0; }
+    jodi st4bn_somporko(5, 4, 4) != 1 { ok = 0; }
+    jodi st4bn_somporko(5, 0, 5) != 1 { ok = 0; }
+    jodi st4bn_somporko(5, 4, 7) != 2 { ok = 0; }
+    jodi st4bn_somporko(5, 0, 10) != 2 { ok = 0; }
+    jodi st4bn_somporko(5, 5, 5) != 3 { ok = 0; }
+    jodi st4bn_somporko(5, 5, 7) != 3 { ok = 0; }
+    jodi st4bn_somporko(5, 6, 8) != 3 { ok = 0; }
+    jodi st4bn_somporko(0, 0, 0) != 3 { ok = 0; }
+    jodi st4bn_somporko(st4bn_minus_one(), 0, 0) != 4 { ok = 0; }
+    jodi st4bn_somporko(st4bn_minus_one(), 8, 10) != 4 { ok = 0; }
+    jodi st4bn_somporko(5, st4bn_minus_one(), st4bn_minus_one()) != 0 { ok = 0; }
+    jodi st4bn_somporko(st4bn_minus_one(), st4bn_minus_one(), st4bn_minus_one()) != 0 { ok = 0; }
+    jodi st4bn_somporko(5, 3, 2) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_somporko(5, st4bn_minus_one(), 3) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_somporko(st4bn_minus_one() - 1, 0, 1) != st4bn_minus_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: sadharano ghure pawa, quit detection. Match age
+// thakle line shoho notice, pore ba periye thakle kichui noy.
+onirapod kaj st4bn_check_ghure_sadharano() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4bn_output_code(0, 0, 5, 10, 1, 3) != 3 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 0, 5, 10, 1, 3) != 5 { ok = 0; }
+    jodi st4bn_exit_code(0, 0, 5, 10, 1, 3) != 0 { ok = 0; }
+    jodi st4bn_output_code(0, 0, 5, 10, 3, 5) != 3 { ok = 0; }
+    jodi st4bn_output_code(0, 0, 5, 10, 4, 4) != 3 { ok = 0; }
+    jodi st4bn_output_code(0, 0, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st4bn_match_dhora_kina(0, 0, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st4bn_notice_kina(0, 0, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 0, 5, 10, 6, 8) != 5 { ok = 0; }
+    jodi st4bn_exit_code(0, 0, 5, 10, 6, 8) != 1 { ok = 0; }
+    jodi st4bn_output_code(0, 0, 5, 10, 4, 7) != 0 { ok = 0; }
+    jodi st4bn_output_code(0, 0, 5, 10, 5, 5) != 0 { ok = 0; }
+    jodi st4bn_output_code(0, 0, 0, 10, 1, 3) != 0 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 0, 0, 10, 1, 3) != 0 { ok = 0; }
+    jodi st4bn_baki_ongsho(0, 0, 0, 10, 1, 3) != 10 { ok = 0; }
+    jodi st4bn_output_code(0, 0, st4bn_minus_one(), 10, 2, 5) != 1 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 0, st4bn_minus_one(), 10, 2, 5) != 10 { ok = 0; }
+    jodi st4bn_output_code(0, 0, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 0 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 0, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 5 { ok = 0; }
+    jodi st4bn_exit_code(0, 0, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: sadharano sorashori deya file --binary-r motoi.
+// Match pore thakleo notice, match na thakle puro file khonja.
+onirapod kaj st4bn_check_sorashori_sadharano() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4bn_output_code(0, 1, 5, 10, 1, 3) != 3 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 1, 5, 10, 1, 3) != 5 { ok = 0; }
+    jodi st4bn_output_code(0, 1, 5, 10, 6, 8) != 2 { ok = 0; }
+    jodi st4bn_line_kina(0, 1, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st4bn_notice_kina(0, 1, 5, 10, 6, 8) != 1 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 1, 5, 10, 6, 8) != 8 { ok = 0; }
+    jodi st4bn_exit_code(0, 1, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st4bn_output_code(0, 1, 5, 10, 4, 7) != 2 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 1, 5, 10, 4, 7) != 7 { ok = 0; }
+    jodi st4bn_output_code(0, 1, 5, 10, 5, 5) != 2 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 1, 5, 10, 5, 5) != 5 { ok = 0; }
+    jodi st4bn_output_code(0, 1, 0, 10, 1, 3) != 2 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 1, 0, 10, 1, 3) != 3 { ok = 0; }
+    jodi st4bn_output_code(0, 1, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 0 { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 1, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 10 { ok = 0; }
+    jodi st4bn_output_code(0, 1, st4bn_minus_one(), 10, 2, 5) != 1 { ok = 0; }
+    jodi st4bn_notice_kina(0, 1, st4bn_minus_one(), 10, 2, 5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: --binary du utso-tei convert. Ghure pawa file-eo
+// NUL-er porer match notice dey, ja sadharano ghure pawa theke
+// alada. Match file-er sheshe thakle thama ar shesh ek.
+onirapod kaj st4bn_check_binary() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano utso: songkhya = 0;
+    jotokkhon utso <= 1 {
+        jodi st4bn_output_code(1, utso, 5, 10, 1, 3) != 3 { ok = 0; }
+        jodi st4bn_output_code(1, utso, 5, 10, 6, 8) != 2 { ok = 0; }
+        jodi st4bn_thama_obosthan(1, utso, 5, 10, 6, 8) != 8 { ok = 0; }
+        jodi st4bn_output_code(1, utso, 5, 10, 4, 7) != 2 { ok = 0; }
+        jodi st4bn_output_code(1, utso, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 0 { ok = 0; }
+        jodi st4bn_thama_obosthan(1, utso, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 10 { ok = 0; }
+        jodi st4bn_exit_code(1, utso, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 1 { ok = 0; }
+        utso = utso + 1;
+    }
+    jodi st4bn_output_code(1, 0, 5, 10, 6, 8) != st4bn_output_code(0, 1, 5, 10, 6, 8) { ok = 0; }
+    jodi st4bn_output_code(1, 0, 5, 10, 6, 8) == st4bn_output_code(0, 0, 5, 10, 6, 8) { ok = 0; }
+    jodi st4bn_thama_obosthan(1, 0, 5, 10, 8, 10) != 10 { ok = 0; }
+    jodi st4bn_agei_thamlo_kina(1, 0, 5, 10, 8, 10) != 0 { ok = 0; }
+    jodi st4bn_output_code(1, 0, 5, 10, 8, 10) != 2 { ok = 0; }
+    jodi st4bn_baki_ongsho(1, 0, 5, 10, 6, 8) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: -a ba --text du utso-tei detection chhara. Match
+// age, periye, pore, NUL shurute, jekhanei hok line-i ashe.
+onirapod kaj st4bn_check_lekha() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano utso: songkhya = 0;
+    jotokkhon utso <= 1 {
+        jodi st4bn_output_code(2, utso, 5, 10, 1, 3) != 1 { ok = 0; }
+        jodi st4bn_output_code(2, utso, 5, 10, 6, 8) != 1 { ok = 0; }
+        jodi st4bn_output_code(2, utso, 5, 10, 4, 7) != 1 { ok = 0; }
+        jodi st4bn_output_code(2, utso, 5, 10, 5, 5) != 1 { ok = 0; }
+        jodi st4bn_output_code(2, utso, 0, 10, 1, 3) != 1 { ok = 0; }
+        jodi st4bn_notice_kina(2, utso, 5, 10, 6, 8) != 0 { ok = 0; }
+        jodi st4bn_thama_obosthan(2, utso, 5, 10, 6, 8) != 10 { ok = 0; }
+        jodi st4bn_baki_ongsho(2, utso, 5, 10, 6, 8) != 0 { ok = 0; }
+        jodi st4bn_exit_code(2, utso, 5, 10, 6, 8) != 0 { ok = 0; }
+        jodi st4bn_output_code(2, utso, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 0 { ok = 0; }
+        jodi st4bn_exit_code(2, utso, 5, 10, st4bn_minus_one(), st4bn_minus_one()) != 1 { ok = 0; }
+        utso = utso + 1;
+    }
+    ferot ok;
+}
+
+// Check 9: ignore obostha, GNU -I-r tulona-model. Janalar
+// bhitore NUL thakle match age thakleo bad, janalar baire
+// prothom NUL thakle lekha hishebe line.
+onirapod kaj st4bn_check_upekkha() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano utso: songkhya = 0;
+    jotokkhon utso <= 1 {
+        jodi st4bn_output_code(3, utso, 5, 10, 1, 3) != 0 { ok = 0; }
+        jodi st4bn_output_code(3, utso, 5, 10, 6, 8) != 0 { ok = 0; }
+        jodi st4bn_thama_obosthan(3, utso, 5, 10, 1, 3) != 0 { ok = 0; }
+        jodi st4bn_exit_code(3, utso, 5, 10, 1, 3) != 1 { ok = 0; }
+        jodi st4bn_notice_kina(3, utso, 5, 10, 1, 3) != 0 { ok = 0; }
+        jodi st4bn_output_code(3, utso, st4bn_minus_one(), 10, 2, 5) != 1 { ok = 0; }
+        jodi st4bn_thama_obosthan(3, utso, st4bn_minus_one(), 10, 2, 5) != 10 { ok = 0; }
+        utso = utso + 1;
+    }
+    jodi st4bn_output_code(3, 0, 8191, 20000, 1, 3) != 0 { ok = 0; }
+    jodi st4bn_output_code(3, 0, 8192, 20000, 1, 3) != 1 { ok = 0; }
+    jodi st4bn_output_code(3, 0, 9000, 20000, 10000, 10002) != 1 { ok = 0; }
+    jodi st4bn_thama_obosthan(3, 0, 9000, 20000, 10000, 10002) != 20000 { ok = 0; }
+    jodi st4bn_notice_kina(3, 0, 9000, 20000, 10000, 10002) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: ripgrep -I naam chhapa. Auto, -H, -I, ekti ba
+// ekadhik sorashori file, notice-er naam ar lomba.
+onirapod kaj st4bn_check_naam() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4bn_line_e_naam_kina(0, 0, 1) != 1 { ok = 0; }
+    jodi st4bn_line_e_naam_kina(0, 1, 1) != 0 { ok = 0; }
+    jodi st4bn_line_e_naam_kina(0, 1, 2) != 1 { ok = 0; }
+    jodi st4bn_line_e_naam_kina(1, 1, 1) != 1 { ok = 0; }
+    jodi st4bn_line_e_naam_kina(2, 0, 1) != 0 { ok = 0; }
+    jodi st4bn_line_e_naam_kina(2, 1, 5) != 0 { ok = 0; }
+    jodi st4bn_line_uposorgo_lomba(0, 0, 1, 5) != 6 { ok = 0; }
+    jodi st4bn_line_uposorgo_lomba(0, 1, 1, 5) != 0 { ok = 0; }
+    jodi st4bn_line_uposorgo_lomba(2, 0, 1, 5) != 0 { ok = 0; }
+    jodi st4bn_line_uposorgo_lomba(1, 1, 1, 5) != 6 { ok = 0; }
+    jodi st4bn_notice_e_naam_kina(0) != 1 { ok = 0; }
+    jodi st4bn_notice_e_naam_kina(1) != 1 { ok = 0; }
+    jodi st4bn_notice_e_naam_kina(2) != 0 { ok = 0; }
+    jodi st4bn_notice_age_lomba() != 12 { ok = 0; }
+    jodi st4bn_notice_pore_lomba() != 8 { ok = 0; }
+    jodi st4bn_notice_naam_chhara_lomba() != 19 { ok = 0; }
+    jodi st4bn_notice_lomba(0, 1) != 21 { ok = 0; }
+    jodi st4bn_notice_lomba(0, 5) != 25 { ok = 0; }
+    jodi st4bn_notice_lomba(1, 5) != 25 { ok = 0; }
+    jodi st4bn_notice_lomba(2, 5) != 19 { ok = 0; }
+    jodi st4bn_notice_lomba(2, 0) != 19 { ok = 0; }
+    jodi st4bn_notice_lomba_newline(0, 5) != 26 { ok = 0; }
+    jodi st4bn_notice_lomba_newline(2, 5) != 20 { ok = 0; }
+    jodi st4bn_notice_lomba(0, 0) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_notice_lomba(3, 5) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_line_e_naam_kina(0, 1, 0) != st4bn_minus_one() { ok = 0; }
+    // Line shoho notice: auto ghure pawa naam ongsho uposorgo
+    // 6 jog notice newline 26, -I dile uposorgo 0 jog 20.
+    jodi st4bn_naam_ongsho_lomba(0, 0, 5, 10, 1, 3, 0, 1, 5) != 32 { ok = 0; }
+    jodi st4bn_naam_ongsho_lomba(0, 0, 5, 10, 1, 3, 2, 1, 5) != 20 { ok = 0; }
+    // Shudhu notice: auto 26, -I 20. Shudhu line: auto
+    // sorashori ekti file-e 0, -H dile 6, -I dile 0.
+    jodi st4bn_naam_ongsho_lomba(1, 0, 5, 10, 6, 8, 0, 1, 5) != 26 { ok = 0; }
+    jodi st4bn_naam_ongsho_lomba(1, 0, 5, 10, 6, 8, 2, 1, 5) != 20 { ok = 0; }
+    jodi st4bn_naam_ongsho_lomba(2, 1, 5, 10, 6, 8, 0, 1, 5) != 0 { ok = 0; }
+    jodi st4bn_naam_ongsho_lomba(2, 1, 5, 10, 6, 8, 1, 1, 5) != 6 { ok = 0; }
+    jodi st4bn_naam_ongsho_lomba(2, 1, 5, 10, 6, 8, 2, 1, 5) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: notice gona, line scope, baki ongsho ar oboidho
+// input-er fol.
+onirapod kaj st4bn_check_scope_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4bn_notice_gona(0, 0, 5, 10, 1, 3) != 1 { ok = 0; }
+    jodi st4bn_notice_gona(1, 0, 5, 10, 6, 8) != 1 { ok = 0; }
+    jodi st4bn_notice_gona(2, 0, 5, 10, 6, 8) != 0 { ok = 0; }
+    jodi st4bn_notice_gona(3, 0, 5, 10, 1, 3) != 0 { ok = 0; }
+    jodi st4bn_line_scope(2, 0, 5, 10, 6, 8) != 2 { ok = 0; }
+    jodi st4bn_line_scope(1, 0, 5, 10, 6, 8) != 1 { ok = 0; }
+    jodi st4bn_line_scope(1, 0, st4bn_minus_one(), 10, 6, 8) != 2 { ok = 0; }
+    jodi st4bn_line_scope(0, 0, 5, 10, 1, 3) != 1 { ok = 0; }
+    jodi st4bn_line_scope(0, 1, 5, 10, 6, 8) != 1 { ok = 0; }
+    jodi st4bn_line_scope(3, 0, 5, 10, 1, 3) != 0 { ok = 0; }
+    jodi st4bn_line_scope(3, 0, 9000, 20000, 10000, 10002) != 2 { ok = 0; }
+    jodi st4bn_baki_ongsho(0, 0, 5, 10, 6, 8) != 5 { ok = 0; }
+    jodi st4bn_baki_ongsho(3, 0, 5, 10, 1, 3) != 10 { ok = 0; }
+    jodi st4bn_output_code(4, 0, 5, 10, 1, 3) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_output_code(0, 2, 5, 10, 1, 3) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_output_code(0, 0, 10, 10, 1, 3) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_thama_obosthan(0, 0, 5, 10, 8, 11) != st4bn_minus_one() { ok = 0; }
+    jodi st4bn_exit_code(0, 0, 10, 10, 1, 3) != 2 { ok = 0; }
+    jodi st4bn_line_scope(9, 0, 5, 10, 1, 3) != st4bn_minus_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 12: ghure dekha. Mot 8, obostha 0 theke 3, utso 0
+// ba 1, nul minus-one theke 7, match lomba 2-er shob obosthan
+// ar match chhara: mot 576 jora. Output gona holo 0 ashe 219
+// bar, 1 ashe 168 bar, 2 ashe 105 bar, 3 ashe 84 bar.
+// Shate niyom: notice hole match dhora, NUL ache, obostha
+// lekha ba upekkha noy; line hole match dhora; match na dhora
+// hole output 0 ar exit 1; lekha obosthay thama mot ar notice
+// nai; upekkha janalar binary-te output 0 ar thama 0; sadharano
+// ghure pawa-te shudhu notice kokhonoi noy; sadharano sorashori
+// ar --binary sorashori output ar thama-y hubohu ek.
+onirapod kaj st4bn_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro mot: songkhya = 8;
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano output0: songkhya = 0;
+    dhoro bodlano output1: songkhya = 0;
+    dhoro bodlano output2: songkhya = 0;
+    dhoro bodlano output3: songkhya = 0;
+    dhoro bodlano obostha: songkhya = 0;
+    jotokkhon obostha <= 3 {
+        dhoro bodlano utso: songkhya = 0;
+        jotokkhon utso <= 1 {
+            dhoro bodlano nul_obosthan: songkhya = st4bn_minus_one();
+            jotokkhon nul_obosthan < mot {
+                dhoro bodlano match_shuru: songkhya = st4bn_minus_one();
+                jotokkhon mot >= match_shuru + 2 {
+                    dhoro bodlano match_shesh: songkhya = match_shuru + 2;
+                    jodi match_shuru < 0 { match_shesh = st4bn_minus_one(); }
+                    jora = jora + 1;
+                    dhoro dhora: songkhya = st4bn_match_dhora_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+                    dhoro line: songkhya = st4bn_line_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+                    dhoro notice: songkhya = st4bn_notice_kina(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+                    dhoro output: songkhya = st4bn_output_code(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+                    dhoro thama: songkhya = st4bn_thama_obosthan(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh);
+                    jodi output == 0 { output0 = output0 + 1; }
+                    jodi output == 1 { output1 = output1 + 1; }
+                    jodi output == 2 { output2 = output2 + 1; }
+                    jodi output == 3 { output3 = output3 + 1; }
+                    jodi output != line + notice * 2 { ok = 0; }
+                    jodi thama < 0 { ok = 0; }
+                    jodi mot < thama { ok = 0; }
+                    jodi notice == 1 {
+                        jodi dhora != 1 { ok = 0; }
+                        jodi nul_obosthan < 0 { ok = 0; }
+                        jodi obostha == 2 { ok = 0; }
+                        jodi obostha == 3 { ok = 0; }
+                    }
+                    jodi line == 1 {
+                        jodi dhora != 1 { ok = 0; }
+                    }
+                    jodi dhora == 1 {
+                        jodi st4bn_exit_code(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh) != 0 { ok = 0; }
+                    }
+                    jodi dhora == 0 {
+                        jodi output != 0 { ok = 0; }
+                        jodi st4bn_exit_code(obostha, utso, nul_obosthan, mot, match_shuru, match_shesh) != 1 { ok = 0; }
+                    }
+                    jodi obostha == 2 {
+                        jodi notice != 0 { ok = 0; }
+                        jodi thama != mot { ok = 0; }
+                    }
+                    jodi obostha == 3 {
+                        jodi nul_obosthan >= 0 {
+                            jodi output != 0 { ok = 0; }
+                            jodi thama != 0 { ok = 0; }
+                        }
+                    }
+                    jodi obostha == 0 {
+                        jodi utso == 0 {
+                            jodi output == 2 { ok = 0; }
+                        }
+                        jodi utso == 1 {
+                            jodi output != st4bn_output_code(1, 1, nul_obosthan, mot, match_shuru, match_shesh) { ok = 0; }
+                            jodi thama != st4bn_thama_obosthan(1, 1, nul_obosthan, mot, match_shuru, match_shesh) { ok = 0; }
+                        }
+                    }
+                    match_shuru = match_shuru + 1;
+                }
+                nul_obosthan = nul_obosthan + 1;
+            }
+            utso = utso + 1;
+        }
+        obostha = obostha + 1;
+    }
+    jodi jora != 576 { ok = 0; }
+    jodi output0 != 219 { ok = 0; }
+    jodi output1 != 168 { ok = 0; }
+    jodi output2 != 105 { ok = 0; }
+    jodi output3 != 84 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_binary_notice2() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4bn_check_code_janala();
+    passed = passed + st4bn_check_potaka();
+    passed = passed + st4bn_check_karjokor();
+    passed = passed + st4bn_check_somporko();
+    passed = passed + st4bn_check_ghure_sadharano();
+    passed = passed + st4bn_check_sorashori_sadharano();
+    passed = passed + st4bn_check_binary();
+    passed = passed + st4bn_check_lekha();
+    passed = passed + st4bn_check_upekkha();
+    passed = passed + st4bn_check_naam();
+    passed = passed + st4bn_check_scope_oboidho();
+    passed = passed + st4bn_check_ghure();
+    jodi passed == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

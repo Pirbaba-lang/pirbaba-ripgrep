@@ -1,0 +1,819 @@
+.\" pirbaba-ripgrep manual page. Clean-room text: written from this
+.\" project's own documented and implemented behaviour, not copied
+.\" from upstream ripgrep's manual.
+.TH PRG 1 "2026-12-20" "pirbaba-ripgrep 0.4.0 (Step 4)" "User Commands"
+.SH NAME
+prg, pirbaba-ripgrep \- search files for a pattern (ripgrep clone in Pirbaba)
+.SH SYNOPSIS
+.B pirbaba-ripgrep
+.RI [ OPTIONS ]
+.I PATTERN
+.RI [ PATH ...]
+.br
+.B pirbaba-ripgrep
+.RI [ OPTIONS ]
+.BI \-e " PATTERN"
+.RI [ PATH ...]
+.br
+.B pirbaba-ripgrep
+.RI [ OPTIONS ]
+.BI \-f " FILE"
+.RI [ PATH ...]
+.br
+.B pirbaba-ripgrep \-\-files
+.RI [ OPTIONS ]
+.RI [ PATH ...]
+.br
+.B pirbaba-ripgrep
+.B \-\-type\-list
+.br
+.B pirbaba-ripgrep
+.BI \-\-generate " KIND"
+.br
+.B pirbaba-ripgrep
+.B \-\-pcre2\-version
+.br
+.B pirbaba-ripgrep
+.BR \-h | \-\-help
+.br
+.B pirbaba-ripgrep
+.BR \-V | \-\-version
+.SH DESCRIPTION
+.B pirbaba-ripgrep
+searches files, directories (recursively), or standard input for lines
+matching a pattern and prints the matching lines. It is a clone of
+ripgrep written in the Pirbaba language (Banglish,
+.BR .prr ),
+built to dogfood that language on a real, speed-critical tool.
+.PP
+.B "Honest subset."
+This is
+.I not
+a drop-in replacement for upstream
+.BR rg .
+It implements a named subset of ripgrep's options and regex syntax
+(Steps 1\(en3, plus the Step 4 additions marked as such below).
+Anything not documented on this page should be assumed unsupported:
+unknown options are rejected with an error message on standard error
+and exit status 2, never silently ignored. Several documented options
+are themselves subsets; the limits are stated where they apply and
+collected under
+.BR LIMITATIONS .
+No speed parity with upstream ripgrep is claimed; performance is
+reported only as measured ratios in the project benchmarks.
+.PP
+If no
+.I PATH
+is given and standard input is piped or redirected, standard input is
+searched. If no
+.I PATH
+is given and standard input is a terminal, the current directory is
+searched recursively. The path
+.B \-
+always means standard input and may be combined with other paths;
+standard input is read once, so a second
+.B \-
+sees end-of-file immediately.
+.PP
+Options come before
+.IR PATTERN ;
+after the pattern, every argument is treated as a path, even if it
+starts with
+.BR \- .
+Use
+.B \-\-
+to end option parsing explicitly, for example when the pattern itself
+starts with a dash. Short options may be combined
+.RB ( \-in
+is
+.BR "\-i \-n" ),
+and long options that take a value accept both
+.BI \-\-option= value
+and
+.BI \-\-option " value" .
+Where options conflict, the last one wins (for example
+.BR \-i ,
+.BR \-S ,
+and
+.B \-s
+override each other, as do the output modes
+.BR \-c ,
+.BR \-l ,
+and
+.BR \-o ).
+An empty pattern
+.RB ( "" )
+matches every line.
+.PP
+During recursive directory search, hidden entries (names beginning
+with
+.BR . ),
+binary files, and paths excluded by ignore files
+.RB ( .gitignore ,
+.BR .ignore ,
+global gitignore, and
+.BR .git/info/exclude )
+are skipped by default; see the file-selection options for overrides.
+Files named explicitly on the command line are always searched,
+including hidden and binary files. Results within a recursively
+searched directory are ordered by path unless
+.B \-\-sort
+says otherwise. Files of 1 MiB or larger are memory-mapped where the
+platform allows, and search may run in parallel with
+.BR \-j ;
+neither changes the output.
+.SH OPTIONS
+.SS "Pattern options"
+.TP
+.BI \-e " PATTERN" ", " \-\-regexp= PATTERN
+Add
+.I PATTERN
+as a search pattern. May be repeated; a line matches if any pattern
+matches. When
+.B \-e
+or
+.B \-f
+is used, no positional
+.I PATTERN
+is required and all positional arguments are paths.
+.TP
+.BI \-f " FILE" ", " \-\-file= FILE
+Read patterns from
+.IR FILE ,
+one per line. May be repeated and combined with
+.BR \-e .
+.TP
+.BR \-F ", " \-\-fixed\-strings
+Treat patterns as literal fixed strings, not regular expressions.
+Regex metacharacters match themselves.
+.TP
+.BR \-i ", " \-\-ignore\-case
+Match case-insensitively. Folding covers ASCII and a Latin-1 subset;
+full Unicode case folding is not supported.
+.TP
+.BR \-S ", " \-\-smart\-case
+Match case-insensitively if the pattern contains no uppercase letter,
+case-sensitively otherwise.
+.TP
+.BR \-s ", " \-\-case\-sensitive
+Match case-sensitively (the default). Overrides an earlier
+.B \-i
+or
+.BR \-S .
+.TP
+.BR \-w ", " \-\-word\-regexp
+Only match when the match is surrounded by non-word characters or line
+boundaries. Word characters are the ASCII/Latin-1 subset.
+.TP
+.BR \-x ", " \-\-line\-regexp
+Only match whole lines.
+.TP
+.BR \-v ", " \-\-invert\-match
+Print lines that do
+.I not
+match.
+.TP
+.BR \-U ", " \-\-multiline
+Allow patterns to match across multiple lines.
+.TP
+.B \-\-multiline\-dotall
+With
+.BR \-U ,
+make
+.B .
+match newline characters as well.
+.TP
+.B \-\-crlf
+Accepted for compatibility; treat CRLF line endings in the subset
+manner described under
+.BR LIMITATIONS .
+.SS "Output options"
+.TP
+.BR \-n ", " \-\-line\-number
+Prefix each matching line with its 1-based line number.
+.B \-\-no\-line\-number
+turns this off again.
+.TP
+.B \-\-column
+Prefix each matching line with the 1-based column of the first match.
+.TP
+.BR \-b ", " \-\-byte\-offset
+Prefix each matching line with the byte offset of the match.
+.TP
+.BR \-H ", " \-\-with\-filename
+Always print the file name with each match.
+.TP
+.BR \-I ", " \-\-no\-filename
+Never print the file name with matches.
+.TP
+.B \-\-heading
+Group matches under a per-file heading.
+.B \-\-no\-heading
+turns this off again.
+.TP
+.B \-\-vimgrep
+Print one line per match in
+.IR path : line : column : text
+form (implies
+.B \-n
+and
+.BR \-\-column ).
+.TP
+.BR \-o ", " \-\-only\-matching
+Print only the matched part of each line, one match per line.
+Spans are leftmost-first in the subset engine.
+.TP
+.BR \-c ", " \-\-count
+Print only the count of matching
+.I lines
+per file. A line with several matches still counts once.
+.TP
+.B \-\-count\-matches
+Print only the count of match
+.I occurrences
+per file.
+.TP
+.B \-\-include\-zero
+With
+.B \-c
+or
+.BR \-\-count\-matches ,
+also print counts of zero during directory recursion. (Explicitly
+named files and standard input always get a count line.)
+.TP
+.BR \-l ", " \-\-files\-with\-matches
+Print only the path of each file containing at least one match, once
+per file.
+.TP
+.B \-\-files\-without\-match
+Print only the path of each file containing no match.
+.TP
+.B \-\-files
+Print the paths that would be searched, without searching. No pattern
+is required in this mode.
+.TP
+.BR \-q ", " \-\-quiet
+Print nothing; exit as soon as a match is found. The exit status still
+reports match, no match, or error.
+.TP
+.B \-\-json
+Emit a JSON event stream (begin, match, context, end, and summary
+messages) instead of plain text. Subset: elapsed-time and
+bytes-printed fields are reported as zero.
+.TP
+.BI \-r " TEXT" ", " \-\-replace= TEXT
+Print matching lines with each match replaced by
+.IR TEXT .
+The replacement may reference capture groups as
+.BR $0 ,
+.BR $1 \(en $9 ,
+.BI ${ name },
+and
+.B $$
+for a literal dollar sign. Capture spans come from a sequential
+subpattern re-match subset; nested or alternating groups may not
+expand exactly as upstream (see
+.BR LIMITATIONS ).
+This never edits files in place.
+.TP
+.BI \-A " NUM" ", " \-\-after\-context= NUM
+Print
+.I NUM
+lines of context after each match.
+.TP
+.BI \-B " NUM" ", " \-\-before\-context= NUM
+Print
+.I NUM
+lines of context before each match.
+.TP
+.BI \-C " NUM" ", " \-\-context= NUM
+Print
+.I NUM
+lines of context before and after each match. Overlapping context
+groups are merged and separated by
+.BR \-\- .
+.TP
+.BI \-m " NUM" ", " \-\-max\-count= NUM
+Stop searching a file after
+.I NUM
+matching lines.
+.TP
+.BI \-M " NUM" ", " \-\-max\-columns= NUM
+Do not print lines longer than
+.I NUM
+columns in full.
+.B \-\-max\-columns\-preview
+shows a preview of such lines instead of omitting them.
+.TP
+.B \-\-trim
+Accepted; leading-whitespace trimming is a subset (see
+.BR LIMITATIONS ).
+.TP
+.B \-\-null
+Terminate file paths in the output with a NUL byte instead of the
+usual separator, for safe use with
+.BR "xargs \-0" .
+.TP
+.BI \-\-color= WHEN
+Control coloured output:
+.BR auto " (default), " always ", " ansi ", or " never .
+.TP
+.BI \-\-colors= SPEC
+Set colours with specifications such as
+.B match:fg:red ,
+.B path:fg:green ,
+.B line:fg:yellow ,
+or
+.BR match:style:bold .
+Subset: the eight basic colour names and bold/nobold only.
+.TP
+.B \-\-stats
+Print search statistics (files searched, matches, bytes, and similar
+counters) after the results.
+.TP
+.B \-\-no\-messages
+Suppress error messages for unreadable files and similar per-file
+errors. The exit status still reports that an error occurred.
+.SS "File selection and ignore options"
+.TP
+.B \-\-hidden
+Search hidden files and directories. The
+.B .git
+directory is still skipped unless
+.B \-\-no\-ignore
+is also given.
+.B \-\-no\-hidden
+restores the default.
+.TP
+.B \-\-no\-ignore
+Do not respect any ignore files
+.RB ( .gitignore ,
+.BR .ignore ,
+global gitignore,
+.BR .git/info/exclude ,
+or parent-directory rules).
+.TP
+.B \-\-no\-ignore\-vcs
+Do not respect version-control ignore files
+.RB ( .gitignore
+and
+.BR .git/info/exclude ),
+but still respect
+.BR .ignore .
+.TP
+.B \-\-no\-ignore\-dot
+Do not respect
+.B .ignore
+files.
+.TP
+.B \-\-no\-ignore\-global
+Do not respect the global gitignore.
+.TP
+.B \-\-no\-ignore\-parent
+Do not respect ignore files in parent directories of the search root.
+.TP
+.B \-\-no\-require\-git
+Respect
+.B .gitignore
+files even outside a git repository. (Upstream requires a repository;
+this clone's default handling is a subset either way.)
+.TP
+.BI \-\-ignore\-file= FILE
+Respect additional ignore rules from
+.IR FILE ,
+in gitignore syntax.
+.TP
+.BR \-L ", " \-\-follow
+Follow symbolic links during recursion, with loop protection.
+.B \-\-no\-follow
+restores the default of not descending into symlinked directories. A
+symlink named explicitly as a
+.I PATH
+is always followed.
+.TP
+.BI \-g " GLOB" ", " \-\-glob= GLOB
+Only search files matching
+.IR GLOB ;
+a glob starting with
+.B !
+excludes instead. May be repeated. Matching covers basename and
+path-component forms in the subset glob syntax.
+.TP
+.BI \-\-iglob= GLOB
+Like
+.BR \-g ,
+but match the glob case-insensitively.
+.TP
+.BI \-\-max\-depth= NUM
+Descend at most
+.I NUM
+directory levels during recursion.
+.TP
+.BI \-\-max\-filesize= SIZE
+Skip files larger than
+.IR SIZE .
+The size may carry a
+.BR K ,
+.BR M ,
+or
+.B G
+suffix (powers of 1024).
+.TP
+.BI \-\-sort= KIND
+Sort results by
+.BR path " (default), " none ", " modified ", " accessed ", or " created .
+.TP
+.BI \-\-sortr= KIND
+Like
+.BR \-\-sort ,
+in reverse order.
+.SS "File type options"
+.TP
+.BI \-t " TYPE" ", " \-\-type= TYPE
+Only search files of type
+.IR TYPE .
+May be repeated. The built-in registry is a subset of upstream's
+(roughly 40 types, for example
+.BR rust ,
+.BR py ,
+.BR js ,
+.BR ts ,
+.BR c ,
+.BR cpp ,
+.BR go ,
+.BR java ,
+.BR html ,
+.BR css ,
+.BR json ,
+.BR md ,
+.BR sh ,
+.BR toml ,
+.BR yaml ,
+.BR txt ,
+.BR xml ).
+An unknown type is an error, not an empty result.
+.TP
+.BI \-T " TYPE" ", " \-\-type\-not= TYPE
+Do not search files of type
+.IR TYPE .
+May be repeated.
+.TP
+.BI \-\-type\-add= NAME:GLOB
+Add or extend a type:
+.I NAME
+matches files matching
+.IR GLOB ,
+or
+.BI NAME :include: OTHER
+makes
+.I NAME
+include type
+.IR OTHER .
+.TP
+.BI \-\-type\-clear= TYPE
+Remove the definition of type
+.IR TYPE .
+.TP
+.B \-\-type\-list
+List the known file types and their globs, then exit. No pattern is
+required.
+.SS "Binary, encoding, and preprocessing options"
+.TP
+.BR \-a ", " \-\-text
+Search binary files as if they were text.
+.TP
+.B \-\-binary
+Search binary files, but stop at the first NUL byte. Subset: the
+exact binary-match notice wording differs from upstream, and an
+explicitly named binary file prints its matching lines.
+.TP
+.BR \-z ", " \-\-search\-zip
+Search inside compressed files by decompressing them first, where a
+decompressor is available.
+.TP
+.BI \-\-pre= COMMAND
+Run
+.I COMMAND
+as a preprocessor for each file and search its standard output
+instead of the file contents.
+.TP
+.BI \-\-pre\-glob= GLOB
+Only apply
+.B \-\-pre
+to files matching
+.IR GLOB .
+.TP
+.BI \-\-encoding= ENC
+Interpret input as
+.IR ENC :
+.BR auto " (default; BOM detection), " none ", " utf\-8 ", " utf\-16le ", or " utf\-16be .
+Other encodings are an error. This is a subset of upstream's encoding
+support.
+.SS "Performance options"
+.TP
+.BI \-j " NUM" ", " \-\-threads= NUM
+Search with
+.I NUM
+worker threads (0\(en256). Output order remains deterministic:
+per-worker results are merged in sorted order. Parallelism changes
+speed only, never which lines match.
+.SS "Configuration"
+.TP
+.B \-\-no\-config
+Do not read the configuration file named by
+.B RIPGREP_CONFIG_PATH
+(see
+.BR ENVIRONMENT ).
+Options from the configuration file are applied before command-line
+options, so the command line wins.
+.SS "Step 4 options: PCRE2 and generation"
+The options in this subsection are the Step 4 additions. They are
+documented here so the manual matches the Step 4 command line, but
+their availability depends on the build and, for PCRE2, on a system
+library being present at run time. Verify with
+.B \-\-pcre2\-version
+before relying on them; an unavailable feature is an error (exit
+status 2), never a silent approximation.
+.TP
+.BR \-P ", " \-\-pcre2
+Use the PCRE2 engine instead of the built-in subset engine. This
+enables lookaround assertions and backreferences, which the built-in
+engine does not support. In Step 4 the engine is the system
+.B libpcre2\-8
+library, loaded dynamically at run time (minimum version 10.32);
+it is not linked in and not bundled. If no usable library is found,
+the program prints an error and exits with status 2 without
+searching \(em it does
+.I not
+fall back to the built-in engine, because that would change the
+meaning of lookaround and backreference patterns. In builds without
+Step 4, patterns needing PCRE2 likewise fail with exit status 2
+(\(lqPCRE2 unavailable\(rq) and other patterns run on the built-in
+engine.
+.TP
+.BI \-\-engine= ENGINE
+Select the regex engine:
+.B default
+(the built-in subset engine),
+.B pcre2
+(equivalent to
+.BR \-P ),
+or
+.B auto
+(use PCRE2 when the pattern needs features the built-in engine lacks,
+the built-in engine otherwise). With
+.B auto
+and no usable PCRE2 library, a pattern needing PCRE2 is an error
+(exit status 2), not an approximation.
+.TP
+.B \-\-pcre2\-version
+Print the version of the dynamically loaded PCRE2 library and exit
+with status 0. If no usable library is found, print an error and
+exit with status 2. No pattern is required.
+.TP
+.BI \-\-generate= KIND
+Print a generated file to standard output and exit. No pattern is
+required.
+.I KIND
+is one of
+.BR complete\-bash ,
+.BR complete\-zsh ,
+.BR complete\-fish ,
+.BR complete\-powershell ,
+or
+.B man
+(this manual page). Subset: completions list only the options this
+program actually implements, including the Step 4 options above;
+they are not upstream ripgrep's completions.
+.SS "Information options"
+.TP
+.BR \-h ", " \-\-help
+Print usage information to standard output and exit with status 0,
+without searching.
+.TP
+.BR \-V ", " \-\-version
+Print the program name and version and exit with status 0, without
+searching.
+.TP
+.B \-\-selftest
+Run the built-in module self-tests and print the result. This is a
+development and CI aid, not a search mode; no pattern is required.
+.SH "REGEX SUBSET"
+The built-in engine is a hand-written subset, not the full Rust
+.B regex
+crate syntax and not PCRE2. Supported, as a subset: literal
+characters; the dot; greedy and lazy
+.BR * ,
+.BR + ,
+.BR ? ,
+and counted repetitions
+.BI { m , n }
+(with bounds up to 255); character classes including ranges, negation,
+POSIX classes such as
+.B [:alpha:]
+and
+.BR [:^alpha:] ,
+and the escapes
+.BR \\d ,
+.BR \\w ,
+.BR \\s
+(ASCII-oriented); anchors
+.BR ^ ,
+.BR $ ,
+.BR \\A ,
+.BR \\z ,
+and word boundaries
+.BR \\b
+and
+.BR \\B ;
+alternation; capturing groups, non-capturing groups
+.BR (?:...) ,
+and named groups
+.B (?P<name>...)
+and
+.BR (?<name>...) ;
+inline flags
+.BR (?i) ,
+.BR (?s) ,
+.BR (?m) ,
+.BR (?x) ,
+and negations such as
+.BR (?\-i) ;
+and the Unicode property subset
+.B \\p{L}
+and
+.BR \\p{N} .
+Case folding covers ASCII and Latin-1.
+.PP
+Not supported by the built-in engine: lookaround, backreferences
+(use
+.B \-P
+with a system PCRE2 library, Step 4), full Unicode classes and
+folding tables, and class set operations beyond the subset above.
+Unsupported syntax is an error (exit status 2), not a best-effort
+match.
+.SH ENVIRONMENT
+.TP
+.B RIPGREP_CONFIG_PATH
+Path to a configuration file whose lines are read as options (one
+option per line) and applied before the command line.
+.B \-\-no\-config
+disables this. Subset: quoting and comment handling may differ from
+upstream.
+.SH "EXIT STATUS"
+.TP
+.B 0
+At least one match was found. Also the exit status for
+.BR \-\-help ,
+.BR \-\-version ,
+.BR \-\-type\-list ,
+.BR \-\-generate ,
+and a successful
+.BR \-\-pcre2\-version .
+.TP
+.B 1
+No matches were found, and no error occurred.
+.TP
+.B 2
+An error occurred: unknown option, missing pattern, invalid regular
+expression, a path that does not exist or cannot be read, an unknown
+file type or encoding, or PCRE2 requested but unavailable. Exit
+status 2 takes precedence: if some paths match and others error, the
+matches are still printed, the errors are reported on standard error,
+and the exit status is 2.
+.SH EXAMPLES
+Search a directory recursively, with line numbers:
+.PP
+.RS
+.B pirbaba-ripgrep \-n 'fn main' src/
+.RE
+.PP
+Literal, case-insensitive search of one file:
+.PP
+.RS
+.B pirbaba-ripgrep \-i \-F 'error:' log.txt
+.RE
+.PP
+Only the names of files containing a match, restricted to Rust files:
+.PP
+.RS
+.B pirbaba-ripgrep \-l \-t rust 'needle' .
+.RE
+.PP
+Match counts per file, including zero counts:
+.PP
+.RS
+.B pirbaba-ripgrep \-c \-\-include\-zero 'needle' a.txt b.txt
+.RE
+.PP
+Context lines around each match:
+.PP
+.RS
+.B pirbaba-ripgrep \-C 3 'TODO' README.md
+.RE
+.PP
+Search standard input:
+.PP
+.RS
+.B cat log.txt | pirbaba-ripgrep \-n 'WARN'
+.RE
+.PP
+Replace matches using a capture group (printed, not written back):
+.PP
+.RS
+.B pirbaba-ripgrep \-r 'version $1' 'version ([0-9.]+)' Cargo.toml
+.RE
+.PP
+List the files that would be searched, excluding tests:
+.PP
+.RS
+.B pirbaba-ripgrep \-\-files \-g '!tests/**' .
+.RE
+.PP
+PCRE2 lookahead (Step 4; requires a system
+.BR libpcre2\-8 ):
+.PP
+.RS
+.B pirbaba-ripgrep \-P 'foo(?=bar)' .
+.RE
+.PP
+Check whether PCRE2 is available before relying on it:
+.PP
+.RS
+.B pirbaba-ripgrep \-\-pcre2\-version
+.RE
+.SH LIMITATIONS
+This program is an honest subset of ripgrep. In particular:
+.IP \(bu 2
+The built-in regex engine covers only the subset in
+.BR "REGEX SUBSET" ;
+Unicode support is ASCII plus Latin-1 plus word bytes, not full
+Unicode tables.
+.IP \(bu 2
+Lookaround and backreferences exist only through
+.B \-P
+with a dynamically loaded system PCRE2 library (Step 4). Without
+that library they are an error, never an approximation.
+.IP \(bu 2
+The file-type registry is a subset (roughly 40 types), not upstream's
+full registry. Unknown types are errors.
+.IP \(bu 2
+Replacement capture spans use a sequential subpattern re-match
+subset; nested or alternating capture groups may expand differently
+from upstream.
+.IP \(bu 2
+JSON output reports elapsed-time and bytes-printed fields as zero.
+.IP \(bu 2
+Explicitly named binary files print their matching lines; upstream
+prints a binary-match notice instead. The
+.B \-\-binary
+notice wording also differs.
+.IP \(bu 2
+.BR \-\-crlf ,
+.BR \-\-trim ,
+.BR \-\-colors ,
+and
+.B \-\-encoding
+are subsets of their upstream counterparts, as noted per option.
+.IP \(bu 2
+Hyperlink output formats
+.RB ( \-\-hyperlink\-format )
+are not supported; the option is rejected as unknown.
+.IP \(bu 2
+Shell completions and this manual page (Step 4,
+.BR \-\-generate )
+cover only the implemented option set.
+.IP \(bu 2
+Speed is not at parity with upstream ripgrep and no such claim is
+made; see the project benchmarks for measured ratios.
+.PP
+Any option not documented on this page is unsupported and rejected
+with exit status 2.
+.SH FILES
+.TP
+.I $RIPGREP_CONFIG_PATH
+Configuration file of default options, unless
+.B \-\-no\-config
+is given.
+.TP
+.B .gitignore ", " .ignore
+Per-directory ignore rules respected during recursion, subject to the
+.B \-\-no\-ignore*
+options.
+.TP
+.B .git/info/exclude
+Repository-local ignore rules.
+.SH "SEE ALSO"
+.BR grep (1),
+.BR gitignore (5),
+.BR pcre2pattern (3)
+.PP
+Project documentation (README, parity matrix, regex subset, and
+benchmarks) is the authority for current status; this page describes
+the implemented command line, not a parity promise.
+.SH AUTHORS
+Written in Pirbaba (Banglish) as a dogfood project for the Pirbaba
+language. Clean-room clone: behaviour follows ripgrep's documented
+interface for the implemented subset; no ripgrep source or manual text
+is copied. Licence not yet chosen by the project owner; upstream
+ripgrep is MIT/Unlicense.

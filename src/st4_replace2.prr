@@ -1,0 +1,1128 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_replace2.prr -- Step 4 selftest: replacement expansion v2
+// (Banglish model). Eta st3 parse ar lomba-hisab model-er pore
+// ashol byte-level bistar: template byte buffer, haystack byte
+// buffer, capture table, output byte buffer. Niyom ripgrep-er
+// interpolate.rs onujayi, hubehu:
+//
+//   $$          ekta akkhorik dollar. Aage $$ dekha hoy, tai
+//               $$$1 mane akkhorik dollar, tarpor dol 1.
+//               $$$$ mane duto akkhorik dollar. $$1 mane
+//               akkhorik dollar, tarpor akkhorik 1.
+//   $0, ${0}    puro match. $00 ar $0001-o songkhya hisebe
+//               parse hoy, tai jothakrome dol 0 ar dol 1.
+//   $1, $12     dol songkhya. Naam-akkhor-er shobcheye lomba
+//               dharabahik ongsho neya hoy, tai $10 mane dol
+//               10, dol 1 er pore 0 noy. $1a mane naam "1a",
+//               dol 1 er pore a noy; shei naam-er kono dol
+//               thakte pare na bole fol khali.
+//   $name       naam dol. $wordtest mane naam "wordtest",
+//               "word" er pore "test" noy.
+//   ${name}     brace shoho naam dol. Pashe lekha thakle
+//               alada korte lage: ${word}test.
+//   ${1}suffix  brace shoho songkhya dol, suffix akkhorik.
+//               ${1}2 mane dol 1 er pore akkhorik 2, $12 noy.
+//   Naam-akkhor shudhu [0-9A-Za-z_]. Dot, bracket, hyphen,
+//               space naam-er ongsho noy: $a.b mane naam a,
+//               tarpor akkhorik .b. ${a.b} ref-i noy, dollar
+//               akkhorik hoye baki lekha abar pora hoy.
+//   Ajana dol, ajana naam, ar match-e ongsho ney ni emon dol
+//               (unmatched, span -1,-1) -- shob khali lekha
+//               hoy, bhul noy, akkhorik hoyeo fire ashe na.
+//               Khali kintu dhora pora dol-o khali lekha dey;
+//               output-e duita alada kora jay na, tobe
+//               dhora_kina diye table-e alada bojha jay.
+//   Ref na hole dollar akkhorik, pora abar dollar-er por
+//               theke shuru: sheshe eka dollar, dollar hyphen,
+//               dollar space, ${}, ${ }, bondho brace chara
+//               ${42, ${42 } -- shob akkhorik. Bhitore arekta
+//               dollar thakle sheta ref hote pare.
+//   Songkhya u32-e na atle sheta naam hoye jay: 4294967295
+//               porjonto songkhya dol (na thakle khali),
+//               4294967296 theke naam (ajana, khali). Aage
+//               shunno thakleo eki niyom.
+//   Backslash kichu palay na: backslash dollar mane
+//               backslash, tarpor akkhorik dollar; backslash
+//               $1 mane backslash, tarpor dol 1 er lekha.
+//
+// Case transform ripgrep-e NAI. Sed ba Perl-er backslash-U,
+// backslash-L, backslash-u, backslash-l, backslash-Q,
+// backslash-E, Bash-er brace-er bhitore caret caret ba
+// comma comma, brace-er bhitore at-U, Python-er backslash-g,
+// JavaScript-er dollar-ampersand ba dollar-backtick -- er
+// ektao rg kore na. Backslash ar U akkhorik thake, dol-er
+// lekha hubehu boshe, boro-chhoto hater okkhor bodlay na.
+// Brace-er bhitore caret ba at thakle sheta ref-i noy, puro
+// lekha-ta akkhorik fire ashe. Naam-o case-sensitive:
+// $word ar $Word alada, dwitiyota ajana hole khali.
+//
+// Capture table: prottek dol-er slot 48 byte. Cell 0 shuru,
+// cell 1 shesh, cell 2 naam-er thikana, cell 3 naam-er
+// lomba, tarpor 16 byte naam rakhar jayga. Dol 0 puro match,
+// shobshomoy dhora. Unmatched dol-er span -1,-1. Naam khali
+// hole naam nai. Naam table-e boidho hote hole prothom
+// okkhor hobe okkhor ba underscore, baki okkhor hobe
+// naam-akkhor ba dot ba bracket; onko diye shuru naam
+// kokhono mile na. Ek naam dubar thakle prothom-ta jete
+// (model-er niyom). Dol 0-r naam diye khonja hoy na.
+//
+// Context pack: cell 0 template thikana, 1 template lomba,
+// 2 haystack thikana, 3 haystack lomba, 4 capture table,
+// 5 mot dol (dol 0 shoho), 6 output thikana, 7 output
+// jayga. Bistar duto dhap-e: aage lomba mapa hoy, output-e
+// jayga kom hole kichui lekha hoy na, -1 ashe. Oboidho
+// span, oboidho lomba, dol 0 unmatched -- model bhul, -1.
+// Shob helper-er prefix st4rp_, entry st4_replace2().
+
+// Output, template, haystack lomba-r sorbochcho sima.
+onirapod kaj st4rp_sima() -> songkhya {
+    ferot 1000000000;
+}
+
+// Mot dol-er sorbochcho sima, dol 0 shoho.
+onirapod kaj st4rp_dol_sima() -> songkhya {
+    ferot 1000000;
+}
+
+// Table-e naam-er sorbochcho lomba, slot-er jayga onujayi.
+onirapod kaj st4rp_naam_sima() -> songkhya {
+    ferot 16;
+}
+
+onirapod kaj st4rp_byte(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+onirapod kaj st4rp_bosao_byte(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+onirapod kaj st4rp_cell(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano maan: songkhya = 0;
+    onirapod {
+        maan = poro64(buf, i);
+    }
+    ferot maan;
+}
+
+onirapod kaj st4rp_bosao_cell(buf: songkhya, i: songkhya, maan: songkhya) -> songkhya {
+    onirapod {
+        lekho64(buf, i, maan);
+    }
+    ferot 1;
+}
+
+onirapod kaj st4rp_lekha_ptr(s: &lekha) -> songkhya {
+    dhoro bodlano ptr: songkhya = 0;
+    onirapod {
+        ptr = lekha_thikana(s);
+    }
+    ferot ptr;
+}
+
+// Onko byte kina: 48 theke 57.
+onirapod kaj st4rp_onko_kina(b: songkhya) -> songkhya {
+    jodi b < 48 { ferot 0; }
+    jodi b > 57 { ferot 0; }
+    ferot 1;
+}
+
+// Okkhor byte kina: boro hater 65-90, chhoto hater 97-122.
+onirapod kaj st4rp_okkhor_kina(b: songkhya) -> songkhya {
+    jodi b >= 65 {
+        jodi b <= 90 { ferot 1; }
+    }
+    jodi b >= 97 {
+        jodi b <= 122 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Ref-er naam-akkhor kina: onko, okkhor, underscore 95.
+// Dot 46, bracket 91 ar 93, hyphen 45 ekhane nai.
+onirapod kaj st4rp_cap_akkhor_kina(b: songkhya) -> songkhya {
+    jodi st4rp_onko_kina(b) == 1 { ferot 1; }
+    jodi st4rp_okkhor_kina(b) == 1 { ferot 1; }
+    jodi b == 95 { ferot 1; }
+    ferot 0;
+}
+
+// Table-er naam shuru hobar okkhor kina: okkhor ba underscore.
+onirapod kaj st4rp_naam_shuru_akkhor_kina(b: songkhya) -> songkhya {
+    jodi st4rp_okkhor_kina(b) == 1 { ferot 1; }
+    jodi b == 95 { ferot 1; }
+    ferot 0;
+}
+
+// Table-er naam-er baki okkhor kina: naam-akkhor, dot, bracket.
+onirapod kaj st4rp_naam_baki_akkhor_kina(b: songkhya) -> songkhya {
+    jodi st4rp_cap_akkhor_kina(b) == 1 { ferot 1; }
+    jodi b == 46 { ferot 1; }
+    jodi b == 91 { ferot 1; }
+    jodi b == 93 { ferot 1; }
+    ferot 0;
+}
+
+// pos-e ref thakle ref-er shesh obosthan, na thakle -1.
+// Dollar diye shuru hote hobe. Brace thakle naam-akkhor-er
+// porei bondho brace 125 thakte hobe, naam khali hobe na.
+// $$ ekhane ref noy, -1 ashe; scan aage $$ alada dekhe.
+onirapod kaj st4rp_ref_shesh(tpl: songkhya, tlen: songkhya, pos: songkhya) -> songkhya {
+    jodi tpl == 0 { ferot 0 - 1; }
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi pos >= tlen { ferot 0 - 1; }
+    jodi st4rp_byte(tpl, pos) != 36 { ferot 0 - 1; }
+    jodi pos + 1 >= tlen { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = pos + 1;
+    dhoro bodlano brace: songkhya = 0;
+    jodi st4rp_byte(tpl, i) == 123 {
+        brace = 1;
+        i = i + 1;
+    }
+    dhoro naam_shuru: songkhya = i;
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        jodi i >= tlen {
+            cholbe = 0;
+        } nahole jodi st4rp_cap_akkhor_kina(st4rp_byte(tpl, i)) == 1 {
+            i = i + 1;
+        } nahole {
+            cholbe = 0;
+        }
+    }
+    jodi i == naam_shuru { ferot 0 - 1; }
+    jodi brace == 1 {
+        jodi i >= tlen { ferot 0 - 1; }
+        jodi st4rp_byte(tpl, i) != 125 { ferot 0 - 1; }
+        i = i + 1;
+    }
+    ferot i;
+}
+
+// Ref-er naam kotha theke shuru. Ref na hole -1.
+onirapod kaj st4rp_ref_naam_shuru(tpl: songkhya, tlen: songkhya, pos: songkhya) -> songkhya {
+    jodi st4rp_ref_shesh(tpl, tlen, pos) < 0 { ferot 0 - 1; }
+    jodi st4rp_byte(tpl, pos + 1) == 123 { ferot pos + 2; }
+    ferot pos + 1;
+}
+
+// Ref-er naam kototuku lomba. Ref na hole 0.
+onirapod kaj st4rp_ref_naam_lomba(tpl: songkhya, tlen: songkhya, pos: songkhya) -> songkhya {
+    dhoro shesh: songkhya = st4rp_ref_shesh(tpl, tlen, pos);
+    jodi shesh < 0 { ferot 0; }
+    dhoro shuru: songkhya = st4rp_ref_naam_shuru(tpl, tlen, pos);
+    jodi st4rp_byte(tpl, pos + 1) == 123 {
+        ferot shesh - shuru - 1;
+    }
+    ferot shesh - shuru;
+}
+
+// Onko krom-er maan, u32 sima 4294967295 porjonto. Khali,
+// onko chara okkhor, ba sima perole -1. Shesh onko boshanor
+// aage maan 429496729 er beshi hole, ba thik 429496729 hoye
+// onko 5 er beshi hole, sima peroy.
+onirapod kaj st4rp_onko_maan(tpl: songkhya, shuru: songkhya, lomba: songkhya) -> songkhya {
+    jodi tpl == 0 { ferot 0 - 1; }
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi lomba < 1 { ferot 0 - 1; }
+    dhoro bodlano maan: songkhya = 0;
+    dhoro bodlano boro: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < lomba {
+        dhoro b: songkhya = st4rp_byte(tpl, shuru + i);
+        jodi st4rp_onko_kina(b) == 0 { ferot 0 - 1; }
+        dhoro onko: songkhya = b - 48;
+        jodi boro == 0 {
+            jodi maan > 429496729 {
+                boro = 1;
+            } nahole jodi maan == 429496729 {
+                jodi onko > 5 {
+                    boro = 1;
+                } nahole {
+                    maan = maan * 10 + onko;
+                }
+            } nahole {
+                maan = maan * 10 + onko;
+            }
+        }
+        i = i + 1;
+    }
+    jodi boro == 1 { ferot 0 - 1; }
+    ferot maan;
+}
+
+// Ref songkhya dol hole dol-er number, naam dol ba ref na
+// hole -1. U32 sima perono onko krom naam, tai -1.
+onirapod kaj st4rp_ref_maan(tpl: songkhya, tlen: songkhya, pos: songkhya) -> songkhya {
+    jodi st4rp_ref_shesh(tpl, tlen, pos) < 0 { ferot 0 - 1; }
+    dhoro shuru: songkhya = st4rp_ref_naam_shuru(tpl, tlen, pos);
+    dhoro lomba: songkhya = st4rp_ref_naam_lomba(tpl, tlen, pos);
+    ferot st4rp_onko_maan(tpl, shuru, lomba);
+}
+
+// Ref songkhya dol kina.
+onirapod kaj st4rp_ref_songkhya_kina(tpl: songkhya, tlen: songkhya, pos: songkhya) -> songkhya {
+    jodi st4rp_ref_maan(tpl, tlen, pos) >= 0 { ferot 1; }
+    ferot 0;
+}
+
+// Capture table boraddo: prottek dol 48 byte. Oboidho mot
+// dol hole 0.
+onirapod kaj st4rp_caps_boraddo(ngroups: songkhya) -> songkhya {
+    jodi ngroups < 1 { ferot 0; }
+    jodi ngroups > st4rp_dol_sima() { ferot 0; }
+    ferot boraddo(ngroups * 48);
+}
+
+// Slot-er cell pora. Slot-e 6 cell, field 0 theke 3 kajer.
+onirapod kaj st4rp_slot_cell(caps: songkhya, idx: songkhya, field: songkhya) -> songkhya {
+    ferot st4rp_cell(caps, idx * 6 + field);
+}
+
+onirapod kaj st4rp_slot_cell_bosao(caps: songkhya, idx: songkhya, field: songkhya, maan: songkhya) -> songkhya {
+    ferot st4rp_bosao_cell(caps, idx * 6 + field, maan);
+}
+
+onirapod kaj st4rp_slot_shuru(caps: songkhya, idx: songkhya) -> songkhya {
+    ferot st4rp_slot_cell(caps, idx, 0);
+}
+
+onirapod kaj st4rp_slot_shesh(caps: songkhya, idx: songkhya) -> songkhya {
+    ferot st4rp_slot_cell(caps, idx, 1);
+}
+
+onirapod kaj st4rp_slot_naam_ptr(caps: songkhya, idx: songkhya) -> songkhya {
+    ferot st4rp_slot_cell(caps, idx, 2);
+}
+
+onirapod kaj st4rp_slot_naam_lomba(caps: songkhya, idx: songkhya) -> songkhya {
+    ferot st4rp_slot_cell(caps, idx, 3);
+}
+
+// Slot bosano: span ar naam. Naam slot-er nijer 16 byte
+// jaygay nokol hoy, tai naam lekha-ta pore na thakleo chole.
+// Naam sima perole 0, slot bodlay na.
+onirapod kaj st4rp_slot_bosao(caps: songkhya, idx: songkhya, shuru: songkhya, shesh: songkhya, naam: &lekha) -> songkhya {
+    jodi caps == 0 { ferot 0; }
+    jodi idx < 0 { ferot 0; }
+    dhoro lomba: songkhya = naam.doirgho();
+    jodi lomba > st4rp_naam_sima() { ferot 0; }
+    dhoro naam_ptr: songkhya = caps + idx * 48 + 32;
+    dhoro src: songkhya = st4rp_lekha_ptr(naam);
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < lomba {
+        dhoro t: songkhya = st4rp_bosao_byte(naam_ptr, i, st4rp_byte(src, i));
+        i = i + 1;
+    }
+    dhoro a: songkhya = st4rp_slot_cell_bosao(caps, idx, 0, shuru);
+    dhoro b: songkhya = st4rp_slot_cell_bosao(caps, idx, 1, shesh);
+    dhoro c: songkhya = st4rp_slot_cell_bosao(caps, idx, 2, naam_ptr);
+    dhoro d: songkhya = st4rp_slot_cell_bosao(caps, idx, 3, lomba);
+    ferot 1;
+}
+
+// Span unmatched chinno kina: thik -1,-1.
+onirapod kaj st4rp_na_dhora_kina(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shuru == 0 - 1 {
+        jodi shesh == 0 - 1 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Span boidho kina: hoy unmatched chinno, noy haystack-er
+// bhitore shuru theke shesh, shuru shesh-er aage ba soman.
+onirapod kaj st4rp_span_boidho_kina(shuru: songkhya, shesh: songkhya, hlen: songkhya) -> songkhya {
+    jodi hlen < 0 { ferot 0; }
+    jodi hlen > st4rp_sima() { ferot 0; }
+    jodi st4rp_na_dhora_kina(shuru, shesh) == 1 { ferot 1; }
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh < shuru { ferot 0; }
+    jodi shesh > hlen { ferot 0; }
+    ferot 1;
+}
+
+// Dol shotti dhora poreche kina. Khali dhora dol-eo 1,
+// unmatched ba ajana dol-e 0.
+onirapod kaj st4rp_dhora_kina(caps: songkhya, ngroups: songkhya, idx: songkhya, hlen: songkhya) -> songkhya {
+    jodi caps == 0 { ferot 0; }
+    jodi idx < 0 { ferot 0; }
+    jodi idx >= ngroups { ferot 0; }
+    dhoro shuru: songkhya = st4rp_slot_shuru(caps, idx);
+    dhoro shesh: songkhya = st4rp_slot_shesh(caps, idx);
+    jodi st4rp_span_boidho_kina(shuru, shesh, hlen) == 0 { ferot 0; }
+    jodi st4rp_na_dhora_kina(shuru, shesh) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Table-er naam boidho kina. Onko diye shuru naam, khali
+// naam, sima perono naam boidho noy, kokhono mile na.
+onirapod kaj st4rp_naam_table_boidho_kina(caps: songkhya, idx: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st4rp_slot_naam_lomba(caps, idx);
+    dhoro ptr: songkhya = st4rp_slot_naam_ptr(caps, idx);
+    jodi lomba < 1 { ferot 0; }
+    jodi lomba > st4rp_naam_sima() { ferot 0; }
+    jodi ptr == 0 { ferot 0; }
+    jodi st4rp_naam_shuru_akkhor_kina(st4rp_byte(ptr, 0)) == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 1;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon i < lomba {
+        jodi st4rp_naam_baki_akkhor_kina(st4rp_byte(ptr, i)) == 0 { ok = 0; }
+        i = i + 1;
+    }
+    ferot ok;
+}
+
+// Table-er naam template-er naam-er shathe hubehu mile kina.
+// Boro-chhoto hater tofat ache.
+onirapod kaj st4rp_naam_mil_kina(caps: songkhya, idx: songkhya, tpl: songkhya, nshuru: songkhya, nlomba: songkhya) -> songkhya {
+    jodi st4rp_slot_naam_lomba(caps, idx) != nlomba { ferot 0; }
+    dhoro ptr: songkhya = st4rp_slot_naam_ptr(caps, idx);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon i < nlomba {
+        jodi st4rp_byte(ptr, i) != st4rp_byte(tpl, nshuru + i) { ok = 0; }
+        i = i + 1;
+    }
+    ferot ok;
+}
+
+// Naam diye dol khonja, dol 1 theke. Prothom mil jete.
+// Na pele -1, fol khali hobe.
+onirapod kaj st4rp_naam_dol(caps: songkhya, ngroups: songkhya, tpl: songkhya, nshuru: songkhya, nlomba: songkhya) -> songkhya {
+    dhoro bodlano idx: songkhya = 1;
+    dhoro bodlano pawa: songkhya = 0 - 1;
+    jotokkhon idx < ngroups {
+        jodi pawa < 0 {
+            jodi st4rp_naam_table_boidho_kina(caps, idx) == 1 {
+                jodi st4rp_naam_mil_kina(caps, idx, tpl, nshuru, nlomba) == 1 {
+                    pawa = idx;
+                }
+            }
+        }
+        idx = idx + 1;
+    }
+    ferot pawa;
+}
+
+// Dol bistar-e kototuku jog korbe: dhora dol-e span-er
+// lomba, unmatched ba ajana dol-e 0, oboidho span-e -1.
+onirapod kaj st4rp_dol_lomba(caps: songkhya, ngroups: songkhya, idx: songkhya, hlen: songkhya) -> songkhya {
+    jodi idx < 0 { ferot 0; }
+    jodi idx >= ngroups { ferot 0; }
+    dhoro shuru: songkhya = st4rp_slot_shuru(caps, idx);
+    dhoro shesh: songkhya = st4rp_slot_shesh(caps, idx);
+    jodi st4rp_span_boidho_kina(shuru, shesh, hlen) == 0 { ferot 0 - 1; }
+    jodi st4rp_na_dhora_kina(shuru, shesh) == 1 { ferot 0; }
+    ferot shesh - shuru;
+}
+
+// Context pack notun: 8 cell, shob shunno.
+onirapod kaj st4rp_ctx_noya() -> songkhya {
+    dhoro ctx: songkhya = boraddo(64);
+    jodi ctx == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 8 {
+        dhoro t: songkhya = st4rp_bosao_cell(ctx, i, 0);
+        i = i + 1;
+    }
+    ferot ctx;
+}
+
+onirapod kaj st4rp_ctx_poro(ctx: songkhya, field: songkhya) -> songkhya {
+    ferot st4rp_cell(ctx, field);
+}
+
+onirapod kaj st4rp_ctx_lekho(ctx: songkhya, field: songkhya, maan: songkhya) -> songkhya {
+    ferot st4rp_bosao_cell(ctx, field, maan);
+}
+
+// Lekha bosano: field-e thikana, field+1 e lomba. Template
+// field 0, haystack field 2.
+onirapod kaj st4rp_ctx_bosao_lekha(ctx: songkhya, field: songkhya, s: &lekha) -> songkhya {
+    dhoro a: songkhya = st4rp_ctx_lekho(ctx, field, st4rp_lekha_ptr(s));
+    dhoro b: songkhya = st4rp_ctx_lekho(ctx, field + 1, s.doirgho());
+    ferot 1;
+}
+
+onirapod kaj st4rp_ctx_bosao_caps(ctx: songkhya, caps: songkhya, ngroups: songkhya) -> songkhya {
+    dhoro a: songkhya = st4rp_ctx_lekho(ctx, 4, caps);
+    dhoro b: songkhya = st4rp_ctx_lekho(ctx, 5, ngroups);
+    ferot 1;
+}
+
+onirapod kaj st4rp_ctx_bosao_out(ctx: songkhya, out: songkhya, ocap: songkhya) -> songkhya {
+    dhoro a: songkhya = st4rp_ctx_lekho(ctx, 6, out);
+    dhoro b: songkhya = st4rp_ctx_lekho(ctx, 7, ocap);
+    ferot 1;
+}
+
+// Context boidho kina: lomba sima-r bhitore, lomba thakle
+// thikana thakbe, mot dol 1 theke sima, prottek span
+// boidho, dol 0 dhora, naam-er lomba sima-r bhitore ar
+// lomba thakle naam-er thikana thakbe.
+onirapod kaj st4rp_ctx_boidho_kina(ctx: songkhya) -> songkhya {
+    jodi ctx == 0 { ferot 0; }
+    dhoro tpl: songkhya = st4rp_ctx_poro(ctx, 0);
+    dhoro tlen: songkhya = st4rp_ctx_poro(ctx, 1);
+    dhoro hay: songkhya = st4rp_ctx_poro(ctx, 2);
+    dhoro hlen: songkhya = st4rp_ctx_poro(ctx, 3);
+    dhoro caps: songkhya = st4rp_ctx_poro(ctx, 4);
+    dhoro ngroups: songkhya = st4rp_ctx_poro(ctx, 5);
+    dhoro out: songkhya = st4rp_ctx_poro(ctx, 6);
+    dhoro ocap: songkhya = st4rp_ctx_poro(ctx, 7);
+    jodi tlen < 0 { ferot 0; }
+    jodi tlen > st4rp_sima() { ferot 0; }
+    jodi tlen > 0 {
+        jodi tpl == 0 { ferot 0; }
+    }
+    jodi hlen < 0 { ferot 0; }
+    jodi hlen > st4rp_sima() { ferot 0; }
+    jodi hlen > 0 {
+        jodi hay == 0 { ferot 0; }
+    }
+    jodi ngroups < 1 { ferot 0; }
+    jodi ngroups > st4rp_dol_sima() { ferot 0; }
+    jodi caps == 0 { ferot 0; }
+    jodi ocap < 0 { ferot 0; }
+    jodi ocap > st4rp_sima() { ferot 0; }
+    jodi ocap > 0 {
+        jodi out == 0 { ferot 0; }
+    }
+    dhoro bodlano idx: songkhya = 0;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon idx < ngroups {
+        dhoro shuru: songkhya = st4rp_slot_shuru(caps, idx);
+        dhoro shesh: songkhya = st4rp_slot_shesh(caps, idx);
+        jodi st4rp_span_boidho_kina(shuru, shesh, hlen) == 0 { ok = 0; }
+        dhoro nlomba: songkhya = st4rp_slot_naam_lomba(caps, idx);
+        jodi nlomba < 0 { ok = 0; }
+        jodi nlomba > st4rp_naam_sima() { ok = 0; }
+        jodi nlomba > 0 {
+            jodi st4rp_slot_naam_ptr(caps, idx) == 0 { ok = 0; }
+        }
+        idx = idx + 1;
+    }
+    jodi ok == 0 { ferot 0; }
+    jodi st4rp_dhora_kina(caps, ngroups, 0, hlen) == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Ek byte jog: mapa dhap-e shudhu lomba bare, lekha dhap-e
+// output-e boshe. Sima ba jayga perole -1.
+onirapod kaj st4rp_jog_byte(ctx: songkhya, olen: songkhya, b: songkhya, lekha_kina: songkhya) -> songkhya {
+    jodi olen < 0 { ferot 0 - 1; }
+    jodi olen >= st4rp_sima() { ferot 0 - 1; }
+    jodi lekha_kina == 1 {
+        jodi olen >= st4rp_ctx_poro(ctx, 7) { ferot 0 - 1; }
+        dhoro t: songkhya = st4rp_bosao_byte(st4rp_ctx_poro(ctx, 6), olen, b);
+    }
+    ferot olen + 1;
+}
+
+// Haystack-er span jog. Jayga kom hole span-er kichui
+// lekha hoy na, -1 ashe.
+onirapod kaj st4rp_jog_span(ctx: songkhya, olen: songkhya, shuru: songkhya, shesh: songkhya, lekha_kina: songkhya) -> songkhya {
+    dhoro lomba: songkhya = shesh - shuru;
+    jodi olen < 0 { ferot 0 - 1; }
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi olen > st4rp_sima() - lomba { ferot 0 - 1; }
+    jodi lekha_kina == 1 {
+        jodi st4rp_ctx_poro(ctx, 7) - olen < lomba { ferot 0 - 1; }
+        dhoro hay: songkhya = st4rp_ctx_poro(ctx, 2);
+        dhoro out: songkhya = st4rp_ctx_poro(ctx, 6);
+        dhoro bodlano i: songkhya = 0;
+        jotokkhon i < lomba {
+            dhoro t: songkhya = st4rp_bosao_byte(out, olen + i, st4rp_byte(hay, shuru + i));
+            i = i + 1;
+        }
+    }
+    ferot olen + lomba;
+}
+
+// Puro template scan: akkhorik byte, $$, ref, ref na hole
+// akkhorik dollar. lekha_kina 0 hole shudhu mapa, 1 hole
+// output-e lekha. Fol output lomba, bhul hole -1.
+onirapod kaj st4rp_scan(ctx: songkhya, lekha_kina: songkhya) -> songkhya {
+    jodi st4rp_ctx_boidho_kina(ctx) == 0 { ferot 0 - 1; }
+    dhoro tpl: songkhya = st4rp_ctx_poro(ctx, 0);
+    dhoro tlen: songkhya = st4rp_ctx_poro(ctx, 1);
+    dhoro hlen: songkhya = st4rp_ctx_poro(ctx, 3);
+    dhoro caps: songkhya = st4rp_ctx_poro(ctx, 4);
+    dhoro ngroups: songkhya = st4rp_ctx_poro(ctx, 5);
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano olen: songkhya = 0;
+    dhoro bodlano bhul: songkhya = 0;
+    jotokkhon pos < tlen {
+        jodi bhul == 1 {
+            pos = tlen;
+        } nahole jodi st4rp_byte(tpl, pos) != 36 {
+            olen = st4rp_jog_byte(ctx, olen, st4rp_byte(tpl, pos), lekha_kina);
+            pos = pos + 1;
+        } nahole jodi pos + 1 < tlen {
+            jodi st4rp_byte(tpl, pos + 1) == 36 {
+                olen = st4rp_jog_byte(ctx, olen, 36, lekha_kina);
+                pos = pos + 2;
+            } nahole {
+                dhoro shesh: songkhya = st4rp_ref_shesh(tpl, tlen, pos);
+                jodi shesh < 0 {
+                    olen = st4rp_jog_byte(ctx, olen, 36, lekha_kina);
+                    pos = pos + 1;
+                } nahole {
+                    dhoro maan: songkhya = st4rp_ref_maan(tpl, tlen, pos);
+                    dhoro bodlano idx: songkhya = maan;
+                    jodi maan < 0 {
+                        dhoro nshuru: songkhya = st4rp_ref_naam_shuru(tpl, tlen, pos);
+                        dhoro nlomba: songkhya = st4rp_ref_naam_lomba(tpl, tlen, pos);
+                        idx = st4rp_naam_dol(caps, ngroups, tpl, nshuru, nlomba);
+                    }
+                    jodi st4rp_dhora_kina(caps, ngroups, idx, hlen) == 1 {
+                        dhoro dshuru: songkhya = st4rp_slot_shuru(caps, idx);
+                        dhoro dshesh: songkhya = st4rp_slot_shesh(caps, idx);
+                        olen = st4rp_jog_span(ctx, olen, dshuru, dshesh, lekha_kina);
+                    }
+                    pos = shesh;
+                }
+            }
+        } nahole {
+            olen = st4rp_jog_byte(ctx, olen, 36, lekha_kina);
+            pos = pos + 1;
+        }
+        jodi olen < 0 { bhul = 1; }
+    }
+    jodi bhul == 1 { ferot 0 - 1; }
+    ferot olen;
+}
+
+// Bistar-er lomba mapa, kichu lekha hoy na.
+onirapod kaj st4rp_bistar_lomba(ctx: songkhya) -> songkhya {
+    ferot st4rp_scan(ctx, 0);
+}
+
+// Bistar lekha: aage mapa, jayga kom hole kichui na likhe
+// -1. Fol khali hole output thikana na thakleo 0.
+onirapod kaj st4rp_bistar(ctx: songkhya) -> songkhya {
+    dhoro dorkar: songkhya = st4rp_bistar_lomba(ctx);
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi st4rp_ctx_poro(ctx, 7) < dorkar { ferot 0 - 1; }
+    jodi dorkar == 0 { ferot 0; }
+    ferot st4rp_scan(ctx, 1);
+}
+
+// Check sahajjo: template bistar kore asha lekha-r shathe
+// milano. Mapa lomba, lekha lomba, prottek byte, ar
+// output-er porer sentinel byte -- shob jachai hoy.
+onirapod kaj st4rp_asha(tpl: &lekha, hay: &lekha, caps: songkhya, ngroups: songkhya, asha: &lekha) -> songkhya {
+    dhoro out: songkhya = boraddo(256);
+    dhoro ctx: songkhya = st4rp_ctx_noya();
+    jodi out == 0 { ferot 0; }
+    jodi ctx == 0 { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 256 {
+        dhoro t: songkhya = st4rp_bosao_byte(out, i, 35);
+        i = i + 1;
+    }
+    dhoro a: songkhya = st4rp_ctx_bosao_lekha(ctx, 0, tpl);
+    dhoro b: songkhya = st4rp_ctx_bosao_lekha(ctx, 2, hay);
+    dhoro c: songkhya = st4rp_ctx_bosao_caps(ctx, caps, ngroups);
+    dhoro d: songkhya = st4rp_ctx_bosao_out(ctx, out, 256);
+    dhoro mapa: songkhya = st4rp_bistar_lomba(ctx);
+    dhoro olen: songkhya = st4rp_bistar(ctx);
+    dhoro bodlano ok: songkhya = 1;
+    jodi mapa != asha.doirgho() { ok = 0; }
+    jodi olen != asha.doirgho() { ok = 0; }
+    jodi ok == 1 {
+        dhoro asha_ptr: songkhya = st4rp_lekha_ptr(asha);
+        dhoro bodlano k: songkhya = 0;
+        jotokkhon k < olen {
+            jodi st4rp_byte(out, k) != st4rp_byte(asha_ptr, k) { ok = 0; }
+            k = k + 1;
+        }
+        jodi olen < 256 {
+            jodi st4rp_byte(out, olen) != 35 { ok = 0; }
+        }
+    }
+    mukto(out);
+    mukto(ctx);
+    ferot ok;
+}
+
+// Check sahajjo: bistar bhul hobar kotha, mapa ar lekha
+// duitai -1.
+onirapod kaj st4rp_asha_bhul(tpl: &lekha, hay: &lekha, caps: songkhya, ngroups: songkhya) -> songkhya {
+    dhoro out: songkhya = boraddo(256);
+    dhoro ctx: songkhya = st4rp_ctx_noya();
+    jodi out == 0 { ferot 0; }
+    jodi ctx == 0 { ferot 0; }
+    dhoro a: songkhya = st4rp_ctx_bosao_lekha(ctx, 0, tpl);
+    dhoro b: songkhya = st4rp_ctx_bosao_lekha(ctx, 2, hay);
+    dhoro c: songkhya = st4rp_ctx_bosao_caps(ctx, caps, ngroups);
+    dhoro d: songkhya = st4rp_ctx_bosao_out(ctx, out, 256);
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_bistar_lomba(ctx) != 0 - 1 { ok = 0; }
+    jodi st4rp_bistar(ctx) != 0 - 1 { ok = 0; }
+    mukto(out);
+    mukto(ctx);
+    ferot ok;
+}
+
+// Check sahajjo: ekta ref-er shesh ar maan jachai.
+onirapod kaj st4rp_asha_ref(tpl: &lekha, shesh_asha: songkhya, maan_asha: songkhya) -> songkhya {
+    dhoro ptr: songkhya = st4rp_lekha_ptr(tpl);
+    dhoro tlen: songkhya = tpl.doirgho();
+    jodi st4rp_ref_shesh(ptr, tlen, 0) != shesh_asha { ferot 0; }
+    jodi st4rp_ref_maan(ptr, tlen, 0) != maan_asha { ferot 0; }
+    ferot 1;
+}
+
+// Shadharon fixture, haystack "aBc-42_Xy" lomba 9:
+// dol 0 puro [0,9), dol 1 "aBc" naam word, dol 2 "42"
+// naam num, dol 3 unmatched naam opt, dol 4 khali [6,6)
+// naam khali, dol 5 "Xy" naam tail, dol 6 "y" naam _x9.
+onirapod kaj st4rp_fixture_caps() -> songkhya {
+    dhoro caps: songkhya = st4rp_caps_boraddo(7);
+    jodi caps == 0 { ferot 0; }
+    dhoro a: songkhya = st4rp_slot_bosao(caps, 0, 0, 9, "");
+    dhoro b: songkhya = st4rp_slot_bosao(caps, 1, 0, 3, "word");
+    dhoro c: songkhya = st4rp_slot_bosao(caps, 2, 4, 6, "num");
+    dhoro d: songkhya = st4rp_slot_bosao(caps, 3, 0 - 1, 0 - 1, "opt");
+    dhoro e: songkhya = st4rp_slot_bosao(caps, 4, 6, 6, "khali");
+    dhoro f: songkhya = st4rp_slot_bosao(caps, 5, 7, 9, "tail");
+    dhoro g: songkhya = st4rp_slot_bosao(caps, 6, 8, 9, "_x9");
+    ferot caps;
+}
+
+// Dosh dol-er fixture, haystack "0123456789AB" lomba 12:
+// dol 0 puro, dol k span [k-1,k), tai dol 1 "0", dol 2
+// "1", dol 10 "9". Dol 1-er naam one, dol 10-er naam ten.
+onirapod kaj st4rp_fixture_dosh_caps() -> songkhya {
+    dhoro caps: songkhya = st4rp_caps_boraddo(11);
+    jodi caps == 0 { ferot 0; }
+    dhoro a: songkhya = st4rp_slot_bosao(caps, 0, 0, 12, "");
+    dhoro bodlano idx: songkhya = 1;
+    jotokkhon idx <= 10 {
+        dhoro t: songkhya = st4rp_slot_bosao(caps, idx, idx - 1, idx, "");
+        idx = idx + 1;
+    }
+    dhoro b: songkhya = st4rp_slot_bosao(caps, 1, 0, 1, "one");
+    dhoro c: songkhya = st4rp_slot_bosao(caps, 10, 9, 10, "ten");
+    ferot caps;
+}
+
+// Bishesh naam fixture, haystack "abcd": dol 0 puro kintu
+// naam whole bosano (khonja hobe na), dol 1 "a" naam dup,
+// dol 2 "b" naam dup (prothom jete), dol 3 "c" naam 1a
+// (onko diye shuru, kokhono mile na), dol 4 "d" naam a.b
+// (table-e boidho, kintu template-e lekha jay na).
+onirapod kaj st4rp_fixture_bishesh_caps() -> songkhya {
+    dhoro caps: songkhya = st4rp_caps_boraddo(5);
+    jodi caps == 0 { ferot 0; }
+    dhoro a: songkhya = st4rp_slot_bosao(caps, 0, 0, 4, "whole");
+    dhoro b: songkhya = st4rp_slot_bosao(caps, 1, 0, 1, "dup");
+    dhoro c: songkhya = st4rp_slot_bosao(caps, 2, 1, 2, "dup");
+    dhoro d: songkhya = st4rp_slot_bosao(caps, 3, 2, 3, "1a");
+    dhoro e: songkhya = st4rp_slot_bosao(caps, 4, 3, 4, "a.b");
+    ferot caps;
+}
+
+// Check 1: ref parse -- shesh obosthan ar maan, u32 sima shoho.
+onirapod kaj st4rp_check_ref() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha_ref("$0", 2, 0) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("${0}x", 4, 0) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$1", 2, 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$12", 3, 12) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$01", 3, 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$0001", 5, 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$1a", 3, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("${1}a", 4, 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$42a", 4, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$word", 5, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("${word}test", 7, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$_x9", 4, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$a.b", 2, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$$", 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$", 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$-x", 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("${}", 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("${ }", 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("${42", 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("${42 }", 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("${a.b}", 0 - 1, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$4294967295", 11, 4294967295) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$4294967296", 11, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$0004294967295", 14, 4294967295) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$0004294967296", 14, 0 - 1) == 0 { ok = 0; }
+    jodi st4rp_asha_ref("$9999999999", 11, 0 - 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: akkhorik lekha, eka dollar, ref na hole dollar.
+onirapod kaj st4rp_check_akkhorik() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha("", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("abc", "aBc-42_Xy", caps, 7, "abc") == 0 { ok = 0; }
+    jodi st4rp_asha("$", "aBc-42_Xy", caps, 7, "$") == 0 { ok = 0; }
+    jodi st4rp_asha("a$", "aBc-42_Xy", caps, 7, "a$") == 0 { ok = 0; }
+    jodi st4rp_asha("$-x", "aBc-42_Xy", caps, 7, "$-x") == 0 { ok = 0; }
+    jodi st4rp_asha("$ x", "aBc-42_Xy", caps, 7, "$ x") == 0 { ok = 0; }
+    jodi st4rp_asha("$.", "aBc-42_Xy", caps, 7, "$.") == 0 { ok = 0; }
+    jodi st4rp_asha("$!", "aBc-42_Xy", caps, 7, "$!") == 0 { ok = 0; }
+    jodi st4rp_asha("${}", "aBc-42_Xy", caps, 7, "${}") == 0 { ok = 0; }
+    jodi st4rp_asha("${ }", "aBc-42_Xy", caps, 7, "${ }") == 0 { ok = 0; }
+    jodi st4rp_asha("${42", "aBc-42_Xy", caps, 7, "${42") == 0 { ok = 0; }
+    jodi st4rp_asha("${42 }", "aBc-42_Xy", caps, 7, "${42 }") == 0 { ok = 0; }
+    jodi st4rp_asha("${1", "aBc-42_Xy", caps, 7, "${1") == 0 { ok = 0; }
+    jodi st4rp_asha("${1$2}", "aBc-42_Xy", caps, 7, "${142}") == 0 { ok = 0; }
+    jodi st4rp_asha("x${}y", "aBc-42_Xy", caps, 7, "x${}y") == 0 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 3: $$ akkhorik dollar, baam theke daane khawa.
+onirapod kaj st4rp_check_dollar() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha("$$", "aBc-42_Xy", caps, 7, "$") == 0 { ok = 0; }
+    jodi st4rp_asha("$$$$", "aBc-42_Xy", caps, 7, "$$") == 0 { ok = 0; }
+    jodi st4rp_asha("$$$", "aBc-42_Xy", caps, 7, "$$") == 0 { ok = 0; }
+    jodi st4rp_asha("$$$1", "aBc-42_Xy", caps, 7, "$aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("$$1", "aBc-42_Xy", caps, 7, "$1") == 0 { ok = 0; }
+    jodi st4rp_asha("$$0", "aBc-42_Xy", caps, 7, "$0") == 0 { ok = 0; }
+    jodi st4rp_asha("a$$b", "aBc-42_Xy", caps, 7, "a$b") == 0 { ok = 0; }
+    jodi st4rp_asha("$$${1}", "aBc-42_Xy", caps, 7, "$aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("$1$$2", "aBc-42_Xy", caps, 7, "aBc$2") == 0 { ok = 0; }
+    jodi st4rp_asha("$$word", "aBc-42_Xy", caps, 7, "$word") == 0 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 4: $0 puro match, barbar, ghire lekha shoho.
+onirapod kaj st4rp_check_shunno() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha("$0", "aBc-42_Xy", caps, 7, "aBc-42_Xy") == 0 { ok = 0; }
+    jodi st4rp_asha("${0}", "aBc-42_Xy", caps, 7, "aBc-42_Xy") == 0 { ok = 0; }
+    jodi st4rp_asha("<$0>", "aBc-42_Xy", caps, 7, "<aBc-42_Xy>") == 0 { ok = 0; }
+    jodi st4rp_asha("${0}x", "aBc-42_Xy", caps, 7, "aBc-42_Xyx") == 0 { ok = 0; }
+    jodi st4rp_asha("$0$0", "aBc-42_Xy", caps, 7, "aBc-42_XyaBc-42_Xy") == 0 { ok = 0; }
+    jodi st4rp_asha("$00", "aBc-42_Xy", caps, 7, "aBc-42_Xy") == 0 { ok = 0; }
+    jodi st4rp_asha("$0001", "aBc-42_Xy", caps, 7, "aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("$0a", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("${0}a", "aBc-42_Xy", caps, 7, "aBc-42_Xya") == 0 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 5: ${1}suffix ar lomba-naam niyom. $1a, $12, $1x
+// dol 1 er pore lekha noy.
+onirapod kaj st4rp_check_suffix() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha("${1}suffix", "aBc-42_Xy", caps, 7, "aBcsuffix") == 0 { ok = 0; }
+    jodi st4rp_asha("${1}a", "aBc-42_Xy", caps, 7, "aBca") == 0 { ok = 0; }
+    jodi st4rp_asha("$1a", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("${1}2", "aBc-42_Xy", caps, 7, "aBc2") == 0 { ok = 0; }
+    jodi st4rp_asha("$12", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("${12}", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("$1x", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("$1-x", "aBc-42_Xy", caps, 7, "aBc-x") == 0 { ok = 0; }
+    jodi st4rp_asha("$1.x", "aBc-42_Xy", caps, 7, "aBc.x") == 0 { ok = 0; }
+    jodi st4rp_asha("$01", "aBc-42_Xy", caps, 7, "aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("${01}x", "aBc-42_Xy", caps, 7, "aBcx") == 0 { ok = 0; }
+    jodi st4rp_asha("$2$1$2", "aBc-42_Xy", caps, 7, "42aBc42") == 0 { ok = 0; }
+    jodi st4rp_asha("$6$5$1", "aBc-42_Xy", caps, 7, "yXyaBc") == 0 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 6: ${name} ar $name, lomba naam, case-sensitive naam.
+onirapod kaj st4rp_check_naam() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha("$word", "aBc-42_Xy", caps, 7, "aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("${word}", "aBc-42_Xy", caps, 7, "aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("${word}test", "aBc-42_Xy", caps, 7, "aBctest") == 0 { ok = 0; }
+    jodi st4rp_asha("$wordtest", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("$word-test", "aBc-42_Xy", caps, 7, "aBc-test") == 0 { ok = 0; }
+    jodi st4rp_asha("$num/$tail", "aBc-42_Xy", caps, 7, "42/Xy") == 0 { ok = 0; }
+    jodi st4rp_asha("$_x9", "aBc-42_Xy", caps, 7, "y") == 0 { ok = 0; }
+    jodi st4rp_asha("${_x9}z", "aBc-42_Xy", caps, 7, "yz") == 0 { ok = 0; }
+    jodi st4rp_asha("$Word", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("$WORD", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("${Word}", "aBc-42_Xy", caps, 7, "") == 0 { ok = 0; }
+    jodi st4rp_asha("$word$word", "aBc-42_Xy", caps, 7, "aBcaBc") == 0 { ok = 0; }
+    jodi st4rp_asha("$tail$word", "aBc-42_Xy", caps, 7, "XyaBc") == 0 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 7: unmatched dol, khali dhora dol, ajana dol ar naam.
+onirapod kaj st4rp_check_na_dhora() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha("[$3]", "aBc-42_Xy", caps, 7, "[]") == 0 { ok = 0; }
+    jodi st4rp_asha("[$opt]", "aBc-42_Xy", caps, 7, "[]") == 0 { ok = 0; }
+    jodi st4rp_asha("[${opt}x]", "aBc-42_Xy", caps, 7, "[x]") == 0 { ok = 0; }
+    jodi st4rp_asha("$opt$word", "aBc-42_Xy", caps, 7, "aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("$3$3$1", "aBc-42_Xy", caps, 7, "aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("[$4]", "aBc-42_Xy", caps, 7, "[]") == 0 { ok = 0; }
+    jodi st4rp_asha("[$khali]", "aBc-42_Xy", caps, 7, "[]") == 0 { ok = 0; }
+    jodi st4rp_asha("[$9]", "aBc-42_Xy", caps, 7, "[]") == 0 { ok = 0; }
+    jodi st4rp_asha("[${9}x]", "aBc-42_Xy", caps, 7, "[x]") == 0 { ok = 0; }
+    jodi st4rp_asha("[$nope]", "aBc-42_Xy", caps, 7, "[]") == 0 { ok = 0; }
+    jodi st4rp_asha("[${nope}x]", "aBc-42_Xy", caps, 7, "[x]") == 0 { ok = 0; }
+    jodi st4rp_asha("[$4294967295]", "aBc-42_Xy", caps, 7, "[]") == 0 { ok = 0; }
+    jodi st4rp_asha("[$4294967296]", "aBc-42_Xy", caps, 7, "[]") == 0 { ok = 0; }
+    // Output-e unmatched ar khali dhora eki, table-e alada.
+    jodi st4rp_dhora_kina(caps, 7, 3, 9) != 0 { ok = 0; }
+    jodi st4rp_dhora_kina(caps, 7, 4, 9) != 1 { ok = 0; }
+    jodi st4rp_dol_lomba(caps, 7, 3, 9) != 0 { ok = 0; }
+    jodi st4rp_dol_lomba(caps, 7, 4, 9) != 0 { ok = 0; }
+    jodi st4rp_dol_lomba(caps, 7, 9, 9) != 0 { ok = 0; }
+    jodi st4rp_dol_lomba(caps, 7, 0, 9) != 9 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 8: dosh dol thakle $10 dol 10-i, ${1}0 alada.
+onirapod kaj st4rp_check_dosh() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_dosh_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha("$10", "0123456789AB", caps, 11, "9") == 0 { ok = 0; }
+    jodi st4rp_asha("${10}", "0123456789AB", caps, 11, "9") == 0 { ok = 0; }
+    jodi st4rp_asha("${1}0", "0123456789AB", caps, 11, "00") == 0 { ok = 0; }
+    jodi st4rp_asha("$1", "0123456789AB", caps, 11, "0") == 0 { ok = 0; }
+    jodi st4rp_asha("$01", "0123456789AB", caps, 11, "0") == 0 { ok = 0; }
+    jodi st4rp_asha("$0010", "0123456789AB", caps, 11, "9") == 0 { ok = 0; }
+    jodi st4rp_asha("$11", "0123456789AB", caps, 11, "") == 0 { ok = 0; }
+    jodi st4rp_asha("${10}x", "0123456789AB", caps, 11, "9x") == 0 { ok = 0; }
+    jodi st4rp_asha("$ten", "0123456789AB", caps, 11, "9") == 0 { ok = 0; }
+    jodi st4rp_asha("${ten}x", "0123456789AB", caps, 11, "9x") == 0 { ok = 0; }
+    jodi st4rp_asha("$onex", "0123456789AB", caps, 11, "") == 0 { ok = 0; }
+    jodi st4rp_asha("${one}x", "0123456789AB", caps, 11, "0x") == 0 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 9: case transform rg-te nai. Backslash-U, backslash-L,
+// backslash-u, backslash-l, backslash-Q, backslash-E,
+// backslash-g, brace-e comma comma, brace-e at-U -- shob
+// akkhorik, dol-er lekha hubehu. Caret caret ar ampersand
+// byte diye banano, jate file-e shei chinno na thake.
+onirapod kaj st4rp_check_case_transform() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha("$1", "aBc-42_Xy", caps, 7, "aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("\\U$1\\E", "aBc-42_Xy", caps, 7, "\\UaBc\\E") == 0 { ok = 0; }
+    jodi st4rp_asha("\\L$1\\E", "aBc-42_Xy", caps, 7, "\\LaBc\\E") == 0 { ok = 0; }
+    jodi st4rp_asha("\\u$1", "aBc-42_Xy", caps, 7, "\\uaBc") == 0 { ok = 0; }
+    jodi st4rp_asha("\\l$word", "aBc-42_Xy", caps, 7, "\\laBc") == 0 { ok = 0; }
+    jodi st4rp_asha("\\Q$1\\E", "aBc-42_Xy", caps, 7, "\\QaBc\\E") == 0 { ok = 0; }
+    jodi st4rp_asha("\\U${word}\\E", "aBc-42_Xy", caps, 7, "\\UaBc\\E") == 0 { ok = 0; }
+    jodi st4rp_asha("${1,,}", "aBc-42_Xy", caps, 7, "${1,,}") == 0 { ok = 0; }
+    jodi st4rp_asha("${word@U}", "aBc-42_Xy", caps, 7, "${word@U}") == 0 { ok = 0; }
+    jodi st4rp_asha("${word@L}", "aBc-42_Xy", caps, 7, "${word@L}") == 0 { ok = 0; }
+    jodi st4rp_asha("\\g<1>", "aBc-42_Xy", caps, 7, "\\g<1>") == 0 { ok = 0; }
+    jodi st4rp_asha("$`", "aBc-42_Xy", caps, 7, "$`") == 0 { ok = 0; }
+    jodi st4rp_asha("$'", "aBc-42_Xy", caps, 7, "$'") == 0 { ok = 0; }
+    jodi st4rp_asha("\\$1", "aBc-42_Xy", caps, 7, "\\aBc") == 0 { ok = 0; }
+    jodi st4rp_asha("\\$$1", "aBc-42_Xy", caps, 7, "\\$1") == 0 { ok = 0; }
+    // Brace-e caret caret: dollar, brace, 1, 94, 94, brace.
+    // Ref noy, puro lekha akkhorik fire ashe.
+    dhoro tpl: songkhya = boraddo(16);
+    dhoro out: songkhya = boraddo(16);
+    dhoro ctx: songkhya = st4rp_ctx_noya();
+    jodi tpl == 0 { ok = 0; }
+    jodi out == 0 { ok = 0; }
+    jodi ctx == 0 { ok = 0; }
+    jodi ok == 1 {
+        dhoro a: songkhya = st4rp_bosao_byte(tpl, 0, 36);
+        dhoro b: songkhya = st4rp_bosao_byte(tpl, 1, 123);
+        dhoro c: songkhya = st4rp_bosao_byte(tpl, 2, 49);
+        dhoro d: songkhya = st4rp_bosao_byte(tpl, 3, 94);
+        dhoro e: songkhya = st4rp_bosao_byte(tpl, 4, 94);
+        dhoro f: songkhya = st4rp_bosao_byte(tpl, 5, 125);
+        jodi st4rp_ref_shesh(tpl, 6, 0) != 0 - 1 { ok = 0; }
+        dhoro g: songkhya = st4rp_ctx_lekho(ctx, 0, tpl);
+        dhoro h: songkhya = st4rp_ctx_lekho(ctx, 1, 6);
+        dhoro i: songkhya = st4rp_ctx_bosao_lekha(ctx, 2, "aBc-42_Xy");
+        dhoro j: songkhya = st4rp_ctx_bosao_caps(ctx, caps, 7);
+        dhoro k: songkhya = st4rp_ctx_bosao_out(ctx, out, 16);
+        jodi st4rp_bistar_lomba(ctx) != 6 { ok = 0; }
+        jodi st4rp_bistar(ctx) != 6 { ok = 0; }
+        dhoro bodlano m: songkhya = 0;
+        jotokkhon m < 6 {
+            jodi st4rp_byte(out, m) != st4rp_byte(tpl, m) { ok = 0; }
+            m = m + 1;
+        }
+        // Ampersand eka: sed-er puro-match chinno rg-te nai,
+        // akkhorik byte 38-i thake.
+        dhoro n: songkhya = st4rp_bosao_byte(tpl, 0, 38);
+        dhoro o: songkhya = st4rp_ctx_lekho(ctx, 1, 1);
+        jodi st4rp_bistar(ctx) != 1 { ok = 0; }
+        jodi st4rp_byte(out, 0) != 38 { ok = 0; }
+    }
+    mukto(tpl);
+    mukto(out);
+    mukto(ctx);
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 10: bishesh naam -- dup prothom jete, onko-shuru naam
+// mile na, dot-naam template-e lekha jay na, dol 0-r naam
+// khonja hoy na.
+onirapod kaj st4rp_check_bishesh_naam() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_bishesh_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rp_asha("$dup", "abcd", caps, 5, "a") == 0 { ok = 0; }
+    jodi st4rp_asha("${dup}x", "abcd", caps, 5, "ax") == 0 { ok = 0; }
+    jodi st4rp_asha("$1a", "abcd", caps, 5, "") == 0 { ok = 0; }
+    jodi st4rp_asha("${1a}", "abcd", caps, 5, "") == 0 { ok = 0; }
+    jodi st4rp_asha("$3", "abcd", caps, 5, "c") == 0 { ok = 0; }
+    jodi st4rp_asha("${a.b}", "abcd", caps, 5, "${a.b}") == 0 { ok = 0; }
+    jodi st4rp_asha("$a.b", "abcd", caps, 5, ".b") == 0 { ok = 0; }
+    jodi st4rp_asha("$4", "abcd", caps, 5, "d") == 0 { ok = 0; }
+    jodi st4rp_asha("$whole", "abcd", caps, 5, "") == 0 { ok = 0; }
+    jodi st4rp_asha("$0", "abcd", caps, 5, "abcd") == 0 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 11: khali puro match, khali haystack, khali match-er
+// pashe dol.
+onirapod kaj st4rp_check_khali_match() -> songkhya {
+    dhoro caps: songkhya = st4rp_caps_boraddo(2);
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    dhoro a: songkhya = st4rp_slot_bosao(caps, 0, 0, 0, "");
+    dhoro b: songkhya = st4rp_slot_bosao(caps, 1, 0 - 1, 0 - 1, "opt");
+    jodi st4rp_asha("[$0][$1]$$", "", caps, 2, "[][]$") == 0 { ok = 0; }
+    jodi st4rp_asha("$opt", "", caps, 2, "") == 0 { ok = 0; }
+    dhoro c: songkhya = st4rp_slot_bosao(caps, 0, 1, 1, "");
+    dhoro d: songkhya = st4rp_slot_bosao(caps, 1, 0, 2, "all");
+    jodi st4rp_asha("$0-$1", "ab", caps, 2, "-ab") == 0 { ok = 0; }
+    jodi st4rp_asha("${0}${all}", "ab", caps, 2, "ab") == 0 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Check 12: output jayga thikmoto, ek byte kom hole kichui
+// lekha hoy na, output thikana chara khali fol chole, oboidho
+// table ar context-e -1.
+onirapod kaj st4rp_check_sima_bhul() -> songkhya {
+    dhoro caps: songkhya = st4rp_fixture_caps();
+    jodi caps == 0 { ferot 0; }
+    dhoro bodlano ok: songkhya = 1;
+    dhoro out: songkhya = boraddo(16);
+    dhoro ctx: songkhya = st4rp_ctx_noya();
+    jodi out == 0 { ok = 0; }
+    jodi ctx == 0 { ok = 0; }
+    jodi ok == 1 {
+        dhoro bodlano i: songkhya = 0;
+        jotokkhon i < 16 {
+            dhoro t: songkhya = st4rp_bosao_byte(out, i, 35);
+            i = i + 1;
+        }
+        dhoro a: songkhya = st4rp_ctx_bosao_lekha(ctx, 0, "${1}x");
+        dhoro b: songkhya = st4rp_ctx_bosao_lekha(ctx, 2, "aBc-42_Xy");
+        dhoro c: songkhya = st4rp_ctx_bosao_caps(ctx, caps, 7);
+        dhoro d: songkhya = st4rp_ctx_bosao_out(ctx, out, 4);
+        jodi st4rp_bistar_lomba(ctx) != 4 { ok = 0; }
+        jodi st4rp_bistar(ctx) != 4 { ok = 0; }
+        jodi st4rp_byte(out, 3) != 120 { ok = 0; }
+        // Ek byte kom: mapa 4-i, lekha -1, output bodlay na.
+        dhoro e: songkhya = st4rp_ctx_bosao_out(ctx, out, 3);
+        dhoro bodlano k: songkhya = 0;
+        jotokkhon k < 16 {
+            dhoro t: songkhya = st4rp_bosao_byte(out, k, 35);
+            k = k + 1;
+        }
+        jodi st4rp_bistar_lomba(ctx) != 4 { ok = 0; }
+        jodi st4rp_bistar(ctx) != 0 - 1 { ok = 0; }
+        dhoro bodlano m: songkhya = 0;
+        jotokkhon m < 16 {
+            jodi st4rp_byte(out, m) != 35 { ok = 0; }
+            m = m + 1;
+        }
+        // Output thikana nai, jayga nai: khali fol 0, khali
+        // na hole -1, mapa tobuo chole.
+        dhoro f: songkhya = st4rp_ctx_bosao_lekha(ctx, 0, "$opt");
+        dhoro g: songkhya = st4rp_ctx_bosao_out(ctx, 0, 0);
+        jodi st4rp_bistar(ctx) != 0 { ok = 0; }
+        dhoro h: songkhya = st4rp_ctx_bosao_lekha(ctx, 0, "$1");
+        jodi st4rp_bistar_lomba(ctx) != 3 { ok = 0; }
+        jodi st4rp_bistar(ctx) != 0 - 1 { ok = 0; }
+        // Template lomba rinattok, template thikana nai.
+        dhoro n: songkhya = st4rp_ctx_lekho(ctx, 1, 0 - 1);
+        jodi st4rp_bistar_lomba(ctx) != 0 - 1 { ok = 0; }
+        dhoro o: songkhya = st4rp_ctx_bosao_lekha(ctx, 0, "$1");
+        dhoro p: songkhya = st4rp_ctx_lekho(ctx, 0, 0);
+        jodi st4rp_bistar_lomba(ctx) != 0 - 1 { ok = 0; }
+    }
+    mukto(out);
+    mukto(ctx);
+    // Oboidho span: ulta span, haystack-er baire, ordhek
+    // unmatched, dol 0 unmatched, naam lomba sima perono.
+    dhoro a2: songkhya = st4rp_slot_bosao(caps, 2, 5, 4, "num");
+    jodi st4rp_asha_bhul("$2", "aBc-42_Xy", caps, 7) == 0 { ok = 0; }
+    dhoro b2: songkhya = st4rp_slot_bosao(caps, 2, 0, 99, "num");
+    jodi st4rp_asha_bhul("$2", "aBc-42_Xy", caps, 7) == 0 { ok = 0; }
+    dhoro c2: songkhya = st4rp_slot_bosao(caps, 2, 0 - 1, 3, "num");
+    jodi st4rp_asha_bhul("$2", "aBc-42_Xy", caps, 7) == 0 { ok = 0; }
+    dhoro d2: songkhya = st4rp_slot_bosao(caps, 2, 4, 6, "num");
+    dhoro e2: songkhya = st4rp_slot_bosao(caps, 0, 0 - 1, 0 - 1, "");
+    jodi st4rp_asha_bhul("$0", "aBc-42_Xy", caps, 7) == 0 { ok = 0; }
+    dhoro f2: songkhya = st4rp_slot_bosao(caps, 0, 0, 9, "");
+    dhoro g2: songkhya = st4rp_slot_cell_bosao(caps, 1, 3, 99);
+    jodi st4rp_asha_bhul("$1", "aBc-42_Xy", caps, 7) == 0 { ok = 0; }
+    dhoro h2: songkhya = st4rp_slot_bosao(caps, 1, 0, 3, "word");
+    jodi st4rp_asha_bhul("$1", "aBc-42_Xy", caps, 0) == 0 { ok = 0; }
+    jodi st4rp_asha("$1", "aBc-42_Xy", caps, 7, "aBc") == 0 { ok = 0; }
+    // Naam sima perole slot boshe na.
+    jodi st4rp_slot_bosao(caps, 1, 0, 3, "12345678901234567") != 0 { ok = 0; }
+    jodi st4rp_caps_boraddo(0) != 0 { ok = 0; }
+    mukto(caps);
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_replace2() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st4rp_check_ref();
+    pass_gona = pass_gona + st4rp_check_akkhorik();
+    pass_gona = pass_gona + st4rp_check_dollar();
+    pass_gona = pass_gona + st4rp_check_shunno();
+    pass_gona = pass_gona + st4rp_check_suffix();
+    pass_gona = pass_gona + st4rp_check_naam();
+    pass_gona = pass_gona + st4rp_check_na_dhora();
+    pass_gona = pass_gona + st4rp_check_dosh();
+    pass_gona = pass_gona + st4rp_check_case_transform();
+    pass_gona = pass_gona + st4rp_check_bishesh_naam();
+    pass_gona = pass_gona + st4rp_check_khali_match();
+    pass_gona = pass_gona + st4rp_check_sima_bhul();
+    jodi pass_gona == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

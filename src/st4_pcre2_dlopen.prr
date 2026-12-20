@@ -1,0 +1,874 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_pcre2_dlopen.prr -- Step 4 squad 1: PCRE2 dlopen/FFI probe
+// decision model (Banglish). Pure arithmetic model only; no real
+// dlopen, dlsym, pointer, or library is touched in this module.
+// It models the decisions a real probe must make before -P search
+// may start: which library candidate to try, in which order, which
+// symbols to resolve, which version/width to accept, when to move
+// to the next candidate, and when the only honest result is exit 2.
+//
+// Candidate ids (names live in the real probe, ids live here):
+//   0 libpcre2-8.so.0                         bare soname
+//   1 libpcre2-8.so                           bare dev symlink
+//   2 /usr/lib/x86_64-linux-gnu/libpcre2-8.so.0
+//   3 /usr/lib64/libpcre2-8.so.0
+//   4 /usr/lib/libpcre2-8.so.0
+//   5 /usr/local/lib/libpcre2-8.so.0
+//   6 explicit environment override path (absolute only)
+//   7 ./libpcre2-8.so.0                       relative, rejected
+//   8 libpcre2-16.so.0                        wrong width
+//   9 libpcre2-32.so.0                        wrong width
+//  10 libpcre.so.3                             PCRE1, wrong ABI
+//  11 libpcre2-8.dylib                         wrong OS on Linux
+//  12 libpcre2-8.dll                           wrong OS on Linux
+//
+// Scoring idea: an explicit override wins because the user named
+// it. Next the bare versioned soname, because the loader search
+// (ld cache, system paths, loader configuration) is the platform
+// answer. Absolute multiarch/lib64/lib paths are fallbacks for a
+// loader search that somehow misses an installed library; they
+// rank below the bare soname because they bypass loader policy.
+// /usr/local ranks lower still, and the unversioned dev symlink
+// is last because a runtime install may not ship it and it does
+// not pin the ABI soname. Relative paths are never tried: the
+// current directory must not decide which code gets loaded.
+// Wrong width, PCRE1, and wrong-OS names score below zero and
+// are never attempted.
+//
+// Symbol ids, in resolution order (all with the _8 suffix):
+//   0 pcre2_config_8                  stage 0, required
+//   1 pcre2_compile_8                 stage 1, required
+//   2 pcre2_match_8                   stage 1, required
+//   3 pcre2_code_free_8               stage 2, required
+//   4 pcre2_match_data_create_from_pattern_8  stage 2, required
+//   5 pcre2_match_data_free_8         stage 2, required
+//   6 pcre2_get_ovector_pointer_8     stage 3, required
+//   7 pcre2_get_error_message_8       stage 3, required
+//   8 pcre2_compile_context_create_8  stage 4, required
+//   9 pcre2_compile_context_free_8    stage 4, required
+//  10 pcre2_match_context_create_8    stage 4, required
+//  11 pcre2_match_context_free_8      stage 4, required
+//  12 pcre2_jit_compile_8             stage 5, optional
+//  13 pcre2_pattern_info_8            stage 5, optional
+// Config resolves first so version and width can reject a bad
+// candidate before any compile/match entry point is trusted.
+// A missing required symbol aborts that candidate at once; a
+// missing optional symbol only disables that feature.
+//
+// Error kinds: 0 none, 1 not found, 2 permission, 3 wrong ELF or
+// architecture, 4 missing dependency, 5 required symbol missing,
+// 6 version too old or unknown ABI, 7 8-bit width absent.
+// States: 0 probe not requested, 1 PCRE2 ready, 2 unavailable,
+// 3 still probing, -1 invalid input. Unavailable under -P means
+// exit 2 and no search; silently falling back to the default
+// engine would change the meaning of lookaround/backreference
+// patterns, so fallback is never allowed once -P was requested.
+
+// ---- constants: flags and counts ----
+
+// RTLD_NOW value: resolve symbols at load time so a missing
+// dependency is found by the probe, not by a later crash.
+onirapod kaj st4pd_rtld_now() -> songkhya {
+    ferot 2;
+}
+
+// RTLD_LOCAL value: keep PCRE2 symbols out of the global scope.
+onirapod kaj st4pd_rtld_local() -> songkhya {
+    ferot 0;
+}
+
+// RTLD_LAZY value, named only so checks can reject it.
+onirapod kaj st4pd_rtld_lazy() -> songkhya {
+    ferot 1;
+}
+
+// RTLD_GLOBAL value, named only so checks can reject it.
+onirapod kaj st4pd_rtld_global() -> songkhya {
+    ferot 256;
+}
+
+// The only accepted flag combination, built by addition because
+// the two accepted values occupy separate loader flag positions.
+onirapod kaj st4pd_dlopen_flags() -> songkhya {
+    ferot st4pd_rtld_now() + st4pd_rtld_local();
+}
+
+// Exact-match flag gate: NOW plus LOCAL, nothing else.
+onirapod kaj st4pd_flags_ok(flags: songkhya) -> songkhya {
+    jodi flags == st4pd_dlopen_flags() { ferot 1; }
+    ferot 0;
+}
+
+onirapod kaj st4pd_cand_gona() -> songkhya {
+    ferot 13;
+}
+
+onirapod kaj st4pd_symbol_gona() -> songkhya {
+    ferot 14;
+}
+
+onirapod kaj st4pd_required_gona() -> songkhya {
+    ferot 12;
+}
+
+onirapod kaj st4pd_optional_gona() -> songkhya {
+    ferot st4pd_symbol_gona() - st4pd_required_gona();
+}
+
+// Minimum accepted PCRE2 release, coded as major * 100 + minor.
+onirapod kaj st4pd_min_version() -> songkhya {
+    ferot 1032;
+}
+
+onirapod kaj st4pd_exit_error() -> songkhya {
+    ferot 2;
+}
+
+// ---- candidate classification ----
+
+// Code-unit width encoded by the candidate name; 0 means the
+// name is not a PCRE2 width library at all (PCRE1 or invalid).
+onirapod kaj st4pd_cand_width(cand: songkhya) -> songkhya {
+    jodi cand < 0 { ferot 0; }
+    jodi cand > 12 { ferot 0; }
+    jodi cand == 8 { ferot 16; }
+    jodi cand == 9 { ferot 32; }
+    jodi cand == 10 { ferot 0; }
+    ferot 8;
+}
+
+// Candidate kind: 1 bare soname, 2 bare dev symlink, 3 absolute
+// system path, 4 absolute local path, 5 environment override,
+// 6 relative path, 7 wrong-OS name, 0 invalid id.
+onirapod kaj st4pd_cand_kind(cand: songkhya) -> songkhya {
+    jodi cand == 0 { ferot 1; }
+    jodi cand == 1 { ferot 2; }
+    jodi cand == 2 { ferot 3; }
+    jodi cand == 3 { ferot 3; }
+    jodi cand == 4 { ferot 3; }
+    jodi cand == 5 { ferot 4; }
+    jodi cand == 6 { ferot 5; }
+    jodi cand == 7 { ferot 6; }
+    jodi cand == 8 { ferot 1; }
+    jodi cand == 9 { ferot 1; }
+    jodi cand == 10 { ferot 1; }
+    jodi cand == 11 { ferot 7; }
+    jodi cand == 12 { ferot 7; }
+    ferot 0;
+}
+
+// 1 when the name pins the versioned ABI soname (.so.0 form).
+onirapod kaj st4pd_cand_versioned(cand: songkhya) -> songkhya {
+    jodi cand == 0 { ferot 1; }
+    jodi cand == 2 { ferot 1; }
+    jodi cand == 3 { ferot 1; }
+    jodi cand == 4 { ferot 1; }
+    jodi cand == 5 { ferot 1; }
+    jodi cand == 7 { ferot 1; }
+    jodi cand == 8 { ferot 1; }
+    jodi cand == 9 { ferot 1; }
+    jodi cand == 10 { ferot 1; }
+    ferot 0;
+}
+
+// Candidate score; higher is tried earlier. A negative score is
+// a hard reject, never a low-priority attempt.
+onirapod kaj st4pd_cand_score(cand: songkhya) -> songkhya {
+    jodi cand == 6 { ferot 110; }
+    jodi cand == 0 { ferot 100; }
+    jodi cand == 2 { ferot 90; }
+    jodi cand == 3 { ferot 88; }
+    jodi cand == 4 { ferot 86; }
+    jodi cand == 5 { ferot 70; }
+    jodi cand == 1 { ferot 60; }
+    ferot 0 - 1;
+}
+
+// Usable means the probe may attempt this candidate at all.
+onirapod kaj st4pd_cand_usable(cand: songkhya) -> songkhya {
+    jodi st4pd_cand_score(cand) > 0 { ferot 1; }
+    ferot 0;
+}
+
+// ---- candidate try order ----
+
+// How many candidates are attempted. The override adds one slot
+// at the front; rejected ids never enter the order.
+onirapod kaj st4pd_order_gona(env_set: songkhya) -> songkhya {
+    jodi env_set == 0 { ferot 6; }
+    jodi env_set == 1 { ferot 7; }
+    ferot 0 - 1;
+}
+
+// Candidate id at a try rank, or -1 past the end / invalid.
+// Without an override: 0, 2, 3, 4, 5, 1 (score order).
+// With an override:    6, 0, 2, 3, 4, 5, 1.
+onirapod kaj st4pd_order_id(rank: songkhya, env_set: songkhya) -> songkhya {
+    jodi rank < 0 { ferot 0 - 1; }
+    jodi env_set == 1 {
+        jodi rank == 0 { ferot 6; }
+        ferot st4pd_order_id(rank - 1, 0);
+    }
+    jodi env_set != 0 { ferot 0 - 1; }
+    jodi rank == 0 { ferot 0; }
+    jodi rank == 1 { ferot 2; }
+    jodi rank == 2 { ferot 3; }
+    jodi rank == 3 { ferot 4; }
+    jodi rank == 4 { ferot 5; }
+    jodi rank == 5 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// Next rank to attempt, or -1 to stop. Stopping reasons: the
+// current candidate validated, the list is exhausted, or the
+// explicit override failed -- an override the user named must
+// not silently fall through to a different system library.
+onirapod kaj st4pd_next_rank(rank: songkhya, env_set: songkhya, validated: songkhya) -> songkhya {
+    jodi validated == 1 { ferot 0 - 1; }
+    jodi validated != 0 { ferot 0 - 1; }
+    jodi rank < 0 { ferot 0 - 1; }
+    jodi env_set == 1 {
+        jodi rank == 0 { ferot 0 - 1; }
+    }
+    jodi rank + 1 < st4pd_order_gona(env_set) { ferot rank + 1; }
+    ferot 0 - 1;
+}
+
+// ---- environment override path decision ----
+
+// 0 = unset or empty (ignore it), 1 = use it as first candidate,
+// 2 = explicitly set but invalid (exit 2, no fall-through),
+// -1 = invalid model input. A usable override is a non-empty
+// absolute path of sane length with no parent-directory part.
+onirapod kaj st4pd_env_decision(path_len: songkhya, absolute: songkhya, dotdot: songkhya) -> songkhya {
+    jodi path_len < 0 { ferot 0 - 1; }
+    jodi path_len == 0 { ferot 0; }
+    jodi path_len > 4096 { ferot 2; }
+    jodi absolute != 1 { ferot 2; }
+    jodi dotdot == 1 { ferot 2; }
+    jodi dotdot != 0 { ferot 2; }
+    ferot 1;
+}
+
+// ---- symbol table ----
+
+// Resolution stage for a symbol id, -1 outside the table.
+onirapod kaj st4pd_symbol_stage(sym: songkhya) -> songkhya {
+    jodi sym < 0 { ferot 0 - 1; }
+    jodi sym > 13 { ferot 0 - 1; }
+    jodi sym == 0 { ferot 0; }
+    jodi sym < 3 { ferot 1; }
+    jodi sym < 6 { ferot 2; }
+    jodi sym < 8 { ferot 3; }
+    jodi sym < 12 { ferot 4; }
+    ferot 5;
+}
+
+// 1 required, 0 optional, -1 outside the table.
+onirapod kaj st4pd_symbol_required(sym: songkhya) -> songkhya {
+    jodi sym < 0 { ferot 0 - 1; }
+    jodi sym < st4pd_required_gona() { ferot 1; }
+    jodi sym < st4pd_symbol_gona() { ferot 0; }
+    ferot 0 - 1;
+}
+
+// Symbol id at a resolution rank. Ids are assigned in resolution
+// order, so this is the identity inside the table and -1 outside.
+onirapod kaj st4pd_symbol_at_rank(rank: songkhya) -> songkhya {
+    jodi rank < 0 { ferot 0 - 1; }
+    jodi rank < st4pd_symbol_gona() { ferot rank; }
+    ferot 0 - 1;
+}
+
+// What to do after resolving one symbol: 1 continue, 0 table
+// finished, 2 abort this candidate (required symbol missing),
+// -1 invalid input. A missing optional symbol continues; the
+// feature it backs simply stays disabled.
+onirapod kaj st4pd_symbol_action(rank: songkhya, found: songkhya) -> songkhya {
+    jodi rank < 0 { ferot 0 - 1; }
+    jodi rank > 13 { ferot 0 - 1; }
+    jodi found < 0 { ferot 0 - 1; }
+    jodi found > 1 { ferot 0 - 1; }
+    jodi found == 0 {
+        jodi st4pd_symbol_required(rank) == 1 { ferot 2; }
+    }
+    jodi rank == 13 { ferot 0; }
+    ferot 1;
+}
+
+// dlsym protocol verdict. The caller clears the error slot
+// before dlsym and reads it after. ptr_ok is 1 for a non-null
+// result; error_set is 1 when the error slot reports a failure.
+// 1 found, 0 missing, 2 null result with no error (a legitimately
+// null symbol value; for a function entry point the caller must
+// still treat it as missing), -1 protocol bug: a stale error was
+// left uncleared, so the result cannot be trusted either way.
+onirapod kaj st4pd_dlsym_verdict(ptr_ok: songkhya, error_set: songkhya) -> songkhya {
+    jodi ptr_ok < 0 { ferot 0 - 1; }
+    jodi ptr_ok > 1 { ferot 0 - 1; }
+    jodi error_set < 0 { ferot 0 - 1; }
+    jodi error_set > 1 { ferot 0 - 1; }
+    jodi ptr_ok == 1 {
+        jodi error_set == 1 { ferot 0 - 1; }
+        ferot 1;
+    }
+    jodi error_set == 1 { ferot 0; }
+    ferot 2;
+}
+
+// JIT may be claimed only when both the entry point resolved
+// and the library config reports JIT support.
+onirapod kaj st4pd_jit_enabled(jit_found: songkhya, jit_config: songkhya) -> songkhya {
+    jodi jit_found != 1 { ferot 0; }
+    jodi jit_config != 1 { ferot 0; }
+    ferot 1;
+}
+
+// ---- version and width gate ----
+
+// Version code major * 100 + minor; -1 for impossible parts.
+onirapod kaj st4pd_version_code(major: songkhya, minor: songkhya) -> songkhya {
+    jodi major < 0 { ferot 0 - 1; }
+    jodi minor < 0 { ferot 0 - 1; }
+    jodi minor > 99 { ferot 0 - 1; }
+    ferot major * 100 + minor;
+}
+
+// Accept the 10.x line from 10.32 upward. Older releases lack
+// behaviour the search layer relies on; a different major is an
+// unknown ABI and is rejected rather than guessed at.
+onirapod kaj st4pd_version_ok(major: songkhya, minor: songkhya) -> songkhya {
+    jodi major != 10 { ferot 0; }
+    jodi minor < 32 { ferot 0; }
+    jodi minor > 99 { ferot 0; }
+    ferot 1;
+}
+
+// Compiled-widths mask values: 1 means 8-bit, 2 means 16-bit,
+// 4 means 32-bit, combined by addition. The 8-bit build exists
+// exactly when the value is odd and inside the known range.
+onirapod kaj st4pd_width8_ok(widths: songkhya) -> songkhya {
+    jodi widths < 1 { ferot 0; }
+    jodi widths > 7 { ferot 0; }
+    jodi widths % 2 == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Config version-string call: the return is the needed length.
+// It is usable only when positive and fully inside the buffer;
+// a truncated version string must never be parsed as complete.
+onirapod kaj st4pd_config_buf_ok(needed: songkhya, buf_len: songkhya) -> songkhya {
+    jodi needed < 1 { ferot 0; }
+    jodi buf_len < needed { ferot 0; }
+    ferot 1;
+}
+
+// Combined candidate gate after opening: config resolved, then
+// version, then width. Returns an error kind: 0 pass, 5 config
+// symbol missing, 6 version rejected, 7 width absent.
+onirapod kaj st4pd_gate_error(config_found: songkhya, major: songkhya, minor: songkhya, widths: songkhya) -> songkhya {
+    jodi config_found != 1 { ferot 5; }
+    jodi st4pd_version_ok(major, minor) == 0 { ferot 6; }
+    jodi st4pd_width8_ok(widths) == 0 { ferot 7; }
+    ferot 0;
+}
+
+// ---- error reporting and retry ----
+
+// Reporting priority: the most informative failure wins. A found
+// but too-old library says more than a missing file; a missing
+// required symbol says more than a wrong-architecture file.
+onirapod kaj st4pd_error_priority(kind: songkhya) -> songkhya {
+    jodi kind == 0 { ferot 0; }
+    jodi kind == 1 { ferot 10; }
+    jodi kind == 2 { ferot 30; }
+    jodi kind == 3 { ferot 40; }
+    jodi kind == 4 { ferot 50; }
+    jodi kind == 5 { ferot 70; }
+    jodi kind == 6 { ferot 80; }
+    jodi kind == 7 { ferot 60; }
+    ferot 0 - 1;
+}
+
+// Keep the higher-priority error for the final message. Ties
+// keep the earlier error, which came from a higher-scored
+// candidate and is therefore the more relevant one.
+onirapod kaj st4pd_best_error(old_kind: songkhya, new_kind: songkhya) -> songkhya {
+    jodi st4pd_error_priority(old_kind) < 0 { ferot 0 - 1; }
+    jodi st4pd_error_priority(new_kind) < 0 { ferot 0 - 1; }
+    jodi st4pd_error_priority(new_kind) > st4pd_error_priority(old_kind) { ferot new_kind; }
+    ferot old_kind;
+}
+
+// Whether a failed candidate may be followed by the next one.
+// Every real failure retries the next candidate, except an
+// explicit override failure, which stops the probe. No error
+// at all is not a retry situation.
+onirapod kaj st4pd_error_retryable(kind: songkhya, is_override: songkhya) -> songkhya {
+    jodi st4pd_error_priority(kind) < 0 { ferot 0 - 1; }
+    jodi is_override < 0 { ferot 0 - 1; }
+    jodi is_override > 1 { ferot 0 - 1; }
+    jodi kind == 0 { ferot 0; }
+    jodi is_override == 1 { ferot 0; }
+    ferot 1;
+}
+
+// ---- final state, exit code, fallback ----
+
+// Final probe state. Not requested means no probe and the
+// default engine, whatever the library situation is. Validated
+// means ready. Otherwise the probe is still running until every
+// candidate in the order has been tried; only then is the
+// library honestly unavailable.
+onirapod kaj st4pd_final_state(requested: songkhya, validated: songkhya, tried: songkhya, total: songkhya) -> songkhya {
+    jodi requested < 0 { ferot 0 - 1; }
+    jodi requested > 1 { ferot 0 - 1; }
+    jodi requested == 0 { ferot 0; }
+    jodi validated == 1 { ferot 1; }
+    jodi validated != 0 { ferot 0 - 1; }
+    jodi total < 1 { ferot 0 - 1; }
+    jodi tried < 0 { ferot 0 - 1; }
+    jodi tried > total { ferot 0 - 1; }
+    jodi tried < total { ferot 3; }
+    ferot 2;
+}
+
+// Search exit code from probe state and match outcome. Ready or
+// default-engine states use match 0 / no-match 1. Unavailable
+// is exit 2 regardless of any match flag, because no search ran.
+// A non-final state has no exit code yet (-1).
+onirapod kaj st4pd_search_exit(state: songkhya, matched: songkhya) -> songkhya {
+    jodi matched < 0 { ferot 0 - 1; }
+    jodi matched > 1 { ferot 0 - 1; }
+    jodi state == 2 { ferot st4pd_exit_error(); }
+    jodi state == 0 {
+        jodi matched == 1 { ferot 0; }
+        ferot 1;
+    }
+    jodi state == 1 {
+        jodi matched == 1 { ferot 0; }
+        ferot 1;
+    }
+    ferot 0 - 1;
+}
+
+// Silent fallback to the default engine: never allowed. When
+// -P was requested the pattern may need PCRE2-only features;
+// when it was not requested there is nothing to fall back from.
+onirapod kaj st4pd_fallback_ok(requested: songkhya, state: songkhya) -> songkhya {
+    jodi requested == 1 {
+        jodi state == 2 { ferot 0; }
+        ferot 0;
+    }
+    ferot 0;
+}
+
+// --pcre2-version exit: not asked means no opinion (-1), ready
+// prints the version and exits 0, unavailable exits 2.
+onirapod kaj st4pd_version_flag_exit(asked: songkhya, state: songkhya) -> songkhya {
+    jodi asked == 0 { ferot 0 - 1; }
+    jodi asked != 1 { ferot 0 - 1; }
+    jodi state == 1 { ferot 0; }
+    jodi state == 2 { ferot st4pd_exit_error(); }
+    ferot 0 - 1;
+}
+
+// ---- cache and handle lifetime ----
+
+// Probe cache action: 0 no probe needed, 1 reuse the cached
+// final state, 2 probe now, -1 invalid. Cached state -2 means
+// nothing cached yet; a cached 0 only means an earlier run did
+// not request PCRE2, so a later request must still probe.
+// Both ready and unavailable results are cached for the whole
+// process so dlopen never repeats per file or per pattern.
+onirapod kaj st4pd_cache_action(requested: songkhya, cached: songkhya) -> songkhya {
+    jodi requested == 0 { ferot 0; }
+    jodi requested != 1 { ferot 0 - 1; }
+    jodi cached == 0 - 2 { ferot 2; }
+    jodi cached == 0 { ferot 2; }
+    jodi cached == 1 { ferot 1; }
+    jodi cached == 2 { ferot 1; }
+    ferot 0 - 1;
+}
+
+// A candidate that opened but failed validation is closed
+// before the next attempt, so a rejected library never stays
+// loaded and handles do not leak across candidates. A validated
+// handle stays open; a candidate that never opened has nothing
+// to close.
+onirapod kaj st4pd_close_failed(opened: songkhya, validated: songkhya) -> songkhya {
+    jodi opened != 1 { ferot 0; }
+    jodi validated == 1 { ferot 0; }
+    ferot 1;
+}
+
+// The ready handle may close only when no compiled pattern and
+// no match data remain; closing earlier would leave dangling
+// entry points and data owned by the library.
+onirapod kaj st4pd_can_close(state: songkhya, patterns_live: songkhya, match_data_live: songkhya) -> songkhya {
+    jodi patterns_live < 0 { ferot 0 - 1; }
+    jodi match_data_live < 0 { ferot 0 - 1; }
+    jodi state != 1 { ferot 0; }
+    jodi patterns_live > 0 { ferot 0; }
+    jodi match_data_live > 0 { ferot 0; }
+    ferot 1;
+}
+
+// ---- checks ----
+
+// Check 1: flags and counts.
+onirapod kaj st4pd_check_flags_counts() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_rtld_now() != 2 { ok = 0; }
+    jodi st4pd_rtld_local() != 0 { ok = 0; }
+    jodi st4pd_dlopen_flags() != 2 { ok = 0; }
+    jodi st4pd_flags_ok(2) != 1 { ok = 0; }
+    jodi st4pd_flags_ok(st4pd_rtld_lazy()) != 0 { ok = 0; }
+    jodi st4pd_flags_ok(st4pd_rtld_lazy() + st4pd_rtld_local()) != 0 { ok = 0; }
+    jodi st4pd_flags_ok(st4pd_rtld_now() + st4pd_rtld_global()) != 0 { ok = 0; }
+    jodi st4pd_flags_ok(0) != 0 { ok = 0; }
+    jodi st4pd_cand_gona() != 13 { ok = 0; }
+    jodi st4pd_symbol_gona() != 14 { ok = 0; }
+    jodi st4pd_required_gona() != 12 { ok = 0; }
+    jodi st4pd_optional_gona() != 2 { ok = 0; }
+    jodi st4pd_min_version() != 1032 { ok = 0; }
+    jodi st4pd_exit_error() != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: candidate classification -- width, kind, versioned.
+onirapod kaj st4pd_check_cand_class() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_cand_width(0) != 8 { ok = 0; }
+    jodi st4pd_cand_width(6) != 8 { ok = 0; }
+    jodi st4pd_cand_width(8) != 16 { ok = 0; }
+    jodi st4pd_cand_width(9) != 32 { ok = 0; }
+    jodi st4pd_cand_width(10) != 0 { ok = 0; }
+    jodi st4pd_cand_width(13) != 0 { ok = 0; }
+    jodi st4pd_cand_width(0 - 1) != 0 { ok = 0; }
+    jodi st4pd_cand_kind(0) != 1 { ok = 0; }
+    jodi st4pd_cand_kind(1) != 2 { ok = 0; }
+    jodi st4pd_cand_kind(2) != 3 { ok = 0; }
+    jodi st4pd_cand_kind(5) != 4 { ok = 0; }
+    jodi st4pd_cand_kind(6) != 5 { ok = 0; }
+    jodi st4pd_cand_kind(7) != 6 { ok = 0; }
+    jodi st4pd_cand_kind(11) != 7 { ok = 0; }
+    jodi st4pd_cand_kind(99) != 0 { ok = 0; }
+    jodi st4pd_cand_versioned(0) != 1 { ok = 0; }
+    jodi st4pd_cand_versioned(1) != 0 { ok = 0; }
+    jodi st4pd_cand_versioned(2) != 1 { ok = 0; }
+    jodi st4pd_cand_versioned(6) != 0 { ok = 0; }
+    jodi st4pd_cand_versioned(11) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: scoring -- usable set, strict ranking, hard rejects.
+// Every usable candidate is 8-bit with kind 1..5, and every
+// rejected candidate fails at least one of those conditions.
+onirapod kaj st4pd_check_cand_score() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_cand_score(6) != 110 { ok = 0; }
+    jodi st4pd_cand_score(0) != 100 { ok = 0; }
+    jodi st4pd_cand_score(2) != 90 { ok = 0; }
+    jodi st4pd_cand_score(3) != 88 { ok = 0; }
+    jodi st4pd_cand_score(4) != 86 { ok = 0; }
+    jodi st4pd_cand_score(5) != 70 { ok = 0; }
+    jodi st4pd_cand_score(1) != 60 { ok = 0; }
+    jodi st4pd_cand_score(6) > st4pd_cand_score(0) { } nahole { ok = 0; }
+    jodi st4pd_cand_score(0) > st4pd_cand_score(2) { } nahole { ok = 0; }
+    jodi st4pd_cand_score(2) > st4pd_cand_score(3) { } nahole { ok = 0; }
+    jodi st4pd_cand_score(3) > st4pd_cand_score(4) { } nahole { ok = 0; }
+    jodi st4pd_cand_score(4) > st4pd_cand_score(5) { } nahole { ok = 0; }
+    jodi st4pd_cand_score(5) > st4pd_cand_score(1) { } nahole { ok = 0; }
+    dhoro bodlano cand: songkhya = 0;
+    dhoro bodlano usable: songkhya = 0;
+    jotokkhon cand < st4pd_cand_gona() {
+        jodi st4pd_cand_usable(cand) == 1 {
+            usable = usable + 1;
+            jodi st4pd_cand_width(cand) != 8 { ok = 0; }
+            jodi st4pd_cand_kind(cand) < 1 { ok = 0; }
+            jodi st4pd_cand_kind(cand) > 5 { ok = 0; }
+        }
+        jodi st4pd_cand_usable(cand) == 0 {
+            jodi st4pd_cand_score(cand) > 0 - 1 { ok = 0; }
+        }
+        cand = cand + 1;
+    }
+    jodi usable != 7 { ok = 0; }
+    jodi st4pd_cand_usable(7) != 0 { ok = 0; }
+    jodi st4pd_cand_usable(8) != 0 { ok = 0; }
+    jodi st4pd_cand_usable(9) != 0 { ok = 0; }
+    jodi st4pd_cand_usable(10) != 0 { ok = 0; }
+    jodi st4pd_cand_usable(11) != 0 { ok = 0; }
+    jodi st4pd_cand_usable(12) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: try order with and without an override; scores fall
+// strictly along the order; stopping rules hold.
+onirapod kaj st4pd_check_order() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_order_gona(0) != 6 { ok = 0; }
+    jodi st4pd_order_gona(1) != 7 { ok = 0; }
+    jodi st4pd_order_gona(2) != 0 - 1 { ok = 0; }
+    jodi st4pd_order_id(0, 0) != 0 { ok = 0; }
+    jodi st4pd_order_id(1, 0) != 2 { ok = 0; }
+    jodi st4pd_order_id(2, 0) != 3 { ok = 0; }
+    jodi st4pd_order_id(3, 0) != 4 { ok = 0; }
+    jodi st4pd_order_id(4, 0) != 5 { ok = 0; }
+    jodi st4pd_order_id(5, 0) != 1 { ok = 0; }
+    jodi st4pd_order_id(6, 0) != 0 - 1 { ok = 0; }
+    jodi st4pd_order_id(0, 1) != 6 { ok = 0; }
+    jodi st4pd_order_id(1, 1) != 0 { ok = 0; }
+    jodi st4pd_order_id(6, 1) != 1 { ok = 0; }
+    jodi st4pd_order_id(7, 1) != 0 - 1 { ok = 0; }
+    jodi st4pd_order_id(0 - 1, 0) != 0 - 1 { ok = 0; }
+    dhoro bodlano rank: songkhya = 0;
+    jotokkhon rank + 1 < st4pd_order_gona(1) {
+        dhoro here: songkhya = st4pd_cand_score(st4pd_order_id(rank, 1));
+        dhoro later: songkhya = st4pd_cand_score(st4pd_order_id(rank + 1, 1));
+        jodi here > later { } nahole { ok = 0; }
+        jodi st4pd_cand_usable(st4pd_order_id(rank, 1)) != 1 { ok = 0; }
+        rank = rank + 1;
+    }
+    jodi st4pd_next_rank(0, 0, 1) != 0 - 1 { ok = 0; }
+    jodi st4pd_next_rank(0, 0, 0) != 1 { ok = 0; }
+    jodi st4pd_next_rank(4, 0, 0) != 5 { ok = 0; }
+    jodi st4pd_next_rank(5, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4pd_next_rank(0, 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4pd_next_rank(1, 1, 0) != 2 { ok = 0; }
+    jodi st4pd_next_rank(6, 1, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: environment override path decision.
+onirapod kaj st4pd_check_env() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_env_decision(0, 0, 0) != 0 { ok = 0; }
+    jodi st4pd_env_decision(0, 1, 1) != 0 { ok = 0; }
+    jodi st4pd_env_decision(24, 1, 0) != 1 { ok = 0; }
+    jodi st4pd_env_decision(4096, 1, 0) != 1 { ok = 0; }
+    jodi st4pd_env_decision(4097, 1, 0) != 2 { ok = 0; }
+    jodi st4pd_env_decision(24, 0, 0) != 2 { ok = 0; }
+    jodi st4pd_env_decision(24, 1, 1) != 2 { ok = 0; }
+    jodi st4pd_env_decision(0 - 1, 1, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: symbol table -- stages rise, required then optional.
+onirapod kaj st4pd_check_symbol_table() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_symbol_stage(0) != 0 { ok = 0; }
+    jodi st4pd_symbol_stage(1) != 1 { ok = 0; }
+    jodi st4pd_symbol_stage(2) != 1 { ok = 0; }
+    jodi st4pd_symbol_stage(3) != 2 { ok = 0; }
+    jodi st4pd_symbol_stage(6) != 3 { ok = 0; }
+    jodi st4pd_symbol_stage(8) != 4 { ok = 0; }
+    jodi st4pd_symbol_stage(11) != 4 { ok = 0; }
+    jodi st4pd_symbol_stage(12) != 5 { ok = 0; }
+    jodi st4pd_symbol_stage(13) != 5 { ok = 0; }
+    jodi st4pd_symbol_stage(14) != 0 - 1 { ok = 0; }
+    jodi st4pd_symbol_required(0) != 1 { ok = 0; }
+    jodi st4pd_symbol_required(11) != 1 { ok = 0; }
+    jodi st4pd_symbol_required(12) != 0 { ok = 0; }
+    jodi st4pd_symbol_required(13) != 0 { ok = 0; }
+    jodi st4pd_symbol_required(14) != 0 - 1 { ok = 0; }
+    dhoro bodlano sym: songkhya = 0;
+    dhoro bodlano req_gona: songkhya = 0;
+    jotokkhon sym < st4pd_symbol_gona() {
+        jodi st4pd_symbol_at_rank(sym) != sym { ok = 0; }
+        jodi st4pd_symbol_required(sym) == 1 { req_gona = req_gona + 1; }
+        jodi sym > 0 {
+            jodi st4pd_symbol_stage(sym) < st4pd_symbol_stage(sym - 1) { ok = 0; }
+        }
+        sym = sym + 1;
+    }
+    jodi req_gona != 12 { ok = 0; }
+    jodi st4pd_symbol_at_rank(14) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: symbol action fail-fast, optional continue, dlsym
+// error-slot protocol, JIT double gate.
+onirapod kaj st4pd_check_symbol_action() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_symbol_action(0, 1) != 1 { ok = 0; }
+    jodi st4pd_symbol_action(0, 0) != 2 { ok = 0; }
+    jodi st4pd_symbol_action(5, 0) != 2 { ok = 0; }
+    jodi st4pd_symbol_action(11, 0) != 2 { ok = 0; }
+    jodi st4pd_symbol_action(11, 1) != 1 { ok = 0; }
+    jodi st4pd_symbol_action(12, 0) != 1 { ok = 0; }
+    jodi st4pd_symbol_action(12, 1) != 1 { ok = 0; }
+    jodi st4pd_symbol_action(13, 0) != 0 { ok = 0; }
+    jodi st4pd_symbol_action(13, 1) != 0 { ok = 0; }
+    jodi st4pd_symbol_action(14, 1) != 0 - 1 { ok = 0; }
+    jodi st4pd_symbol_action(0, 2) != 0 - 1 { ok = 0; }
+    jodi st4pd_dlsym_verdict(1, 0) != 1 { ok = 0; }
+    jodi st4pd_dlsym_verdict(0, 1) != 0 { ok = 0; }
+    jodi st4pd_dlsym_verdict(0, 0) != 2 { ok = 0; }
+    jodi st4pd_dlsym_verdict(1, 1) != 0 - 1 { ok = 0; }
+    jodi st4pd_dlsym_verdict(2, 0) != 0 - 1 { ok = 0; }
+    jodi st4pd_jit_enabled(1, 1) != 1 { ok = 0; }
+    jodi st4pd_jit_enabled(1, 0) != 0 { ok = 0; }
+    jodi st4pd_jit_enabled(0, 1) != 0 { ok = 0; }
+    jodi st4pd_jit_enabled(0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: version, width, config buffer, combined gate order.
+onirapod kaj st4pd_check_version_width() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_version_code(10, 32) != 1032 { ok = 0; }
+    jodi st4pd_version_code(10, 43) != 1043 { ok = 0; }
+    jodi st4pd_version_code(10, 100) != 0 - 1 { ok = 0; }
+    jodi st4pd_version_ok(10, 32) != 1 { ok = 0; }
+    jodi st4pd_version_ok(10, 43) != 1 { ok = 0; }
+    jodi st4pd_version_ok(10, 99) != 1 { ok = 0; }
+    jodi st4pd_version_ok(10, 31) != 0 { ok = 0; }
+    jodi st4pd_version_ok(9, 99) != 0 { ok = 0; }
+    jodi st4pd_version_ok(11, 0) != 0 { ok = 0; }
+    jodi st4pd_version_ok(0, 0) != 0 { ok = 0; }
+    jodi st4pd_width8_ok(1) != 1 { ok = 0; }
+    jodi st4pd_width8_ok(3) != 1 { ok = 0; }
+    jodi st4pd_width8_ok(5) != 1 { ok = 0; }
+    jodi st4pd_width8_ok(7) != 1 { ok = 0; }
+    jodi st4pd_width8_ok(2) != 0 { ok = 0; }
+    jodi st4pd_width8_ok(4) != 0 { ok = 0; }
+    jodi st4pd_width8_ok(6) != 0 { ok = 0; }
+    jodi st4pd_width8_ok(0) != 0 { ok = 0; }
+    jodi st4pd_width8_ok(9) != 0 { ok = 0; }
+    jodi st4pd_config_buf_ok(20, 64) != 1 { ok = 0; }
+    jodi st4pd_config_buf_ok(64, 64) != 1 { ok = 0; }
+    jodi st4pd_config_buf_ok(65, 64) != 0 { ok = 0; }
+    jodi st4pd_config_buf_ok(0, 64) != 0 { ok = 0; }
+    jodi st4pd_config_buf_ok(0 - 1, 64) != 0 { ok = 0; }
+    jodi st4pd_gate_error(1, 10, 43, 1) != 0 { ok = 0; }
+    jodi st4pd_gate_error(0, 10, 43, 1) != 5 { ok = 0; }
+    jodi st4pd_gate_error(1, 10, 31, 1) != 6 { ok = 0; }
+    jodi st4pd_gate_error(1, 10, 43, 6) != 7 { ok = 0; }
+    jodi st4pd_gate_error(0, 9, 0, 6) != 5 { ok = 0; }
+    jodi st4pd_gate_error(1, 9, 0, 6) != 6 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: error priority, best-error keeping, retry rules.
+onirapod kaj st4pd_check_errors() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_error_priority(0) != 0 { ok = 0; }
+    jodi st4pd_error_priority(6) != 80 { ok = 0; }
+    jodi st4pd_error_priority(8) != 0 - 1 { ok = 0; }
+    jodi st4pd_best_error(1, 6) != 6 { ok = 0; }
+    jodi st4pd_best_error(6, 1) != 6 { ok = 0; }
+    jodi st4pd_best_error(1, 5) != 5 { ok = 0; }
+    jodi st4pd_best_error(5, 7) != 5 { ok = 0; }
+    jodi st4pd_best_error(7, 4) != 7 { ok = 0; }
+    jodi st4pd_best_error(3, 3) != 3 { ok = 0; }
+    jodi st4pd_best_error(0, 1) != 1 { ok = 0; }
+    jodi st4pd_best_error(9, 1) != 0 - 1 { ok = 0; }
+    dhoro bodlano kind: songkhya = 1;
+    jotokkhon kind < 8 {
+        jodi st4pd_error_retryable(kind, 0) != 1 { ok = 0; }
+        jodi st4pd_error_retryable(kind, 1) != 0 { ok = 0; }
+        kind = kind + 1;
+    }
+    jodi st4pd_error_retryable(0, 0) != 0 { ok = 0; }
+    jodi st4pd_error_retryable(8, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: final state, exit 2, and the no-fallback rule.
+// Simulates a full failed sweep and a success on candidate 3.
+onirapod kaj st4pd_check_final_exit() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_final_state(0, 0, 0, 6) != 0 { ok = 0; }
+    jodi st4pd_final_state(0, 0, 6, 6) != 0 { ok = 0; }
+    jodi st4pd_final_state(1, 1, 1, 6) != 1 { ok = 0; }
+    jodi st4pd_final_state(1, 0, 0, 6) != 3 { ok = 0; }
+    jodi st4pd_final_state(1, 0, 5, 6) != 3 { ok = 0; }
+    jodi st4pd_final_state(1, 0, 6, 6) != 2 { ok = 0; }
+    jodi st4pd_final_state(1, 0, 7, 6) != 0 - 1 { ok = 0; }
+    jodi st4pd_final_state(2, 0, 0, 6) != 0 - 1 { ok = 0; }
+    dhoro bodlano tried: songkhya = 0;
+    dhoro bodlano best: songkhya = 0;
+    jotokkhon tried < st4pd_order_gona(0) {
+        best = st4pd_best_error(best, 1);
+        tried = tried + 1;
+        jodi tried < st4pd_order_gona(0) {
+            jodi st4pd_final_state(1, 0, tried, st4pd_order_gona(0)) != 3 { ok = 0; }
+        }
+    }
+    jodi best != 1 { ok = 0; }
+    jodi st4pd_final_state(1, 0, tried, st4pd_order_gona(0)) != 2 { ok = 0; }
+    jodi st4pd_search_exit(2, 0) != 2 { ok = 0; }
+    jodi st4pd_search_exit(2, 1) != 2 { ok = 0; }
+    jodi st4pd_search_exit(1, 1) != 0 { ok = 0; }
+    jodi st4pd_search_exit(1, 0) != 1 { ok = 0; }
+    jodi st4pd_search_exit(0, 1) != 0 { ok = 0; }
+    jodi st4pd_search_exit(0, 0) != 1 { ok = 0; }
+    jodi st4pd_search_exit(3, 1) != 0 - 1 { ok = 0; }
+    jodi st4pd_fallback_ok(1, 2) != 0 { ok = 0; }
+    jodi st4pd_fallback_ok(1, 1) != 0 { ok = 0; }
+    jodi st4pd_fallback_ok(0, 0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: version-flag exit and probe caching.
+onirapod kaj st4pd_check_version_cache() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_version_flag_exit(0, 1) != 0 - 1 { ok = 0; }
+    jodi st4pd_version_flag_exit(0, 2) != 0 - 1 { ok = 0; }
+    jodi st4pd_version_flag_exit(1, 1) != 0 { ok = 0; }
+    jodi st4pd_version_flag_exit(1, 2) != 2 { ok = 0; }
+    jodi st4pd_version_flag_exit(1, 3) != 0 - 1 { ok = 0; }
+    jodi st4pd_cache_action(0, 0 - 2) != 0 { ok = 0; }
+    jodi st4pd_cache_action(0, 2) != 0 { ok = 0; }
+    jodi st4pd_cache_action(1, 0 - 2) != 2 { ok = 0; }
+    jodi st4pd_cache_action(1, 0) != 2 { ok = 0; }
+    jodi st4pd_cache_action(1, 1) != 1 { ok = 0; }
+    jodi st4pd_cache_action(1, 2) != 1 { ok = 0; }
+    jodi st4pd_cache_action(1, 3) != 0 - 1 { ok = 0; }
+    jodi st4pd_cache_action(2, 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 12: handle lifetime -- close failed candidates at once,
+// close the ready handle only when nothing library-owned lives.
+onirapod kaj st4pd_check_handle_lifetime() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4pd_close_failed(1, 0) != 1 { ok = 0; }
+    jodi st4pd_close_failed(1, 1) != 0 { ok = 0; }
+    jodi st4pd_close_failed(0, 0) != 0 { ok = 0; }
+    jodi st4pd_close_failed(0, 1) != 0 { ok = 0; }
+    jodi st4pd_can_close(1, 0, 0) != 1 { ok = 0; }
+    jodi st4pd_can_close(1, 1, 0) != 0 { ok = 0; }
+    jodi st4pd_can_close(1, 0, 1) != 0 { ok = 0; }
+    jodi st4pd_can_close(1, 3, 2) != 0 { ok = 0; }
+    jodi st4pd_can_close(2, 0, 0) != 0 { ok = 0; }
+    jodi st4pd_can_close(0, 0, 0) != 0 { ok = 0; }
+    jodi st4pd_can_close(1, 0 - 1, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Entry: 1 only when every check passes.
+onirapod kaj st4_pcre2_dlopen() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4pd_check_flags_counts();
+    passed = passed + st4pd_check_cand_class();
+    passed = passed + st4pd_check_cand_score();
+    passed = passed + st4pd_check_order();
+    passed = passed + st4pd_check_env();
+    passed = passed + st4pd_check_symbol_table();
+    passed = passed + st4pd_check_symbol_action();
+    passed = passed + st4pd_check_version_width();
+    passed = passed + st4pd_check_errors();
+    passed = passed + st4pd_check_final_exit();
+    passed = passed + st4pd_check_version_cache();
+    passed = passed + st4pd_check_handle_lifetime();
+    jodi passed == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

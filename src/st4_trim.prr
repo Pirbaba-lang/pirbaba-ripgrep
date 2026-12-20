@@ -1,0 +1,728 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_trim.prr -- Step 4 selftest: --trim er asol ortho-r model
+// (Banglish). Shob helper-er prefix: st4tm2_ (st4_trim chara,
+// jeta entry point). Shudhu gonit: kono bit-er kaj nai, kono
+// tulonay ba biyoge sonkhya baam dike boshe na.
+//
+// Niyom (ripgrep --trim, rg 14.1.0 diye jachai kora): chapa
+// howa prottek sari-r shurur shob ASCII faka bait baad pore.
+// Faka bait mane 9 theke 13 (tab, LF, VT, FF, CR) ar 32
+// (space); er baire kichu noy. NBSP ba onno Unicode faka
+// baad pore na, karon tader bait 128 ba tar beshi. Sari-r
+// majher ar shesher faka thakei, shudhu shurur-ta jay.
+// Puro faka sari chapa hole khali sari ashe, kintu sari
+// number ar shesh chinho thake.
+//
+// Khonja asol sari-tei hoy, chapa-r somoy kebol baad pore.
+// Tai shurute nongor deya pattern faka periye mil khay na,
+// ar faka-r upor mil holeo shei mil-i thake; chapa sari-te
+// mil-er kata ongsho dekhano jay na, rong-o shekhane pore na.
+//
+// Kolam bodlay na: --column, --vimgrep ar -b byte offset
+// asol sari-r hisabei ashe, trim thakuk ba na thakuk.
+// Jemon chaar space-er pore hello thakle chapa sari hello
+// diye shuru holeo kolam 5-i thake, 1 noy. Drishyo kolam
+// (chapa sari-te mil koto ghore dekhay) ekhane shudhu
+// parthokko bojhate model kora; rg sheta chape na.
+//
+// Prosongo sari (age/pore), ulto mil-er sari ar passthru
+// sari-teo trim lage. Kintu JSON-e lage na: lines-er lekha
+// asol-i thake, mil-er shuruo asol. Shudhu-mil, gona ar
+// file-er talikay sari chapa hoy na bole trim-er fol nai.
+// Bodli (--replace) ar vimgrep-e chapa sari trim hoy.
+//
+// --no-trim diye bondho kora jay; --trim ar --no-trim
+// duitai thakle shesh-er-ta jite. Shuru-te obostha bondho.
+// --max-columns er map trim-er pore neya hoy, shesh chinho
+// shoho: dosh space-er pore chaar okkhor thakle map 5,
+// tai sima 4 hole sari bad, sima 5 hole puro chapa.
+//
+// Amader main.prr-e ekhon --trim kebol chena hoy, kaj kore
+// na, ar --no-trim chena-o hoy na; ei model shei kaj bosha-
+// nor hisab. Ekhane mot holo shesh chinho baad diye sari-r
+// lomba, ager holo shurur faka bait-er gona, shesh holo
+// shesher faka bait-er gona, mil_shuru ar mil_shesh asol
+// sari-te mil-er obosthan (shesh holo shesh bait-er porer
+// ghor). Puro faka sari-te ager soman mot ar shesh 0 dhora
+// hoy, jate ek-i faka duibar gona na hoy.
+
+// Rin ek: mil nai ba oboidho bojhanor chinno. Sonkhya baam
+// dike na boshanor jonno alada helper diye banano.
+onirapod kaj st4tm2_rin_ek() -> songkhya {
+    dhoro bodlano shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Bait-ta ASCII faka kina: 9 theke 13, nahole 32.
+onirapod kaj st4tm2_faka_kina(bait: songkhya) -> songkhya {
+    jodi bait == 32 { ferot 1; }
+    jodi bait >= 9 {
+        jodi bait <= 13 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Sari-r bornona boidho kina. Ager mot perote pare na.
+// Ager mot-er soman hole puro faka sari, tokhon shesh 0
+// hote hobe. Nahole majhe ontoto ekta faka-noy bait ache,
+// tai ager ar shesh jog kore mot-er cheye kom hobe.
+onirapod kaj st4tm2_boidho_kina(mot: songkhya, ager: songkhya, shesh: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0; }
+    jodi ager < 0 { ferot 0; }
+    jodi shesh < 0 { ferot 0; }
+    jodi mot < ager { ferot 0; }
+    jodi ager == mot {
+        jodi shesh == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi mot <= ager + shesh { ferot 0; }
+    ferot 1;
+}
+
+// Puro faka sari kina: lomba ache, kintu shob-i shurur
+// faka. Khali sari (mot 0) puro faka noy, sheta khali-i.
+onirapod kaj st4tm2_puro_faka_kina(mot: songkhya, ager: songkhya) -> songkhya {
+    jodi mot < 1 { ferot 0; }
+    jodi ager == mot { ferot 1; }
+    ferot 0;
+}
+
+// Trim chalu thakle koto bait baad porbe: ager puro-tai.
+// Bondho thakle kichui baad pore na. Oboidho man hole
+// rin ek. Trim-er man kebol 0 ba 1 hote pare.
+onirapod kaj st4tm2_baad_gona(mot: songkhya, ager: songkhya, trim_kina: songkhya) -> songkhya {
+    jodi trim_kina < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina > 1 { ferot st4tm2_rin_ek(); }
+    jodi mot < 0 { ferot st4tm2_rin_ek(); }
+    jodi ager < 0 { ferot st4tm2_rin_ek(); }
+    jodi mot < ager { ferot st4tm2_rin_ek(); }
+    jodi trim_kina == 1 { ferot ager; }
+    ferot 0;
+}
+
+// Chapa sari-r lomba: mot theke baad pora ongsho kom.
+// Shesher faka ei lomba-r bhitorei thake.
+onirapod kaj st4tm2_chapa_lomba(mot: songkhya, ager: songkhya, trim_kina: songkhya) -> songkhya {
+    dhoro baad: songkhya = st4tm2_baad_gona(mot, ager, trim_kina);
+    jodi baad == st4tm2_rin_ek() { ferot st4tm2_rin_ek(); }
+    ferot mot - baad;
+}
+
+// Majher asol ongsho-r lomba: shurur ar shesher faka baad
+// dile ja thake. Trim ei ongsho choy na.
+onirapod kaj st4tm2_bhitore_lomba(mot: songkhya, ager: songkhya, shesh: songkhya) -> songkhya {
+    jodi st4tm2_boidho_kina(mot, ager, shesh) == 0 { ferot st4tm2_rin_ek(); }
+    ferot mot - ager - shesh;
+}
+
+// Chapa sari-te shesher faka koto thakbe: trim shudhu
+// shuru kate, tai shesh purotai thake, trim jai hok.
+onirapod kaj st4tm2_chapa_shesh_faka(mot: songkhya, ager: songkhya, shesh: songkhya, trim_kina: songkhya) -> songkhya {
+    jodi st4tm2_boidho_kina(mot, ager, shesh) == 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina > 1 { ferot st4tm2_rin_ek(); }
+    ferot shesh;
+}
+
+// Asol kolam: mil_shuru jog ek, ek theke gona. Mil na
+// thakle (prosongo ba ulto sari) kolam 0, mane kolam
+// chapa hoy na. Mil ache kina alada kore bola hoy, jate
+// shurute khali mil (obosthan 0) ar mil-na-thaka alada
+// bojha jay.
+onirapod kaj st4tm2_asol_kolam(mil_shuru: songkhya, mil_ache: songkhya) -> songkhya {
+    jodi mil_ache < 0 { ferot st4tm2_rin_ek(); }
+    jodi mil_ache > 1 { ferot st4tm2_rin_ek(); }
+    jodi mil_ache == 0 { ferot 0; }
+    jodi mil_shuru < 0 { ferot st4tm2_rin_ek(); }
+    ferot mil_shuru + 1;
+}
+
+// Chapa kolam: rg jeta chape. Trim-eo bodlay na, ager
+// jotoi hok. Ei na-bodlano-tai --trim er mul fank: chapa
+// sari chhoto holeo kolam asol sari-r-i thake.
+onirapod kaj st4tm2_chapa_kolam(mil_shuru: songkhya, mil_ache: songkhya, ager: songkhya, trim_kina: songkhya) -> songkhya {
+    jodi ager < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina > 1 { ferot st4tm2_rin_ek(); }
+    ferot st4tm2_asol_kolam(mil_shuru, mil_ache);
+}
+
+// Drishyo kolam: chapa sari-te mil-er shuru koto ghore
+// dekhay. Trim bondho hole asol kolam-i. Chalu thakle
+// mil faka periye thakle ager poriman kom. Mil faka-r
+// bhitore shuru hole shuru-ta kata pore, tai 0: shei
+// ghor chapa sari-te nai. Mil na thakleo 0.
+onirapod kaj st4tm2_drishyo_kolam(mil_shuru: songkhya, mil_ache: songkhya, ager: songkhya, trim_kina: songkhya) -> songkhya {
+    dhoro asol: songkhya = st4tm2_chapa_kolam(mil_shuru, mil_ache, ager, trim_kina);
+    jodi asol == st4tm2_rin_ek() { ferot st4tm2_rin_ek(); }
+    jodi asol == 0 { ferot 0; }
+    jodi trim_kina == 0 { ferot asol; }
+    jodi mil_shuru < ager { ferot 0; }
+    ferot mil_shuru - ager + 1;
+}
+
+// Chapa kolam ar drishyo kolam-er parthokko. Mil faka
+// periye thakle parthokko ager-er soman. Mil kata porle
+// ba mil na thakle rin ek, karon drishyo ghor-i nai.
+onirapod kaj st4tm2_kolam_parthokko(mil_shuru: songkhya, mil_ache: songkhya, ager: songkhya, trim_kina: songkhya) -> songkhya {
+    dhoro drishyo: songkhya = st4tm2_drishyo_kolam(mil_shuru, mil_ache, ager, trim_kina);
+    jodi drishyo == st4tm2_rin_ek() { ferot st4tm2_rin_ek(); }
+    jodi drishyo == 0 { ferot st4tm2_rin_ek(); }
+    dhoro asol: songkhya = st4tm2_asol_kolam(mil_shuru, mil_ache);
+    ferot asol - drishyo;
+}
+
+// Mil-er je ongsho chapa sari-te dekhay, tar shuru asol
+// sari-r hisabe. Trim chalu thakle kata ongsho periye
+// ager theke shuru hoy, nahole mil-er nijer shuru.
+onirapod kaj st4tm2_drishyo_mil_shuru(mil_shuru: songkhya, ager: songkhya, trim_kina: songkhya) -> songkhya {
+    jodi mil_shuru < 0 { ferot st4tm2_rin_ek(); }
+    jodi ager < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina > 1 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina == 1 {
+        jodi mil_shuru < ager { ferot ager; }
+    }
+    ferot mil_shuru;
+}
+
+// Mil-er dekhano ongsho-r lomba. Mil purotai faka-r
+// bhitore hole 0, ordhek kata porle baki-tuku. Rong
+// kebol ei ongsho-tei pore.
+onirapod kaj st4tm2_drishyo_mil_lomba(mil_shuru: songkhya, mil_shesh: songkhya, ager: songkhya, trim_kina: songkhya) -> songkhya {
+    jodi mil_shesh < mil_shuru { ferot st4tm2_rin_ek(); }
+    dhoro shuru: songkhya = st4tm2_drishyo_mil_shuru(mil_shuru, ager, trim_kina);
+    jodi shuru == st4tm2_rin_ek() { ferot st4tm2_rin_ek(); }
+    jodi mil_shesh <= shuru { ferot 0; }
+    ferot mil_shesh - shuru;
+}
+
+// Mil purotai kata poreche kina: trim chalu, mil faka-r
+// bhitore shuru, ar dekhano ongsho khali. Shurute khali
+// mil-o kata, karon shei ghor chapa sari-te nai. Mil
+// thik faka-r sheshe shuru hole kata noy.
+onirapod kaj st4tm2_mil_puro_kata_kina(mil_shuru: songkhya, mil_shesh: songkhya, ager: songkhya, trim_kina: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st4tm2_drishyo_mil_lomba(mil_shuru, mil_shesh, ager, trim_kina);
+    jodi lomba == st4tm2_rin_ek() { ferot st4tm2_rin_ek(); }
+    jodi trim_kina == 0 { ferot 0; }
+    jodi lomba > 0 { ferot 0; }
+    jodi mil_shuru < ager { ferot 1; }
+    ferot 0;
+}
+
+// Chapa bait offset: -b diye sari-r shurur absolute
+// obosthan chapa hoy, trim-eo shetai. Prosongo sari-teo
+// ei offset chapa hoy, kolam hoy na.
+onirapod kaj st4tm2_chapa_bait_offset(sari_shuru: songkhya, trim_kina: songkhya) -> songkhya {
+    jodi sari_shuru < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina > 1 { ferot st4tm2_rin_ek(); }
+    ferot sari_shuru;
+}
+
+// Mil-er absolute bait obosthan, trim-eo asol-i thake.
+// JSON-e mil-er shuru-o ei asol hisabei ashe, kebol
+// sari-r bhitore apekkhik kore.
+onirapod kaj st4tm2_mil_bait_offset(sari_shuru: songkhya, mil_shuru: songkhya, trim_kina: songkhya) -> songkhya {
+    jodi sari_shuru < 0 { ferot st4tm2_rin_ek(); }
+    jodi mil_shuru < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina > 1 { ferot st4tm2_rin_ek(); }
+    ferot sari_shuru + mil_shuru;
+}
+
+// Sari-r dhoron onujayi kolam chapa hoy kina. Dhoron:
+// 0 mil-er sari, 1 ager prosongo, 2 porer prosongo,
+// 3 ulto mil ba passthru sari. Kebol mil-er sari-te
+// kolam ashe.
+onirapod kaj st4tm2_kolam_ache_kina(dhoron: songkhya) -> songkhya {
+    jodi dhoron == 0 { ferot 1; }
+    jodi dhoron == 1 { ferot 0; }
+    jodi dhoron == 2 { ferot 0; }
+    jodi dhoron == 3 { ferot 0; }
+    ferot st4tm2_rin_ek();
+}
+
+// Sari-r dhoron onujayi trim lage kina: chapa howa
+// shob dhoron-ei lage, prosongo ar ulto sari shoho.
+onirapod kaj st4tm2_dhoron_e_proyog(dhoron: songkhya, trim_kina: songkhya) -> songkhya {
+    jodi trim_kina < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina > 1 { ferot st4tm2_rin_ek(); }
+    jodi dhoron < 0 { ferot st4tm2_rin_ek(); }
+    jodi dhoron > 3 { ferot st4tm2_rin_ek(); }
+    ferot trim_kina;
+}
+
+// Mode onujayi trim lage kina. Mode: 0 sadharon chapa,
+// 1 vimgrep, 2 bodli, 3 JSON, 4 shudhu-mil, 5 gona,
+// 6 file-er talika. Prothom tin-e sari chapa hoy bole
+// trim lage; JSON-e lekha asol thake, baki-te sari-i
+// chapa hoy na, tai trim-er fol nai.
+onirapod kaj st4tm2_mode_e_proyog(mode: songkhya, trim_kina: songkhya) -> songkhya {
+    jodi trim_kina < 0 { ferot st4tm2_rin_ek(); }
+    jodi trim_kina > 1 { ferot st4tm2_rin_ek(); }
+    jodi mode < 0 { ferot st4tm2_rin_ek(); }
+    jodi mode > 6 { ferot st4tm2_rin_ek(); }
+    jodi mode <= 2 { ferot trim_kina; }
+    ferot 0;
+}
+
+// Flag-er notun obostha: --trim ele 1, --no-trim ele 0,
+// shesh-er flag-i jite, ager obostha matter kore na.
+// Shuru-r obostha 0, mane trim bondho.
+onirapod kaj st4tm2_flag_obostha(ager_obostha: songkhya, notun_flag: songkhya) -> songkhya {
+    jodi ager_obostha < 0 { ferot st4tm2_rin_ek(); }
+    jodi ager_obostha > 1 { ferot st4tm2_rin_ek(); }
+    jodi notun_flag < 0 { ferot st4tm2_rin_ek(); }
+    jodi notun_flag > 1 { ferot st4tm2_rin_ek(); }
+    ferot notun_flag;
+}
+
+// --max-columns er map: chapa lomba jog shesh chinho,
+// jodi thake. Map trim-er pore neya hoy bole shurur
+// faka map-e dhore na. Shesh chinho kebol 0 ba 1.
+onirapod kaj st4tm2_mapano_lomba(mot: songkhya, ager: songkhya, trim_kina: songkhya, shesh_chinho: songkhya) -> songkhya {
+    jodi shesh_chinho < 0 { ferot st4tm2_rin_ek(); }
+    jodi shesh_chinho > 1 { ferot st4tm2_rin_ek(); }
+    dhoro chapa: songkhya = st4tm2_chapa_lomba(mot, ager, trim_kina);
+    jodi chapa == st4tm2_rin_ek() { ferot st4tm2_rin_ek(); }
+    ferot chapa + shesh_chinho;
+}
+
+// Map sima periyeche kina: sima 0 mane sima nai, map
+// sima-r cheye boro holei kebol peroy, soman hole noy.
+onirapod kaj st4tm2_sima_periye_kina(mapano: songkhya, sima: songkhya) -> songkhya {
+    jodi mapano < 0 { ferot st4tm2_rin_ek(); }
+    jodi sima < 0 { ferot st4tm2_rin_ek(); }
+    jodi sima == 0 { ferot 0; }
+    jodi sima < mapano { ferot 1; }
+    ferot 0;
+}
+
+// Preview-te chapa sari-r kototuku dekhabe: sima porjonto,
+// kintu chapa lomba-r beshi noy. Sima na thakle puro-tai.
+// Preview-r lekha trim kora sari thekei ashe.
+onirapod kaj st4tm2_purbo_dekhano_lomba(chapa: songkhya, sima: songkhya) -> songkhya {
+    jodi chapa < 0 { ferot st4tm2_rin_ek(); }
+    jodi sima < 0 { ferot st4tm2_rin_ek(); }
+    jodi sima == 0 { ferot chapa; }
+    jodi chapa < sima { ferot chapa; }
+    ferot sima;
+}
+
+// Dui mil-er moddhe prothom-ta: chhoto shuru-i prothom,
+// krom jai hok. Ekta na thakle onno-ta, duitai na
+// thakle rin ek.
+onirapod kaj st4tm2_prothom_shuru(a_shuru: songkhya, a_ache: songkhya, b_shuru: songkhya, b_ache: songkhya) -> songkhya {
+    jodi a_ache < 0 { ferot st4tm2_rin_ek(); }
+    jodi a_ache > 1 { ferot st4tm2_rin_ek(); }
+    jodi b_ache < 0 { ferot st4tm2_rin_ek(); }
+    jodi b_ache > 1 { ferot st4tm2_rin_ek(); }
+    jodi a_ache == 1 {
+        jodi a_shuru < 0 { ferot st4tm2_rin_ek(); }
+    }
+    jodi b_ache == 1 {
+        jodi b_shuru < 0 { ferot st4tm2_rin_ek(); }
+    }
+    jodi a_ache == 0 { jodi b_ache == 0 { ferot st4tm2_rin_ek(); } }
+    jodi a_ache == 0 { ferot b_shuru; }
+    jodi b_ache == 0 { ferot a_shuru; }
+    jodi b_shuru < a_shuru { ferot b_shuru; }
+    ferot a_shuru;
+}
+
+// Prothom mil-er chapa kolam: pore aro mil thakleo
+// kolam prothom-tar-i, ar trim-eo sheta bodlay na.
+// Vimgrep-e prottek mil alada sari-te ashe, sekhane
+// prottek mil-er nijer asol kolam-i chapa hoy.
+onirapod kaj st4tm2_prothom_chapa_kolam(a_shuru: songkhya, a_ache: songkhya, b_shuru: songkhya, b_ache: songkhya, ager: songkhya, trim_kina: songkhya) -> songkhya {
+    dhoro prothom: songkhya = st4tm2_prothom_shuru(a_shuru, a_ache, b_shuru, b_ache);
+    jodi prothom == st4tm2_rin_ek() {
+        jodi a_ache == 0 {
+            jodi b_ache == 0 { ferot 0; }
+        }
+        ferot st4tm2_rin_ek();
+    }
+    ferot st4tm2_chapa_kolam(prothom, 1, ager, trim_kina);
+}
+
+// Check 1: faka bait-er talika. Tab theke CR porjonto
+// paanch-ta ar space, mot chhoy-ta. Onno control bait,
+// DEL, NBSP-r bait ar sadharon okkhor faka noy.
+onirapod kaj st4tm2_check_faka() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm2_faka_kina(9) != 1 { ok = 0; }
+    jodi st4tm2_faka_kina(10) != 1 { ok = 0; }
+    jodi st4tm2_faka_kina(11) != 1 { ok = 0; }
+    jodi st4tm2_faka_kina(12) != 1 { ok = 0; }
+    jodi st4tm2_faka_kina(13) != 1 { ok = 0; }
+    jodi st4tm2_faka_kina(32) != 1 { ok = 0; }
+    jodi st4tm2_faka_kina(0) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(8) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(14) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(31) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(33) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(97) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(127) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(160) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(194) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(255) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(st4tm2_rin_ek()) != 0 { ok = 0; }
+    jodi st4tm2_faka_kina(256) != 0 { ok = 0; }
+    // Shob bait ghure gona: thik chhoy-ta faka.
+    dhoro bodlano bait: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon bait <= 255 {
+        gona = gona + st4tm2_faka_kina(bait);
+        bait = bait + 1;
+    }
+    jodi gona != 6 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: moulik baad. Chaar space-er pore hello world:
+// mot 15, ager 4, chapa 11. Dui tab-er pore foo bar:
+// mot 9, ager 2, chapa 7. Trim bondho hole chapa mot-i.
+// Faka na thakle baad 0. Oboidho man-e rin ek.
+onirapod kaj st4tm2_check_moulik() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm2_baad_gona(15, 4, 1) != 4 { ok = 0; }
+    jodi st4tm2_chapa_lomba(15, 4, 1) != 11 { ok = 0; }
+    jodi st4tm2_baad_gona(9, 2, 1) != 2 { ok = 0; }
+    jodi st4tm2_chapa_lomba(9, 2, 1) != 7 { ok = 0; }
+    jodi st4tm2_baad_gona(15, 4, 0) != 0 { ok = 0; }
+    jodi st4tm2_chapa_lomba(15, 4, 0) != 15 { ok = 0; }
+    jodi st4tm2_baad_gona(5, 0, 1) != 0 { ok = 0; }
+    jodi st4tm2_chapa_lomba(5, 0, 1) != 5 { ok = 0; }
+    jodi st4tm2_chapa_lomba(1, 0, 1) != 1 { ok = 0; }
+    // Mishro faka: space, tab, VT, FF, CR mile paanch.
+    jodi st4tm2_chapa_lomba(10, 5, 1) != 5 { ok = 0; }
+    jodi st4tm2_baad_gona(15, 16, 1) != st4tm2_rin_ek() { ok = 0; }
+    jodi st4tm2_baad_gona(15, 4, 2) != st4tm2_rin_ek() { ok = 0; }
+    jodi st4tm2_chapa_lomba(st4tm2_rin_ek(), 0, 1) != st4tm2_rin_ek() { ok = 0; }
+    jodi st4tm2_boidho_kina(15, 4, 0) != 1 { ok = 0; }
+    jodi st4tm2_boidho_kina(15, 16, 0) != 0 { ok = 0; }
+    jodi st4tm2_boidho_kina(8, 2, 2) != 1 { ok = 0; }
+    jodi st4tm2_boidho_kina(4, 2, 2) != 0 { ok = 0; }
+    jodi st4tm2_boidho_kina(4, 4, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: puro faka ar khali sari. Tin space-er sari
+// trim-e khali hoy, kintu shesh chinho thake bole map 1.
+// Khali sari-te baad 0. Ek space-o puro faka.
+onirapod kaj st4tm2_check_puro_faka() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm2_puro_faka_kina(3, 3) != 1 { ok = 0; }
+    jodi st4tm2_chapa_lomba(3, 3, 1) != 0 { ok = 0; }
+    jodi st4tm2_baad_gona(3, 3, 1) != 3 { ok = 0; }
+    jodi st4tm2_mapano_lomba(3, 3, 1, 1) != 1 { ok = 0; }
+    jodi st4tm2_chapa_lomba(3, 3, 0) != 3 { ok = 0; }
+    jodi st4tm2_puro_faka_kina(1, 1) != 1 { ok = 0; }
+    jodi st4tm2_chapa_lomba(1, 1, 1) != 0 { ok = 0; }
+    jodi st4tm2_puro_faka_kina(0, 0) != 0 { ok = 0; }
+    jodi st4tm2_baad_gona(0, 0, 1) != 0 { ok = 0; }
+    jodi st4tm2_chapa_lomba(0, 0, 1) != 0 { ok = 0; }
+    jodi st4tm2_mapano_lomba(0, 0, 1, 1) != 1 { ok = 0; }
+    jodi st4tm2_mapano_lomba(0, 0, 1, 0) != 0 { ok = 0; }
+    jodi st4tm2_puro_faka_kina(5, 4) != 0 { ok = 0; }
+    jodi st4tm2_bhitore_lomba(3, 3, 0) != 0 { ok = 0; }
+    jodi st4tm2_boidho_kina(3, 3, 0) != 1 { ok = 0; }
+    jodi st4tm2_boidho_kina(0, 0, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: majher ar shesher faka thake. Dui space, a,
+// dui space, b, dui space: mot 8, ager 2, shesh 2,
+// bhitore 4, chapa 6, chapa-teo shesher dui space thake.
+onirapod kaj st4tm2_check_shesh_faka() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm2_bhitore_lomba(8, 2, 2) != 4 { ok = 0; }
+    jodi st4tm2_chapa_lomba(8, 2, 1) != 6 { ok = 0; }
+    jodi st4tm2_chapa_shesh_faka(8, 2, 2, 1) != 2 { ok = 0; }
+    jodi st4tm2_chapa_shesh_faka(8, 2, 2, 0) != 2 { ok = 0; }
+    // Chapa lomba soman bhitore jog shesh, trim chalu hole.
+    jodi st4tm2_chapa_lomba(8, 2, 1) != st4tm2_bhitore_lomba(8, 2, 2) + 2 { ok = 0; }
+    // Shudhu sheshe faka: baad 0, chapa mot-i.
+    jodi st4tm2_chapa_lomba(5, 0, 1) != 5 { ok = 0; }
+    jodi st4tm2_chapa_shesh_faka(5, 0, 2, 1) != 2 { ok = 0; }
+    // CR sheshe thakle sheta shesher ongsho, trim kate na.
+    jodi st4tm2_chapa_lomba(6, 2, 1) != 4 { ok = 0; }
+    jodi st4tm2_chapa_shesh_faka(6, 2, 1, 1) != 1 { ok = 0; }
+    jodi st4tm2_bhitore_lomba(8, 2, 6) != st4tm2_rin_ek() { ok = 0; }
+    jodi st4tm2_chapa_shesh_faka(8, 2, 2, 3) != st4tm2_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: kolam bodlay na. Chaar space-er pore hello:
+// chapa kolam 5, drishyo kolam 1, parthokko 4. Dui tab-er
+// pore foo: chapa 3, drishyo 1. Trim bondho hole duita
+// kolam eki. Mil na thakle kolam 0, prosongo-te kolam nai.
+onirapod kaj st4tm2_check_kolam() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm2_asol_kolam(4, 1) != 5 { ok = 0; }
+    jodi st4tm2_chapa_kolam(4, 1, 4, 1) != 5 { ok = 0; }
+    jodi st4tm2_chapa_kolam(4, 1, 4, 0) != 5 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(4, 1, 4, 1) != 1 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(4, 1, 4, 0) != 5 { ok = 0; }
+    jodi st4tm2_kolam_parthokko(4, 1, 4, 1) != 4 { ok = 0; }
+    jodi st4tm2_kolam_parthokko(4, 1, 4, 0) != 0 { ok = 0; }
+    jodi st4tm2_chapa_kolam(2, 1, 2, 1) != 3 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(2, 1, 2, 1) != 1 { ok = 0; }
+    // Mil faka periye aro pore: a b a sari-te dwitiyo a.
+    jodi st4tm2_chapa_kolam(6, 1, 2, 1) != 7 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(6, 1, 2, 1) != 5 { ok = 0; }
+    jodi st4tm2_kolam_parthokko(6, 1, 2, 1) != 2 { ok = 0; }
+    // Faka na thakle parthokko 0, duita kolam eki.
+    jodi st4tm2_chapa_kolam(0, 1, 0, 1) != 1 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(0, 1, 0, 1) != 1 { ok = 0; }
+    jodi st4tm2_kolam_parthokko(0, 1, 0, 1) != 0 { ok = 0; }
+    // Mil nai: kolam 0, parthokko rin ek.
+    jodi st4tm2_asol_kolam(0, 0) != 0 { ok = 0; }
+    jodi st4tm2_chapa_kolam(4, 0, 4, 1) != 0 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(4, 0, 4, 1) != 0 { ok = 0; }
+    jodi st4tm2_kolam_parthokko(4, 0, 4, 1) != st4tm2_rin_ek() { ok = 0; }
+    jodi st4tm2_kolam_ache_kina(0) != 1 { ok = 0; }
+    jodi st4tm2_kolam_ache_kina(1) != 0 { ok = 0; }
+    jodi st4tm2_kolam_ache_kina(2) != 0 { ok = 0; }
+    jodi st4tm2_kolam_ache_kina(3) != 0 { ok = 0; }
+    jodi st4tm2_kolam_ache_kina(4) != st4tm2_rin_ek() { ok = 0; }
+    // Prothom mil-i kolam thik kore, krom ultaleo eki.
+    jodi st4tm2_prothom_chapa_kolam(2, 1, 6, 1, 2, 1) != 3 { ok = 0; }
+    jodi st4tm2_prothom_chapa_kolam(6, 1, 2, 1, 2, 1) != 3 { ok = 0; }
+    jodi st4tm2_prothom_chapa_kolam(0, 0, 6, 1, 2, 1) != 7 { ok = 0; }
+    jodi st4tm2_prothom_chapa_kolam(0, 0, 0, 0, 2, 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: mil faka-r bhitore. Dui space shoho hello mil
+// hole shuru 2, chapa kolam 3, drishyo ghor nai, dekhano
+// ongsho hello-r paanch okkhor. Shurur chaar space-i mil
+// hole purotai kata, rong pore na. Shurute khali mil-er
+// kolam 1, kintu drishyo ghor nai. Mil thik faka-r sheshe
+// shuru hole kata noy.
+onirapod kaj st4tm2_check_kata_mil() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm2_chapa_kolam(2, 1, 4, 1) != 3 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(2, 1, 4, 1) != 0 { ok = 0; }
+    jodi st4tm2_kolam_parthokko(2, 1, 4, 1) != st4tm2_rin_ek() { ok = 0; }
+    jodi st4tm2_drishyo_mil_shuru(2, 4, 1) != 4 { ok = 0; }
+    jodi st4tm2_drishyo_mil_lomba(2, 9, 4, 1) != 5 { ok = 0; }
+    jodi st4tm2_mil_puro_kata_kina(2, 9, 4, 1) != 0 { ok = 0; }
+    jodi st4tm2_chapa_kolam(0, 1, 4, 1) != 1 { ok = 0; }
+    jodi st4tm2_drishyo_mil_lomba(0, 4, 4, 1) != 0 { ok = 0; }
+    jodi st4tm2_mil_puro_kata_kina(0, 4, 4, 1) != 1 { ok = 0; }
+    jodi st4tm2_drishyo_mil_lomba(0, 0, 4, 1) != 0 { ok = 0; }
+    jodi st4tm2_mil_puro_kata_kina(0, 0, 4, 1) != 1 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(0, 1, 4, 1) != 0 { ok = 0; }
+    // Thik shima-y: shuru ager-er soman hole puro dekhay.
+    jodi st4tm2_drishyo_mil_shuru(4, 4, 1) != 4 { ok = 0; }
+    jodi st4tm2_drishyo_mil_lomba(4, 9, 4, 1) != 5 { ok = 0; }
+    jodi st4tm2_mil_puro_kata_kina(4, 9, 4, 1) != 0 { ok = 0; }
+    jodi st4tm2_drishyo_mil_lomba(4, 4, 4, 1) != 0 { ok = 0; }
+    jodi st4tm2_mil_puro_kata_kina(4, 4, 4, 1) != 0 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(4, 1, 4, 1) != 1 { ok = 0; }
+    // Trim bondho hole kichui kata pore na.
+    jodi st4tm2_drishyo_mil_shuru(0, 4, 0) != 0 { ok = 0; }
+    jodi st4tm2_drishyo_mil_lomba(0, 4, 4, 0) != 4 { ok = 0; }
+    jodi st4tm2_mil_puro_kata_kina(0, 4, 4, 0) != 0 { ok = 0; }
+    jodi st4tm2_drishyo_mil_lomba(9, 2, 4, 1) != st4tm2_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: bait offset bodlay na. Prothom sari shuru 0,
+// dwitiyo sari shuru 16, mil foo obosthan 2-te, tai mil-er
+// absolute obosthan 18, kintu chapa offset sari-r shuru
+// 16-i. Prosongo sari-teo offset ashe, trim-eo eki.
+onirapod kaj st4tm2_check_offset() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm2_chapa_bait_offset(0, 1) != 0 { ok = 0; }
+    jodi st4tm2_chapa_bait_offset(16, 1) != 16 { ok = 0; }
+    jodi st4tm2_chapa_bait_offset(16, 0) != 16 { ok = 0; }
+    jodi st4tm2_chapa_bait_offset(46, 1) != 46 { ok = 0; }
+    jodi st4tm2_mil_bait_offset(16, 2, 1) != 18 { ok = 0; }
+    jodi st4tm2_mil_bait_offset(16, 2, 0) != 18 { ok = 0; }
+    jodi st4tm2_mil_bait_offset(0, 4, 1) != 4 { ok = 0; }
+    jodi st4tm2_mil_bait_offset(46, 4, 1) != 50 { ok = 0; }
+    // Prosongo sari shuru 0, mil-er sari shuru 9, mil 2-te.
+    jodi st4tm2_chapa_bait_offset(0, 1) != 0 { ok = 0; }
+    jodi st4tm2_chapa_bait_offset(9, 1) != 9 { ok = 0; }
+    jodi st4tm2_mil_bait_offset(9, 2, 1) != 11 { ok = 0; }
+    jodi st4tm2_chapa_kolam(2, 1, 2, 1) != 3 { ok = 0; }
+    jodi st4tm2_chapa_bait_offset(st4tm2_rin_ek(), 1) != st4tm2_rin_ek() { ok = 0; }
+    jodi st4tm2_mil_bait_offset(9, st4tm2_rin_ek(), 1) != st4tm2_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: prosongo, ulto sari, mode ar flag. Shob dhoron-er
+// chapa sari-te trim lage. JSON, shudhu-mil, gona ar file
+// talikay lage na. Flag-e shesh-er-ta jite.
+onirapod kaj st4tm2_check_prosongo_mode() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm2_dhoron_e_proyog(0, 1) != 1 { ok = 0; }
+    jodi st4tm2_dhoron_e_proyog(1, 1) != 1 { ok = 0; }
+    jodi st4tm2_dhoron_e_proyog(2, 1) != 1 { ok = 0; }
+    jodi st4tm2_dhoron_e_proyog(3, 1) != 1 { ok = 0; }
+    jodi st4tm2_dhoron_e_proyog(1, 0) != 0 { ok = 0; }
+    jodi st4tm2_dhoron_e_proyog(4, 1) != st4tm2_rin_ek() { ok = 0; }
+    // Prosongo sari: dui space-er pore ctx line, chapa 8.
+    jodi st4tm2_chapa_lomba(10, 2, st4tm2_dhoron_e_proyog(1, 1)) != 8 { ok = 0; }
+    jodi st4tm2_chapa_lomba(10, 2, st4tm2_dhoron_e_proyog(2, 1)) != 8 { ok = 0; }
+    // Ulto sari: dui space-er pore keep, chapa 4.
+    jodi st4tm2_chapa_lomba(6, 2, st4tm2_dhoron_e_proyog(3, 1)) != 4 { ok = 0; }
+    jodi st4tm2_mode_e_proyog(0, 1) != 1 { ok = 0; }
+    jodi st4tm2_mode_e_proyog(1, 1) != 1 { ok = 0; }
+    jodi st4tm2_mode_e_proyog(2, 1) != 1 { ok = 0; }
+    jodi st4tm2_mode_e_proyog(3, 1) != 0 { ok = 0; }
+    jodi st4tm2_mode_e_proyog(4, 1) != 0 { ok = 0; }
+    jodi st4tm2_mode_e_proyog(5, 1) != 0 { ok = 0; }
+    jodi st4tm2_mode_e_proyog(6, 1) != 0 { ok = 0; }
+    jodi st4tm2_mode_e_proyog(0, 0) != 0 { ok = 0; }
+    jodi st4tm2_mode_e_proyog(7, 1) != st4tm2_rin_ek() { ok = 0; }
+    // JSON-e lekha asol: chapa lomba mot-i thake.
+    jodi st4tm2_chapa_lomba(15, 4, st4tm2_mode_e_proyog(3, 1)) != 15 { ok = 0; }
+    // Bodli-te trim lage: chaar space baad, baki bodlay.
+    jodi st4tm2_chapa_lomba(15, 4, st4tm2_mode_e_proyog(2, 1)) != 11 { ok = 0; }
+    // Flag krom: bondho theke chalu, bondho, abar chalu.
+    dhoro bodlano obostha: songkhya = 0;
+    obostha = st4tm2_flag_obostha(obostha, 1);
+    jodi obostha != 1 { ok = 0; }
+    obostha = st4tm2_flag_obostha(obostha, 0);
+    jodi obostha != 0 { ok = 0; }
+    obostha = st4tm2_flag_obostha(obostha, 1);
+    jodi obostha != 1 { ok = 0; }
+    jodi st4tm2_flag_obostha(0, 0) != 0 { ok = 0; }
+    jodi st4tm2_flag_obostha(1, 1) != 1 { ok = 0; }
+    jodi st4tm2_flag_obostha(0, 2) != st4tm2_rin_ek() { ok = 0; }
+    jodi st4tm2_flag_obostha(5, 1) != st4tm2_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: max-columns map trim-er pore. Dosh space-er pore
+// chaar okkhor: mot 14, ager 10, chapa 4, shesh chinho
+// shoho map 5. Sima 4 hole bad, preview-te chaar okkhor-i
+// dekhay; sima 5 hole puro chapa. Trim bondho hole map 15.
+onirapod kaj st4tm2_check_sima() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4tm2_mapano_lomba(14, 10, 1, 1) != 5 { ok = 0; }
+    jodi st4tm2_mapano_lomba(14, 10, 0, 1) != 15 { ok = 0; }
+    jodi st4tm2_sima_periye_kina(5, 4) != 1 { ok = 0; }
+    jodi st4tm2_sima_periye_kina(5, 5) != 0 { ok = 0; }
+    jodi st4tm2_sima_periye_kina(15, 14) != 1 { ok = 0; }
+    jodi st4tm2_sima_periye_kina(15, 15) != 0 { ok = 0; }
+    jodi st4tm2_purbo_dekhano_lomba(4, 4) != 4 { ok = 0; }
+    // Dosh space-er pore paanch okkhor: map 6, sima 5-e bad,
+    // preview-te paanch okkhor dekhay.
+    jodi st4tm2_mapano_lomba(15, 10, 1, 1) != 6 { ok = 0; }
+    jodi st4tm2_sima_periye_kina(6, 5) != 1 { ok = 0; }
+    jodi st4tm2_purbo_dekhano_lomba(5, 5) != 5 { ok = 0; }
+    jodi st4tm2_purbo_dekhano_lomba(10, 5) != 5 { ok = 0; }
+    jodi st4tm2_purbo_dekhano_lomba(3, 5) != 3 { ok = 0; }
+    // Sima na thakle kokhono peroy na, preview puro-tai.
+    jodi st4tm2_sima_periye_kina(100, 0) != 0 { ok = 0; }
+    jodi st4tm2_purbo_dekhano_lomba(100, 0) != 100 { ok = 0; }
+    // Shesh chinho na thakle map chapa lomba-i.
+    jodi st4tm2_mapano_lomba(14, 10, 1, 0) != 4 { ok = 0; }
+    jodi st4tm2_sima_periye_kina(4, 4) != 0 { ok = 0; }
+    jodi st4tm2_mapano_lomba(14, 10, 1, 2) != st4tm2_rin_ek() { ok = 0; }
+    jodi st4tm2_sima_periye_kina(5, st4tm2_rin_ek()) != st4tm2_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: ghure dekha. Ager 0 theke 24, mot ager jog
+// paanch, shesh dui. Baad jog chapa soman mot, mil ager
+// periye dui ghore thakle chapa kolam ager jog tin,
+// drishyo kolam tin, parthokko ager. Trim kora sari abar
+// trim korle ar kichu baad pore na.
+onirapod kaj st4tm2_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano ager: songkhya = 0;
+    jotokkhon ager <= 24 {
+        dhoro mot: songkhya = ager + 5;
+        dhoro baad: songkhya = st4tm2_baad_gona(mot, ager, 1);
+        dhoro chapa: songkhya = st4tm2_chapa_lomba(mot, ager, 1);
+        jodi baad != ager { ok = 0; }
+        jodi baad + chapa != mot { ok = 0; }
+        jodi chapa != 5 { ok = 0; }
+        jodi st4tm2_chapa_lomba(mot, ager, 0) != mot { ok = 0; }
+        jodi st4tm2_bhitore_lomba(mot, ager, 2) != 3 { ok = 0; }
+        dhoro mil: songkhya = ager + 2;
+        jodi st4tm2_chapa_kolam(mil, 1, ager, 1) != ager + 3 { ok = 0; }
+        jodi st4tm2_drishyo_kolam(mil, 1, ager, 1) != 3 { ok = 0; }
+        jodi st4tm2_kolam_parthokko(mil, 1, ager, 1) != ager { ok = 0; }
+        jodi st4tm2_drishyo_mil_lomba(mil, mil + 3, ager, 1) != 3 { ok = 0; }
+        // Abar trim: chapa sari-r ager 0, baad 0, lomba eki.
+        jodi st4tm2_baad_gona(chapa, 0, 1) != 0 { ok = 0; }
+        jodi st4tm2_chapa_lomba(chapa, 0, 1) != chapa { ok = 0; }
+        ager = ager + 1;
+    }
+    // Mot sthir 20, ager 0 theke 20: puro faka kebol sheshe.
+    dhoro bodlano ager2: songkhya = 0;
+    dhoro bodlano puro_gona: songkhya = 0;
+    jotokkhon ager2 <= 20 {
+        jodi st4tm2_baad_gona(20, ager2, 1) + st4tm2_chapa_lomba(20, ager2, 1) != 20 { ok = 0; }
+        puro_gona = puro_gona + st4tm2_puro_faka_kina(20, ager2);
+        ager2 = ager2 + 1;
+    }
+    jodi puro_gona != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 11: mishro drishyo. Ek file-e tin sari: chaar
+// space-er pore hello world (mil hello, kolam 5, chapa
+// 11), dui space-er pore ctx line prosongo (chapa 8,
+// kolam nai, offset 16), dui tab-er pore foo bar (mil
+// foo, kolam 3, chapa 7, offset 27). JSON mode-e prothom
+// sari asol 15-i thake.
+onirapod kaj st4tm2_check_mishro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro trim_kina: songkhya = st4tm2_flag_obostha(0, 1);
+    jodi trim_kina != 1 { ok = 0; }
+    // Prothom sari, shuru 0.
+    jodi st4tm2_chapa_lomba(15, 4, trim_kina) != 11 { ok = 0; }
+    jodi st4tm2_chapa_kolam(4, 1, 4, trim_kina) != 5 { ok = 0; }
+    jodi st4tm2_drishyo_kolam(4, 1, 4, trim_kina) != 1 { ok = 0; }
+    jodi st4tm2_chapa_bait_offset(0, trim_kina) != 0 { ok = 0; }
+    jodi st4tm2_mil_bait_offset(0, 4, trim_kina) != 4 { ok = 0; }
+    jodi st4tm2_drishyo_mil_lomba(4, 9, 4, trim_kina) != 5 { ok = 0; }
+    // Prosongo sari, shuru 16: trim lage, kolam nai.
+    jodi st4tm2_dhoron_e_proyog(1, trim_kina) != 1 { ok = 0; }
+    jodi st4tm2_chapa_lomba(10, 2, trim_kina) != 8 { ok = 0; }
+    jodi st4tm2_kolam_ache_kina(1) != 0 { ok = 0; }
+    jodi st4tm2_chapa_bait_offset(16, trim_kina) != 16 { ok = 0; }
+    // Tritiyo sari, shuru 27: tab baad, kolam tobu 3.
+    jodi st4tm2_chapa_lomba(9, 2, trim_kina) != 7 { ok = 0; }
+    jodi st4tm2_chapa_kolam(2, 1, 2, trim_kina) != 3 { ok = 0; }
+    jodi st4tm2_chapa_bait_offset(27, trim_kina) != 27 { ok = 0; }
+    jodi st4tm2_mil_bait_offset(27, 2, trim_kina) != 29 { ok = 0; }
+    // JSON mode-e trim lage na, sari ar mil asol-i.
+    jodi st4tm2_chapa_lomba(15, 4, st4tm2_mode_e_proyog(3, trim_kina)) != 15 { ok = 0; }
+    // Shesh-e no-trim ele shob abar asol lomba-y fire jay.
+    dhoro bondho: songkhya = st4tm2_flag_obostha(trim_kina, 0);
+    jodi st4tm2_chapa_lomba(15, 4, bondho) != 15 { ok = 0; }
+    jodi st4tm2_chapa_kolam(4, 1, 4, bondho) != 5 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_trim() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4tm2_check_faka();
+    passed = passed + st4tm2_check_moulik();
+    passed = passed + st4tm2_check_puro_faka();
+    passed = passed + st4tm2_check_shesh_faka();
+    passed = passed + st4tm2_check_kolam();
+    passed = passed + st4tm2_check_kata_mil();
+    passed = passed + st4tm2_check_offset();
+    passed = passed + st4tm2_check_prosongo_mode();
+    passed = passed + st4tm2_check_sima();
+    passed = passed + st4tm2_check_ghure();
+    passed = passed + st4tm2_check_mishro();
+    jodi passed == 11 {
+        ferot 1;
+    }
+    ferot 0;
+}

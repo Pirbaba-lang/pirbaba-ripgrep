@@ -1,0 +1,781 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_std_stat.prr -- Step char selftest: std stat ar lstat
+// grohoner model (Banglish). Ekhon main raw syscall diye stat
+// pore; std stat eleo eki tothyo lagbe: dev, ino, mode, size,
+// atime, mtime, ctime. Ei file shei tothyo kibhabe porte ar
+// bujhte hobe ta shudhu gonit diye porikkha kore. Bitwise kaj
+// ekhane nai: bhag ar bhagshesh diyei mode bhanga hoy, karon
+// Pirbaba-te bitwise nirbhorjogyo noy bole agei dekha geche.
+//
+// Mode bhanga: uporer ongsho file-er dhoron bole, majher
+// ongsho setuid setgid sticky bole, nicher ongsho owner group
+// other onumoti bole. Dhoron code ek mane regular, dui mane
+// directory, tin mane symlink, char mane fifo, panch mane
+// char device, chhoy mane block device, shat mane socket,
+// shunno mane ojana ba oboidho.
+//
+// Stat bonam lstat: follow chaalu thakle stat, bondho thakle
+// lstat. Lstat symlink-ke nijei dekhe: tar nijer ino, nijer
+// size (target path-er lomba) ar nijer mtime. Stat symlink
+// periye target-ke dekhe: target-er dhoron, size ar mtime.
+// Bhanga symlink-e lstat shofol hoy kintu stat byartho hoy.
+// Symlink noy emon file-e duita eki fol dey.
+//
+// Shob helper ar sthaniyo naam-er prefix st4ss_ ; entry
+// st4_std_stat chara. Tulonay literal baam dike boshe na,
+// karon shei akriti age bhul fol diyechilo.
+
+// Rinattok maan banano, literal baam dike na bosiye.
+onirapod kaj st4ss_rin(st4ss_man: songkhya) -> songkhya {
+    ferot st4ss_man - st4ss_man - st4ss_man;
+}
+
+// Hya na maan boidho kina.
+onirapod kaj st4ss_hya_na_boidho(st4ss_man: songkhya) -> songkhya {
+    jodi st4ss_man < 0 { ferot 0; }
+    jodi st4ss_man > 1 { ferot 0; }
+    ferot 1;
+}
+
+// Mode boidho kina: dhoron, bishesh bit ar onumoti shoho
+// shorbochcho maan porjonto.
+onirapod kaj st4ss_mode_boidho(st4ss_mode: songkhya) -> songkhya {
+    jodi st4ss_mode < 0 { ferot 0; }
+    jodi st4ss_mode > 65535 { ferot 0; }
+    ferot 1;
+}
+
+// Raw stat word theke mode ber kora. Mode word-er nicher
+// ongshoy mode thake, uporer ongshoy uid thakte pare, tai
+// bhagshesh diye nicher ongsho alada kora hoy. Rinattok raw
+// oboidho.
+onirapod kaj st4ss_mode32(st4ss_raw: songkhya) -> songkhya {
+    jodi st4ss_raw < 0 { ferot st4ss_rin(1); }
+    ferot st4ss_raw % 4294967296;
+}
+
+// Mode-er dhoron ongsho, gonit diye.
+onirapod kaj st4ss_type_ongsho(st4ss_mode: songkhya) -> songkhya {
+    jodi st4ss_mode_boidho(st4ss_mode) == 0 { ferot st4ss_rin(1); }
+    dhoro st4ss_tmp: songkhya = st4ss_mode / 4096;
+    ferot st4ss_tmp % 16;
+}
+
+// Dhoron ongsho theke nijer kind code.
+onirapod kaj st4ss_kind(st4ss_mode: songkhya) -> songkhya {
+    dhoro st4ss_ongsho: songkhya = st4ss_type_ongsho(st4ss_mode);
+    jodi st4ss_ongsho == 8 { ferot 1; }
+    jodi st4ss_ongsho == 4 { ferot 2; }
+    jodi st4ss_ongsho == 10 { ferot 3; }
+    jodi st4ss_ongsho == 1 { ferot 4; }
+    jodi st4ss_ongsho == 2 { ferot 5; }
+    jodi st4ss_ongsho == 6 { ferot 6; }
+    jodi st4ss_ongsho == 12 { ferot 7; }
+    ferot 0;
+}
+
+// Kind code boidho kina.
+onirapod kaj st4ss_kind_boidho(st4ss_kind: songkhya) -> songkhya {
+    jodi st4ss_kind < 1 { ferot 0; }
+    jodi st4ss_kind > 7 { ferot 0; }
+    ferot 1;
+}
+
+// Kind code theke mode-er dhoron ongsho, ulta diker hisab.
+onirapod kaj st4ss_kind_type_ongsho(st4ss_kind: songkhya) -> songkhya {
+    jodi st4ss_kind == 1 { ferot 8; }
+    jodi st4ss_kind == 2 { ferot 4; }
+    jodi st4ss_kind == 3 { ferot 10; }
+    jodi st4ss_kind == 4 { ferot 1; }
+    jodi st4ss_kind == 5 { ferot 2; }
+    jodi st4ss_kind == 6 { ferot 6; }
+    jodi st4ss_kind == 7 { ferot 12; }
+    ferot st4ss_rin(1);
+}
+
+// Kind-er ek akkhhor chinno, ls dhoroner talikay jemon thake.
+// Regular f, directory d, symlink l, fifo p, char c, block b,
+// socket s, ojana proshno chinno.
+onirapod kaj st4ss_kind_akkhhor(st4ss_kind: songkhya) -> songkhya {
+    jodi st4ss_kind == 1 { ferot 102; }
+    jodi st4ss_kind == 2 { ferot 100; }
+    jodi st4ss_kind == 3 { ferot 108; }
+    jodi st4ss_kind == 4 { ferot 112; }
+    jodi st4ss_kind == 5 { ferot 99; }
+    jodi st4ss_kind == 6 { ferot 98; }
+    jodi st4ss_kind == 7 { ferot 115; }
+    ferot 63;
+}
+
+// Onumoti ongsho: owner group other, protteke pora lekha
+// chalano.
+onirapod kaj st4ss_perm(st4ss_mode: songkhya) -> songkhya {
+    jodi st4ss_mode_boidho(st4ss_mode) == 0 { ferot st4ss_rin(1); }
+    ferot st4ss_mode % 512;
+}
+
+// Bishesh ongsho: setuid, setgid ar sticky mile tin bit-er
+// maan. Setuid char, setgid dui, sticky ek hishebe jog hoy.
+onirapod kaj st4ss_special(st4ss_mode: songkhya) -> songkhya {
+    jodi st4ss_mode_boidho(st4ss_mode) == 0 { ferot st4ss_rin(1); }
+    dhoro st4ss_tmp: songkhya = st4ss_mode / 512;
+    ferot st4ss_tmp % 8;
+}
+
+// Ek dol-er onumoti onko. Dol ek owner, dui group, tin other.
+// Onko pora char, lekha dui, chalano ek-er jogfol.
+onirapod kaj st4ss_digit(st4ss_mode: songkhya, st4ss_dol: songkhya) -> songkhya {
+    dhoro st4ss_perm_man: songkhya = st4ss_perm(st4ss_mode);
+    jodi st4ss_perm_man < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_dol == 1 {
+        dhoro st4ss_tmp_a: songkhya = st4ss_perm_man / 64;
+        ferot st4ss_tmp_a % 8;
+    }
+    jodi st4ss_dol == 2 {
+        dhoro st4ss_tmp_b: songkhya = st4ss_perm_man / 8;
+        ferot st4ss_tmp_b % 8;
+    }
+    jodi st4ss_dol == 3 {
+        ferot st4ss_perm_man % 8;
+    }
+    ferot st4ss_rin(1);
+}
+
+// Ek dol-er ek odhikar ache kina. Odhikar pora char, lekha
+// dui, chalano ek; onno maan oboidho.
+onirapod kaj st4ss_perm_ache(st4ss_mode: songkhya, st4ss_dol: songkhya, st4ss_odhikar: songkhya) -> songkhya {
+    jodi st4ss_odhikar != 4 {
+        jodi st4ss_odhikar != 2 {
+            jodi st4ss_odhikar != 1 { ferot st4ss_rin(1); }
+        }
+    }
+    dhoro st4ss_onko: songkhya = st4ss_digit(st4ss_mode, st4ss_dol);
+    jodi st4ss_onko < 0 { ferot st4ss_rin(1); }
+    dhoro st4ss_tmp: songkhya = st4ss_onko / st4ss_odhikar;
+    ferot st4ss_tmp % 2;
+}
+
+// Kono dol-er kache odhikar-ta ache kina: koy dol-er ache
+// shei gona ferot.
+onirapod kaj st4ss_koy_dol_pare(st4ss_mode: songkhya, st4ss_odhikar: songkhya) -> songkhya {
+    dhoro bodlano st4ss_gona: songkhya = 0;
+    dhoro bodlano st4ss_dol: songkhya = 1;
+    jotokkhon st4ss_dol <= 3 {
+        dhoro st4ss_ache: songkhya = st4ss_perm_ache(st4ss_mode, st4ss_dol, st4ss_odhikar);
+        jodi st4ss_ache < 0 { ferot st4ss_rin(1); }
+        st4ss_gona = st4ss_gona + st4ss_ache;
+        st4ss_dol = st4ss_dol + 1;
+    }
+    ferot st4ss_gona;
+}
+
+// Chalano jay kina, jekono dol-er chalano odhikar thaklei.
+onirapod kaj st4ss_chalano_jay(st4ss_mode: songkhya) -> songkhya {
+    dhoro st4ss_gona: songkhya = st4ss_koy_dol_pare(st4ss_mode, 1);
+    jodi st4ss_gona < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_gona > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Mode banano kind, bishesh ongsho ar onumoti theke. Bhangar
+// ulta kaj; duita mile round trip porikkha hoy.
+onirapod kaj st4ss_mode_banao(st4ss_kind: songkhya, st4ss_special_man: songkhya, st4ss_perm_man: songkhya) -> songkhya {
+    dhoro st4ss_ongsho: songkhya = st4ss_kind_type_ongsho(st4ss_kind);
+    jodi st4ss_ongsho < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_special_man < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_special_man > 7 { ferot st4ss_rin(1); }
+    jodi st4ss_perm_man < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_perm_man > 511 { ferot st4ss_rin(1); }
+    dhoro st4ss_type_jog: songkhya = st4ss_ongsho * 4096;
+    dhoro st4ss_special_jog: songkhya = st4ss_special_man * 512;
+    dhoro st4ss_majh: songkhya = st4ss_type_jog + st4ss_special_jog;
+    ferot st4ss_majh + st4ss_perm_man;
+}
+
+// Follow onujayi kon dak: ek mane stat, dui mane lstat.
+onirapod kaj st4ss_dak_bachho(st4ss_follow: songkhya) -> songkhya {
+    jodi st4ss_hya_na_boidho(st4ss_follow) == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_follow == 1 { ferot 1; }
+    ferot 2;
+}
+
+// Purono raw syscall number, std dak-er shathe miliye dekhar
+// jonno. Stat ar lstat-er number alada; bhul follow oboidho.
+onirapod kaj st4ss_syscall_nr(st4ss_follow: songkhya) -> songkhya {
+    jodi st4ss_hya_na_boidho(st4ss_follow) == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_follow == 1 { ferot 4; }
+    ferot 6;
+}
+
+// Stat dak shesh porjonto kon kind dekhbe. Follow bondho hole
+// lstat-er kind-i thake. Follow chaalu ar symlink hole
+// target-er kind, bhanga hole shunno. Symlink na hole duita
+// eki, tai target hoy khali thakbe noy lstat-er shathe milbe.
+onirapod kaj st4ss_shesh_kind(st4ss_lstat_kind: songkhya, st4ss_target_kind: songkhya, st4ss_follow: songkhya) -> songkhya {
+    jodi st4ss_hya_na_boidho(st4ss_follow) == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_kind_boidho(st4ss_lstat_kind) == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_target_kind < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_target_kind > 7 { ferot st4ss_rin(1); }
+    jodi st4ss_lstat_kind != 3 {
+        jodi st4ss_target_kind != 0 {
+            jodi st4ss_target_kind != st4ss_lstat_kind { ferot st4ss_rin(1); }
+        }
+        ferot st4ss_lstat_kind;
+    }
+    jodi st4ss_follow == 0 { ferot 3; }
+    ferot st4ss_target_kind;
+}
+
+// Size ba mtime-er moto maan bachha: follow chaalu ar symlink
+// hole target-er maan, nahole nijer maan.
+onirapod kaj st4ss_mann_bachho(st4ss_nijer: songkhya, st4ss_target: songkhya, st4ss_follow: songkhya, st4ss_symlink_kina: songkhya) -> songkhya {
+    jodi st4ss_hya_na_boidho(st4ss_follow) == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_hya_na_boidho(st4ss_symlink_kina) == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_follow == 1 {
+        jodi st4ss_symlink_kina == 1 { ferot st4ss_target; }
+    }
+    ferot st4ss_nijer;
+}
+
+// Hantar siddhanto. Shunno skip, ek file pora, dui directory
+// ghura, tin bhanga symlink-er bhul, char oboidho tothyo.
+// Niyom: regular pora hoy, directory ghura hoy, bishesh
+// device ba fifo ba socket skip. Symlink follow ba shoja
+// deya path hole target onujayi siddhanto, nahole skip.
+// Bhanga target shudhu tokhoni bhul jokhon follow ba shoja
+// deya path diye target-e jete chawa hoyeche.
+onirapod kaj st4ss_siddhanto(st4ss_lstat_kind: songkhya, st4ss_target_kind: songkhya, st4ss_follow: songkhya, st4ss_shoja_deya: songkhya) -> songkhya {
+    jodi st4ss_hya_na_boidho(st4ss_follow) == 0 { ferot 4; }
+    jodi st4ss_hya_na_boidho(st4ss_shoja_deya) == 0 { ferot 4; }
+    jodi st4ss_kind_boidho(st4ss_lstat_kind) == 0 { ferot 4; }
+    jodi st4ss_target_kind < 0 { ferot 4; }
+    jodi st4ss_target_kind > 7 { ferot 4; }
+    jodi st4ss_lstat_kind != 3 {
+        jodi st4ss_target_kind != 0 {
+            jodi st4ss_target_kind != st4ss_lstat_kind { ferot 4; }
+        }
+        jodi st4ss_lstat_kind == 1 { ferot 1; }
+        jodi st4ss_lstat_kind == 2 { ferot 2; }
+        ferot 0;
+    }
+    dhoro bodlano st4ss_target_e_jabe: songkhya = 0;
+    jodi st4ss_follow == 1 { st4ss_target_e_jabe = 1; }
+    jodi st4ss_shoja_deya == 1 { st4ss_target_e_jabe = 1; }
+    jodi st4ss_target_e_jabe == 0 { ferot 0; }
+    jodi st4ss_target_kind == 0 { ferot 3; }
+    jodi st4ss_target_kind == 3 { ferot 4; }
+    jodi st4ss_target_kind == 1 { ferot 1; }
+    jodi st4ss_target_kind == 2 { ferot 2; }
+    ferot 0;
+}
+
+// Dui record eki file kina: dev ar ino duitai milte hobe.
+// Hardlink-e eki jora ashe, symlink ar target-e ashe na.
+onirapod kaj st4ss_eki_file(st4ss_a_dev: songkhya, st4ss_a_ino: songkhya, st4ss_b_dev: songkhya, st4ss_b_ino: songkhya) -> songkhya {
+    jodi st4ss_a_dev < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_b_dev < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_a_ino < 1 { ferot st4ss_rin(1); }
+    jodi st4ss_b_ino < 1 { ferot st4ss_rin(1); }
+    jodi st4ss_a_dev != st4ss_b_dev { ferot 0; }
+    jodi st4ss_a_ino != st4ss_b_ino { ferot 0; }
+    ferot 1;
+}
+
+// Raw stat buffer-e kshetro kon word-e. Kshetro code ek dev,
+// dui ino, tin mode, char size, panch atime, chhoy mtime,
+// shat ctime. Somoy kshetro-r nsec porer word-e; onno
+// kshetro-y nsec chaile oboidho. Ei sajano Linux x86_64
+// struct stat-er, std ele ei offset ar baire theke lagbe na
+// kintu grohoner somoy miliye dekha jay.
+onirapod kaj st4ss_raw_word(st4ss_kshetro: songkhya, st4ss_nsec_kina: songkhya) -> songkhya {
+    jodi st4ss_hya_na_boidho(st4ss_nsec_kina) == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_kshetro == 1 {
+        jodi st4ss_nsec_kina == 1 { ferot st4ss_rin(1); }
+        ferot 0;
+    }
+    jodi st4ss_kshetro == 2 {
+        jodi st4ss_nsec_kina == 1 { ferot st4ss_rin(1); }
+        ferot 1;
+    }
+    jodi st4ss_kshetro == 3 {
+        jodi st4ss_nsec_kina == 1 { ferot st4ss_rin(1); }
+        ferot 3;
+    }
+    jodi st4ss_kshetro == 4 {
+        jodi st4ss_nsec_kina == 1 { ferot st4ss_rin(1); }
+        ferot 6;
+    }
+    jodi st4ss_kshetro == 5 { ferot st4ss_nsec_kina + 9; }
+    jodi st4ss_kshetro == 6 { ferot st4ss_nsec_kina + 11; }
+    jodi st4ss_kshetro == 7 { ferot st4ss_nsec_kina + 13; }
+    ferot st4ss_rin(1);
+}
+
+// Raw stat buffer-e kshetro-r byte offset, word offset theke.
+onirapod kaj st4ss_raw_byte(st4ss_kshetro: songkhya, st4ss_nsec_kina: songkhya) -> songkhya {
+    dhoro st4ss_word: songkhya = st4ss_raw_word(st4ss_kshetro, st4ss_nsec_kina);
+    jodi st4ss_word < 0 { ferot st4ss_rin(1); }
+    ferot st4ss_word * 8;
+}
+
+// Buffer-er word pora. poro64-er dwitiyo jukti word index.
+onirapod kaj st4ss_get(st4ss_buf: songkhya, st4ss_idx: songkhya) -> songkhya {
+    dhoro bodlano st4ss_man: songkhya = 0;
+    onirapod {
+        st4ss_man = poro64(st4ss_buf, st4ss_idx);
+    }
+    ferot st4ss_man;
+}
+
+// Buffer-er word-e maan lekha.
+onirapod kaj st4ss_set(st4ss_buf: songkhya, st4ss_idx: songkhya, st4ss_man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(st4ss_buf, st4ss_idx, st4ss_man);
+    }
+    ferot 0;
+}
+
+// Nsec boidho kina: ek second-er kom, rinattok noy.
+onirapod kaj st4ss_nsec_boidho(st4ss_nsec: songkhya) -> songkhya {
+    jodi st4ss_nsec < 0 { ferot 0; }
+    jodi st4ss_nsec > 999999999 { ferot 0; }
+    ferot 1;
+}
+
+// Raw buffer theke sajano record banano. Record word krom:
+// dev, ino, mode, kind, size, mtime sec, mtime nsec, follow,
+// atime sec, atime nsec, ctime sec, ctime nsec. Shob thik
+// hole shunno, bhul hole rinattok ek. Ojana kind, rinattok
+// size, bhul nsec, khali ino ba rinattok dev grohon hoy na:
+// std theke eleo ei jachai thakbe, jate bhul tothyo nirobe
+// hantar siddhanto bodle na dey.
+onirapod kaj st4ss_record_banao(st4ss_raw: songkhya, st4ss_record: songkhya, st4ss_follow: songkhya) -> songkhya {
+    jodi st4ss_hya_na_boidho(st4ss_follow) == 0 { ferot st4ss_rin(1); }
+    dhoro st4ss_dev: songkhya = st4ss_get(st4ss_raw, st4ss_raw_word(1, 0));
+    dhoro st4ss_ino: songkhya = st4ss_get(st4ss_raw, st4ss_raw_word(2, 0));
+    dhoro st4ss_mode: songkhya = st4ss_mode32(st4ss_get(st4ss_raw, st4ss_raw_word(3, 0)));
+    dhoro st4ss_size: songkhya = st4ss_get(st4ss_raw, st4ss_raw_word(4, 0));
+    dhoro st4ss_atime_sec: songkhya = st4ss_get(st4ss_raw, st4ss_raw_word(5, 0));
+    dhoro st4ss_atime_nsec: songkhya = st4ss_get(st4ss_raw, st4ss_raw_word(5, 1));
+    dhoro st4ss_mtime_sec: songkhya = st4ss_get(st4ss_raw, st4ss_raw_word(6, 0));
+    dhoro st4ss_mtime_nsec: songkhya = st4ss_get(st4ss_raw, st4ss_raw_word(6, 1));
+    dhoro st4ss_ctime_sec: songkhya = st4ss_get(st4ss_raw, st4ss_raw_word(7, 0));
+    dhoro st4ss_ctime_nsec: songkhya = st4ss_get(st4ss_raw, st4ss_raw_word(7, 1));
+    jodi st4ss_dev < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_ino < 1 { ferot st4ss_rin(1); }
+    jodi st4ss_mode_boidho(st4ss_mode) == 0 { ferot st4ss_rin(1); }
+    dhoro st4ss_kind_man: songkhya = st4ss_kind(st4ss_mode);
+    jodi st4ss_kind_man == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_size < 0 { ferot st4ss_rin(1); }
+    jodi st4ss_nsec_boidho(st4ss_atime_nsec) == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_nsec_boidho(st4ss_mtime_nsec) == 0 { ferot st4ss_rin(1); }
+    jodi st4ss_nsec_boidho(st4ss_ctime_nsec) == 0 { ferot st4ss_rin(1); }
+    dhoro bodlano st4ss_t: songkhya = st4ss_set(st4ss_record, 0, st4ss_dev);
+    st4ss_t = st4ss_set(st4ss_record, 1, st4ss_ino);
+    st4ss_t = st4ss_set(st4ss_record, 2, st4ss_mode);
+    st4ss_t = st4ss_set(st4ss_record, 3, st4ss_kind_man);
+    st4ss_t = st4ss_set(st4ss_record, 4, st4ss_size);
+    st4ss_t = st4ss_set(st4ss_record, 5, st4ss_mtime_sec);
+    st4ss_t = st4ss_set(st4ss_record, 6, st4ss_mtime_nsec);
+    st4ss_t = st4ss_set(st4ss_record, 7, st4ss_follow);
+    st4ss_t = st4ss_set(st4ss_record, 8, st4ss_atime_sec);
+    st4ss_t = st4ss_set(st4ss_record, 9, st4ss_atime_nsec);
+    st4ss_t = st4ss_set(st4ss_record, 10, st4ss_ctime_sec);
+    st4ss_t = st4ss_set(st4ss_record, 11, st4ss_ctime_nsec);
+    st4ss_t = st4ss_t + 0;
+    ferot 0;
+}
+
+// Dui mtime-er tulona: a purano hole rinattok ek, soman hole
+// shunno, a notun hole ek, bhul nsec hole dui. Age sec, sec
+// soman hole nsec; boro nsec chhoto sec-ke perote pare na.
+// Sec rinattok hote pare, purano file-er khetre.
+onirapod kaj st4ss_mtime_tulona(st4ss_a_sec: songkhya, st4ss_a_nsec: songkhya, st4ss_b_sec: songkhya, st4ss_b_nsec: songkhya) -> songkhya {
+    jodi st4ss_nsec_boidho(st4ss_a_nsec) == 0 { ferot 2; }
+    jodi st4ss_nsec_boidho(st4ss_b_nsec) == 0 { ferot 2; }
+    jodi st4ss_a_sec < st4ss_b_sec { ferot st4ss_rin(1); }
+    jodi st4ss_b_sec < st4ss_a_sec { ferot 1; }
+    jodi st4ss_a_nsec < st4ss_b_nsec { ferot st4ss_rin(1); }
+    jodi st4ss_b_nsec < st4ss_a_nsec { ferot 1; }
+    ferot 0;
+}
+
+// Somoy jora sajiye buffer-e lekha: prothom word sec, dwitiyo
+// word nsec. Nsec beshi hole sec-e jog hoy, rinattok hole
+// sec theke dhar niye nsec dhonattok hoy.
+onirapod kaj st4ss_somoy_sajao(st4ss_buf: songkhya, st4ss_sec: songkhya, st4ss_nsec: songkhya) -> songkhya {
+    dhoro bodlano st4ss_sec_out: songkhya = st4ss_sec;
+    dhoro bodlano st4ss_nsec_out: songkhya = st4ss_nsec;
+    jodi st4ss_nsec >= 0 {
+        dhoro st4ss_extra: songkhya = st4ss_nsec / 1000000000;
+        st4ss_sec_out = st4ss_sec + st4ss_extra;
+        st4ss_nsec_out = st4ss_nsec % 1000000000;
+    }
+    jodi st4ss_nsec < 0 {
+        dhoro st4ss_rin_nsec: songkhya = st4ss_rin(st4ss_nsec);
+        dhoro st4ss_dhar: songkhya = (st4ss_rin_nsec + 999999999) / 1000000000;
+        dhoro st4ss_dhar_nsec: songkhya = st4ss_dhar * 1000000000;
+        st4ss_sec_out = st4ss_sec - st4ss_dhar;
+        st4ss_nsec_out = st4ss_nsec + st4ss_dhar_nsec;
+    }
+    dhoro bodlano st4ss_t: songkhya = st4ss_set(st4ss_buf, 0, st4ss_sec_out);
+    st4ss_t = st4ss_set(st4ss_buf, 1, st4ss_nsec_out);
+    st4ss_t = st4ss_t + 0;
+    ferot 0;
+}
+
+// Boyosh second-e: ekhon theke mtime baad. Bhabishyot-er
+// mtime hole boyosh rinattok, sheta bhul noy, tothyo.
+onirapod kaj st4ss_boyosh(st4ss_ekhon_sec: songkhya, st4ss_mtime_sec: songkhya) -> songkhya {
+    ferot st4ss_ekhon_sec - st4ss_mtime_sec;
+}
+
+// Porikkhar raw nomuna: regular file, mode word-er upore uid
+// bosano, size ar tin somoy alada alada, jate bhul kshetro
+// porle dhora pore.
+onirapod kaj st4ss_raw_nomuna(st4ss_raw: songkhya) -> songkhya {
+    dhoro st4ss_uid: songkhya = 1000;
+    dhoro st4ss_uid_ongsho: songkhya = st4ss_uid * 4294967296;
+    dhoro bodlano st4ss_t: songkhya = st4ss_set(st4ss_raw, 0, 2049);
+    st4ss_t = st4ss_set(st4ss_raw, 1, 123456);
+    st4ss_t = st4ss_set(st4ss_raw, 3, st4ss_uid_ongsho + 33188);
+    st4ss_t = st4ss_set(st4ss_raw, 6, 98765);
+    st4ss_t = st4ss_set(st4ss_raw, 9, 1700000100);
+    st4ss_t = st4ss_set(st4ss_raw, 10, 111);
+    st4ss_t = st4ss_set(st4ss_raw, 11, 1700000200);
+    st4ss_t = st4ss_set(st4ss_raw, 12, 222);
+    st4ss_t = st4ss_set(st4ss_raw, 13, 1700000300);
+    st4ss_t = st4ss_set(st4ss_raw, 14, 333);
+    st4ss_t = st4ss_t + 0;
+    ferot 0;
+}
+
+// Check ek: shob dhoron-er kind ar akkhhor, ojana dhoron,
+// oboidho mode, uid shoho raw mode theke mode ber kora.
+onirapod kaj st4ss_check_kind() -> songkhya {
+    dhoro bodlano st4ss_ok: songkhya = 1;
+    jodi st4ss_kind(33188) != 1 { st4ss_ok = 0; }
+    jodi st4ss_kind(16877) != 2 { st4ss_ok = 0; }
+    jodi st4ss_kind(41471) != 3 { st4ss_ok = 0; }
+    jodi st4ss_kind(4516) != 4 { st4ss_ok = 0; }
+    jodi st4ss_kind(8592) != 5 { st4ss_ok = 0; }
+    jodi st4ss_kind(25008) != 6 { st4ss_ok = 0; }
+    jodi st4ss_kind(49645) != 7 { st4ss_ok = 0; }
+    jodi st4ss_kind(12708) != 0 { st4ss_ok = 0; }
+    jodi st4ss_kind(420) != 0 { st4ss_ok = 0; }
+    jodi st4ss_kind(0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_kind(st4ss_rin(1)) != 0 { st4ss_ok = 0; }
+    jodi st4ss_kind(65536) != 0 { st4ss_ok = 0; }
+    jodi st4ss_mode_boidho(65535) != 1 { st4ss_ok = 0; }
+    jodi st4ss_mode_boidho(65536) != 0 { st4ss_ok = 0; }
+    jodi st4ss_type_ongsho(41471) != 10 { st4ss_ok = 0; }
+    jodi st4ss_type_ongsho(st4ss_rin(5)) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_kind_akkhhor(1) != 102 { st4ss_ok = 0; }
+    jodi st4ss_kind_akkhhor(2) != 100 { st4ss_ok = 0; }
+    jodi st4ss_kind_akkhhor(3) != 108 { st4ss_ok = 0; }
+    jodi st4ss_kind_akkhhor(4) != 112 { st4ss_ok = 0; }
+    jodi st4ss_kind_akkhhor(5) != 99 { st4ss_ok = 0; }
+    jodi st4ss_kind_akkhhor(6) != 98 { st4ss_ok = 0; }
+    jodi st4ss_kind_akkhhor(7) != 115 { st4ss_ok = 0; }
+    jodi st4ss_kind_akkhhor(0) != 63 { st4ss_ok = 0; }
+    jodi st4ss_kind_akkhhor(8) != 63 { st4ss_ok = 0; }
+    jodi st4ss_mode32(33188) != 33188 { st4ss_ok = 0; }
+    jodi st4ss_mode32(4294967329188) != 33188 { st4ss_ok = 0; }
+    jodi st4ss_mode32(0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_mode32(st4ss_rin(1)) != st4ss_rin(1) { st4ss_ok = 0; }
+    ferot st4ss_ok;
+}
+
+// Check dui: onumoti onko, odhikar, bishesh ongsho. Pora
+// lekha chalano prottek dol-e alada kore dekha hoy.
+onirapod kaj st4ss_check_perm() -> songkhya {
+    dhoro bodlano st4ss_ok: songkhya = 1;
+    jodi st4ss_perm(33188) != 420 { st4ss_ok = 0; }
+    jodi st4ss_digit(33188, 1) != 6 { st4ss_ok = 0; }
+    jodi st4ss_digit(33188, 2) != 4 { st4ss_ok = 0; }
+    jodi st4ss_digit(33188, 3) != 4 { st4ss_ok = 0; }
+    jodi st4ss_perm_ache(33188, 1, 4) != 1 { st4ss_ok = 0; }
+    jodi st4ss_perm_ache(33188, 1, 2) != 1 { st4ss_ok = 0; }
+    jodi st4ss_perm_ache(33188, 1, 1) != 0 { st4ss_ok = 0; }
+    jodi st4ss_perm_ache(33188, 2, 4) != 1 { st4ss_ok = 0; }
+    jodi st4ss_perm_ache(33188, 2, 2) != 0 { st4ss_ok = 0; }
+    jodi st4ss_perm_ache(33188, 3, 2) != 0 { st4ss_ok = 0; }
+    jodi st4ss_digit(33261, 1) != 7 { st4ss_ok = 0; }
+    jodi st4ss_digit(33261, 2) != 5 { st4ss_ok = 0; }
+    jodi st4ss_digit(33261, 3) != 5 { st4ss_ok = 0; }
+    jodi st4ss_chalano_jay(33261) != 1 { st4ss_ok = 0; }
+    jodi st4ss_chalano_jay(33188) != 0 { st4ss_ok = 0; }
+    jodi st4ss_perm(33152) != 384 { st4ss_ok = 0; }
+    jodi st4ss_digit(33152, 2) != 0 { st4ss_ok = 0; }
+    jodi st4ss_koy_dol_pare(33152, 4) != 1 { st4ss_ok = 0; }
+    jodi st4ss_koy_dol_pare(33279, 2) != 3 { st4ss_ok = 0; }
+    jodi st4ss_perm(32768) != 0 { st4ss_ok = 0; }
+    jodi st4ss_koy_dol_pare(32768, 4) != 0 { st4ss_ok = 0; }
+    jodi st4ss_special(33188) != 0 { st4ss_ok = 0; }
+    jodi st4ss_special(35309) != 4 { st4ss_ok = 0; }
+    jodi st4ss_special(34285) != 2 { st4ss_ok = 0; }
+    jodi st4ss_special(17407) != 1 { st4ss_ok = 0; }
+    jodi st4ss_special(36863) != 7 { st4ss_ok = 0; }
+    jodi st4ss_perm(36863) != 511 { st4ss_ok = 0; }
+    jodi st4ss_kind(17407) != 2 { st4ss_ok = 0; }
+    jodi st4ss_digit(33188, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_digit(33188, 4) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_perm_ache(33188, 1, 3) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_perm_ache(33188, 1, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_perm(st4ss_rin(1)) != st4ss_rin(1) { st4ss_ok = 0; }
+    ferot st4ss_ok;
+}
+
+// Check tin: mode banano ar bhanga round trip. Shob kind,
+// shob bishesh maan, ar shob onumoti maan ghure dekha hoy;
+// onko-gulo jog kore onumoti ferot ashe kinao dekha hoy.
+onirapod kaj st4ss_check_roundtrip() -> songkhya {
+    dhoro bodlano st4ss_ok: songkhya = 1;
+    dhoro bodlano st4ss_kind_i: songkhya = 1;
+    jotokkhon st4ss_kind_i <= 7 {
+        dhoro bodlano st4ss_special_i: songkhya = 0;
+        jotokkhon st4ss_special_i <= 7 {
+            dhoro st4ss_mode: songkhya = st4ss_mode_banao(st4ss_kind_i, st4ss_special_i, 420);
+            jodi st4ss_kind(st4ss_mode) != st4ss_kind_i { st4ss_ok = 0; }
+            jodi st4ss_special(st4ss_mode) != st4ss_special_i { st4ss_ok = 0; }
+            jodi st4ss_perm(st4ss_mode) != 420 { st4ss_ok = 0; }
+            st4ss_special_i = st4ss_special_i + 1;
+        }
+        st4ss_kind_i = st4ss_kind_i + 1;
+    }
+    dhoro bodlano st4ss_perm_i: songkhya = 0;
+    jotokkhon st4ss_perm_i <= 511 {
+        dhoro st4ss_mode_b: songkhya = st4ss_mode_banao(1, 0, st4ss_perm_i);
+        jodi st4ss_perm(st4ss_mode_b) != st4ss_perm_i { st4ss_ok = 0; }
+        dhoro st4ss_owner_ongsho: songkhya = st4ss_digit(st4ss_mode_b, 1) * 64;
+        dhoro st4ss_group_ongsho: songkhya = st4ss_digit(st4ss_mode_b, 2) * 8;
+        dhoro bodlano st4ss_onko_jog: songkhya = st4ss_owner_ongsho + st4ss_group_ongsho;
+        st4ss_onko_jog = st4ss_onko_jog + st4ss_digit(st4ss_mode_b, 3);
+        jodi st4ss_onko_jog != st4ss_perm_i { st4ss_ok = 0; }
+        st4ss_perm_i = st4ss_perm_i + 1;
+    }
+    jodi st4ss_mode_banao(1, 0, 420) != 33188 { st4ss_ok = 0; }
+    jodi st4ss_mode_banao(2, 1, 511) != 17407 { st4ss_ok = 0; }
+    jodi st4ss_mode_banao(3, 0, 511) != 41471 { st4ss_ok = 0; }
+    jodi st4ss_mode_banao(0, 0, 420) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mode_banao(8, 0, 420) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mode_banao(1, 8, 420) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mode_banao(1, st4ss_rin(1), 420) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mode_banao(1, 0, 512) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mode_banao(1, 0, st4ss_rin(1)) != st4ss_rin(1) { st4ss_ok = 0; }
+    ferot st4ss_ok;
+}
+
+// Check char: dak bachha, syscall number, shesh kind.
+// Symlink-e follow ar na-follow alada, bhanga target shunno,
+// symlink na hole target-er ashongoti oboidho.
+onirapod kaj st4ss_check_dak() -> songkhya {
+    dhoro bodlano st4ss_ok: songkhya = 1;
+    jodi st4ss_dak_bachho(1) != 1 { st4ss_ok = 0; }
+    jodi st4ss_dak_bachho(0) != 2 { st4ss_ok = 0; }
+    jodi st4ss_dak_bachho(2) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_dak_bachho(st4ss_rin(1)) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_syscall_nr(1) != 4 { st4ss_ok = 0; }
+    jodi st4ss_syscall_nr(0) != 6 { st4ss_ok = 0; }
+    jodi st4ss_syscall_nr(9) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(3, 1, 0) != 3 { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(3, 1, 1) != 1 { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(3, 2, 1) != 2 { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(3, 2, 0) != 3 { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(3, 0, 1) != 0 { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(3, 0, 0) != 3 { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(1, 0, 0) != 1 { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(1, 0, 1) != 1 { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(2, 2, 1) != 2 { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(1, 2, 1) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(0, 1, 1) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(3, 8, 1) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_shesh_kind(3, 1, 2) != st4ss_rin(1) { st4ss_ok = 0; }
+    ferot st4ss_ok;
+}
+
+// Check panch: hantar siddhanto-r puro talika. Symlink-er
+// khetre follow ar shoja deya path-er char mishron-i dekha
+// hoy, bhanga ar chain shoho.
+onirapod kaj st4ss_check_siddhanto() -> songkhya {
+    dhoro bodlano st4ss_ok: songkhya = 1;
+    jodi st4ss_siddhanto(1, 0, 0, 0) != 1 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(1, 0, 1, 0) != 1 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(2, 0, 0, 0) != 2 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(2, 0, 1, 1) != 2 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(4, 0, 1, 1) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(5, 0, 0, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(6, 0, 0, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(7, 0, 1, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 1, 0, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 1, 1, 0) != 1 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 1, 0, 1) != 1 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 1, 1, 1) != 1 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 2, 0, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 2, 1, 0) != 2 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 2, 0, 1) != 2 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 4, 1, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 7, 0, 1) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 0, 0, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 0, 1, 0) != 3 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 0, 0, 1) != 3 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 0, 1, 1) != 3 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 3, 1, 0) != 4 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 3, 0, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(1, 2, 1, 0) != 4 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(0, 1, 1, 0) != 4 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 1, 2, 0) != 4 { st4ss_ok = 0; }
+    jodi st4ss_siddhanto(3, 1, 1, st4ss_rin(1)) != 4 { st4ss_ok = 0; }
+    ferot st4ss_ok;
+}
+
+// Check chhoy: raw offset talika ar record banano. Bhul
+// tothyo bosale record prottakhyan kore, prottekbar nomuna
+// notun kore bosiye ekta kore kshetro noshto kora hoy.
+onirapod kaj st4ss_check_record() -> songkhya {
+    dhoro bodlano st4ss_ok: songkhya = 1;
+    jodi st4ss_raw_word(1, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(2, 0) != 1 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(3, 0) != 3 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(4, 0) != 6 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(5, 0) != 9 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(5, 1) != 10 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(6, 0) != 11 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(6, 1) != 12 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(7, 0) != 13 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(7, 1) != 14 { st4ss_ok = 0; }
+    jodi st4ss_raw_byte(1, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_raw_byte(3, 0) != 24 { st4ss_ok = 0; }
+    jodi st4ss_raw_byte(4, 0) != 48 { st4ss_ok = 0; }
+    jodi st4ss_raw_byte(5, 0) != 72 { st4ss_ok = 0; }
+    jodi st4ss_raw_byte(6, 0) != 88 { st4ss_ok = 0; }
+    jodi st4ss_raw_byte(6, 1) != 96 { st4ss_ok = 0; }
+    jodi st4ss_raw_byte(7, 1) != 112 { st4ss_ok = 0; }
+    jodi st4ss_raw_word(1, 1) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_raw_word(8, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_raw_word(6, 2) != st4ss_rin(1) { st4ss_ok = 0; }
+    dhoro st4ss_raw: songkhya = boraddo(256);
+    dhoro st4ss_record: songkhya = boraddo(128);
+    dhoro bodlano st4ss_t: songkhya = st4ss_raw_nomuna(st4ss_raw);
+    jodi st4ss_record_banao(st4ss_raw, st4ss_record, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 0) != 2049 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 1) != 123456 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 2) != 33188 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 3) != 1 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 4) != 98765 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 5) != 1700000200 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 6) != 222 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 7) != 0 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 8) != 1700000100 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 9) != 111 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 10) != 1700000300 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 11) != 333 { st4ss_ok = 0; }
+    jodi st4ss_record_banao(st4ss_raw, st4ss_record, 1) != 0 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 7) != 1 { st4ss_ok = 0; }
+    jodi st4ss_record_banao(st4ss_raw, st4ss_record, 2) != st4ss_rin(1) { st4ss_ok = 0; }
+    st4ss_t = st4ss_raw_nomuna(st4ss_raw);
+    st4ss_t = st4ss_set(st4ss_raw, 3, 12708);
+    jodi st4ss_record_banao(st4ss_raw, st4ss_record, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    st4ss_t = st4ss_raw_nomuna(st4ss_raw);
+    st4ss_t = st4ss_set(st4ss_raw, 12, 1000000000);
+    jodi st4ss_record_banao(st4ss_raw, st4ss_record, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    st4ss_t = st4ss_raw_nomuna(st4ss_raw);
+    st4ss_t = st4ss_set(st4ss_raw, 6, st4ss_rin(1));
+    jodi st4ss_record_banao(st4ss_raw, st4ss_record, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    st4ss_t = st4ss_raw_nomuna(st4ss_raw);
+    st4ss_t = st4ss_set(st4ss_raw, 1, 0);
+    jodi st4ss_record_banao(st4ss_raw, st4ss_record, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    st4ss_t = st4ss_raw_nomuna(st4ss_raw);
+    st4ss_t = st4ss_set(st4ss_raw, 0, st4ss_rin(1));
+    jodi st4ss_record_banao(st4ss_raw, st4ss_record, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    st4ss_t = st4ss_raw_nomuna(st4ss_raw);
+    st4ss_t = st4ss_set(st4ss_raw, 3, 41471);
+    st4ss_t = st4ss_set(st4ss_raw, 6, 7);
+    jodi st4ss_record_banao(st4ss_raw, st4ss_record, 0) != 0 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 3) != 3 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_record, 4) != 7 { st4ss_ok = 0; }
+    st4ss_t = mukto(st4ss_record);
+    st4ss_t = mukto(st4ss_raw);
+    st4ss_t = st4ss_t + 0;
+    ferot st4ss_ok;
+}
+
+// Check shat: mtime tulona, somoy sajano, boyosh. Sec age,
+// nsec pore; rinattok sec; nsec upche pora ar dhar neya.
+onirapod kaj st4ss_check_mtime() -> songkhya {
+    dhoro bodlano st4ss_ok: songkhya = 1;
+    jodi st4ss_mtime_tulona(10, 0, 20, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mtime_tulona(20, 0, 10, 0) != 1 { st4ss_ok = 0; }
+    jodi st4ss_mtime_tulona(20, 500, 20, 500) != 0 { st4ss_ok = 0; }
+    jodi st4ss_mtime_tulona(20, 400, 20, 500) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mtime_tulona(20, 999999999, 21, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mtime_tulona(st4ss_rin(5), 0, 0, 0) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mtime_tulona(st4ss_rin(5), 900, st4ss_rin(5), 100) != 1 { st4ss_ok = 0; }
+    jodi st4ss_mtime_tulona(20, 1000000000, 20, 0) != 2 { st4ss_ok = 0; }
+    jodi st4ss_mtime_tulona(20, 0, 20, st4ss_rin(1)) != 2 { st4ss_ok = 0; }
+    jodi st4ss_nsec_boidho(0) != 1 { st4ss_ok = 0; }
+    jodi st4ss_nsec_boidho(999999999) != 1 { st4ss_ok = 0; }
+    jodi st4ss_nsec_boidho(1000000000) != 0 { st4ss_ok = 0; }
+    dhoro st4ss_buf: songkhya = boraddo(64);
+    dhoro bodlano st4ss_t: songkhya = st4ss_somoy_sajao(st4ss_buf, 10, 2500000000);
+    jodi st4ss_get(st4ss_buf, 0) != 12 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_buf, 1) != 500000000 { st4ss_ok = 0; }
+    st4ss_t = st4ss_somoy_sajao(st4ss_buf, 10, st4ss_rin(1));
+    jodi st4ss_get(st4ss_buf, 0) != 9 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_buf, 1) != 999999999 { st4ss_ok = 0; }
+    st4ss_t = st4ss_somoy_sajao(st4ss_buf, st4ss_rin(5), st4ss_rin(1000000000));
+    jodi st4ss_get(st4ss_buf, 0) != st4ss_rin(6) { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_buf, 1) != 0 { st4ss_ok = 0; }
+    st4ss_t = st4ss_somoy_sajao(st4ss_buf, 7, 0);
+    jodi st4ss_get(st4ss_buf, 0) != 7 { st4ss_ok = 0; }
+    jodi st4ss_get(st4ss_buf, 1) != 0 { st4ss_ok = 0; }
+    jodi st4ss_boyosh(100, 40) != 60 { st4ss_ok = 0; }
+    jodi st4ss_boyosh(100, 100) != 0 { st4ss_ok = 0; }
+    jodi st4ss_boyosh(100, 160) != st4ss_rin(60) { st4ss_ok = 0; }
+    st4ss_t = mukto(st4ss_buf);
+    st4ss_t = st4ss_t + 0;
+    ferot st4ss_ok;
+}
+
+// Check aat: eki file chena ar maan bachha. Symlink-er nijer
+// size ar mtime bonam target-er size ar mtime; hardlink-e eki
+// jora, symlink ar target-e alada jora.
+onirapod kaj st4ss_check_eki() -> songkhya {
+    dhoro bodlano st4ss_ok: songkhya = 1;
+    jodi st4ss_eki_file(2049, 100, 2049, 100) != 1 { st4ss_ok = 0; }
+    jodi st4ss_eki_file(2049, 100, 2049, 101) != 0 { st4ss_ok = 0; }
+    jodi st4ss_eki_file(2049, 100, 2050, 100) != 0 { st4ss_ok = 0; }
+    jodi st4ss_eki_file(2049, 100, 2050, 101) != 0 { st4ss_ok = 0; }
+    jodi st4ss_eki_file(0, 1, 0, 1) != 1 { st4ss_ok = 0; }
+    jodi st4ss_eki_file(st4ss_rin(1), 100, 2049, 100) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_eki_file(2049, 0, 2049, 100) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mann_bachho(7, 1234, 0, 1) != 7 { st4ss_ok = 0; }
+    jodi st4ss_mann_bachho(7, 1234, 1, 1) != 1234 { st4ss_ok = 0; }
+    jodi st4ss_mann_bachho(7, 1234, 1, 0) != 7 { st4ss_ok = 0; }
+    jodi st4ss_mann_bachho(7, 1234, 0, 0) != 7 { st4ss_ok = 0; }
+    jodi st4ss_mann_bachho(1700000000, 1700009999, 0, 1) != 1700000000 { st4ss_ok = 0; }
+    jodi st4ss_mann_bachho(1700000000, 1700009999, 1, 1) != 1700009999 { st4ss_ok = 0; }
+    jodi st4ss_mann_bachho(7, 1234, 2, 1) != st4ss_rin(1) { st4ss_ok = 0; }
+    jodi st4ss_mann_bachho(7, 1234, 1, 2) != st4ss_rin(1) { st4ss_ok = 0; }
+    ferot st4ss_ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj st4_std_stat() -> songkhya {
+    dhoro bodlano st4ss_passed: songkhya = 0;
+    st4ss_passed = st4ss_passed + st4ss_check_kind();
+    st4ss_passed = st4ss_passed + st4ss_check_perm();
+    st4ss_passed = st4ss_passed + st4ss_check_roundtrip();
+    st4ss_passed = st4ss_passed + st4ss_check_dak();
+    st4ss_passed = st4ss_passed + st4ss_check_siddhanto();
+    st4ss_passed = st4ss_passed + st4ss_check_record();
+    st4ss_passed = st4ss_passed + st4ss_check_mtime();
+    st4ss_passed = st4ss_passed + st4ss_check_eki();
+    jodi st4ss_passed == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

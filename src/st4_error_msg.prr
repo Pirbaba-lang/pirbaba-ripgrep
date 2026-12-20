@@ -1,0 +1,967 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_error_msg.prr -- Step 4: bhul barta (error message) format model.
+// Banglish selftest; st4_error_msg() thik thakle 1 ferot dey, nahole 0.
+// Shob helper-er prefix st4er_ (entry chara).
+//
+// Eta khali doirgho, obosthan, code ar siddhanter model: byte-er
+// bhitore ki akkhor ache ta ekhane jachai hoy na, caller thik
+// banan ar boro-choto haat nishchit kore. Shob hisab jog-biyog-gun
+// diye; kono bitwise kaj nai.
+//
+// Char dhoroner bhul:
+//   kind 1: ojana flag (unknown flag)
+//   kind 2: hariye jawa jukti (missing arg: flag-er man, ba pattern)
+//   kind 3: bhul regex (bad regex)
+//   kind 4: pora jay na emon path (unreadable, soft error)
+//
+// Shobar age program-er naam thake, thik ei rokom:
+//   pirbaba-ripgrep: 
+// Ei prefix 17 byte. Barta shob somoy stderr-e jay (fd 2), stdout-e
+// bhul bartar byte 0. Prottek barta newline diye sesh hoy, seshe
+// khali line thake na, puro help chhapano hoy na, rong thake na,
+// ar bishoy (flag, path, pattern) uddhriti chinho diye ghera hoy na.
+// Shob kind-er exit code 2.
+//
+// Kind 1, ojana flag, ek line:
+//   pirbaba-ripgrep: unrecognized flag FLAG
+// FLAG jemon dewa hoyeche temoni ashe: choto flag dash shoho
+// 2 byte, lomba flag duto dash shoho kompokkhe 3 byte. Lomba
+// flag-er sathe soman chinho diye man thakle bartay shudhu
+// flag-er naam ongsho ashe, man ongsho ashe na; tai ekhane
+// flag_len holo naam ongshor doirgho.
+// Kachakachi chena flag thakle pore aro duto line ashe, prothome
+// ekta khali line, tarpor poramorsho:
+//   (khali line)
+//   similar flags: SUGGESTION
+// Poramorsho shob somoy lomba flag, duto dash shoho kompokkhe
+// 3 byte. Poramorsho na thakle barta ek line-i thake.
+//
+// Kind 2, hariye jawa jukti, duto upo-dhoron:
+//   subkind 1: flag-er man nai, ek line:
+//     pirbaba-ripgrep: missing value for flag FLAG: VALUE required
+//     VALUE holo man-er naam, jemon NUM, GLOB, PATTERN; kompokkhe
+//     1 byte. FLAG-er akriti kind 1-er motoi.
+//   subkind 2: pattern-i nai, ek line, nirdishto doirgho:
+//     pirbaba-ripgrep: missing pattern: at least one pattern is required
+//     Ei line newline shoho 67 byte.
+//
+// Kind 3, bhul regex, char line:
+//   pirbaba-ripgrep: regex parse error:
+//       PATTERN
+//       (offset poriman faka jayga, tarpor caret chinho)
+//   error: REASON
+// Pattern line-er age 4 byte faka jayga thake. Caret line-eo age
+// 4 byte faka jayga, tarpor offset poriman faka jayga, tarpor
+// ekta caret chinho; tai caret thik bhul jaygar akkhorer niche
+// pore. Offset 0 theke pattern-er doirgho porjonto hote pare:
+// sesh man-ta mane bhul pattern-er thik seshe. Pattern kompokkhe
+// 1 byte (khali pattern bhul noy), REASON kompokkhe 1 byte, jemon
+// unclosed character class ba unclosed group. Pattern-e asol
+// newline thakle ei char line-er akriti khate na, caller age
+// seta samlay; ekhane shei obostha model kora hoy ni.
+//
+// Kind 4, pora jay na emon path, ek line:
+//   pirbaba-ripgrep: PATH: REASON (os error ERRNO)
+// PATH jemon dewa ba toiri hoyeche temoni ashe, kompokkhe 1 byte.
+// REASON holo OS-er deya karon, jemon No such file or directory
+// ba Permission denied, kompokkhe 1 byte. ERRNO holo asol
+// dhonattok errno, 1 theke 9999 porjonto; syscall ferot man
+// rinattok hole tar ulto chinno-i errno.
+//
+// Kattor kina: kind 1, 2, 3 kattor (fatal). Khonja suru-i hoy
+// na, stdout khali thake. Kind 4 norom (soft): baki path khonja
+// chole, mil chhapano hote pare, tobu sesh exit code 2-i thake,
+// mil thakuk ba na thakuk. Proti byartho path cheshtar jonno
+// thik ekta kore barta ashe.
+// --no-messages shudhu kind 4-er barta lukay, exit code bodlay
+// na; kattor barta lukano jay na.
+// --help kind 1 ar 2-ke bachay na: ojana flag ba hariye jawa
+// man thakle help na eshe bhul-i ashe. Kind 3 ar 4-er age help
+// eshe gele khonja ba regex toiri-i hoy na, tai shei bhul othei
+// na.
+// Dhora porar krom: age argv porar bhul (kind 1 ar kind 2-er
+// subkind 1, argv-te jeta age ashe setai age), tarpor pattern
+// nai (subkind 2), tarpor regex bhul (kind 3), sob seshe path
+// bhul (kind 4, khonjar somoy jemon jemon ashe).
+//
+// Oboidho input hole lomba, code, gona eshob -1 ferot dey, ar
+// hya-na proshne oboidho holeo -1. Boidho hya-na uttor 1 ba 0.
+
+// Rinattok man banay, literal bame na rekhe.
+onirapod kaj st4er_neg(x: songkhya) -> songkhya {
+    dhoro z: songkhya = 0;
+    ferot z - x;
+}
+
+// Oboidho chinno: -1.
+onirapod kaj st4er_neg_one() -> songkhya {
+    ferot st4er_neg(1);
+}
+
+// Kind-er code gulo.
+onirapod kaj st4er_kind_unknown() -> songkhya {
+    ferot 1;
+}
+onirapod kaj st4er_kind_missing() -> songkhya {
+    ferot 2;
+}
+onirapod kaj st4er_kind_regex() -> songkhya {
+    ferot 3;
+}
+onirapod kaj st4er_kind_unreadable() -> songkhya {
+    ferot 4;
+}
+
+// Kind boidho kina: 1 theke 4 porjonto hole 1, nahole 0.
+onirapod kaj st4er_boidho_kind(kind: songkhya) -> songkhya {
+    jodi kind < 1 { ferot 0; }
+    jodi kind > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Hya-na flag boidho kina: shudhu 0 ba 1.
+onirapod kaj st4er_boidho_flag(flag: songkhya) -> songkhya {
+    jodi flag == 0 { ferot 1; }
+    jodi flag == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Program prefix-er doirgho: naam, colon, faka jayga mile 17.
+onirapod kaj st4er_prefix_lomba() -> songkhya {
+    ferot 17;
+}
+
+// Newline ek byte.
+onirapod kaj st4er_newline_lomba() -> songkhya {
+    ferot 1;
+}
+
+// Shob kind-er exit code 2. Oboidho kind hole -1.
+onirapod kaj st4er_exit_code(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    ferot 2;
+}
+
+// Barta kon fd-te jay: stderr, mane 2. Oboidho kind hole -1.
+onirapod kaj st4er_stream_fd(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    ferot 2;
+}
+
+// Bhul bartar koy byte stdout-e jay: 0. Kind 4-e baki path-er
+// mil stdout-e jete pare, kintu barta nije kokhonoi noy.
+onirapod kaj st4er_stdout_barta_byte(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    ferot 0;
+}
+
+// Kattor kina: kind 1, 2, 3 hole 1; kind 4 hole 0.
+onirapod kaj st4er_kattor_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 4 { ferot 0; }
+    ferot 1;
+}
+
+// Bhul-er poreo khonja cholbe kina: shudhu kind 4-e 1.
+onirapod kaj st4er_search_cholbe_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Mil chhapano hote pare kina: shudhu kind 4-e 1, karon baki
+// path khonja chole. Kattor bhule khonja suru-i hoy na.
+onirapod kaj st4er_match_print_hote_pare(kind: songkhya) -> songkhya {
+    ferot st4er_search_cholbe_kina(kind);
+}
+
+// --no-messages diye barta lukano jay kina: shudhu kind 4-e 1.
+onirapod kaj st4er_no_messages_suppress_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 4 { ferot 1; }
+    ferot 0;
+}
+
+// --help thakleo ei bhul age ashe kina: kind 1 ar 2-e 1, karon
+// argv pora age sesh hoy. Kind 3 ar 4-e help age eshe gele
+// shei kaj suru-i hoy na, tai 0.
+onirapod kaj st4er_help_age_error_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 1 { ferot 1; }
+    jodi kind == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Bartar pore puro help chhapano hoy kina: kokhonoi noy, 0.
+onirapod kaj st4er_usage_dump_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    ferot 0;
+}
+
+// Bartay rong (color code) thake kina: kokhonoi noy, 0.
+onirapod kaj st4er_rong_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    ferot 0;
+}
+
+// Bishoy uddhriti chinho diye ghera hoy kina: kokhonoi noy, 0.
+onirapod kaj st4er_quote_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    ferot 0;
+}
+
+// Barta newline diye sesh hoy kina: shob kind-e 1.
+onirapod kaj st4er_shesh_newline_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    ferot 1;
+}
+
+// Poramorsho (similar flags) thakte pare kina: shudhu kind 1-e 1.
+onirapod kaj st4er_suggestion_pare_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Caret line thakte pare kina: shudhu kind 3-e 1.
+onirapod kaj st4er_caret_pare_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Errno thakte pare kina: shudhu kind 4-e 1.
+onirapod kaj st4er_errno_pare_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Man-er naam (VALUE) thakte pare kina: shudhu kind 2-e 1,
+// tao shudhu subkind 1-e; pattern na thakle naam ashe na.
+onirapod kaj st4er_value_name_pare_kina(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Bishoyer shorboshesh doirgho: flag kompokkhe 2 byte, pattern
+// ar path kompokkhe 1 byte. Oboidho kind hole -1.
+onirapod kaj st4er_subject_min_lomba(kind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 1 { ferot 2; }
+    jodi kind == 2 { ferot 2; }
+    ferot 1;
+}
+
+// Dhora porar krom (rank): choto rank age dhora pore.
+// Kind 1 ar kind 2 subkind 1 rank 1 (argv porar somoy),
+// kind 2 subkind 2 rank 2, kind 3 rank 3, kind 4 rank 4.
+// Kind 2 chara onno kind-e subkind 0 dite hobe, nahole -1.
+onirapod kaj st4er_rank(kind: songkhya, subkind: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 2 {
+        jodi subkind == 1 { ferot 1; }
+        jodi subkind == 2 { ferot 2; }
+        ferot st4er_neg_one();
+    }
+    jodi subkind != 0 { ferot st4er_neg_one(); }
+    jodi kind == 1 { ferot 1; }
+    jodi kind == 3 { ferot 3; }
+    ferot 4;
+}
+
+// Duto bhuler modhye konta age dhora pore, tar kind ferot dey.
+// Ekhane kind 2 mane subkind 1 (flag-er man nai) dhora hoyeche;
+// pattern na thakar rank alada kore st4er_rank diye dekhte hobe.
+// Rank alada hole choto rank age; rank ek hole choto obosthan
+// (argv ba khonjar krom) age; obosthano ek hole prothomta.
+// Obosthan rinattok ba kind oboidho hole -1.
+onirapod kaj st4er_age_kind(kind_a: songkhya, pos_a: songkhya, kind_b: songkhya, pos_b: songkhya) -> songkhya {
+    dhoro sub_a: songkhya = 0;
+    dhoro sub_b: songkhya = 0;
+    jodi kind_a == 2 { sub_a = 1; }
+    jodi kind_b == 2 { sub_b = 1; }
+    dhoro rank_a: songkhya = st4er_rank(kind_a, sub_a);
+    dhoro rank_b: songkhya = st4er_rank(kind_b, sub_b);
+    jodi rank_a == st4er_neg_one() { ferot st4er_neg_one(); }
+    jodi rank_b == st4er_neg_one() { ferot st4er_neg_one(); }
+    jodi pos_a < 0 { ferot st4er_neg_one(); }
+    jodi pos_b < 0 { ferot st4er_neg_one(); }
+    jodi rank_a < rank_b { ferot kind_a; }
+    jodi rank_b < rank_a { ferot kind_b; }
+    jodi pos_b < pos_a { ferot kind_b; }
+    ferot kind_a;
+}
+
+// Bartay koy line: poramorsho shoho kind 1-e 3 (khali line
+// shoho), kind 3-e 4, baki shob 1. Poramorsho shudhu kind 1-e
+// hote pare; onno kind-e suggestion_ache 1 hole -1.
+onirapod kaj st4er_line_gona(kind: songkhya, suggestion_ache: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi st4er_boidho_flag(suggestion_ache) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 1 {
+        jodi suggestion_ache == 1 { ferot 3; }
+        ferot 1;
+    }
+    jodi suggestion_ache == 1 { ferot st4er_neg_one(); }
+    jodi kind == 3 { ferot 4; }
+    ferot 1;
+}
+
+// Bartay koy khali line: poramorsho shoho kind 1-e 1, baki 0.
+onirapod kaj st4er_blank_line_gona(kind: songkhya, suggestion_ache: songkhya) -> songkhya {
+    jodi st4er_line_gona(kind, suggestion_ache) == st4er_neg_one() { ferot st4er_neg_one(); }
+    jodi kind == 1 {
+        jodi suggestion_ache == 1 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Bartay koy khali-noy line: mot line theke khali line bad.
+onirapod kaj st4er_nonempty_line_gona(kind: songkhya, suggestion_ache: songkhya) -> songkhya {
+    dhoro mot: songkhya = st4er_line_gona(kind, suggestion_ache);
+    jodi mot == st4er_neg_one() { ferot st4er_neg_one(); }
+    ferot mot - st4er_blank_line_gona(kind, suggestion_ache);
+}
+
+// Flag-er akriti boidho kina: ek dash hole thik 2 byte, duto
+// dash hole kompokkhe 3 byte. Onno dash gona oboidho.
+onirapod kaj st4er_flag_boidho(flag_len: songkhya, dash_gona: songkhya) -> songkhya {
+    jodi dash_gona == 1 {
+        jodi flag_len == 2 { ferot 1; }
+        ferot 0;
+    }
+    jodi dash_gona == 2 {
+        jodi flag_len < 3 { ferot 0; }
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Kind 1 bartar mot doirgho newline shoho.
+// Poramorsho na thakle suggestion_len ar suggestion_dash dutoi
+// 0. Poramorsho thakle seta lomba flag: dash 2, doirgho
+// kompokkhe 3. Hisab: prefix 17, tarpor unrecognized flag
+// kotha ar faka jayga mile 18, tarpor flag, tarpor newline;
+// poramorsho thakle aro khali line 1, similar flags kotha ar
+// faka jayga mile 15, poramorsho flag, newline.
+onirapod kaj st4er_unknown_lomba(flag_len: songkhya, dash_gona: songkhya, suggestion_len: songkhya, suggestion_dash: songkhya) -> songkhya {
+    jodi st4er_flag_boidho(flag_len, dash_gona) == 0 { ferot st4er_neg_one(); }
+    dhoro base: songkhya = st4er_prefix_lomba() + flag_len + st4er_newline_lomba() + 18;
+    jodi suggestion_len == 0 {
+        jodi suggestion_dash != 0 { ferot st4er_neg_one(); }
+        ferot base;
+    }
+    jodi suggestion_dash != 2 { ferot st4er_neg_one(); }
+    jodi suggestion_len < 3 { ferot st4er_neg_one(); }
+    ferot base + suggestion_len + st4er_newline_lomba() + 16;
+}
+
+// Kind 1 line-e flag koto number column theke suru (0 theke gona):
+// prefix 17 ar unrecognized flag kotha 18 mile 35.
+onirapod kaj st4er_unknown_subject_col() -> songkhya {
+    ferot st4er_prefix_lomba() + 18;
+}
+
+// Poramorsho line-e poramorsho flag-er suru column: similar
+// flags kotha ar faka jayga mile 15.
+onirapod kaj st4er_suggestion_col() -> songkhya {
+    ferot 15;
+}
+
+// Kind 2 subkind 1 bartar mot doirgho newline shoho.
+// Hisab: prefix 17, missing value for flag kotha ar faka jayga
+// mile 23, flag, colon ar faka jayga 2, man-er naam, faka jayga
+// shoho required kotha 9, newline.
+onirapod kaj st4er_missing_value_lomba(flag_len: songkhya, dash_gona: songkhya, value_len: songkhya) -> songkhya {
+    jodi st4er_flag_boidho(flag_len, dash_gona) == 0 { ferot st4er_neg_one(); }
+    jodi value_len < 1 { ferot st4er_neg_one(); }
+    ferot st4er_prefix_lomba() + flag_len + value_len + st4er_newline_lomba() + 34;
+}
+
+// Kind 2 subkind 2 bartar doirgho: nirdishto line, newline shoho 67.
+onirapod kaj st4er_missing_pattern_lomba() -> songkhya {
+    ferot 67;
+}
+
+// Kind 2 bartar doirgho subkind onujayi. Subkind 2-e flag_len,
+// dash_gona, value_len tintei 0 dite hobe, nahole -1, karon
+// pattern na thakle kono flag ba man-er naam bartay ashe na.
+onirapod kaj st4er_missing_lomba(subkind: songkhya, flag_len: songkhya, dash_gona: songkhya, value_len: songkhya) -> songkhya {
+    jodi subkind == 1 {
+        ferot st4er_missing_value_lomba(flag_len, dash_gona, value_len);
+    }
+    jodi subkind == 2 {
+        jodi flag_len != 0 { ferot st4er_neg_one(); }
+        jodi dash_gona != 0 { ferot st4er_neg_one(); }
+        jodi value_len != 0 { ferot st4er_neg_one(); }
+        ferot st4er_missing_pattern_lomba();
+    }
+    ferot st4er_neg_one();
+}
+
+// Kind 2 subkind 1 line-e flag-er suru column: prefix 17 ar
+// missing value for flag kotha 23 mile 40.
+onirapod kaj st4er_missing_subject_col() -> songkhya {
+    ferot st4er_prefix_lomba() + 23;
+}
+
+// Errno boidho kina: 1 theke 9999 porjonto hole 1, nahole 0.
+onirapod kaj st4er_errno_boidho(errno: songkhya) -> songkhya {
+    jodi errno < 1 { ferot 0; }
+    jodi errno > 9999 { ferot 0; }
+    ferot 1;
+}
+
+// Errno koy onko (digit) diye lekha hoy. Oboidho hole -1.
+onirapod kaj st4er_errno_digit(errno: songkhya) -> songkhya {
+    jodi st4er_errno_boidho(errno) == 0 { ferot st4er_neg_one(); }
+    jodi errno < 10 { ferot 1; }
+    jodi errno < 100 { ferot 2; }
+    jodi errno < 1000 { ferot 3; }
+    ferot 4;
+}
+
+// Jana errno-gulor OS karon-er doirgho. Ojana kintu boidho
+// errno hole -1: caller OS theke pawa karon-er doirgho nije
+// debe, format tokhono eki thake.
+onirapod kaj st4er_reason_lomba_errno(errno: songkhya) -> songkhya {
+    jodi errno == 2 { ferot 25; }
+    jodi errno == 5 { ferot 18; }
+    jodi errno == 13 { ferot 17; }
+    jodi errno == 20 { ferot 15; }
+    jodi errno == 21 { ferot 14; }
+    jodi errno == 24 { ferot 19; }
+    jodi errno == 28 { ferot 23; }
+    jodi errno == 36 { ferot 18; }
+    jodi errno == 40 { ferot 33; }
+    ferot st4er_neg_one();
+}
+
+// Syscall ferot man theke errno: ferot man rinattok hole tar
+// ulto chinno. Ferot man 0 ba dhonattok hole, ba errno seemar
+// baire gele -1.
+onirapod kaj st4er_errno_syscall_ret(ret: songkhya) -> songkhya {
+    jodi ret < 0 {
+        dhoro errno: songkhya = st4er_neg(ret);
+        jodi st4er_errno_boidho(errno) == 1 { ferot errno; }
+    }
+    ferot st4er_neg_one();
+}
+
+// Kind 4 bartar mot doirgho newline shoho.
+// Hisab: prefix 17, path, colon ar faka jayga 2, karon, faka
+// jayga shoho os error kotha ar khola bondhoni mile 11, errno-r
+// onko, bondho bondhoni 1, newline.
+onirapod kaj st4er_unreadable_lomba(path_len: songkhya, reason_len: songkhya, errno: songkhya) -> songkhya {
+    jodi path_len < 1 { ferot st4er_neg_one(); }
+    jodi reason_len < 1 { ferot st4er_neg_one(); }
+    jodi st4er_errno_boidho(errno) == 0 { ferot st4er_neg_one(); }
+    ferot st4er_prefix_lomba() + path_len + reason_len + st4er_errno_digit(errno) + st4er_newline_lomba() + 14;
+}
+
+// Kind 4 line-e path-er suru column: prefix-er thik pore, 17.
+onirapod kaj st4er_unreadable_path_col() -> songkhya {
+    ferot st4er_prefix_lomba();
+}
+
+// Kind 4 line-e karon-er suru column: prefix, path, colon ar
+// faka jaygar pore. Path oboidho hole -1.
+onirapod kaj st4er_unreadable_reason_col(path_len: songkhya) -> songkhya {
+    jodi path_len < 1 { ferot st4er_neg_one(); }
+    ferot st4er_prefix_lomba() + path_len + 2;
+}
+
+// Kind 4 line-e errno-r onko surur column: karon-er pore faka
+// jayga shoho os error kotha 11 byte periye. Oboidho hole -1.
+onirapod kaj st4er_unreadable_errno_col(path_len: songkhya, reason_len: songkhya) -> songkhya {
+    jodi path_len < 1 { ferot st4er_neg_one(); }
+    jodi reason_len < 1 { ferot st4er_neg_one(); }
+    ferot st4er_unreadable_reason_col(path_len) + reason_len + 11;
+}
+
+// Kind 3 prothom line-er doirgho newline shoho: prefix 17 ar
+// regex parse error kotha colon shoho 18, tarpor newline, mot 36.
+onirapod kaj st4er_regex_header_lomba() -> songkhya {
+    ferot st4er_prefix_lomba() + st4er_newline_lomba() + 18;
+}
+
+// Kind 3 bartar mot doirgho char line mile, prottek newline shoho.
+// Hisab: header line, faka jayga 4 shoho pattern line, faka
+// jayga 4 ar offset poriman faka jayga shoho caret line, error
+// kotha ar faka jayga 7 shoho karon line.
+onirapod kaj st4er_regex_lomba(pattern_len: songkhya, offset: songkhya, reason_len: songkhya) -> songkhya {
+    jodi pattern_len < 1 { ferot st4er_neg_one(); }
+    jodi offset < 0 { ferot st4er_neg_one(); }
+    jodi pattern_len < offset { ferot st4er_neg_one(); }
+    jodi reason_len < 1 { ferot st4er_neg_one(); }
+    dhoro pattern_line: songkhya = pattern_len + st4er_newline_lomba() + 4;
+    dhoro caret_line: songkhya = offset + st4er_newline_lomba() + 5;
+    dhoro reason_line: songkhya = reason_len + st4er_newline_lomba() + 7;
+    ferot st4er_regex_header_lomba() + pattern_line + caret_line + reason_line;
+}
+
+// Pattern line-e pattern-er suru column: faka jayga 4 periye.
+onirapod kaj st4er_regex_pattern_col() -> songkhya {
+    ferot 4;
+}
+
+// Caret-er column: faka jayga 4 ar offset mile. Tai caret thik
+// pattern-er offset number akkhorer niche pore. Offset
+// rinattok hole -1.
+onirapod kaj st4er_regex_caret_col(offset: songkhya) -> songkhya {
+    jodi offset < 0 { ferot st4er_neg_one(); }
+    ferot offset + 4;
+}
+
+// Karon line-e karon-er suru column: error kotha ar faka jayga
+// mile 7 periye.
+onirapod kaj st4er_regex_reason_col() -> songkhya {
+    ferot 7;
+}
+
+// --no-messages thakle ashole koy byte chhapano hobe: kind 4-e
+// 0, kattor kind-e puro lomba-i. Barta lukaleo exit code 2-i
+// thake, seta st4er_exit_code diye alada jachai hoy.
+onirapod kaj st4er_suppressed_lomba(kind: songkhya, no_messages: songkhya, lomba: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi st4er_boidho_flag(no_messages) == 0 { ferot st4er_neg_one(); }
+    jodi lomba < 1 { ferot st4er_neg_one(); }
+    jodi kind == 4 {
+        jodi no_messages == 1 { ferot 0; }
+    }
+    ferot lomba;
+}
+
+// Mil ar bhul theke sesh exit code: bhul thakle 2, nahole mil
+// thakle 0, nahole 1. Dutoi hya-na flag.
+onirapod kaj st4er_final_exit(match_ache: songkhya, error_ache: songkhya) -> songkhya {
+    jodi st4er_boidho_flag(match_ache) == 0 { ferot st4er_neg_one(); }
+    jodi st4er_boidho_flag(error_ache) == 0 { ferot st4er_neg_one(); }
+    jodi error_ache == 1 { ferot 2; }
+    jodi match_ache == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Kind dhore sesh exit code. Kind 0 mane kono bhul nai. Kattor
+// kind-e mil thakte pare na, karon khonja suru-i hoy ni; emon
+// obostha dile -1. Kind 4-e mil thakleo code 2.
+onirapod kaj st4er_final_exit_kind(match_ache: songkhya, kind: songkhya) -> songkhya {
+    jodi st4er_boidho_flag(match_ache) == 0 { ferot st4er_neg_one(); }
+    jodi kind == 0 {
+        ferot st4er_final_exit(match_ache, 0);
+    }
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi st4er_kattor_kina(kind) == 1 {
+        jodi match_ache == 1 { ferot st4er_neg_one(); }
+    }
+    ferot 2;
+}
+
+// Koyta barta asbe: kattor bhule thik 1, kind 4-e proti byartho
+// path cheshtay 1 kore, tai failed_path_gona-tai. Kattor kind-e
+// failed_path_gona 0 dite hobe, nahole -1.
+onirapod kaj st4er_message_gona(kind: songkhya, failed_path_gona: songkhya) -> songkhya {
+    jodi st4er_boidho_kind(kind) == 0 { ferot st4er_neg_one(); }
+    jodi failed_path_gona < 0 { ferot st4er_neg_one(); }
+    jodi kind == 4 { ferot failed_path_gona; }
+    jodi failed_path_gona != 0 { ferot st4er_neg_one(); }
+    ferot 1;
+}
+
+// Ek doirgher norom barta bar bar ele mot koy byte: proti
+// bartar lomba gun barta gona. Gona 0 hole mot 0.
+onirapod kaj st4er_mot_soft_lomba(per_lomba: songkhya, gona: songkhya) -> songkhya {
+    jodi per_lomba < 1 { ferot st4er_neg_one(); }
+    jodi gona < 0 { ferot st4er_neg_one(); }
+    ferot per_lomba * gona;
+}
+
+// Check 1: kind code, boidhota, ar shobar sadharon niyom --
+// exit 2, stderr, stdout-e barta 0, newline seshe, help dump
+// nai, rong nai, quote nai.
+onirapod kaj st4er_check_sadharon() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4er_kind_unknown() != 1 { ok = 0; }
+    jodi st4er_kind_missing() != 2 { ok = 0; }
+    jodi st4er_kind_regex() != 3 { ok = 0; }
+    jodi st4er_kind_unreadable() != 4 { ok = 0; }
+    jodi st4er_prefix_lomba() != 17 { ok = 0; }
+    jodi st4er_newline_lomba() != 1 { ok = 0; }
+    dhoro bodlano kind: songkhya = 1;
+    jotokkhon kind <= 4 {
+        jodi st4er_boidho_kind(kind) != 1 { ok = 0; }
+        jodi st4er_exit_code(kind) != 2 { ok = 0; }
+        jodi st4er_stream_fd(kind) != 2 { ok = 0; }
+        jodi st4er_stdout_barta_byte(kind) != 0 { ok = 0; }
+        jodi st4er_shesh_newline_kina(kind) != 1 { ok = 0; }
+        jodi st4er_usage_dump_kina(kind) != 0 { ok = 0; }
+        jodi st4er_rong_kina(kind) != 0 { ok = 0; }
+        jodi st4er_quote_kina(kind) != 0 { ok = 0; }
+        kind = kind + 1;
+    }
+    jodi st4er_boidho_kind(0) != 0 { ok = 0; }
+    jodi st4er_boidho_kind(5) != 0 { ok = 0; }
+    jodi st4er_boidho_kind(st4er_neg_one()) != 0 { ok = 0; }
+    jodi st4er_exit_code(0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_exit_code(5) != st4er_neg_one() { ok = 0; }
+    jodi st4er_stream_fd(st4er_neg_one()) != st4er_neg_one() { ok = 0; }
+    jodi st4er_subject_min_lomba(1) != 2 { ok = 0; }
+    jodi st4er_subject_min_lomba(2) != 2 { ok = 0; }
+    jodi st4er_subject_min_lomba(3) != 1 { ok = 0; }
+    jodi st4er_subject_min_lomba(4) != 1 { ok = 0; }
+    jodi st4er_subject_min_lomba(9) != st4er_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: kattor, khonja, mil, lukano, help -- puro table.
+// Kind 1, 2, 3 kattor, khonja chole na, mil chhapano hoy na,
+// lukano jay na. Kind 4 ulto. Help shudhu kind 1, 2-ke bachay na.
+onirapod kaj st4er_check_kattor() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4er_kattor_kina(1) != 1 { ok = 0; }
+    jodi st4er_kattor_kina(2) != 1 { ok = 0; }
+    jodi st4er_kattor_kina(3) != 1 { ok = 0; }
+    jodi st4er_kattor_kina(4) != 0 { ok = 0; }
+    jodi st4er_search_cholbe_kina(1) != 0 { ok = 0; }
+    jodi st4er_search_cholbe_kina(2) != 0 { ok = 0; }
+    jodi st4er_search_cholbe_kina(3) != 0 { ok = 0; }
+    jodi st4er_search_cholbe_kina(4) != 1 { ok = 0; }
+    jodi st4er_match_print_hote_pare(1) != 0 { ok = 0; }
+    jodi st4er_match_print_hote_pare(2) != 0 { ok = 0; }
+    jodi st4er_match_print_hote_pare(3) != 0 { ok = 0; }
+    jodi st4er_match_print_hote_pare(4) != 1 { ok = 0; }
+    jodi st4er_no_messages_suppress_kina(1) != 0 { ok = 0; }
+    jodi st4er_no_messages_suppress_kina(2) != 0 { ok = 0; }
+    jodi st4er_no_messages_suppress_kina(3) != 0 { ok = 0; }
+    jodi st4er_no_messages_suppress_kina(4) != 1 { ok = 0; }
+    jodi st4er_help_age_error_kina(1) != 1 { ok = 0; }
+    jodi st4er_help_age_error_kina(2) != 1 { ok = 0; }
+    jodi st4er_help_age_error_kina(3) != 0 { ok = 0; }
+    jodi st4er_help_age_error_kina(4) != 0 { ok = 0; }
+    jodi st4er_kattor_kina(0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_search_cholbe_kina(5) != st4er_neg_one() { ok = 0; }
+    jodi st4er_no_messages_suppress_kina(st4er_neg_one()) != st4er_neg_one() { ok = 0; }
+    jodi st4er_help_age_error_kina(7) != st4er_neg_one() { ok = 0; }
+    // Ghure jog: kattor 3, khonja chole 1, lukano jay 1, help-age 2.
+    dhoro bodlano kind: songkhya = 1;
+    dhoro bodlano kattor_mot: songkhya = 0;
+    dhoro bodlano cholbe_mot: songkhya = 0;
+    dhoro bodlano lukano_mot: songkhya = 0;
+    dhoro bodlano help_mot: songkhya = 0;
+    jotokkhon kind <= 4 {
+        kattor_mot = kattor_mot + st4er_kattor_kina(kind);
+        cholbe_mot = cholbe_mot + st4er_search_cholbe_kina(kind);
+        lukano_mot = lukano_mot + st4er_no_messages_suppress_kina(kind);
+        help_mot = help_mot + st4er_help_age_error_kina(kind);
+        kind = kind + 1;
+    }
+    jodi kattor_mot != 3 { ok = 0; }
+    jodi cholbe_mot != 1 { ok = 0; }
+    jodi lukano_mot != 1 { ok = 0; }
+    jodi help_mot != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: kind 1 ojana flag -- choto, lomba, poramorsho shoho,
+// ar oboidho akriti. Udhahoron: -z doirgho 2, --bogus doirgho 7,
+// --maxcount doirgho 10 ar poramorsho --max-count doirgho 11.
+onirapod kaj st4er_check_unknown() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4er_flag_boidho(2, 1) != 1 { ok = 0; }
+    jodi st4er_flag_boidho(3, 2) != 1 { ok = 0; }
+    jodi st4er_flag_boidho(20, 2) != 1 { ok = 0; }
+    jodi st4er_flag_boidho(1, 1) != 0 { ok = 0; }
+    jodi st4er_flag_boidho(3, 1) != 0 { ok = 0; }
+    jodi st4er_flag_boidho(2, 2) != 0 { ok = 0; }
+    jodi st4er_flag_boidho(5, 0) != 0 { ok = 0; }
+    jodi st4er_flag_boidho(5, 3) != 0 { ok = 0; }
+    jodi st4er_unknown_lomba(2, 1, 0, 0) != 38 { ok = 0; }
+    jodi st4er_unknown_lomba(7, 2, 0, 0) != 43 { ok = 0; }
+    jodi st4er_unknown_lomba(3, 2, 0, 0) != 39 { ok = 0; }
+    jodi st4er_unknown_lomba(10, 2, 11, 2) != 74 { ok = 0; }
+    jodi st4er_unknown_lomba(7, 2, 3, 2) != 60 { ok = 0; }
+    jodi st4er_unknown_subject_col() != 35 { ok = 0; }
+    jodi st4er_suggestion_col() != 15 { ok = 0; }
+    jodi st4er_unknown_lomba(1, 1, 0, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unknown_lomba(3, 1, 0, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unknown_lomba(2, 2, 0, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unknown_lomba(7, 2, 11, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unknown_lomba(7, 2, 11, 1) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unknown_lomba(7, 2, 2, 2) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unknown_lomba(7, 2, 0, 2) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unknown_lomba(st4er_neg(2), 1, 0, 0) != st4er_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: kind 2 hariye jawa jukti -- flag-er man ar pattern.
+// Udhahoron: -m ar NUM, --max-count ar NUM, -g ar GLOB,
+// --glob ar GLOB, ar pattern na thakar nirdishto line.
+onirapod kaj st4er_check_missing() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4er_missing_value_lomba(2, 1, 3) != 57 { ok = 0; }
+    jodi st4er_missing_value_lomba(11, 2, 3) != 66 { ok = 0; }
+    jodi st4er_missing_value_lomba(2, 1, 4) != 58 { ok = 0; }
+    jodi st4er_missing_value_lomba(6, 2, 4) != 62 { ok = 0; }
+    jodi st4er_missing_value_lomba(2, 1, 1) != 55 { ok = 0; }
+    jodi st4er_missing_pattern_lomba() != 67 { ok = 0; }
+    jodi st4er_missing_lomba(1, 2, 1, 3) != 57 { ok = 0; }
+    jodi st4er_missing_lomba(1, 11, 2, 3) != 66 { ok = 0; }
+    jodi st4er_missing_lomba(2, 0, 0, 0) != 67 { ok = 0; }
+    jodi st4er_missing_subject_col() != 40 { ok = 0; }
+    jodi st4er_missing_value_lomba(2, 1, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_missing_value_lomba(2, 2, 3) != st4er_neg_one() { ok = 0; }
+    jodi st4er_missing_value_lomba(3, 1, 3) != st4er_neg_one() { ok = 0; }
+    jodi st4er_missing_lomba(0, 2, 1, 3) != st4er_neg_one() { ok = 0; }
+    jodi st4er_missing_lomba(3, 2, 1, 3) != st4er_neg_one() { ok = 0; }
+    jodi st4er_missing_lomba(2, 2, 0, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_missing_lomba(2, 0, 1, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_missing_lomba(2, 0, 0, 3) != st4er_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: kind 3 bhul regex -- char line-er doirgho, caret
+// column, pranto. Udhahoron: ek byte pattern, offset 0, karon
+// unclosed character class doirgho 24; duto byte pattern, karon
+// unclosed group doirgho 14; lomba karon doirgho 38.
+onirapod kaj st4er_check_regex() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4er_regex_header_lomba() != 36 { ok = 0; }
+    jodi st4er_regex_lomba(1, 0, 24) != 80 { ok = 0; }
+    jodi st4er_regex_lomba(2, 0, 14) != 71 { ok = 0; }
+    jodi st4er_regex_lomba(10, 9, 38) != 112 { ok = 0; }
+    jodi st4er_regex_lomba(3, 3, 14) != 75 { ok = 0; }
+    jodi st4er_regex_lomba(5, 4, 14) != 78 { ok = 0; }
+    jodi st4er_regex_pattern_col() != 4 { ok = 0; }
+    jodi st4er_regex_caret_col(0) != 4 { ok = 0; }
+    jodi st4er_regex_caret_col(5) != 9 { ok = 0; }
+    jodi st4er_regex_caret_col(100) != 104 { ok = 0; }
+    jodi st4er_regex_reason_col() != 7 { ok = 0; }
+    jodi st4er_regex_lomba(0, 0, 14) != st4er_neg_one() { ok = 0; }
+    jodi st4er_regex_lomba(5, 6, 14) != st4er_neg_one() { ok = 0; }
+    jodi st4er_regex_lomba(5, st4er_neg_one(), 14) != st4er_neg_one() { ok = 0; }
+    jodi st4er_regex_lomba(5, 2, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_regex_caret_col(st4er_neg_one()) != st4er_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: kind 4 pora jay na -- doirgho, errno onko, jana karon,
+// syscall ferot theke errno, column. Udhahoron: missing.txt
+// doirgho 11, karon 25, errno 2; secret.txt doirgho 10, karon
+// Permission denied 17, errno 13.
+onirapod kaj st4er_check_unreadable() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4er_unreadable_lomba(11, 25, 2) != 69 { ok = 0; }
+    jodi st4er_unreadable_lomba(10, 17, 13) != 61 { ok = 0; }
+    jodi st4er_unreadable_lomba(3, 14, 21) != 51 { ok = 0; }
+    jodi st4er_unreadable_lomba(1, 1, 9) != 35 { ok = 0; }
+    jodi st4er_unreadable_lomba(1, 1, 100) != 37 { ok = 0; }
+    jodi st4er_unreadable_lomba(1, 1, 1000) != 38 { ok = 0; }
+    jodi st4er_unreadable_path_col() != 17 { ok = 0; }
+    jodi st4er_unreadable_reason_col(11) != 30 { ok = 0; }
+    jodi st4er_unreadable_reason_col(1) != 20 { ok = 0; }
+    jodi st4er_unreadable_errno_col(11, 25) != 66 { ok = 0; }
+    jodi st4er_unreadable_errno_col(10, 17) != 57 { ok = 0; }
+    jodi st4er_errno_digit(1) != 1 { ok = 0; }
+    jodi st4er_errno_digit(9) != 1 { ok = 0; }
+    jodi st4er_errno_digit(10) != 2 { ok = 0; }
+    jodi st4er_errno_digit(99) != 2 { ok = 0; }
+    jodi st4er_errno_digit(100) != 3 { ok = 0; }
+    jodi st4er_errno_digit(999) != 3 { ok = 0; }
+    jodi st4er_errno_digit(1000) != 4 { ok = 0; }
+    jodi st4er_errno_digit(9999) != 4 { ok = 0; }
+    jodi st4er_reason_lomba_errno(2) != 25 { ok = 0; }
+    jodi st4er_reason_lomba_errno(5) != 18 { ok = 0; }
+    jodi st4er_reason_lomba_errno(13) != 17 { ok = 0; }
+    jodi st4er_reason_lomba_errno(20) != 15 { ok = 0; }
+    jodi st4er_reason_lomba_errno(21) != 14 { ok = 0; }
+    jodi st4er_reason_lomba_errno(24) != 19 { ok = 0; }
+    jodi st4er_reason_lomba_errno(28) != 23 { ok = 0; }
+    jodi st4er_reason_lomba_errno(36) != 18 { ok = 0; }
+    jodi st4er_reason_lomba_errno(40) != 33 { ok = 0; }
+    jodi st4er_reason_lomba_errno(1) != st4er_neg_one() { ok = 0; }
+    jodi st4er_reason_lomba_errno(22) != st4er_neg_one() { ok = 0; }
+    jodi st4er_errno_boidho(1) != 1 { ok = 0; }
+    jodi st4er_errno_boidho(9999) != 1 { ok = 0; }
+    jodi st4er_errno_boidho(0) != 0 { ok = 0; }
+    jodi st4er_errno_boidho(10000) != 0 { ok = 0; }
+    jodi st4er_errno_syscall_ret(st4er_neg(2)) != 2 { ok = 0; }
+    jodi st4er_errno_syscall_ret(st4er_neg(13)) != 13 { ok = 0; }
+    jodi st4er_errno_syscall_ret(0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_errno_syscall_ret(5) != st4er_neg_one() { ok = 0; }
+    jodi st4er_errno_syscall_ret(st4er_neg(10000)) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unreadable_lomba(0, 25, 2) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unreadable_lomba(11, 0, 2) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unreadable_lomba(11, 25, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unreadable_lomba(11, 25, 10000) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unreadable_reason_col(0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_unreadable_errno_col(11, 0) != st4er_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: line gona, khali line, bishesh ongsho kar thakte pare.
+onirapod kaj st4er_check_line() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4er_line_gona(1, 0) != 1 { ok = 0; }
+    jodi st4er_line_gona(1, 1) != 3 { ok = 0; }
+    jodi st4er_line_gona(2, 0) != 1 { ok = 0; }
+    jodi st4er_line_gona(3, 0) != 4 { ok = 0; }
+    jodi st4er_line_gona(4, 0) != 1 { ok = 0; }
+    jodi st4er_blank_line_gona(1, 1) != 1 { ok = 0; }
+    jodi st4er_blank_line_gona(1, 0) != 0 { ok = 0; }
+    jodi st4er_blank_line_gona(3, 0) != 0 { ok = 0; }
+    jodi st4er_nonempty_line_gona(1, 1) != 2 { ok = 0; }
+    jodi st4er_nonempty_line_gona(1, 0) != 1 { ok = 0; }
+    jodi st4er_nonempty_line_gona(3, 0) != 4 { ok = 0; }
+    jodi st4er_nonempty_line_gona(4, 0) != 1 { ok = 0; }
+    jodi st4er_line_gona(2, 1) != st4er_neg_one() { ok = 0; }
+    jodi st4er_line_gona(3, 1) != st4er_neg_one() { ok = 0; }
+    jodi st4er_line_gona(4, 1) != st4er_neg_one() { ok = 0; }
+    jodi st4er_line_gona(1, 2) != st4er_neg_one() { ok = 0; }
+    jodi st4er_line_gona(0, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_suggestion_pare_kina(1) != 1 { ok = 0; }
+    jodi st4er_suggestion_pare_kina(2) != 0 { ok = 0; }
+    jodi st4er_suggestion_pare_kina(3) != 0 { ok = 0; }
+    jodi st4er_suggestion_pare_kina(4) != 0 { ok = 0; }
+    jodi st4er_caret_pare_kina(3) != 1 { ok = 0; }
+    jodi st4er_caret_pare_kina(1) != 0 { ok = 0; }
+    jodi st4er_caret_pare_kina(4) != 0 { ok = 0; }
+    jodi st4er_errno_pare_kina(4) != 1 { ok = 0; }
+    jodi st4er_errno_pare_kina(1) != 0 { ok = 0; }
+    jodi st4er_errno_pare_kina(3) != 0 { ok = 0; }
+    jodi st4er_value_name_pare_kina(2) != 1 { ok = 0; }
+    jodi st4er_value_name_pare_kina(1) != 0 { ok = 0; }
+    jodi st4er_value_name_pare_kina(4) != 0 { ok = 0; }
+    jodi st4er_caret_pare_kina(9) != st4er_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: dhora porar krom, lukano, sesh exit, barta gona.
+onirapod kaj st4er_check_krom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4er_rank(1, 0) != 1 { ok = 0; }
+    jodi st4er_rank(2, 1) != 1 { ok = 0; }
+    jodi st4er_rank(2, 2) != 2 { ok = 0; }
+    jodi st4er_rank(3, 0) != 3 { ok = 0; }
+    jodi st4er_rank(4, 0) != 4 { ok = 0; }
+    jodi st4er_rank(1, 1) != st4er_neg_one() { ok = 0; }
+    jodi st4er_rank(2, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_rank(2, 3) != st4er_neg_one() { ok = 0; }
+    jodi st4er_rank(3, 1) != st4er_neg_one() { ok = 0; }
+    jodi st4er_rank(0, 0) != st4er_neg_one() { ok = 0; }
+    // Ek rank-e argv-te age thaka bhul age dhora pore.
+    jodi st4er_age_kind(1, 5, 2, 2) != 2 { ok = 0; }
+    jodi st4er_age_kind(2, 5, 1, 2) != 1 { ok = 0; }
+    jodi st4er_age_kind(1, 2, 2, 5) != 1 { ok = 0; }
+    // Rank alada hole rank-i jite, obosthan noy.
+    jodi st4er_age_kind(3, 0, 2, 9) != 2 { ok = 0; }
+    jodi st4er_age_kind(4, 0, 3, 9) != 3 { ok = 0; }
+    jodi st4er_age_kind(4, 0, 1, 9) != 1 { ok = 0; }
+    jodi st4er_age_kind(4, 3, 4, 1) != 4 { ok = 0; }
+    jodi st4er_age_kind(1, 4, 1, 4) != 1 { ok = 0; }
+    jodi st4er_age_kind(0, 0, 1, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_age_kind(1, st4er_neg_one(), 2, 0) != st4er_neg_one() { ok = 0; }
+    // Lukano: kind 4-e 0 byte, kattor-e puro lomba.
+    jodi st4er_suppressed_lomba(4, 1, 69) != 0 { ok = 0; }
+    jodi st4er_suppressed_lomba(4, 0, 69) != 69 { ok = 0; }
+    jodi st4er_suppressed_lomba(1, 1, 43) != 43 { ok = 0; }
+    jodi st4er_suppressed_lomba(2, 1, 57) != 57 { ok = 0; }
+    jodi st4er_suppressed_lomba(3, 1, 80) != 80 { ok = 0; }
+    jodi st4er_suppressed_lomba(4, 2, 69) != st4er_neg_one() { ok = 0; }
+    jodi st4er_suppressed_lomba(4, 1, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_suppressed_lomba(9, 1, 69) != st4er_neg_one() { ok = 0; }
+    // Sesh exit: bhul 2-ke jite, mil 0, kichu na hole 1.
+    jodi st4er_final_exit(0, 0) != 1 { ok = 0; }
+    jodi st4er_final_exit(1, 0) != 0 { ok = 0; }
+    jodi st4er_final_exit(0, 1) != 2 { ok = 0; }
+    jodi st4er_final_exit(1, 1) != 2 { ok = 0; }
+    jodi st4er_final_exit(2, 0) != st4er_neg_one() { ok = 0; }
+    jodi st4er_final_exit_kind(0, 0) != 1 { ok = 0; }
+    jodi st4er_final_exit_kind(1, 0) != 0 { ok = 0; }
+    jodi st4er_final_exit_kind(0, 1) != 2 { ok = 0; }
+    jodi st4er_final_exit_kind(0, 3) != 2 { ok = 0; }
+    jodi st4er_final_exit_kind(1, 4) != 2 { ok = 0; }
+    jodi st4er_final_exit_kind(0, 4) != 2 { ok = 0; }
+    jodi st4er_final_exit_kind(1, 1) != st4er_neg_one() { ok = 0; }
+    jodi st4er_final_exit_kind(1, 2) != st4er_neg_one() { ok = 0; }
+    jodi st4er_final_exit_kind(1, 3) != st4er_neg_one() { ok = 0; }
+    jodi st4er_final_exit_kind(0, 5) != st4er_neg_one() { ok = 0; }
+    // Barta gona ar norom bartar mot byte.
+    jodi st4er_message_gona(1, 0) != 1 { ok = 0; }
+    jodi st4er_message_gona(2, 0) != 1 { ok = 0; }
+    jodi st4er_message_gona(3, 0) != 1 { ok = 0; }
+    jodi st4er_message_gona(4, 0) != 0 { ok = 0; }
+    jodi st4er_message_gona(4, 1) != 1 { ok = 0; }
+    jodi st4er_message_gona(4, 7) != 7 { ok = 0; }
+    jodi st4er_message_gona(1, 2) != st4er_neg_one() { ok = 0; }
+    jodi st4er_message_gona(4, st4er_neg_one()) != st4er_neg_one() { ok = 0; }
+    jodi st4er_mot_soft_lomba(69, 3) != 207 { ok = 0; }
+    jodi st4er_mot_soft_lomba(69, 0) != 0 { ok = 0; }
+    jodi st4er_mot_soft_lomba(69, 1) != 69 { ok = 0; }
+    jodi st4er_mot_soft_lomba(0, 3) != st4er_neg_one() { ok = 0; }
+    jodi st4er_mot_soft_lomba(69, st4er_neg_one()) != st4er_neg_one() { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: ghure dekha -- doirgho proti byte-e thik ek kore
+// bare, caret offset-er sathe sore, errno onko seema thik jaygay
+// bodlay, poramorsho lomba hole bartao toto bare.
+onirapod kaj st4er_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano flag_len: songkhya = 3;
+    jotokkhon flag_len <= 20 {
+        jodi st4er_unknown_lomba(flag_len, 2, 0, 0) != flag_len + 36 { ok = 0; }
+        jodi st4er_missing_value_lomba(flag_len, 2, 3) != flag_len + 55 { ok = 0; }
+        flag_len = flag_len + 1;
+    }
+    dhoro bodlano suggestion_len: songkhya = 3;
+    jotokkhon suggestion_len <= 15 {
+        jodi st4er_unknown_lomba(7, 2, suggestion_len, 2) != suggestion_len + 60 { ok = 0; }
+        suggestion_len = suggestion_len + 1;
+    }
+    dhoro bodlano offset: songkhya = 0;
+    jotokkhon offset <= 20 {
+        jodi st4er_regex_lomba(21, offset, 14) != offset + 90 { ok = 0; }
+        jodi st4er_regex_caret_col(offset) != offset + 4 { ok = 0; }
+        offset = offset + 1;
+    }
+    dhoro bodlano path_len: songkhya = 1;
+    jotokkhon path_len <= 30 {
+        jodi st4er_unreadable_lomba(path_len, 25, 2) != path_len + 58 { ok = 0; }
+        jodi st4er_unreadable_reason_col(path_len) != path_len + 19 { ok = 0; }
+        path_len = path_len + 1;
+    }
+    dhoro bodlano errno: songkhya = 1;
+    dhoro bodlano ek_onko: songkhya = 0;
+    dhoro bodlano dui_onko: songkhya = 0;
+    jotokkhon errno <= 99 {
+        jodi st4er_errno_digit(errno) == 1 { ek_onko = ek_onko + 1; }
+        jodi st4er_errno_digit(errno) == 2 { dui_onko = dui_onko + 1; }
+        errno = errno + 1;
+    }
+    jodi ek_onko != 9 { ok = 0; }
+    jodi dui_onko != 90 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_error_msg() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4er_check_sadharon();
+    passed = passed + st4er_check_kattor();
+    passed = passed + st4er_check_unknown();
+    passed = passed + st4er_check_missing();
+    passed = passed + st4er_check_regex();
+    passed = passed + st4er_check_unreadable();
+    passed = passed + st4er_check_line();
+    passed = passed + st4er_check_krom();
+    passed = passed + st4er_check_ghure();
+    jodi passed == 9 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,1007 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_complete_fish.prr -- Step 4 selftest: fish shell completion
+// model (Banglish). Fish-e prottek completion rekha holo ekta
+// "complete" command, jemon:
+//   complete -c rg -s h -l help -d 'Print help'
+//   complete -c rg -s A -l after-context -r -d 'Show NUM lines...'
+//   complete -c rg -l color -x -a 'never auto always ansi' -d '...'
+//   complete -c rg -f
+// Ekhane asol lekha chhapa hoy na; shudhu gonit-er model: ekta
+// rekha-r bornona (spec) ekta songkhya-y pack kora, shei spec
+// boidho kina, file completion hobe kina, condition-er mane, ar
+// rekha-r lomba hishab. Shob hishab jog-biyog-gun-bhag-bhagshesh
+// diye; kono bit-er kaj nai.
+//
+// Spec-er field-gulo:
+// - kind: 0 global (shudhu -c, kono option nai), 1 shudhu short
+//   (-s X), 2 shudhu long (-l naam), 3 short ar long dutoi,
+//   4 old-style option (-o naam, ek hyphen diye lomba naam).
+// - param: 0 option kono man ney na (flag), 1 man ney.
+// - file_mode: 0 default (file completion cholte pare),
+//   1 no-files (-f: file completion bondho), 2 force-files
+//   (-F: file completion jor kore chalu), 3 exclusive
+//   (-x: man lagbei, kintu man-er jaygay file asbe na;
+//   -x holo -r ar -f ekshathe lekhar chhoto roop).
+// - desc: 1 hole -d '...' bornona ache, 0 hole nai.
+// - args: 1 hole -a '...' diye man-er talika deoa ache.
+// - cond: condition code, niche dekho.
+// - keep: 1 hole -k (keep-order: -a talika-r krom thakbe,
+//   fish nije sajabe na).
+//
+// Condition code (-n '...'):
+// - 0: kono condition nai, rekha shobshomoy kaj kore.
+// - 1: __fish_use_subcommand -- ekhono kono subcommand ba
+//   argument deoa hoy nai, prothom jayga.
+// - 2: __fish_seen_subcommand_from naam... -- oi subcommand
+//   agei deoa hoyeche.
+// - 3: not __fish_seen_subcommand_from naam... -- oi
+//   subcommand ekhono deoa hoy nai.
+// - 4: __fish_seen_argument spec... -- oi option agei
+//   deoa hoyeche.
+// rg-er kono subcommand nai, tai rg-er rekha-y sadharonoto
+// condition thake na; condition-er model ekhane sadharon
+// (generic) complete rekha-r jonno rakha.
+//
+// File completion-er niyom (ei model-e):
+// - Man neoa option-e man-er jaygay file ashe file_mode 0 ba 2
+//   hole; 1 ba 3 hole ashe na. -a talika thakleo file_mode 0
+//   hole talika-r pashapashi file-o ashe; talika shudhu chaile
+//   -x ba -r -f lagbe.
+// - Global rekha-y -f (kind 0, file_mode 1) dile shob jaygay
+//   file completion bondho. rg pattern-er por path ney, tai
+//   rg-er global rekha-y -f deoa bhul hobe; -f boshe nirdishto
+//   option-er rekha-y.
+// - Man na neoa flag-er rekha-y -f thakle porer token-e file
+//   ashe na. Man neoa option-er file_mode shudhu man-er
+//   jayga-y kaj kore, porer token-e noy.
+// Shob helper-er prefix: st4cf_ (st4_complete_fish chara,
+// jeta entry point).
+
+// Field boidhota: kind 0 theke 4.
+onirapod kaj st4cf_kind_boidho_kina(kind: songkhya) -> songkhya {
+    jodi kind < 0 { ferot 0; }
+    jodi kind > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Param 0 ba 1.
+onirapod kaj st4cf_param_boidho_kina(param: songkhya) -> songkhya {
+    jodi param < 0 { ferot 0; }
+    jodi param > 1 { ferot 0; }
+    ferot 1;
+}
+
+// File mode 0 theke 3.
+onirapod kaj st4cf_file_boidho_kina(file_mode: songkhya) -> songkhya {
+    jodi file_mode < 0 { ferot 0; }
+    jodi file_mode > 3 { ferot 0; }
+    ferot 1;
+}
+
+// Condition code 0 theke 4.
+onirapod kaj st4cf_cond_boidho_kina(cond: songkhya) -> songkhya {
+    jodi cond < 0 { ferot 0; }
+    jodi cond > 4 { ferot 0; }
+    ferot 1;
+}
+
+// Shunno ba ek man-er field boidho kina (desc, args, keep, obostha).
+onirapod kaj st4cf_bit_boidho_kina(man: songkhya) -> songkhya {
+    jodi man < 0 { ferot 0; }
+    jodi man > 1 { ferot 0; }
+    ferot 1;
+}
+
+// Spec pack kora: mishro radix-e sajano ekta songkhya.
+// Krom: kind, param, file_mode, desc, args, cond, keep.
+// Radix-gulo 5, 2, 4, 2, 2, 5, 2; mot sombhabona 1600,
+// code 0 theke 1599. Field oboidho hole -1.
+onirapod kaj st4cf_pack(kind: songkhya, param: songkhya, file_mode: songkhya, desc: songkhya, args: songkhya, cond: songkhya, keep: songkhya) -> songkhya {
+    jodi st4cf_kind_boidho_kina(kind) == 0 { ferot 0 - 1; }
+    jodi st4cf_param_boidho_kina(param) == 0 { ferot 0 - 1; }
+    jodi st4cf_file_boidho_kina(file_mode) == 0 { ferot 0 - 1; }
+    jodi st4cf_bit_boidho_kina(desc) == 0 { ferot 0 - 1; }
+    jodi st4cf_bit_boidho_kina(args) == 0 { ferot 0 - 1; }
+    jodi st4cf_cond_boidho_kina(cond) == 0 { ferot 0 - 1; }
+    jodi st4cf_bit_boidho_kina(keep) == 0 { ferot 0 - 1; }
+    dhoro bodlano code: songkhya = kind;
+    code = code * 2;
+    code = code + param;
+    code = code * 4;
+    code = code + file_mode;
+    code = code * 2;
+    code = code + desc;
+    code = code * 2;
+    code = code + args;
+    code = code * 5;
+    code = code + cond;
+    code = code * 2;
+    code = code + keep;
+    ferot code;
+}
+
+// Code theke kind: shobcheye boro ojon 320.
+onirapod kaj st4cf_kind_of(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    jodi code > 1599 { ferot 0 - 1; }
+    ferot code / 320;
+}
+
+// Code theke param: ojon 160, radix 2.
+onirapod kaj st4cf_param_of(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    jodi code > 1599 { ferot 0 - 1; }
+    ferot (code / 160) % 2;
+}
+
+// Code theke file_mode: ojon 40, radix 4.
+onirapod kaj st4cf_file_of(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    jodi code > 1599 { ferot 0 - 1; }
+    ferot (code / 40) % 4;
+}
+
+// Code theke desc: ojon 20, radix 2.
+onirapod kaj st4cf_desc_of(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    jodi code > 1599 { ferot 0 - 1; }
+    ferot (code / 20) % 2;
+}
+
+// Code theke args: ojon 10, radix 2.
+onirapod kaj st4cf_args_of(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    jodi code > 1599 { ferot 0 - 1; }
+    ferot (code / 10) % 2;
+}
+
+// Code theke cond: ojon 2, radix 5.
+onirapod kaj st4cf_cond_of(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    jodi code > 1599 { ferot 0 - 1; }
+    ferot (code / 2) % 5;
+}
+
+// Code theke keep: ojon 1, radix 2.
+onirapod kaj st4cf_keep_of(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 1; }
+    jodi code > 1599 { ferot 0 - 1; }
+    ferot code % 2;
+}
+
+// Spec boidho kina. Niyom-gulo:
+// - Global rekha (kind 0): param nai, desc nai, file_mode
+//   shudhu 0 ba 1 (-f). -a talika cholbe (subcommand talika),
+//   condition cholbe, keep cholbe jodi talika thake.
+// - Exclusive (-x) hole man lagbei: param 1.
+// - Force-files (-F) hole man lagbei, ar -a talika thakbe na
+//   (file jor kore ashle talika-r mane nai).
+// - Option-er rekha-y -a talika thakle man lagbei; man na
+//   neoa flag-e talika boshe na.
+// - Keep-order (-k) shudhu -a talika thaklei mane rakhe.
+onirapod kaj st4cf_spec_boidho_kina(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0; }
+    jodi code > 1599 { ferot 0; }
+    dhoro kind: songkhya = st4cf_kind_of(code);
+    dhoro param: songkhya = st4cf_param_of(code);
+    dhoro file_mode: songkhya = st4cf_file_of(code);
+    dhoro desc: songkhya = st4cf_desc_of(code);
+    dhoro args: songkhya = st4cf_args_of(code);
+    dhoro keep: songkhya = st4cf_keep_of(code);
+    jodi kind == 0 {
+        jodi param != 0 { ferot 0; }
+        jodi desc != 0 { ferot 0; }
+        jodi file_mode > 1 { ferot 0; }
+    }
+    jodi file_mode == 3 {
+        jodi param != 1 { ferot 0; }
+    }
+    jodi file_mode == 2 {
+        jodi param != 1 { ferot 0; }
+        jodi args != 0 { ferot 0; }
+    }
+    jodi kind > 0 {
+        jodi args == 1 {
+            jodi param != 1 { ferot 0; }
+        }
+    }
+    jodi keep == 1 {
+        jodi args != 1 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Canonical file_mode: man neoa option-e -r -f lekha ar -x
+// lekha ek-i kaj; canonical roop holo exclusive (3).
+// Onno khetre file_mode jemon ache temon-i.
+onirapod kaj st4cf_canonical_file(param: songkhya, file_mode: songkhya) -> songkhya {
+    jodi st4cf_param_boidho_kina(param) == 0 { ferot 0 - 1; }
+    jodi st4cf_file_boidho_kina(file_mode) == 0 { ferot 0 - 1; }
+    jodi param == 1 {
+        jodi file_mode == 1 { ferot 3; }
+    }
+    ferot file_mode;
+}
+
+// Param ar file_mode banan-e koy ghor ney (ager space shoho):
+// - param 0, file 0: kichu nai, 0.
+// - param 0, file 1: " -f", 3.
+// - param 1, file 0: " -r", 3.
+// - param 1, file 1: " -r -f", 6 (canonical -x hole 3).
+// - param 1, file 2: " -r -F", 6.
+// - param 1, file 3: " -x", 3.
+// Man chara -F ba -x oboidho, -1.
+onirapod kaj st4cf_file_banan_lomba(param: songkhya, file_mode: songkhya) -> songkhya {
+    jodi st4cf_param_boidho_kina(param) == 0 { ferot 0 - 1; }
+    jodi st4cf_file_boidho_kina(file_mode) == 0 { ferot 0 - 1; }
+    jodi param == 0 {
+        jodi file_mode == 0 { ferot 0; }
+        jodi file_mode == 1 { ferot 3; }
+        ferot 0 - 1;
+    }
+    jodi file_mode == 0 { ferot 3; }
+    jodi file_mode == 1 { ferot 6; }
+    jodi file_mode == 2 { ferot 6; }
+    ferot 3;
+}
+
+// Man-er jaygay file completion asbe kina: file_mode 0 ba 2
+// hole 1, 1 ba 3 hole 0. Spec oboidho ba man na thakle -1
+// (man na thakle proshno-tai othe na).
+onirapod kaj st4cf_arg_file_kina(code: songkhya) -> songkhya {
+    jodi st4cf_spec_boidho_kina(code) == 0 { ferot 0 - 1; }
+    jodi st4cf_param_of(code) != 1 { ferot 0 - 1; }
+    dhoro file_mode: songkhya = st4cf_file_of(code);
+    jodi file_mode == 0 { ferot 1; }
+    jodi file_mode == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Man-er jaygay -a talika-r man asbe kina. Talika ar file
+// dutoi aste pare (file_mode 0 hole); duto alada proshno.
+// Spec oboidho hole -1.
+onirapod kaj st4cf_arg_talika_kina(code: songkhya) -> songkhya {
+    jodi st4cf_spec_boidho_kina(code) == 0 { ferot 0 - 1; }
+    ferot st4cf_args_of(code);
+}
+
+// Ei rekha-r option (ar tar man, jodi thake) peronor por
+// porer token-e file completion asbe kina.
+// global_no_file 1 hole (global -f) kokhonoi ashe na.
+// Global rekha nije file_mode 1 hole bondho, 0 hole chalu.
+// Man neoa option-er file_mode porer token-e kaj kore na.
+// Man na neoa flag-e -f thakle porer token-e file ashe na.
+// Spec ba global_no_file oboidho hole -1.
+onirapod kaj st4cf_porer_file_kina(code: songkhya, global_no_file: songkhya) -> songkhya {
+    jodi st4cf_spec_boidho_kina(code) == 0 { ferot 0 - 1; }
+    jodi st4cf_bit_boidho_kina(global_no_file) == 0 { ferot 0 - 1; }
+    jodi global_no_file == 1 { ferot 0; }
+    jodi st4cf_kind_of(code) == 0 {
+        jodi st4cf_file_of(code) == 1 { ferot 0; }
+        ferot 1;
+    }
+    jodi st4cf_param_of(code) == 1 { ferot 1; }
+    jodi st4cf_file_of(code) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Condition-er vitti lekha-r lomba (naam chara):
+// 0: nai, 0. 1: "__fish_use_subcommand", 21.
+// 2: "__fish_seen_subcommand_from", 27.
+// 3: "not __fish_seen_subcommand_from", 31.
+// 4: "__fish_seen_argument", 20.
+onirapod kaj st4cf_cond_vitti_lomba(cond: songkhya) -> songkhya {
+    jodi st4cf_cond_boidho_kina(cond) == 0 { ferot 0 - 1; }
+    jodi cond == 0 { ferot 0; }
+    jodi cond == 1 { ferot 21; }
+    jodi cond == 2 { ferot 27; }
+    jodi cond == 3 { ferot 31; }
+    ferot 20;
+}
+
+// Puro condition lekha-r lomba. naam_mot holo shob naam-er
+// lomba-r jogfol, naam_gona koyta naam; prottek naam-er age
+// ekta space boshe. Cond 0 ba 1 hole naam thakbe na. Cond
+// 2, 3, 4 hole ontoto ekta naam lagbe, prottek naam kompokkhe
+// 1 ghor. Oboidho hole -1.
+onirapod kaj st4cf_cond_lomba(cond: songkhya, naam_mot: songkhya, naam_gona: songkhya) -> songkhya {
+    jodi st4cf_cond_boidho_kina(cond) == 0 { ferot 0 - 1; }
+    jodi naam_mot < 0 { ferot 0 - 1; }
+    jodi naam_gona < 0 { ferot 0 - 1; }
+    jodi cond == 0 {
+        jodi naam_mot != 0 { ferot 0 - 1; }
+        jodi naam_gona != 0 { ferot 0 - 1; }
+        ferot 0;
+    }
+    jodi cond == 1 {
+        jodi naam_mot != 0 { ferot 0 - 1; }
+        jodi naam_gona != 0 { ferot 0 - 1; }
+        ferot 21;
+    }
+    jodi naam_gona < 1 { ferot 0 - 1; }
+    jodi naam_mot < naam_gona { ferot 0 - 1; }
+    ferot st4cf_cond_vitti_lomba(cond) + naam_mot + naam_gona;
+}
+
+// Rekha-y condition segment-er lomba: space, -n, space, ar
+// ekok uddhriti-r majhe condition lekha -- mot condition
+// lomba jog 6. Condition na thakle segment-i nai, 0.
+onirapod kaj st4cf_cond_segment_lomba(cond: songkhya, naam_mot: songkhya, naam_gona: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st4cf_cond_lomba(cond, naam_mot, naam_gona);
+    jodi lomba < 0 { ferot 0 - 1; }
+    jodi cond == 0 { ferot 0; }
+    ferot lomba + 6;
+}
+
+// Condition sotti kina, bortoman obostha diye. use_sub 1
+// mane ekhono subcommand deoa hoy nai; seen_sub 1 mane
+// nirdishto subcommand deoa hoyeche; seen_arg 1 mane
+// nirdishto option deoa hoyeche. Cond 3 holo cond 2-r ulta.
+// Oboidho code ba obostha hole -1.
+onirapod kaj st4cf_cond_sotti_kina(cond: songkhya, use_sub: songkhya, seen_sub: songkhya, seen_arg: songkhya) -> songkhya {
+    jodi st4cf_cond_boidho_kina(cond) == 0 { ferot 0 - 1; }
+    jodi st4cf_bit_boidho_kina(use_sub) == 0 { ferot 0 - 1; }
+    jodi st4cf_bit_boidho_kina(seen_sub) == 0 { ferot 0 - 1; }
+    jodi st4cf_bit_boidho_kina(seen_arg) == 0 { ferot 0 - 1; }
+    jodi cond == 0 { ferot 1; }
+    jodi cond == 1 { ferot use_sub; }
+    jodi cond == 2 { ferot seen_sub; }
+    jodi cond == 3 {
+        jodi seen_sub == 1 { ferot 0; }
+        ferot 1;
+    }
+    ferot seen_arg;
+}
+
+// Rekha-r vitti: "complete -c " 12 ghor jog command naam.
+// Jemon rg hole 14. Command naam khali hole -1.
+onirapod kaj st4cf_vitti_lomba(cmd_lomba: songkhya) -> songkhya {
+    jodi cmd_lomba < 1 { ferot 0 - 1; }
+    ferot cmd_lomba + 12;
+}
+
+// Short segment: " -s X" thik 5 ghor, X ek okkhor.
+onirapod kaj st4cf_short_segment_lomba() -> songkhya {
+    ferot 5;
+}
+
+// Naam segment: " -l naam", " -o naam" ba " -w naam" --
+// space, hyphen, okkhor, space (4 ghor) jog naam-er lomba.
+onirapod kaj st4cf_naam_segment_lomba(naam_lomba: songkhya) -> songkhya {
+    jodi naam_lomba < 1 { ferot 0 - 1; }
+    ferot naam_lomba + 4;
+}
+
+// Bornona segment: " -d '...'" -- 6 ghor kathamo jog lekha.
+// Lekha-r bhitore ekok uddhriti thakle fish-e ta paliye
+// (escape) likhte hoy, prottek uddhriti aro 1 ghor ney;
+// quote_gona holo lekha-y uddhriti-r songkhya.
+onirapod kaj st4cf_desc_segment_lomba(desc_lomba: songkhya, quote_gona: songkhya) -> songkhya {
+    jodi desc_lomba < 1 { ferot 0 - 1; }
+    jodi quote_gona < 0 { ferot 0 - 1; }
+    jodi quote_gona > desc_lomba { ferot 0 - 1; }
+    ferot desc_lomba + quote_gona + 6;
+}
+
+// -a talika-r bhitore lekha-r lomba: man-gulo space diye
+// alada; mot_mot holo shob man-er lomba-r jogfol, man_gona
+// koyta man. Majhe man_gona biyog 1 ta space.
+onirapod kaj st4cf_args_text_lomba(man_mot: songkhya, man_gona: songkhya) -> songkhya {
+    jodi man_gona < 1 { ferot 0 - 1; }
+    jodi man_mot < man_gona { ferot 0 - 1; }
+    ferot man_mot + man_gona - 1;
+}
+
+// Args segment: " -a '...'" -- 6 ghor kathamo jog talika
+// lekha. Jemon 'never auto always ansi' lekha 22 ghor,
+// segment 28 ghor.
+onirapod kaj st4cf_args_segment_lomba(man_mot: songkhya, man_gona: songkhya) -> songkhya {
+    dhoro text_lomba: songkhya = st4cf_args_text_lomba(man_mot, man_gona);
+    jodi text_lomba < 0 { ferot 0 - 1; }
+    ferot text_lomba + 6;
+}
+
+// Keep-order segment: keep 1 hole " -k" 3 ghor, na hole 0.
+onirapod kaj st4cf_keep_segment_lomba(keep: songkhya) -> songkhya {
+    jodi st4cf_bit_boidho_kina(keep) == 0 { ferot 0 - 1; }
+    jodi keep == 1 { ferot 3; }
+    ferot 0;
+}
+
+// Puro rekha-r lomba ekbare. naam_lomba holo long ba old
+// naam-er lomba (kind 0 ba 1 hole 0, kind 2, 3, 4 hole
+// kompokkhe 1). desc_lomba ar quote_gona desc field-er
+// shathe milte hobe; man_mot ar man_gona args field-er
+// shathe; cond_naam_mot ar cond_naam_gona cond-er shathe.
+// Segment-er krom lomba bodlay na, tai ekhane ekta nirdishto
+// krome jog hoy: vitti, short, naam, file banan, desc,
+// args, condition, keep. Oboidho input hole -1.
+onirapod kaj st4cf_line_lomba(cmd_lomba: songkhya, code: songkhya, naam_lomba: songkhya, desc_lomba: songkhya, quote_gona: songkhya, man_mot: songkhya, man_gona: songkhya, cond_naam_mot: songkhya, cond_naam_gona: songkhya) -> songkhya {
+    jodi cmd_lomba < 1 { ferot 0 - 1; }
+    jodi st4cf_spec_boidho_kina(code) == 0 { ferot 0 - 1; }
+    dhoro kind: songkhya = st4cf_kind_of(code);
+    jodi kind == 0 {
+        jodi naam_lomba != 0 { ferot 0 - 1; }
+    }
+    jodi kind == 1 {
+        jodi naam_lomba != 0 { ferot 0 - 1; }
+    }
+    jodi kind > 1 {
+        jodi naam_lomba < 1 { ferot 0 - 1; }
+    }
+    jodi st4cf_desc_of(code) == 1 {
+        jodi desc_lomba < 1 { ferot 0 - 1; }
+        jodi quote_gona < 0 { ferot 0 - 1; }
+        jodi quote_gona > desc_lomba { ferot 0 - 1; }
+    }
+    jodi st4cf_desc_of(code) == 0 {
+        jodi desc_lomba != 0 { ferot 0 - 1; }
+        jodi quote_gona != 0 { ferot 0 - 1; }
+    }
+    jodi st4cf_args_of(code) == 1 {
+        jodi man_gona < 1 { ferot 0 - 1; }
+        jodi man_mot < man_gona { ferot 0 - 1; }
+    }
+    jodi st4cf_args_of(code) == 0 {
+        jodi man_mot != 0 { ferot 0 - 1; }
+        jodi man_gona != 0 { ferot 0 - 1; }
+    }
+    dhoro cond_segment: songkhya = st4cf_cond_segment_lomba(st4cf_cond_of(code), cond_naam_mot, cond_naam_gona);
+    jodi cond_segment < 0 { ferot 0 - 1; }
+    dhoro bodlano lomba: songkhya = st4cf_vitti_lomba(cmd_lomba);
+    jodi kind == 1 { lomba = lomba + st4cf_short_segment_lomba(); }
+    jodi kind == 3 { lomba = lomba + st4cf_short_segment_lomba(); }
+    jodi kind > 1 { lomba = lomba + st4cf_naam_segment_lomba(naam_lomba); }
+    lomba = lomba + st4cf_file_banan_lomba(st4cf_param_of(code), st4cf_file_of(code));
+    jodi st4cf_desc_of(code) == 1 {
+        lomba = lomba + st4cf_desc_segment_lomba(desc_lomba, quote_gona);
+    }
+    jodi st4cf_args_of(code) == 1 {
+        lomba = lomba + st4cf_args_segment_lomba(man_mot, man_gona);
+    }
+    lomba = lomba + cond_segment;
+    lomba = lomba + st4cf_keep_segment_lomba(st4cf_keep_of(code));
+    ferot lomba;
+}
+
+// Dhappe dhappe rekha banano: shuru vitti diye.
+onirapod kaj st4cf_line_shuru(cmd_lomba: songkhya) -> songkhya {
+    ferot st4cf_vitti_lomba(cmd_lomba);
+}
+
+// Bortoman rekha-y ekta segment jog. Shobcheye chhoto boidho
+// rekha "complete -c a" 13 ghor; segment kompokkhe 3 ghor
+// (" -f" jatiyo). Oboidho hole -1.
+onirapod kaj st4cf_line_jog(bortoman_lomba: songkhya, segment_lomba: songkhya) -> songkhya {
+    jodi bortoman_lomba < 13 { ferot 0 - 1; }
+    jodi segment_lomba < 3 { ferot 0 - 1; }
+    ferot bortoman_lomba + segment_lomba;
+}
+
+// Erase rekha: "complete -c rg -e" -- vitti jog " -e" 3 ghor.
+// Ager shob completion muche fele.
+onirapod kaj st4cf_erase_line_lomba(cmd_lomba: songkhya) -> songkhya {
+    jodi cmd_lomba < 1 { ferot 0 - 1; }
+    ferot st4cf_vitti_lomba(cmd_lomba) + 3;
+}
+
+// Wraps rekha: "complete -c rga -w rg" -- onno command-er
+// completion dhore neoa. Vitti jog naam segment.
+onirapod kaj st4cf_wraps_line_lomba(cmd_lomba: songkhya, wraps_lomba: songkhya) -> songkhya {
+    jodi cmd_lomba < 1 { ferot 0 - 1; }
+    jodi wraps_lomba < 1 { ferot 0 - 1; }
+    ferot st4cf_vitti_lomba(cmd_lomba) + st4cf_naam_segment_lomba(wraps_lomba);
+}
+
+// Command naam-er byte: chhoto ba boro hater okkhor, ongko,
+// hyphen (45), underscore (95), dot (46).
+onirapod kaj st4cf_cmd_okkhor_kina(okkhor: songkhya) -> songkhya {
+    jodi okkhor >= 97 {
+        jodi okkhor <= 122 { ferot 1; }
+    }
+    jodi okkhor >= 65 {
+        jodi okkhor <= 90 { ferot 1; }
+    }
+    jodi okkhor >= 48 {
+        jodi okkhor <= 57 { ferot 1; }
+    }
+    jodi okkhor == 45 { ferot 1; }
+    jodi okkhor == 95 { ferot 1; }
+    jodi okkhor == 46 { ferot 1; }
+    ferot 0;
+}
+
+// Short option-er okkhor: ekta okkhor ba ongko. Jemon -h,
+// -A, -0 (rg-te -0 holo --null-er short roop).
+onirapod kaj st4cf_short_okkhor_kina(okkhor: songkhya) -> songkhya {
+    jodi okkhor >= 97 {
+        jodi okkhor <= 122 { ferot 1; }
+    }
+    jodi okkhor >= 65 {
+        jodi okkhor <= 90 { ferot 1; }
+    }
+    jodi okkhor >= 48 {
+        jodi okkhor <= 57 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Long naam-er prothom byte: chhoto hater okkhor hote hobe
+// (hyphen diye shuru hole banan bhul).
+onirapod kaj st4cf_long_prothom_okkhor_kina(okkhor: songkhya) -> songkhya {
+    jodi okkhor >= 97 {
+        jodi okkhor <= 122 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Long naam-er baki byte: chhoto hater okkhor, ongko, hyphen.
+onirapod kaj st4cf_long_okkhor_kina(okkhor: songkhya) -> songkhya {
+    jodi okkhor >= 97 {
+        jodi okkhor <= 122 { ferot 1; }
+    }
+    jodi okkhor >= 48 {
+        jodi okkhor <= 57 { ferot 1; }
+    }
+    jodi okkhor == 45 { ferot 1; }
+    ferot 0;
+}
+
+// Bornona-r byte: chhapa jay emon ASCII, space (32) shoho
+// 126 porjonto. Ekok uddhriti (39) cholbe, kintu paliye
+// likhte hobe bole quote_gona-y gona hoy.
+onirapod kaj st4cf_desc_okkhor_kina(okkhor: songkhya) -> songkhya {
+    jodi okkhor < 32 { ferot 0; }
+    jodi okkhor > 126 { ferot 0; }
+    ferot 1;
+}
+
+// -a talika-r man-er byte: space cholbe na (man alada hoye
+// jabe), ekok uddhriti cholbe na. Baki chhapa ASCII cholbe,
+// hyphen ar underscore shoho.
+onirapod kaj st4cf_value_okkhor_kina(okkhor: songkhya) -> songkhya {
+    jodi okkhor < 33 { ferot 0; }
+    jodi okkhor > 126 { ferot 0; }
+    jodi okkhor == 39 { ferot 0; }
+    ferot 1;
+}
+
+// Rekha-r sheshe newline shoho lomba. Shobcheye chhoto
+// rekha 13 ghor, tar kom hole -1.
+onirapod kaj st4cf_newline_shoho(rekha_lomba: songkhya) -> songkhya {
+    jodi rekha_lomba < 13 { ferot 0 - 1; }
+    ferot rekha_lomba + 1;
+}
+
+// Puro completion file-e koyta rekha: option rekha, global
+// rekha, ar erase rekha-r jogfol. Kono gona-i rinaattok noy.
+onirapod kaj st4cf_line_gona(option_gona: songkhya, global_gona: songkhya, erase_gona: songkhya) -> songkhya {
+    jodi option_gona < 0 { ferot 0 - 1; }
+    jodi global_gona < 0 { ferot 0 - 1; }
+    jodi erase_gona < 0 { ferot 0 - 1; }
+    ferot option_gona + global_gona + erase_gona;
+}
+
+// Puro file-er lomba: shob rekha-r lomba-r jogfol jog
+// prottek rekha-r newline. Khali file hole 0. Prottek rekha
+// kompokkhe 13 ghor, jogfol tar kom hole -1.
+onirapod kaj st4cf_mot_lomba(rekha_mot_lomba: songkhya, rekha_gona: songkhya) -> songkhya {
+    jodi rekha_gona < 0 { ferot 0 - 1; }
+    jodi rekha_mot_lomba < 0 { ferot 0 - 1; }
+    jodi rekha_gona == 0 {
+        jodi rekha_mot_lomba != 0 { ferot 0 - 1; }
+        ferot 0;
+    }
+    jodi rekha_mot_lomba < rekha_gona * 13 { ferot 0 - 1; }
+    ferot rekha_mot_lomba + rekha_gona;
+}
+
+// No-file rekha-r shotangsho (purno songkhya, bhagshesh
+// baad): koyta rekha-y file completion bondho. Mot rekha
+// shunno hole ba gona mot-er beshi hole -1.
+onirapod kaj st4cf_no_file_shotangsho(no_file_gona: songkhya, mot_gona: songkhya) -> songkhya {
+    jodi mot_gona < 1 { ferot 0 - 1; }
+    jodi no_file_gona < 0 { ferot 0 - 1; }
+    jodi no_file_gona > mot_gona { ferot 0 - 1; }
+    ferot (no_file_gona * 100) / mot_gona;
+}
+
+// Check 1: pack ar unpack -- udahoron code, field ferot,
+// ar oboidho field.
+onirapod kaj st4cf_check_pack() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // help flag: kind 3, param 0, file 0, desc 1, args 0,
+    // cond 0, keep 0. Code 980.
+    jodi st4cf_pack(3, 0, 0, 1, 0, 0, 0) != 980 { ok = 0; }
+    // color: kind 2, param 1, file 3, desc 1, args 1.
+    // Code 950.
+    jodi st4cf_pack(2, 1, 3, 1, 1, 0, 0) != 950 { ok = 0; }
+    // Global -f: kind 0, file 1. Code 40.
+    jodi st4cf_pack(0, 0, 1, 0, 0, 0, 0) != 40 { ok = 0; }
+    jodi st4cf_pack(0, 0, 0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4cf_pack(4, 1, 3, 1, 1, 4, 1) != 1599 { ok = 0; }
+    jodi st4cf_kind_of(980) != 3 { ok = 0; }
+    jodi st4cf_param_of(980) != 0 { ok = 0; }
+    jodi st4cf_file_of(980) != 0 { ok = 0; }
+    jodi st4cf_desc_of(980) != 1 { ok = 0; }
+    jodi st4cf_args_of(980) != 0 { ok = 0; }
+    jodi st4cf_cond_of(980) != 0 { ok = 0; }
+    jodi st4cf_keep_of(980) != 0 { ok = 0; }
+    jodi st4cf_kind_of(950) != 2 { ok = 0; }
+    jodi st4cf_param_of(950) != 1 { ok = 0; }
+    jodi st4cf_file_of(950) != 3 { ok = 0; }
+    jodi st4cf_args_of(950) != 1 { ok = 0; }
+    jodi st4cf_kind_of(1599) != 4 { ok = 0; }
+    jodi st4cf_cond_of(1599) != 4 { ok = 0; }
+    jodi st4cf_keep_of(1599) != 1 { ok = 0; }
+    jodi st4cf_pack(5, 0, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_pack(0 - 1, 0, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_pack(2, 2, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_pack(2, 0, 4, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_pack(2, 0, 0, 2, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_pack(2, 0, 0, 0, 0, 5, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_pack(2, 0, 0, 0, 0, 0, 2) != 0 - 1 { ok = 0; }
+    jodi st4cf_kind_of(1600) != 0 - 1 { ok = 0; }
+    jodi st4cf_keep_of(0 - 1) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: spec boidhota-r niyom-gulo.
+onirapod kaj st4cf_check_spec() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4cf_spec_boidho_kina(st4cf_pack(3, 0, 0, 1, 0, 0, 0)) != 1 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(st4cf_pack(0, 0, 1, 0, 0, 0, 0)) != 1 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(st4cf_pack(0, 0, 0, 0, 1, 1, 1)) != 1 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(st4cf_pack(2, 1, 2, 1, 0, 0, 0)) != 1 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(st4cf_pack(4, 1, 3, 0, 1, 4, 1)) != 1 { ok = 0; }
+    // Global rekha-y param, desc, -F, -x cholbe na.
+    jodi st4cf_spec_boidho_kina(st4cf_pack(0, 1, 0, 0, 0, 0, 0)) != 0 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(st4cf_pack(0, 0, 0, 1, 0, 0, 0)) != 0 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(st4cf_pack(0, 0, 2, 0, 0, 0, 0)) != 0 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(st4cf_pack(0, 0, 3, 0, 0, 0, 0)) != 0 { ok = 0; }
+    // -x ba -F man chara cholbe na.
+    jodi st4cf_spec_boidho_kina(st4cf_pack(2, 0, 3, 0, 0, 0, 0)) != 0 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(st4cf_pack(2, 0, 2, 0, 0, 0, 0)) != 0 { ok = 0; }
+    // -F ar -a talika ekshathe noy.
+    jodi st4cf_spec_boidho_kina(st4cf_pack(2, 1, 2, 0, 1, 0, 0)) != 0 { ok = 0; }
+    // Flag-e -a talika noy, talika chara -k noy.
+    jodi st4cf_spec_boidho_kina(st4cf_pack(2, 0, 0, 0, 1, 0, 0)) != 0 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(st4cf_pack(2, 1, 3, 0, 0, 0, 1)) != 0 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(1600) != 0 { ok = 0; }
+    jodi st4cf_spec_boidho_kina(0 - 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: file completion -- man-er jayga, porer token,
+// canonical roop ar banan lomba.
+onirapod kaj st4cf_check_file() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // -r: man-er jaygay file ashe. -x: ashe na. -r -F: ashe.
+    jodi st4cf_arg_file_kina(st4cf_pack(2, 1, 0, 0, 0, 0, 0)) != 1 { ok = 0; }
+    jodi st4cf_arg_file_kina(st4cf_pack(2, 1, 3, 0, 1, 0, 0)) != 0 { ok = 0; }
+    jodi st4cf_arg_file_kina(st4cf_pack(2, 1, 1, 0, 0, 0, 0)) != 0 { ok = 0; }
+    jodi st4cf_arg_file_kina(st4cf_pack(2, 1, 2, 0, 0, 0, 0)) != 1 { ok = 0; }
+    // Talika thakleo file_mode 0 hole file-o ashe.
+    jodi st4cf_arg_file_kina(st4cf_pack(2, 1, 0, 0, 1, 0, 0)) != 1 { ok = 0; }
+    jodi st4cf_arg_talika_kina(st4cf_pack(2, 1, 0, 0, 1, 0, 0)) != 1 { ok = 0; }
+    jodi st4cf_arg_talika_kina(st4cf_pack(2, 1, 0, 0, 0, 0, 0)) != 0 { ok = 0; }
+    // Man na thakle man-er proshno othe na.
+    jodi st4cf_arg_file_kina(st4cf_pack(3, 0, 0, 1, 0, 0, 0)) != 0 - 1 { ok = 0; }
+    jodi st4cf_arg_file_kina(1600) != 0 - 1 { ok = 0; }
+    // Porer token: flag-e -f thakle file nai, na thakle ache.
+    jodi st4cf_porer_file_kina(st4cf_pack(2, 0, 1, 1, 0, 0, 0), 0) != 0 { ok = 0; }
+    jodi st4cf_porer_file_kina(st4cf_pack(2, 0, 0, 1, 0, 0, 0), 0) != 1 { ok = 0; }
+    // Man neoa option-er -x porer token bondho kore na.
+    jodi st4cf_porer_file_kina(st4cf_pack(2, 1, 3, 0, 1, 0, 0), 0) != 1 { ok = 0; }
+    // Global -f shob bondho kore.
+    jodi st4cf_porer_file_kina(st4cf_pack(2, 0, 0, 1, 0, 0, 0), 1) != 0 { ok = 0; }
+    jodi st4cf_porer_file_kina(st4cf_pack(0, 0, 1, 0, 0, 0, 0), 0) != 0 { ok = 0; }
+    jodi st4cf_porer_file_kina(st4cf_pack(0, 0, 0, 0, 0, 0, 0), 0) != 1 { ok = 0; }
+    jodi st4cf_porer_file_kina(st4cf_pack(2, 0, 0, 0, 0, 0, 0), 2) != 0 - 1 { ok = 0; }
+    // Canonical: -r -f manei -x, onno roop bodlay na.
+    jodi st4cf_canonical_file(1, 1) != 3 { ok = 0; }
+    jodi st4cf_canonical_file(0, 1) != 1 { ok = 0; }
+    jodi st4cf_canonical_file(1, 0) != 0 { ok = 0; }
+    jodi st4cf_canonical_file(1, 2) != 2 { ok = 0; }
+    jodi st4cf_canonical_file(1, 3) != 3 { ok = 0; }
+    jodi st4cf_canonical_file(2, 1) != 0 - 1 { ok = 0; }
+    // Banan lomba: -x lekha -r -f-er cheye 3 ghor chhoto.
+    jodi st4cf_file_banan_lomba(0, 0) != 0 { ok = 0; }
+    jodi st4cf_file_banan_lomba(0, 1) != 3 { ok = 0; }
+    jodi st4cf_file_banan_lomba(1, 0) != 3 { ok = 0; }
+    jodi st4cf_file_banan_lomba(1, 1) != 6 { ok = 0; }
+    jodi st4cf_file_banan_lomba(1, 2) != 6 { ok = 0; }
+    jodi st4cf_file_banan_lomba(1, 3) != 3 { ok = 0; }
+    jodi st4cf_file_banan_lomba(0, 2) != 0 - 1 { ok = 0; }
+    jodi st4cf_file_banan_lomba(0, 3) != 0 - 1 { ok = 0; }
+    jodi st4cf_file_banan_lomba(1, 4) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: condition -- lomba ar sotti-mithya talika.
+onirapod kaj st4cf_check_cond() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4cf_cond_vitti_lomba(0) != 0 { ok = 0; }
+    jodi st4cf_cond_vitti_lomba(1) != 21 { ok = 0; }
+    jodi st4cf_cond_vitti_lomba(2) != 27 { ok = 0; }
+    jodi st4cf_cond_vitti_lomba(3) != 31 { ok = 0; }
+    jodi st4cf_cond_vitti_lomba(4) != 20 { ok = 0; }
+    jodi st4cf_cond_vitti_lomba(5) != 0 - 1 { ok = 0; }
+    jodi st4cf_cond_lomba(0, 0, 0) != 0 { ok = 0; }
+    jodi st4cf_cond_lomba(1, 0, 0) != 21 { ok = 0; }
+    // seen_subcommand_from search: mot 34 ghor.
+    jodi st4cf_cond_lomba(2, 6, 1) != 34 { ok = 0; }
+    // not shoho search: mot 38 ghor.
+    jodi st4cf_cond_lomba(3, 6, 1) != 38 { ok = 0; }
+    // Dui naam: mot 39 ghor.
+    jodi st4cf_cond_lomba(2, 10, 2) != 39 { ok = 0; }
+    jodi st4cf_cond_lomba(4, 4, 1) != 25 { ok = 0; }
+    jodi st4cf_cond_lomba(0, 3, 1) != 0 - 1 { ok = 0; }
+    jodi st4cf_cond_lomba(1, 3, 1) != 0 - 1 { ok = 0; }
+    jodi st4cf_cond_lomba(2, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_cond_lomba(2, 1, 2) != 0 - 1 { ok = 0; }
+    jodi st4cf_cond_segment_lomba(0, 0, 0) != 0 { ok = 0; }
+    jodi st4cf_cond_segment_lomba(1, 0, 0) != 27 { ok = 0; }
+    jodi st4cf_cond_segment_lomba(3, 6, 1) != 44 { ok = 0; }
+    jodi st4cf_cond_segment_lomba(2, 0, 0) != 0 - 1 { ok = 0; }
+    // Sotti-mithya: cond 0 shobshomoy sotti.
+    jodi st4cf_cond_sotti_kina(0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(0, 1, 1, 1) != 1 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(1, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(1, 0, 1, 0) != 0 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(2, 0, 1, 0) != 1 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(2, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(3, 0, 1, 0) != 0 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(3, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(4, 0, 0, 1) != 1 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(4, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(5, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_cond_sotti_kina(1, 2, 0, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: segment ar puro rekha-r lomba, asol udahoron diye.
+onirapod kaj st4cf_check_line() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4cf_vitti_lomba(2) != 14 { ok = 0; }
+    jodi st4cf_vitti_lomba(1) != 13 { ok = 0; }
+    jodi st4cf_vitti_lomba(0) != 0 - 1 { ok = 0; }
+    jodi st4cf_short_segment_lomba() != 5 { ok = 0; }
+    jodi st4cf_naam_segment_lomba(4) != 8 { ok = 0; }
+    jodi st4cf_naam_segment_lomba(0) != 0 - 1 { ok = 0; }
+    jodi st4cf_desc_segment_lomba(10, 0) != 16 { ok = 0; }
+    jodi st4cf_desc_segment_lomba(10, 2) != 18 { ok = 0; }
+    jodi st4cf_desc_segment_lomba(0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_desc_segment_lomba(3, 4) != 0 - 1 { ok = 0; }
+    // never auto always ansi: man mot 19, 4 man, lekha 22.
+    jodi st4cf_args_text_lomba(19, 4) != 22 { ok = 0; }
+    jodi st4cf_args_segment_lomba(19, 4) != 28 { ok = 0; }
+    jodi st4cf_args_text_lomba(5, 1) != 5 { ok = 0; }
+    jodi st4cf_args_text_lomba(3, 4) != 0 - 1 { ok = 0; }
+    jodi st4cf_keep_segment_lomba(1) != 3 { ok = 0; }
+    jodi st4cf_keep_segment_lomba(0) != 0 { ok = 0; }
+    jodi st4cf_keep_segment_lomba(2) != 0 - 1 { ok = 0; }
+    // "complete -c rg -f" 17 ghor.
+    jodi st4cf_line_lomba(2, st4cf_pack(0, 0, 1, 0, 0, 0, 0), 0, 0, 0, 0, 0, 0, 0) != 17 { ok = 0; }
+    // "complete -c rg -s h -l help -d 'Print help'" 43 ghor.
+    jodi st4cf_line_lomba(2, st4cf_pack(3, 0, 0, 1, 0, 0, 0), 4, 10, 0, 0, 0, 0, 0) != 43 { ok = 0; }
+    // "complete -c rg -s A -l after-context -r -d 'Show NUM
+    // lines after each match'" 76 ghor; naam 13, desc 31.
+    jodi st4cf_line_lomba(2, st4cf_pack(3, 1, 0, 1, 0, 0, 0), 13, 31, 0, 0, 0, 0, 0) != 76 { ok = 0; }
+    // "complete -c rg -l color -x -a 'never auto always ansi'
+    // -d 'When to use color'" 77 ghor; naam 5, desc 17.
+    jodi st4cf_line_lomba(2, st4cf_pack(2, 1, 3, 1, 1, 0, 0), 5, 17, 0, 19, 4, 0, 0) != 77 { ok = 0; }
+    // Condition shoho help rekha 70 ghor.
+    jodi st4cf_line_lomba(2, st4cf_pack(3, 0, 0, 1, 0, 1, 0), 4, 10, 0, 0, 0, 0, 0) != 70 { ok = 0; }
+    // "complete -c rg -l no-config -f -d 'Do not use
+    // configuration files'" 66 ghor; naam 9, desc 30.
+    jodi st4cf_line_lomba(2, st4cf_pack(2, 0, 1, 1, 0, 0, 0), 9, 30, 0, 0, 0, 0, 0) != 66 { ok = 0; }
+    // "complete -c rg -s f -l file -r -F -d 'Search for
+    // patterns from the given file'" 78 ghor; desc 39.
+    jodi st4cf_line_lomba(2, st4cf_pack(3, 1, 2, 1, 0, 0, 0), 4, 39, 0, 0, 0, 0, 0) != 78 { ok = 0; }
+    // "complete -c tool -n 'not __fish_seen_subcommand_from
+    // search' -l files -d 'List files'" 85 ghor.
+    jodi st4cf_line_lomba(4, st4cf_pack(2, 0, 0, 1, 0, 3, 0), 5, 10, 0, 0, 0, 6, 1) != 85 { ok = 0; }
+    // Oboidho mil: naam thaka-na-thaka, desc, args, cond.
+    jodi st4cf_line_lomba(2, st4cf_pack(3, 0, 0, 1, 0, 0, 0), 0, 10, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_lomba(2, st4cf_pack(1, 0, 0, 1, 0, 0, 0), 4, 10, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_lomba(2, st4cf_pack(3, 0, 0, 0, 0, 0, 0), 4, 10, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_lomba(2, st4cf_pack(3, 0, 0, 1, 0, 0, 0), 4, 0, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_lomba(2, st4cf_pack(2, 1, 3, 0, 1, 0, 0), 5, 0, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_lomba(2, st4cf_pack(2, 1, 3, 0, 0, 0, 0), 5, 0, 0, 19, 4, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_lomba(2, st4cf_pack(2, 0, 0, 1, 0, 2, 0), 5, 10, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_lomba(0, st4cf_pack(3, 0, 0, 1, 0, 0, 0), 4, 10, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_lomba(2, 1600, 4, 10, 0, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: dhappe banano rekha, erase, wraps.
+onirapod kaj st4cf_check_jog() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano lomba: songkhya = st4cf_line_shuru(2);
+    jodi lomba != 14 { ok = 0; }
+    lomba = st4cf_line_jog(lomba, st4cf_short_segment_lomba());
+    lomba = st4cf_line_jog(lomba, st4cf_naam_segment_lomba(4));
+    lomba = st4cf_line_jog(lomba, st4cf_desc_segment_lomba(10, 0));
+    jodi lomba != 43 { ok = 0; }
+    jodi lomba != st4cf_line_lomba(2, st4cf_pack(3, 0, 0, 1, 0, 0, 0), 4, 10, 0, 0, 0, 0, 0) { ok = 0; }
+    jodi st4cf_line_shuru(0) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_jog(12, 3) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_jog(14, 2) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_jog(13, 3) != 16 { ok = 0; }
+    // "complete -c rg -e" 17, "complete -c rga -w rg" 21.
+    jodi st4cf_erase_line_lomba(2) != 17 { ok = 0; }
+    jodi st4cf_erase_line_lomba(0) != 0 - 1 { ok = 0; }
+    jodi st4cf_wraps_line_lomba(3, 2) != 21 { ok = 0; }
+    jodi st4cf_wraps_line_lomba(3, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_wraps_line_lomba(0, 2) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: byte boidhota -- cmd, short, long, desc, value.
+onirapod kaj st4cf_check_okkhor() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4cf_cmd_okkhor_kina(114) != 1 { ok = 0; }
+    jodi st4cf_cmd_okkhor_kina(82) != 1 { ok = 0; }
+    jodi st4cf_cmd_okkhor_kina(51) != 1 { ok = 0; }
+    jodi st4cf_cmd_okkhor_kina(45) != 1 { ok = 0; }
+    jodi st4cf_cmd_okkhor_kina(95) != 1 { ok = 0; }
+    jodi st4cf_cmd_okkhor_kina(46) != 1 { ok = 0; }
+    jodi st4cf_cmd_okkhor_kina(32) != 0 { ok = 0; }
+    jodi st4cf_cmd_okkhor_kina(47) != 0 { ok = 0; }
+    jodi st4cf_short_okkhor_kina(104) != 1 { ok = 0; }
+    jodi st4cf_short_okkhor_kina(65) != 1 { ok = 0; }
+    jodi st4cf_short_okkhor_kina(48) != 1 { ok = 0; }
+    jodi st4cf_short_okkhor_kina(45) != 0 { ok = 0; }
+    jodi st4cf_short_okkhor_kina(32) != 0 { ok = 0; }
+    jodi st4cf_long_prothom_okkhor_kina(104) != 1 { ok = 0; }
+    jodi st4cf_long_prothom_okkhor_kina(45) != 0 { ok = 0; }
+    jodi st4cf_long_prothom_okkhor_kina(72) != 0 { ok = 0; }
+    jodi st4cf_long_prothom_okkhor_kina(51) != 0 { ok = 0; }
+    jodi st4cf_long_okkhor_kina(104) != 1 { ok = 0; }
+    jodi st4cf_long_okkhor_kina(45) != 1 { ok = 0; }
+    jodi st4cf_long_okkhor_kina(51) != 1 { ok = 0; }
+    jodi st4cf_long_okkhor_kina(95) != 0 { ok = 0; }
+    jodi st4cf_long_okkhor_kina(72) != 0 { ok = 0; }
+    jodi st4cf_desc_okkhor_kina(32) != 1 { ok = 0; }
+    jodi st4cf_desc_okkhor_kina(39) != 1 { ok = 0; }
+    jodi st4cf_desc_okkhor_kina(126) != 1 { ok = 0; }
+    jodi st4cf_desc_okkhor_kina(31) != 0 { ok = 0; }
+    jodi st4cf_desc_okkhor_kina(127) != 0 { ok = 0; }
+    jodi st4cf_desc_okkhor_kina(10) != 0 { ok = 0; }
+    jodi st4cf_value_okkhor_kina(97) != 1 { ok = 0; }
+    jodi st4cf_value_okkhor_kina(45) != 1 { ok = 0; }
+    jodi st4cf_value_okkhor_kina(95) != 1 { ok = 0; }
+    jodi st4cf_value_okkhor_kina(32) != 0 { ok = 0; }
+    jodi st4cf_value_okkhor_kina(39) != 0 { ok = 0; }
+    jodi st4cf_value_okkhor_kina(10) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: puro file -- rekha gona, mot lomba, shotangsho.
+onirapod kaj st4cf_check_mot() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4cf_newline_shoho(43) != 44 { ok = 0; }
+    jodi st4cf_newline_shoho(13) != 14 { ok = 0; }
+    jodi st4cf_newline_shoho(12) != 0 - 1 { ok = 0; }
+    jodi st4cf_line_gona(120, 1, 1) != 122 { ok = 0; }
+    jodi st4cf_line_gona(0, 0, 0) != 0 { ok = 0; }
+    jodi st4cf_line_gona(0 - 1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_mot_lomba(0, 0) != 0 { ok = 0; }
+    jodi st4cf_mot_lomba(43, 1) != 44 { ok = 0; }
+    jodi st4cf_mot_lomba(60, 3) != 63 { ok = 0; }
+    jodi st4cf_mot_lomba(38, 3) != 0 - 1 { ok = 0; }
+    jodi st4cf_mot_lomba(10, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_mot_lomba(0, 1) != 0 - 1 { ok = 0; }
+    jodi st4cf_mot_lomba(43, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4cf_no_file_shotangsho(30, 120) != 25 { ok = 0; }
+    jodi st4cf_no_file_shotangsho(120, 120) != 100 { ok = 0; }
+    jodi st4cf_no_file_shotangsho(0, 120) != 0 { ok = 0; }
+    jodi st4cf_no_file_shotangsho(1, 3) != 33 { ok = 0; }
+    jodi st4cf_no_file_shotangsho(121, 120) != 0 - 1 { ok = 0; }
+    jodi st4cf_no_file_shotangsho(0, 0) != 0 - 1 { ok = 0; }
+    jodi st4cf_no_file_shotangsho(0 - 1, 10) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: ghure dekha -- shob 1600 spec pack kore unpack
+// korle eki field ferot ashe, ar boidho spec thik 510 ta.
+// Tarpor rekha lomba: naam 1-8, man gona 1-4, condition
+// naam gona 1-3 (96 jora) dhappe banano ar ekbarer hishab
+// mile.
+onirapod kaj st4cf_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano boidho: songkhya = 0;
+    dhoro bodlano kind: songkhya = 0;
+    jotokkhon kind <= 4 {
+        dhoro bodlano param: songkhya = 0;
+        jotokkhon param <= 1 {
+            dhoro bodlano file_mode: songkhya = 0;
+            jotokkhon file_mode <= 3 {
+                dhoro bodlano desc: songkhya = 0;
+                jotokkhon desc <= 1 {
+                    dhoro bodlano args: songkhya = 0;
+                    jotokkhon args <= 1 {
+                        dhoro bodlano cond: songkhya = 0;
+                        jotokkhon cond <= 4 {
+                            dhoro bodlano keep: songkhya = 0;
+                            jotokkhon keep <= 1 {
+                                dhoro code: songkhya = st4cf_pack(kind, param, file_mode, desc, args, cond, keep);
+                                jodi code < 0 { ok = 0; }
+                                jodi st4cf_kind_of(code) != kind { ok = 0; }
+                                jodi st4cf_param_of(code) != param { ok = 0; }
+                                jodi st4cf_file_of(code) != file_mode { ok = 0; }
+                                jodi st4cf_desc_of(code) != desc { ok = 0; }
+                                jodi st4cf_args_of(code) != args { ok = 0; }
+                                jodi st4cf_cond_of(code) != cond { ok = 0; }
+                                jodi st4cf_keep_of(code) != keep { ok = 0; }
+                                boidho = boidho + st4cf_spec_boidho_kina(code);
+                                mot = mot + 1;
+                                keep = keep + 1;
+                            }
+                            cond = cond + 1;
+                        }
+                        args = args + 1;
+                    }
+                    desc = desc + 1;
+                }
+                file_mode = file_mode + 1;
+            }
+            param = param + 1;
+        }
+        kind = kind + 1;
+    }
+    jodi mot != 1600 { ok = 0; }
+    jodi boidho != 510 { ok = 0; }
+    dhoro code2: songkhya = st4cf_pack(3, 1, 3, 1, 1, 2, 1);
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano naam_lomba: songkhya = 1;
+    jotokkhon naam_lomba <= 8 {
+        dhoro bodlano man_gona: songkhya = 1;
+        jotokkhon man_gona <= 4 {
+            dhoro bodlano cond_gona: songkhya = 1;
+            jotokkhon cond_gona <= 3 {
+                dhoro man_mot: songkhya = man_gona * 3;
+                dhoro cond_mot: songkhya = cond_gona * 4;
+                dhoro bodlano lomba: songkhya = st4cf_line_shuru(2);
+                lomba = st4cf_line_jog(lomba, st4cf_short_segment_lomba());
+                lomba = st4cf_line_jog(lomba, st4cf_naam_segment_lomba(naam_lomba));
+                lomba = st4cf_line_jog(lomba, st4cf_file_banan_lomba(1, 3));
+                lomba = st4cf_line_jog(lomba, st4cf_desc_segment_lomba(7, 1));
+                lomba = st4cf_line_jog(lomba, st4cf_args_segment_lomba(man_mot, man_gona));
+                lomba = st4cf_line_jog(lomba, st4cf_cond_segment_lomba(2, cond_mot, cond_gona));
+                lomba = st4cf_line_jog(lomba, st4cf_keep_segment_lomba(1));
+                jodi lomba != st4cf_line_lomba(2, code2, naam_lomba, 7, 1, man_mot, man_gona, cond_mot, cond_gona) { ok = 0; }
+                jodi st4cf_newline_shoho(lomba) != lomba + 1 { ok = 0; }
+                jora = jora + 1;
+                cond_gona = cond_gona + 1;
+            }
+            man_gona = man_gona + 1;
+        }
+        naam_lomba = naam_lomba + 1;
+    }
+    jodi jora != 96 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_complete_fish() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st4cf_check_pack();
+    pass_gona = pass_gona + st4cf_check_spec();
+    pass_gona = pass_gona + st4cf_check_file();
+    pass_gona = pass_gona + st4cf_check_cond();
+    pass_gona = pass_gona + st4cf_check_line();
+    pass_gona = pass_gona + st4cf_check_jog();
+    pass_gona = pass_gona + st4cf_check_okkhor();
+    pass_gona = pass_gona + st4cf_check_mot();
+    pass_gona = pass_gona + st4cf_check_ghure();
+    jodi pass_gona == 9 {
+        ferot 1;
+    }
+    ferot 0;
+}

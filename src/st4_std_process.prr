@@ -1,0 +1,857 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_std_process.prr -- Step 4 selftest: std process API
+// grohoner (adoption) model, --pre ar -z (search-zip) er jonno.
+// Banglish model; asol fork/exec/pipe ekhane chalano hoy na,
+// songkhya code diye siddhanto, obostha-jontro (state machine),
+// wait-status decode ar bhul-shreni porikkha kora hoy. Shob
+// hisab shudhu jog, biyog, gun, bhag ar bhagshesh diye; kono
+// bit-hisab nai, tai status pack/unpack-o bhag-bhagshesh diye.
+// Shob helper-er prefix st4sp_; entry st4_std_process() pass
+// hole ek ferot dey, nahole shunno.
+//
+// Keno dorkar: Step 3 te --pre ar -z er siddhanto model hoyeche
+// (kon file preprocess hobe, kon extension decompress hobe),
+// kintu asol kajta baki: prottek emon file-er jonno ekta bahirer
+// program chalano, tar stdout pipe diye pore khonja, sheshe
+// child-ke reap kora. Pirbaba std-te process API ashle sheta
+// kibhabe bosbe, shei chukti (contract) ekhane age theke thik
+// kore rakha holo, jate API ele shudhu wiring baki thake,
+// siddhanto notun kore nite na hoy.
+//
+// Kajer dhoron code: pre mane ek, zip-decompress mane dui.
+// --pre-te command user dey, file-er path shesh argv hishebe
+// jay, command-er stdout khonja hoy. -z-te decompressor amra
+// extension dekhe bachi (gzip, bzip2, xz, zstd ityadi), tar
+// flag-gulo amader thik kora, path shesh argv, majhe separator
+// thake jate dash-diye-shuru naam option na hoye jay.
+//
+// Spawn plan (dui kajeri ek-i akriti, shudhu argv alada):
+//   stdin  : khali (null). Child terminal theke kichu chaibe
+//            na, parent-er stdin kheyeo felbe na.
+//   stdout : pipe. Parent pore, khonja engine-e dey.
+//   stderr : inherit. Command-er bhul-barta user sorasori
+//            dekhe; pipe kore amra kheye feli na. Somantoral
+//            worker thakle barta elomelo hote pare, sheta
+//            grohonjoggo, karon lukano bhul aro kharap.
+//   cwd    : inherit. Relative path jemon ache temon-i kaj
+//            korbe; child-er jonno directory bodlano noy.
+//   env    : inherit. PATH diye command khonja, locale,
+//            decompressor-er nijer poribesh -- shob user-er.
+//   shell  : kokhono noy. Argv talika sorasori exec-e jay;
+//            space ba meta-chinno-wala file naam ekta matro
+//            argv thake, injection-er poth bondho. --pre
+//            command lekha space diye bhag hoy (word split),
+//            quote-er bishesh ortho nai -- sheta simaboddhota
+//            hishebe jana thakuk, shell diye puron noy.
+//   fd     : pipe-er pranto close-on-exec; onno worker-er
+//            child-e fd fash hole EOF kokhono ashbe na.
+//
+// Jibon-chokro: pipe toiri, spawn, parent pipe pore, EOF,
+// wait diye reap, shesh. Dui-ti fnaad: ek, parent pipe-er
+// lekha-pranto bondho na korle EOF ashe na, chirokal opekkha;
+// dui, EOF-er age wait korle pipe bhore gele child lekha-te
+// atke, parent wait-e atke -- deadlock. Tai niyom: age poro
+// EOF porjonto, tarpor wait. Agei thamte hole (max-count,
+// binary quit, downstream bondho) child-ke mere, pipe bondho
+// kore, tobu wait korte hobe, nahole zombie thake.
+//
+// Wait-status (POSIX akriti, arithmetic diye decode): niche-r
+// byte-e signal ongsho, upore-r byte-e exit code ba stop
+// signal. Signal ongsho shunno hole child nije beriyeche,
+// exit code upore. Signal ongsho ek theke choushotti hole
+// signal-e moreche; tar upore core-dump chinno jog hote pare.
+// Signal ongsho eksho shatash hole child thamano (stopped),
+// kintu amra WUNTRACED chai na bole emon status asha mane
+// model-er bhul, tai oboidho dhora hoy. Windows-e fork nai,
+// CreateProcess ar handle diye ek-i plan chole, exit code
+// sorasori ashe, signal bole kichu nai; std API ei parthokko
+// lukiye ek-i akriti debe, nahole upore-r stor dui rokom
+// hoye jay. Windows-e bat ba cmd file shell chara chole na,
+// tai shegulo spawn-e aswikar kora hobe, chupchap cmd chalano
+// noy -- path-e meta-chinno thakle shetai injection hoto.
+//
+// Fol-er siddhanto: exit shunno hole output bishwasjoggo.
+// Non-zero exit hole output khonja hoyeche thiki, kintu bhul
+// gonona hoy, shesh exit code-e sheta dekhay -- chupchap
+// khali fol noy, abar pawa match feleo deya noy. Signal-e
+// morle ordhek output bishwas kora jay na, file baad ar bhul
+// gonona. Kintu amra nije agei thamte giye mere thakle sheta
+// bhul noy, sadharon shesh. SIGPIPE-o eki: amra pipe bondho
+// korechi bolei child peyeche, sheta amader-i siddhanto.
+//
+// Spawn bhul: command na paoa ba chalano-r onumoti na thaka
+// prottek file-e ek-i bhul, tai sotorko-barta ekbar, kintu
+// bhul-gonona prottek file-ei. Arg-lomba bhul path-bhittik,
+// prottekta alada kore janano. Fd-shesh ba memory-shesh hole
+// worker komiye ekbar abar chesta, tarpor file baad --
+// somantoralota komano jay, kaj thamano noy.
+//
+// API prostuti gate: niche-r talika-r prottek khomota std
+// process API-te na thakle wiring shuru hobe na; ordhek API
+// diye bosale zombie, deadlock ba fd-leak nishchit. Talika:
+// argv spawn shell chara, stdin null, stdout pipe, stderr
+// inherit, cwd/env inherit, close-on-exec, wait-status,
+// kill, try-wait, bhul-er dhoron (na-paoa banam onumoti).
+//
+// Mode code: null mane shunno, inherit mane shunno-o hote
+// pare prosongo onujayi -- tai prottek getter-er comment-e
+// ortho alada kore bola ache. Oboidho man-e rinattok ek.
+
+// Rinattok ek, hisab diye toiri.
+onirapod kaj st4sp_rin() -> songkhya {
+    dhoro bodlano shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Kajer dhoron boidho kina: pre ek, zip dui.
+onirapod kaj st4sp_kaj_boidho_kina(kaj: songkhya) -> songkhya {
+    jodi kaj == 1 { ferot 1; }
+    jodi kaj == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Platform code boidho kina: POSIX ek, Windows dui.
+onirapod kaj st4sp_platform_boidho_kina(platform: songkhya) -> songkhya {
+    jodi platform == 1 { ferot 1; }
+    jodi platform == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Stdin mode: null mane shunno, inherit ek, pipe dui,
+// file tin. Dui kajeri stdin null, tai shunno. Oboidho
+// kaj-e rinattok ek.
+onirapod kaj st4sp_stdin_mode(kaj: songkhya) -> songkhya {
+    jodi st4sp_kaj_boidho_kina(kaj) == 0 { ferot st4sp_rin(); }
+    ferot 0;
+}
+
+// Stdout mode: inherit shunno, pipe ek, null dui. Dui
+// kajeri stdout pipe, tai ek.
+onirapod kaj st4sp_stdout_mode(kaj: songkhya) -> songkhya {
+    jodi st4sp_kaj_boidho_kina(kaj) == 0 { ferot st4sp_rin(); }
+    ferot 1;
+}
+
+// Stderr mode: inherit shunno, pipe ek, null dui. Dui
+// kajeri stderr inherit, tai shunno.
+onirapod kaj st4sp_stderr_mode(kaj: songkhya) -> songkhya {
+    jodi st4sp_kaj_boidho_kina(kaj) == 0 { ferot st4sp_rin(); }
+    ferot 0;
+}
+
+// Poribesh (cwd ar env) inherit kina: ha hole ek. Dui
+// kajeri inherit, nahole relative path ba PATH bhenge jeto.
+onirapod kaj st4sp_poribesh_inherit_kina(kaj: songkhya) -> songkhya {
+    jodi st4sp_kaj_boidho_kina(kaj) == 0 { ferot st4sp_rin(); }
+    ferot 1;
+}
+
+// Shell lagbe kina: kokhono na, tai shunno. Oboidho kaj-e
+// rinattok ek, jate bhul kore shell poth na khole.
+onirapod kaj st4sp_shell_lagbe_kina(kaj: songkhya) -> songkhya {
+    jodi st4sp_kaj_boidho_kina(kaj) == 0 { ferot st4sp_rin(); }
+    ferot 0;
+}
+
+// Argv koyta hobe. Pre-te cmd_shobdo holo user-er command
+// bhag kore paoa shobdo-gona (program shoho, kompokkhe ek),
+// sheshe path ekta. Zip-e program ekta, amader flag koyekta,
+// separator ekta, path ekta. Oboidho man-e rinattok ek.
+onirapod kaj st4sp_argv_gona(kaj: songkhya, cmd_shobdo: songkhya, flag_gona: songkhya) -> songkhya {
+    jodi kaj == 1 {
+        jodi cmd_shobdo < 1 { ferot st4sp_rin(); }
+        ferot cmd_shobdo + 1;
+    }
+    jodi kaj == 2 {
+        jodi flag_gona < 0 { ferot st4sp_rin(); }
+        ferot flag_gona + 3;
+    }
+    ferot st4sp_rin();
+}
+
+// Path argv-r kon suchi-te (shunno theke gona): shobshomoy
+// shesh-e. Argv gona oboidho hole rinattok ek.
+onirapod kaj st4sp_path_suchi(kaj: songkhya, cmd_shobdo: songkhya, flag_gona: songkhya) -> songkhya {
+    dhoro mot: songkhya = st4sp_argv_gona(kaj, cmd_shobdo, flag_gona);
+    jodi mot < 1 { ferot st4sp_rin(); }
+    ferot mot - 1;
+}
+
+// Separator-er suchi: zip-e path-er thik age, pre-te nai
+// bole rinattok ek. Pre-te separator bosano jay na, karon
+// user-er command sheta nao bujhte pare.
+onirapod kaj st4sp_separator_suchi(kaj: songkhya, cmd_shobdo: songkhya, flag_gona: songkhya) -> songkhya {
+    jodi kaj == 1 { ferot st4sp_rin(); }
+    dhoro mot: songkhya = st4sp_argv_gona(kaj, cmd_shobdo, flag_gona);
+    jodi mot < 1 { ferot st4sp_rin(); }
+    ferot mot - 2;
+}
+
+// Dash-diye-shuru path-er rokkha: rokkha lagbe na hole
+// shunno, dot-slash prefix lagle ek, separator-i rokkha
+// hole dui. Zip-e separator ache bole dui, pre-te prefix
+// chara upay nai bole ek. dash_ase shunno ba ek.
+onirapod kaj st4sp_dash_rokkha(kaj: songkhya, dash_ase: songkhya) -> songkhya {
+    jodi st4sp_kaj_boidho_kina(kaj) == 0 { ferot st4sp_rin(); }
+    jodi dash_ase < 0 { ferot st4sp_rin(); }
+    jodi dash_ase > 1 { ferot st4sp_rin(); }
+    jodi dash_ase == 0 { ferot 0; }
+    jodi kaj == 2 { ferot 2; }
+    ferot 1;
+}
+
+// Windows-e program chalano jabe kina: jabe hole ek, aswikar
+// hole shunno. Prog dhoron: sadharon executable ek, bat ba
+// cmd dui, shebang script tin. POSIX-e shob-i chole (kernel
+// ba exec samlay). Windows-e bat/cmd shell chara chole na,
+// tai aswikar; shebang-o Windows bujhe na, aswikar.
+onirapod kaj st4sp_chalano_jabe_kina(platform: songkhya, prog_dhoron: songkhya) -> songkhya {
+    jodi st4sp_platform_boidho_kina(platform) == 0 { ferot st4sp_rin(); }
+    jodi prog_dhoron < 1 { ferot st4sp_rin(); }
+    jodi prog_dhoron > 3 { ferot st4sp_rin(); }
+    jodi platform == 1 { ferot 1; }
+    jodi prog_dhoron == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Obostha code: shuru shunno, pipe toiri ek, child chalu
+// dui, pora cholche tin, EOF char, reap holo panch, shesh
+// sofol chhoy, shesh bhul shat, mere bondho kora hochhe aat.
+// Ghotona code: pipe holo ek, pipe bhul dui, spawn holo tin,
+// spawn bhul char, data elo panch, EOF elo chhoy, wait holo
+// shat, agei thama aat, pora-bhul noy, marar por reap dosh,
+// status bhalo egaro, status kharap baro.
+// Porer obostha; oboidho jora hole rinattok ek. Shesh
+// obostha theke ar egono jay na.
+onirapod kaj st4sp_obostha_porer(obostha: songkhya, ghotona: songkhya) -> songkhya {
+    jodi obostha == 0 {
+        jodi ghotona == 1 { ferot 1; }
+        jodi ghotona == 2 { ferot 7; }
+        ferot st4sp_rin();
+    }
+    jodi obostha == 1 {
+        jodi ghotona == 3 { ferot 2; }
+        jodi ghotona == 4 { ferot 7; }
+        ferot st4sp_rin();
+    }
+    jodi obostha == 2 {
+        jodi ghotona == 5 { ferot 3; }
+        jodi ghotona == 6 { ferot 4; }
+        jodi ghotona == 8 { ferot 8; }
+        jodi ghotona == 9 { ferot 8; }
+        ferot st4sp_rin();
+    }
+    jodi obostha == 3 {
+        jodi ghotona == 5 { ferot 3; }
+        jodi ghotona == 6 { ferot 4; }
+        jodi ghotona == 8 { ferot 8; }
+        jodi ghotona == 9 { ferot 8; }
+        ferot st4sp_rin();
+    }
+    jodi obostha == 4 {
+        jodi ghotona == 7 { ferot 5; }
+        ferot st4sp_rin();
+    }
+    jodi obostha == 8 {
+        jodi ghotona == 10 { ferot 5; }
+        ferot st4sp_rin();
+    }
+    jodi obostha == 5 {
+        jodi ghotona == 11 { ferot 6; }
+        jodi ghotona == 12 { ferot 7; }
+        ferot st4sp_rin();
+    }
+    ferot st4sp_rin();
+}
+
+// EOF asha shombhob kina: pipe-er shob lekha-pranto bondho
+// hole tobei. Parent nijer lekha-pranto dhore rakhle, ba
+// onno child-e fd fash hole, EOF ashe na. Pora-pranto-i
+// bondho thakle sheta model-bhul, rinattok ek. Prottek
+// man shunno ba ek.
+onirapod kaj st4sp_eof_shombhob_kina(parent_lekha: songkhya, child_lekha: songkhya, onno_lekha: songkhya, pora_khola: songkhya) -> songkhya {
+    jodi parent_lekha < 0 { ferot st4sp_rin(); }
+    jodi parent_lekha > 1 { ferot st4sp_rin(); }
+    jodi child_lekha < 0 { ferot st4sp_rin(); }
+    jodi child_lekha > 1 { ferot st4sp_rin(); }
+    jodi onno_lekha < 0 { ferot st4sp_rin(); }
+    jodi onno_lekha > 1 { ferot st4sp_rin(); }
+    jodi pora_khola < 0 { ferot st4sp_rin(); }
+    jodi pora_khola > 1 { ferot st4sp_rin(); }
+    jodi pora_khola == 0 { ferot st4sp_rin(); }
+    dhoro khola_lekha: songkhya = parent_lekha + child_lekha;
+    khola_lekha = khola_lekha + onno_lekha;
+    jodi khola_lekha == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Wait ekhon kora jabe kina: EOF er por, ba mere pipe
+// bondho korar por. Age wait korle pipe bhore deadlock.
+// eof_esechhe ar merechi, dui-i shunno ba ek.
+onirapod kaj st4sp_wait_kokhon(eof_esechhe: songkhya, merechi: songkhya) -> songkhya {
+    jodi eof_esechhe < 0 { ferot st4sp_rin(); }
+    jodi eof_esechhe > 1 { ferot st4sp_rin(); }
+    jodi merechi < 0 { ferot st4sp_rin(); }
+    jodi merechi > 1 { ferot st4sp_rin(); }
+    jodi eof_esechhe == 1 { ferot 1; }
+    jodi merechi == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Agei thamte child marte hobe kina: thama-r siddhanto
+// hoyeche ar child ekhono cholche hole ha. EOF eshe gele
+// marar dorkar nai, wait-i jothesto. Man shunno ba ek.
+onirapod kaj st4sp_kill_lagbe_kina(agei_thama: songkhya, child_cholche: songkhya, eof_esechhe: songkhya) -> songkhya {
+    jodi agei_thama < 0 { ferot st4sp_rin(); }
+    jodi agei_thama > 1 { ferot st4sp_rin(); }
+    jodi child_cholche < 0 { ferot st4sp_rin(); }
+    jodi child_cholche > 1 { ferot st4sp_rin(); }
+    jodi eof_esechhe < 0 { ferot st4sp_rin(); }
+    jodi eof_esechhe > 1 { ferot st4sp_rin(); }
+    jodi agei_thama == 0 { ferot 0; }
+    jodi eof_esechhe == 1 { ferot 0; }
+    jodi child_cholche == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Proti worker parent-e koyta fd dhore rakhe: pipe-er
+// pora-pranto ekta. File child nije khole (path argv diye
+// jay), tai parent-er file fd lage na. Dui kajeri ek.
+onirapod kaj st4sp_proti_worker_fd(kaj: songkhya) -> songkhya {
+    jodi st4sp_kaj_boidho_kina(kaj) == 0 { ferot st4sp_rin(); }
+    ferot 1;
+}
+
+// Mot fd lagbe: worker proti fd, jog songrokkhito (tin
+// standard fd ar khonja-r nijer file). Worker kompokkhe
+// ek, songrokkhito rinattok noy.
+onirapod kaj st4sp_mot_fd(kaj: songkhya, worker: songkhya, songrokkhito: songkhya) -> songkhya {
+    dhoro proti: songkhya = st4sp_proti_worker_fd(kaj);
+    jodi proti < 0 { ferot st4sp_rin(); }
+    jodi worker < 1 { ferot st4sp_rin(); }
+    jodi songrokkhito < 0 { ferot st4sp_rin(); }
+    ferot worker * proti + songrokkhito;
+}
+
+// Fd shimana-r moddhe ache kina: mot fd shimana-r beshi
+// hole shunno, nahole ek. Shimana dhonattok hote hobe.
+onirapod kaj st4sp_fd_shimana_kina(kaj: songkhya, worker: songkhya, songrokkhito: songkhya, shimana: songkhya) -> songkhya {
+    dhoro mot: songkhya = st4sp_mot_fd(kaj, worker, songrokkhito);
+    jodi mot < 0 { ferot st4sp_rin(); }
+    jodi shimana < 1 { ferot st4sp_rin(); }
+    jodi mot > shimana { ferot 0; }
+    ferot 1;
+}
+
+// Shimana-r moddhe sorbochcho koy worker cholbe: baki fd
+// bhag proti-worker fd, purno bhag. Ekjon-o na cholle
+// shunno, jeta spawn-bhul pothe jabe.
+onirapod kaj st4sp_sorbochcho_worker(kaj: songkhya, songrokkhito: songkhya, shimana: songkhya) -> songkhya {
+    dhoro proti: songkhya = st4sp_proti_worker_fd(kaj);
+    jodi proti < 0 { ferot st4sp_rin(); }
+    jodi songrokkhito < 0 { ferot st4sp_rin(); }
+    jodi shimana < 1 { ferot st4sp_rin(); }
+    jodi shimana < songrokkhito { ferot 0; }
+    dhoro baki_fd: songkhya = shimana - songrokkhito;
+    ferot baki_fd / proti;
+}
+
+// Exit code diye wait-status banano: code upore-r byte-e,
+// tai gun duisho chhappanno. Code shunno theke duisho
+// ponchanno.
+onirapod kaj st4sp_status_exit(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot st4sp_rin(); }
+    jodi code > 255 { ferot st4sp_rin(); }
+    ferot code * 256;
+}
+
+// Signal diye wait-status banano: signal niche, core
+// chinno thakle eksho aatash jog. Signal ek theke
+// choushotti, core shunno ba ek.
+onirapod kaj st4sp_status_signal(signal: songkhya, core: songkhya) -> songkhya {
+    jodi signal < 1 { ferot st4sp_rin(); }
+    jodi signal > 64 { ferot st4sp_rin(); }
+    jodi core < 0 { ferot st4sp_rin(); }
+    jodi core > 1 { ferot st4sp_rin(); }
+    ferot signal + core * 128;
+}
+
+// Status boidho kina: rinattok noy, dui byte-er beshi noy.
+onirapod kaj st4sp_status_boidho_kina(status: songkhya) -> songkhya {
+    jodi status < 0 { ferot 0; }
+    jodi status > 65535 { ferot 0; }
+    ferot 1;
+}
+
+// Status-er prokar: nije beriyeche ek, signal-e moreche
+// dui, thamano tin. Signal ongsho eksho shatash hole
+// thamano; choushotti-r beshi kintu thamano noy emon
+// ongsho oboidho, rinattok ek.
+onirapod kaj st4sp_status_prokar(status: songkhya) -> songkhya {
+    jodi st4sp_status_boidho_kina(status) == 0 { ferot st4sp_rin(); }
+    dhoro signal_ongsho: songkhya = status % 128;
+    jodi signal_ongsho == 0 { ferot 1; }
+    jodi signal_ongsho == 127 { ferot 3; }
+    jodi signal_ongsho > 64 { ferot st4sp_rin(); }
+    ferot 2;
+}
+
+// Exit code ber kora: upore-r byte. Nije na berole
+// rinattok ek.
+onirapod kaj st4sp_exit_code(status: songkhya) -> songkhya {
+    jodi st4sp_status_prokar(status) != 1 { ferot st4sp_rin(); }
+    ferot status / 256;
+}
+
+// Signal number ber kora: niche-r ongsho. Signal-e na
+// morle rinattok ek.
+onirapod kaj st4sp_signal_number(status: songkhya) -> songkhya {
+    jodi st4sp_status_prokar(status) != 2 { ferot st4sp_rin(); }
+    ferot status % 128;
+}
+
+// Core-dump chinno: signal-e morle eksho aatash-er ghor
+// dekha hoy. Onno prokar-e shunno, oboidho-te rinattok ek.
+onirapod kaj st4sp_core_kina(status: songkhya) -> songkhya {
+    dhoro prokar: songkhya = st4sp_status_prokar(status);
+    jodi prokar < 0 { ferot st4sp_rin(); }
+    jodi prokar != 2 { ferot 0; }
+    ferot status / 128;
+}
+
+// Fol-er siddhanto: output nao ek, output nao kintu bhul
+// gono dui, output fele bhul gono tin, nirobe shesh char
+// (amra-i merechi). byte_gona holo pora output-er poriman,
+// rinattok hole oboidho. Thamano ba oboidho status-e
+// rinattok ek, karon wait shegulo deyar kotha noy.
+onirapod kaj st4sp_fol_siddhanto(status: songkhya, amra_merechi: songkhya, byte_gona: songkhya) -> songkhya {
+    jodi amra_merechi < 0 { ferot st4sp_rin(); }
+    jodi amra_merechi > 1 { ferot st4sp_rin(); }
+    jodi byte_gona < 0 { ferot st4sp_rin(); }
+    dhoro prokar: songkhya = st4sp_status_prokar(status);
+    jodi prokar == 1 {
+        jodi st4sp_exit_code(status) == 0 { ferot 1; }
+        ferot 2;
+    }
+    jodi prokar == 2 {
+        jodi amra_merechi == 1 { ferot 4; }
+        ferot 3;
+    }
+    ferot st4sp_rin();
+}
+
+// Spawn bhul-er dhoron code: paoa jay ni ek, onumoti nai
+// dui, arg beshi lomba tin, fd shesh char, memory shesh
+// panch, oboidho arg chhoy, ochena niranobboi.
+// Kaj (action) code: file baad ar sotorko ekbar ek, file
+// baad ar prottekbar sotorko dui, worker komiye abar
+// chesta tin. Oboidho bhul-code-e rinattok ek.
+onirapod kaj st4sp_spawn_bhul_kaj(bhul: songkhya) -> songkhya {
+    jodi bhul == 1 { ferot 1; }
+    jodi bhul == 2 { ferot 1; }
+    jodi bhul == 6 { ferot 1; }
+    jodi bhul == 3 { ferot 2; }
+    jodi bhul == 99 { ferot 2; }
+    jodi bhul == 4 { ferot 3; }
+    jodi bhul == 5 { ferot 3; }
+    ferot st4sp_rin();
+}
+
+// Sotorko-barta ekhon dekhano hobe kina: ekbar-dhoroner
+// bhul age dekha hoye thakle ar noy, kintu bhul-gonona
+// tobu hobe. age_dekha shunno ba ek.
+onirapod kaj st4sp_sotorko_dekhabe_kina(bhul: songkhya, age_dekha: songkhya) -> songkhya {
+    dhoro kaj: songkhya = st4sp_spawn_bhul_kaj(bhul);
+    jodi kaj < 0 { ferot st4sp_rin(); }
+    jodi age_dekha < 0 { ferot st4sp_rin(); }
+    jodi age_dekha > 1 { ferot st4sp_rin(); }
+    jodi kaj == 1 {
+        jodi age_dekha == 1 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Shesh exit code: bhul thakle dui, match thakle shunno,
+// nahole ek. Bhul match-keo chhapiye jay, nahole script
+// bhul-ke sofol bhebe boshe thakbe. Man rinattok noy.
+onirapod kaj st4sp_shesh_exit(match_gona: songkhya, bhul_gona: songkhya) -> songkhya {
+    jodi match_gona < 0 { ferot st4sp_rin(); }
+    jodi bhul_gona < 0 { ferot st4sp_rin(); }
+    jodi bhul_gona > 0 { ferot 2; }
+    jodi match_gona > 0 { ferot 0; }
+    ferot 1;
+}
+
+// API khomota pack korar ek dhap: ager pack-ke dui gun
+// kore notun bit jog. Bit shunno ba ek, pack rinattok noy.
+onirapod kaj st4sp_pack_dhap(pak: songkhya, bit: songkhya) -> songkhya {
+    jodi pak < 0 { ferot st4sp_rin(); }
+    jodi bit < 0 { ferot st4sp_rin(); }
+    jodi bit > 1 { ferot st4sp_rin(); }
+    dhoro dugun: songkhya = pak * 2;
+    ferot dugun + bit;
+}
+
+// N-ta khomota shob thakle pack-er man: prottek dhap-e
+// ek jog kore boro hoy. N ek theke bish, tar beshi hole
+// hisab-er shimana niye sondeho, tai oboidho.
+onirapod kaj st4sp_shob_ek_man(n: songkhya) -> songkhya {
+    jodi n < 1 { ferot st4sp_rin(); }
+    jodi n > 20 { ferot st4sp_rin(); }
+    dhoro bodlano man: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < n {
+        man = st4sp_pack_dhap(man, 1);
+        i = i + 1;
+    }
+    ferot man;
+}
+
+// Pack-e koyta khomota ache: bhagshesh diye ek ek kore
+// gona. Pack rinattok hole rinattok ek.
+onirapod kaj st4sp_pack_gona(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot st4sp_rin(); }
+    dhoro bodlano baki: songkhya = pak;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon baki > 0 {
+        gona = gona + baki % 2;
+        baki = baki / 2;
+    }
+    ferot gona;
+}
+
+// API prostut kina: dorkari shob khomota thakle ek. Dorkari
+// gona ekhane dosh, header-er talika onujayi. Ekta kom
+// thakleo wiring noy, shunno.
+onirapod kaj st4sp_api_prostut_kina(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot st4sp_rin(); }
+    jodi pak == st4sp_shob_ek_man(10) { ferot 1; }
+    ferot 0;
+}
+
+// Koyta khomota baki: dosh theke ache-gona baad. Pack-e
+// dosh-er beshi bit thakle oboidho, rinattok ek.
+onirapod kaj st4sp_api_baki(pak: songkhya) -> songkhya {
+    jodi pak < 0 { ferot st4sp_rin(); }
+    jodi pak > st4sp_shob_ek_man(10) { ferot st4sp_rin(); }
+    dhoro bodlano dorkari: songkhya = 10;
+    ferot dorkari - st4sp_pack_gona(pak);
+}
+
+// Buffer-e bait lekha, alloc diye paoa jaygay.
+onirapod kaj st4sp_buf_lekho(buf: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, b);
+    }
+    ferot 1;
+}
+
+// Buffer theke bait pora.
+onirapod kaj st4sp_buf_poro(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Jachai sahayok: paoa man asha-r shathe mille kharap
+// gona ek-i thake, nahole ek bare.
+onirapod kaj st4sp_jachai(kharap: songkhya, paoa: songkhya, asha: songkhya) -> songkhya {
+    jodi paoa == asha { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Check ek: spawn plan -- mode, poribesh, shell, platform.
+onirapod kaj st4sp_check_plan() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4sp_jachai(kharap, st4sp_stdin_mode(1), 0);
+    kharap = st4sp_jachai(kharap, st4sp_stdin_mode(2), 0);
+    kharap = st4sp_jachai(kharap, st4sp_stdout_mode(1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_stdout_mode(2), 1);
+    kharap = st4sp_jachai(kharap, st4sp_stderr_mode(1), 0);
+    kharap = st4sp_jachai(kharap, st4sp_stderr_mode(2), 0);
+    kharap = st4sp_jachai(kharap, st4sp_poribesh_inherit_kina(1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_poribesh_inherit_kina(2), 1);
+    kharap = st4sp_jachai(kharap, st4sp_shell_lagbe_kina(1), 0);
+    kharap = st4sp_jachai(kharap, st4sp_shell_lagbe_kina(2), 0);
+    kharap = st4sp_jachai(kharap, st4sp_stdin_mode(3), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_stdout_mode(0), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_chalano_jabe_kina(1, 1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_chalano_jabe_kina(1, 2), 1);
+    kharap = st4sp_jachai(kharap, st4sp_chalano_jabe_kina(1, 3), 1);
+    kharap = st4sp_jachai(kharap, st4sp_chalano_jabe_kina(2, 1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_chalano_jabe_kina(2, 2), 0);
+    kharap = st4sp_jachai(kharap, st4sp_chalano_jabe_kina(2, 3), 0);
+    kharap = st4sp_jachai(kharap, st4sp_chalano_jabe_kina(3, 1), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_chalano_jabe_kina(1, 4), st4sp_rin());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check dui: argv gona, path/separator suchi, dash rokkha.
+onirapod kaj st4sp_check_argv() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4sp_jachai(kharap, st4sp_argv_gona(1, 1, 0), 2);
+    kharap = st4sp_jachai(kharap, st4sp_argv_gona(1, 3, 0), 4);
+    kharap = st4sp_jachai(kharap, st4sp_argv_gona(2, 0, 2), 5);
+    kharap = st4sp_jachai(kharap, st4sp_argv_gona(2, 0, 0), 3);
+    kharap = st4sp_jachai(kharap, st4sp_argv_gona(1, 0, 0), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_argv_gona(2, 0, st4sp_rin()), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_argv_gona(9, 1, 1), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_path_suchi(1, 3, 0), 3);
+    kharap = st4sp_jachai(kharap, st4sp_path_suchi(2, 0, 2), 4);
+    kharap = st4sp_jachai(kharap, st4sp_separator_suchi(2, 0, 2), 3);
+    kharap = st4sp_jachai(kharap, st4sp_separator_suchi(1, 3, 0), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_dash_rokkha(1, 0), 0);
+    kharap = st4sp_jachai(kharap, st4sp_dash_rokkha(2, 0), 0);
+    kharap = st4sp_jachai(kharap, st4sp_dash_rokkha(1, 1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_dash_rokkha(2, 1), 2);
+    kharap = st4sp_jachai(kharap, st4sp_dash_rokkha(1, 2), st4sp_rin());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check tin: obostha-jontro -- sofol poth, bhul poth,
+// agei thama-r poth, ar oboidho laaf.
+onirapod kaj st4sp_check_obostha() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano obostha: songkhya = 0;
+    obostha = st4sp_obostha_porer(obostha, 1);
+    obostha = st4sp_obostha_porer(obostha, 3);
+    obostha = st4sp_obostha_porer(obostha, 5);
+    obostha = st4sp_obostha_porer(obostha, 5);
+    obostha = st4sp_obostha_porer(obostha, 6);
+    obostha = st4sp_obostha_porer(obostha, 7);
+    obostha = st4sp_obostha_porer(obostha, 11);
+    kharap = st4sp_jachai(kharap, obostha, 6);
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(0, 2), 7);
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(1, 4), 7);
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(2, 6), 4);
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(3, 8), 8);
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(3, 9), 8);
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(8, 10), 5);
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(5, 12), 7);
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(0, 3), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(2, 7), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(4, 5), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(6, 1), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(7, 1), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_obostha_porer(9, 1), st4sp_rin());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check char: EOF, wait, kill -- tin lekha-pranto-r aat
+// jora ghure shudhu ekta-tei EOF shombhob.
+onirapod kaj st4sp_check_eof() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano mask: songkhya = 0;
+    dhoro bodlano eof_gona: songkhya = 0;
+    jotokkhon mask < 8 {
+        dhoro parent_lekha: songkhya = mask % 2;
+        dhoro ordhek: songkhya = mask / 2;
+        dhoro child_lekha: songkhya = ordhek % 2;
+        dhoro choturthangsho: songkhya = mask / 4;
+        dhoro onno_lekha: songkhya = choturthangsho % 2;
+        eof_gona = eof_gona + st4sp_eof_shombhob_kina(parent_lekha, child_lekha, onno_lekha, 1);
+        mask = mask + 1;
+    }
+    kharap = st4sp_jachai(kharap, eof_gona, 1);
+    kharap = st4sp_jachai(kharap, st4sp_eof_shombhob_kina(0, 0, 0, 0), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_eof_shombhob_kina(2, 0, 0, 1), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_wait_kokhon(0, 0), 0);
+    kharap = st4sp_jachai(kharap, st4sp_wait_kokhon(1, 0), 1);
+    kharap = st4sp_jachai(kharap, st4sp_wait_kokhon(0, 1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_wait_kokhon(1, 1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_kill_lagbe_kina(0, 1, 0), 0);
+    kharap = st4sp_jachai(kharap, st4sp_kill_lagbe_kina(1, 1, 0), 1);
+    kharap = st4sp_jachai(kharap, st4sp_kill_lagbe_kina(1, 1, 1), 0);
+    kharap = st4sp_jachai(kharap, st4sp_kill_lagbe_kina(1, 0, 0), 0);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check panch: exit status ghure -- shob code baniye
+// abar decode kore milano.
+onirapod kaj st4sp_check_exit_status() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano code: songkhya = 0;
+    jotokkhon code < 256 {
+        dhoro status: songkhya = st4sp_status_exit(code);
+        kharap = st4sp_jachai(kharap, st4sp_status_prokar(status), 1);
+        kharap = st4sp_jachai(kharap, st4sp_exit_code(status), code);
+        kharap = st4sp_jachai(kharap, st4sp_core_kina(status), 0);
+        code = code + 1;
+    }
+    kharap = st4sp_jachai(kharap, st4sp_status_exit(256), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_status_exit(st4sp_rin()), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_exit_code(st4sp_status_signal(9, 0)), st4sp_rin());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check chhoy: signal status ghure -- shob signal, core
+// shoho ar chara, thamano ar oboidho ongsho.
+onirapod kaj st4sp_check_signal_status() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano signal: songkhya = 1;
+    jotokkhon signal < 65 {
+        dhoro status: songkhya = st4sp_status_signal(signal, 0);
+        dhoro core_status: songkhya = st4sp_status_signal(signal, 1);
+        kharap = st4sp_jachai(kharap, st4sp_status_prokar(status), 2);
+        kharap = st4sp_jachai(kharap, st4sp_signal_number(status), signal);
+        kharap = st4sp_jachai(kharap, st4sp_core_kina(status), 0);
+        kharap = st4sp_jachai(kharap, st4sp_signal_number(core_status), signal);
+        kharap = st4sp_jachai(kharap, st4sp_core_kina(core_status), 1);
+        signal = signal + 1;
+    }
+    kharap = st4sp_jachai(kharap, st4sp_status_signal(0, 0), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_status_signal(65, 0), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_status_prokar(127), 3);
+    kharap = st4sp_jachai(kharap, st4sp_status_prokar(100), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_status_prokar(st4sp_rin()), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_status_prokar(65536), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_signal_number(st4sp_status_exit(0)), st4sp_rin());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check shat: fol-er siddhanto ar shesh exit code.
+onirapod kaj st4sp_check_fol() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(st4sp_status_exit(0), 0, 100), 1);
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(st4sp_status_exit(0), 0, 0), 1);
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(st4sp_status_exit(1), 0, 100), 2);
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(st4sp_status_exit(2), 0, 0), 2);
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(st4sp_status_signal(11, 1), 0, 50), 3);
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(st4sp_status_signal(13, 0), 0, 50), 3);
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(st4sp_status_signal(9, 0), 1, 50), 4);
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(st4sp_status_signal(13, 0), 1, 50), 4);
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(127, 0, 0), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_fol_siddhanto(st4sp_status_exit(0), 0, st4sp_rin()), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_shesh_exit(5, 0), 0);
+    kharap = st4sp_jachai(kharap, st4sp_shesh_exit(0, 0), 1);
+    kharap = st4sp_jachai(kharap, st4sp_shesh_exit(5, 1), 2);
+    kharap = st4sp_jachai(kharap, st4sp_shesh_exit(0, 3), 2);
+    kharap = st4sp_jachai(kharap, st4sp_shesh_exit(st4sp_rin(), 0), st4sp_rin());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check aat: spawn bhul-er kaj ar sotorko ekbar niyom.
+onirapod kaj st4sp_check_spawn_bhul() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4sp_jachai(kharap, st4sp_spawn_bhul_kaj(1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_spawn_bhul_kaj(2), 1);
+    kharap = st4sp_jachai(kharap, st4sp_spawn_bhul_kaj(6), 1);
+    kharap = st4sp_jachai(kharap, st4sp_spawn_bhul_kaj(3), 2);
+    kharap = st4sp_jachai(kharap, st4sp_spawn_bhul_kaj(99), 2);
+    kharap = st4sp_jachai(kharap, st4sp_spawn_bhul_kaj(4), 3);
+    kharap = st4sp_jachai(kharap, st4sp_spawn_bhul_kaj(5), 3);
+    kharap = st4sp_jachai(kharap, st4sp_spawn_bhul_kaj(7), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_sotorko_dekhabe_kina(1, 0), 1);
+    kharap = st4sp_jachai(kharap, st4sp_sotorko_dekhabe_kina(1, 1), 0);
+    kharap = st4sp_jachai(kharap, st4sp_sotorko_dekhabe_kina(3, 1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_sotorko_dekhabe_kina(4, 1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_sotorko_dekhabe_kina(7, 0), st4sp_rin());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check noy: fd hisab ar worker shimana.
+onirapod kaj st4sp_check_fd() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4sp_jachai(kharap, st4sp_proti_worker_fd(1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_proti_worker_fd(2), 1);
+    kharap = st4sp_jachai(kharap, st4sp_mot_fd(1, 8, 4), 12);
+    kharap = st4sp_jachai(kharap, st4sp_mot_fd(2, 1, 3), 4);
+    kharap = st4sp_jachai(kharap, st4sp_mot_fd(1, 0, 3), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_fd_shimana_kina(1, 8, 4, 12), 1);
+    kharap = st4sp_jachai(kharap, st4sp_fd_shimana_kina(1, 8, 4, 11), 0);
+    kharap = st4sp_jachai(kharap, st4sp_sorbochcho_worker(1, 4, 12), 8);
+    kharap = st4sp_jachai(kharap, st4sp_sorbochcho_worker(2, 3, 1024), 1021);
+    kharap = st4sp_jachai(kharap, st4sp_sorbochcho_worker(1, 10, 4), 0);
+    kharap = st4sp_jachai(kharap, st4sp_sorbochcho_worker(9, 3, 12), st4sp_rin());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check dosh: API pack, prostuti gate, baki gona.
+onirapod kaj st4sp_check_api() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4sp_jachai(kharap, st4sp_shob_ek_man(1), 1);
+    kharap = st4sp_jachai(kharap, st4sp_shob_ek_man(4), 15);
+    kharap = st4sp_jachai(kharap, st4sp_shob_ek_man(10), 1023);
+    kharap = st4sp_jachai(kharap, st4sp_shob_ek_man(0), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_shob_ek_man(21), st4sp_rin());
+    kharap = st4sp_jachai(kharap, st4sp_pack_gona(0), 0);
+    kharap = st4sp_jachai(kharap, st4sp_pack_gona(1023), 10);
+    kharap = st4sp_jachai(kharap, st4sp_pack_gona(512), 1);
+    kharap = st4sp_jachai(kharap, st4sp_api_prostut_kina(1023), 1);
+    kharap = st4sp_jachai(kharap, st4sp_api_prostut_kina(1022), 0);
+    kharap = st4sp_jachai(kharap, st4sp_api_prostut_kina(0), 0);
+    kharap = st4sp_jachai(kharap, st4sp_api_baki(1023), 0);
+    kharap = st4sp_jachai(kharap, st4sp_api_baki(0), 10);
+    kharap = st4sp_jachai(kharap, st4sp_api_baki(1022), 1);
+    kharap = st4sp_jachai(kharap, st4sp_api_baki(1024), st4sp_rin());
+    dhoro bodlano pak: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 10 {
+        pak = st4sp_pack_dhap(pak, 1);
+        i = i + 1;
+    }
+    kharap = st4sp_jachai(kharap, pak, 1023);
+    kharap = st4sp_jachai(kharap, st4sp_api_prostut_kina(pak), 1);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check egaro: alloc buffer-e exit-code talika rekhe
+// pore milano; jogfol jana man-er shathe milte hobe.
+onirapod kaj st4sp_check_buffer(buf: songkhya) -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 16 {
+        dhoro lekha: songkhya = st4sp_buf_lekho(buf, i, i * 16);
+        kharap = st4sp_jachai(kharap, lekha, 1);
+        i = i + 1;
+    }
+    dhoro bodlano jogfol: songkhya = 0;
+    i = 0;
+    jotokkhon i < 16 {
+        dhoro code: songkhya = st4sp_buf_poro(buf, i);
+        kharap = st4sp_jachai(kharap, code, i * 16);
+        kharap = st4sp_jachai(kharap, st4sp_exit_code(st4sp_status_exit(code)), code);
+        jogfol = jogfol + code;
+        i = i + 1;
+    }
+    kharap = st4sp_jachai(kharap, jogfol, 1920);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj st4_std_process() -> songkhya {
+    dhoro buf: songkhya = boraddo(64);
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st4sp_check_plan();
+    pass_gona = pass_gona + st4sp_check_argv();
+    pass_gona = pass_gona + st4sp_check_obostha();
+    pass_gona = pass_gona + st4sp_check_eof();
+    pass_gona = pass_gona + st4sp_check_exit_status();
+    pass_gona = pass_gona + st4sp_check_signal_status();
+    pass_gona = pass_gona + st4sp_check_fol();
+    pass_gona = pass_gona + st4sp_check_spawn_bhul();
+    pass_gona = pass_gona + st4sp_check_fd();
+    pass_gona = pass_gona + st4sp_check_api();
+    pass_gona = pass_gona + st4sp_check_buffer(buf);
+    mukto(buf);
+    jodi pass_gona == 11 {
+        ferot 1;
+    }
+    ferot 0;
+}

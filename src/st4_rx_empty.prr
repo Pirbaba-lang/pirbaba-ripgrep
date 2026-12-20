@@ -1,0 +1,844 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_rx_empty.prr -- Step 4 selftest: khali match-er egono
+// (empty match advancement) -o / --only-matching-e, Banglish-e.
+// Shob helper-er prefix: st4re_ (entry st4_rx_empty chara).
+//
+// Mul somossa: khali match (shuru == shesh) kichui khay na, tai
+// porer khonja jodi eki jayga theke shuru hoy, eki khali match
+// bar bar pawa jabe ar loop kokhono thambe na. Niyom tai:
+//   lomba match hole porer khonja = shesh
+//   khali match hole porer khonja = shesh + 1 (ek byte egiye)
+// Egono byte diye, akkhor diye noy: bahu-byte akkhorer majheo
+// obosthan porte pare, ei byte-mukhi model-e setai niyom.
+// Line-er sheshe khali match ekbar-i hoy; tarpor khonja =
+// mot + 1, mane khonja shesh.
+//
+// Prodhan udahoron: a-tara pattern, "bbb" line (mot 3). Kono a
+// nai, tai prottek obosthane khali match: 0, 1, 2, 3 -- mot 4-ta.
+// -o-te prottek match alada line, tai 4-ta faka line chhapay:
+// payload byte 0, kintu prottek line-e newline ache bole ber
+// byte 4. Uposorgo (jemon "f.txt:") thakle prottek faka line-e
+// uposorgo jog newline thake. Khali match thakleo match ache,
+// tai shofol code 0; line gona kintu 1, match gona 4.
+//
+// Ekta sukkho niyom (rg-te porikkhito): lomba match-er thik
+// shesh obosthane khali match ele seta chhapano hoy na (daman),
+// tobe khonja tokhono ek ghor egiye jay. Tai a-tara "aaa"-te
+// shudhu "aaa" chhapay, shesher khali-ta noy; "baab"-e chhapay
+// khali, "aa", khali (mot 3), karon "aa"-r thik porer khali-ta
+// daman, tar porer-ta noy. Khali match-er pore porer obosthaner
+// khali match kintu chhapay, tai "bbb"-te 4-tai chhapay.
+//
+// Oshesh loop-er pahara (guard) duto shorto jachai kore:
+//   1. Notun khonja obosthan ager cheye boro hotei hobe.
+//      Egono 0 ba rinattok holei pahara bhul bole thamay.
+//   2. Dhap (chesta) mot + 1 er beshi hote parbe na, karon
+//      khonja obosthan 0 theke mot porjonto alada alada man
+//      ney, tar beshi chesta manei kono obosthan dohorano
+//      hoyeche. Match gona-o tai mot + 1 er beshi noy.
+// Bhanga niyom (khali match-e egono nai) diye chalale pahara
+// prothom dhap-ei dhore fele, oshesh loop hote dey na.
+//
+// Ek run model: line-e ekta matro a-run [run_shuru, run_shesh)
+// ache dhore a-tara hata chalano hoy. Run khali mane line-e a
+// nai ("bbb"-r moto). Greedy a-tara run-er bhitore run-er
+// shesh porjonto khay, baire khali match dey. Lazy a-tara
+// (a-tara-proshno) shobshomoy khali match dey, tai "aaa"-teo
+// 4-ta khali match. Khali pattern-er achoron lazy-r motoi:
+// prottek obosthane khali match, mot + 1-ta.
+
+// Bhul man: rinattok ek. Shunno theke biyog kore banano.
+onirapod kaj st4re_bhul() -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Span boidho kina: shuru 0 ba beshi, shesh shuru ba beshi,
+// mot shesh ba beshi.
+onirapod kaj st4re_boidho_kina(shuru: songkhya, shesh: songkhya, mot: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0; }
+    jodi shesh < shuru { ferot 0; }
+    jodi mot < shesh { ferot 0; }
+    ferot 1;
+}
+
+// Span-er lomba; ulta span hole bhul.
+onirapod kaj st4re_lomba(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shesh < shuru { ferot st4re_bhul(); }
+    ferot shesh - shuru;
+}
+
+// Khali match kina: shuru ar shesh eki jaygay.
+onirapod kaj st4re_khali_kina(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shuru == shesh { ferot 1; }
+    ferot 0;
+}
+
+// Porer khonja kotha theke shuru hobe. Lomba match-e shesh
+// theke, khali match-e ek ghor egiye. Oboidho span hole bhul.
+// Sheshe khali match hole mot + 1 ashe, khonja-shesh chinno.
+onirapod kaj st4re_poroborti_khonja(shuru: songkhya, shesh: songkhya, mot: songkhya) -> songkhya {
+    jodi st4re_boidho_kina(shuru, shesh, mot) == 0 { ferot st4re_bhul(); }
+    jodi shuru == shesh { ferot shesh + 1; }
+    ferot shesh;
+}
+
+// Khonja shesh kina: obosthan mot periye gelei shesh.
+// Obosthan mot-e thakle ekhono shesh noy, okhane khali match
+// hote pare (daman hok ba chhapano hok).
+onirapod kaj st4re_khonja_shesh_kina(obosthan: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < obosthan { ferot 1; }
+    ferot 0;
+}
+
+// Egono poriman: poroborti khonja biyog bortoman khonja.
+// Boidho match khonja-r pichone shuru na hole eta kompokkhe
+// 1 hobei -- etai loop thamar proman. Match pichone shuru
+// hole ba oboidho hole bhul.
+onirapod kaj st4re_egono_poriman(khonja: songkhya, shuru: songkhya, shesh: songkhya, mot: songkhya) -> songkhya {
+    jodi khonja < 0 { ferot st4re_bhul(); }
+    jodi shuru < khonja { ferot st4re_bhul(); }
+    jodi st4re_boidho_kina(shuru, shesh, mot) == 0 { ferot st4re_bhul(); }
+    ferot st4re_poroborti_khonja(shuru, shesh, mot) - khonja;
+}
+
+// Dhap-er sima: mot lomba line-e sorbochcho mot + 1 chesta,
+// karon khonja obosthan 0 theke mot porjonto alada man ney.
+// Match gona-o ei sima perote pare na. Rinattok mot hole bhul.
+onirapod kaj st4re_dhap_sima(mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4re_bhul(); }
+    ferot mot + 1;
+}
+
+// Pahara: ek dhap shesh-e siddhanto.
+//   1 = cholbe (notun obosthan mot ba tar bhitore)
+//   0 = shesh (notun obosthan mot + 1, khonja shesh)
+//   bhul = egono nai, pichone geche, sima periyeche, ba
+//          dhap sima periyeche -- oshesh loop-er lokkhon.
+// Dhap holo shesh howa chesta-r krom, 1 theke shuru.
+onirapod kaj st4re_pahara(ager_obosthan: songkhya, notun_obosthan: songkhya, mot: songkhya, dhap: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4re_bhul(); }
+    jodi ager_obosthan < 0 { ferot st4re_bhul(); }
+    jodi mot < ager_obosthan { ferot st4re_bhul(); }
+    jodi dhap < 1 { ferot st4re_bhul(); }
+    jodi st4re_dhap_sima(mot) < dhap { ferot st4re_bhul(); }
+    jodi notun_obosthan <= ager_obosthan { ferot st4re_bhul(); }
+    jodi notun_obosthan > mot + 1 { ferot st4re_bhul(); }
+    jodi mot < notun_obosthan { ferot 0; }
+    ferot 1;
+}
+
+// Daman kina: khali match lomba match-er thik sheshe ele
+// chhapano hoy na, fol 1. Ager match nai hole ager_shesh
+// bhul man, ager_khali 0. Ager match khali hole tar obosthane
+// abar match asha mane egono hoy nai, sheta bhul. Ager
+// match-er bhitore shuru hole overlap, shetao bhul.
+onirapod kaj st4re_daman_kina(shuru: songkhya, shesh: songkhya, mot: songkhya, ager_shesh: songkhya, ager_khali: songkhya) -> songkhya {
+    jodi st4re_boidho_kina(shuru, shesh, mot) == 0 { ferot st4re_bhul(); }
+    jodi ager_khali < 0 { ferot st4re_bhul(); }
+    jodi ager_khali > 1 { ferot st4re_bhul(); }
+    jodi ager_shesh == st4re_bhul() {
+        jodi ager_khali == 1 { ferot st4re_bhul(); }
+        ferot 0;
+    }
+    jodi ager_shesh < 0 { ferot st4re_bhul(); }
+    jodi mot < ager_shesh { ferot st4re_bhul(); }
+    jodi shuru < ager_shesh { ferot st4re_bhul(); }
+    jodi ager_khali == 1 {
+        jodi shuru == ager_shesh { ferot st4re_bhul(); }
+        ferot 0;
+    }
+    jodi shuru == shesh {
+        jodi shuru == ager_shesh { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Match-ta -o-te chhapabe kina: daman hole 0, nahole 1,
+// oboidho krom hole bhul.
+onirapod kaj st4re_chhapabe_kina(shuru: songkhya, shesh: songkhya, mot: songkhya, ager_shesh: songkhya, ager_khali: songkhya) -> songkhya {
+    dhoro daman: songkhya = st4re_daman_kina(shuru, shesh, mot, ager_shesh, ager_khali);
+    jodi daman == st4re_bhul() { ferot st4re_bhul(); }
+    jodi daman == 1 { ferot 0; }
+    ferot 1;
+}
+
+// -o-te ek match-er ber line byte: uposorgo lomba jog payload
+// jog newline-er 1 byte. Khali match-e payload 0, tai uposorgo
+// na thakle shudhu newline, 1 byte faka line.
+onirapod kaj st4re_ber_line_byte(uposorgo: songkhya, shuru: songkhya, shesh: songkhya, mot: songkhya) -> songkhya {
+    jodi uposorgo < 0 { ferot st4re_bhul(); }
+    jodi st4re_boidho_kina(shuru, shesh, mot) == 0 { ferot st4re_bhul(); }
+    ferot uposorgo + (shesh - shuru) + 1;
+}
+
+// Mot ber byte: mot payload jog prottek line-e uposorgo ar
+// newline. "bbb"-te gona 4, payload 0: uposorgo 0 hole 4,
+// uposorgo 6 ("f.txt:") hole 28, uposorgo 8 ("f.txt:1:")
+// hole 36.
+onirapod kaj st4re_ber_mot_byte(uposorgo: songkhya, gona: songkhya, payload: songkhya) -> songkhya {
+    jodi uposorgo < 0 { ferot st4re_bhul(); }
+    jodi gona < 0 { ferot st4re_bhul(); }
+    jodi payload < 0 { ferot st4re_bhul(); }
+    ferot payload + gona * (uposorgo + 1);
+}
+
+// Shofol code: ontoto ekta match chhapale 0, ektao na hole 1.
+// Khali match-o match, tai "bbb"-te code 0. Rinattok hole bhul.
+onirapod kaj st4re_shofol_code(gona: songkhya) -> songkhya {
+    jodi gona < 0 { ferot st4re_bhul(); }
+    jodi gona > 0 { ferot 0; }
+    ferot 1;
+}
+
+// Line gona jog: line-e match thaklei 1, koyta match tate
+// kichu jay ashe na. "bbb"-te match 4, line gona 1.
+onirapod kaj st4re_sari_gona(gona: songkhya) -> songkhya {
+    jodi gona < 0 { ferot st4re_bhul(); }
+    jodi gona > 0 { ferot 1; }
+    ferot 0;
+}
+
+// Khali pattern-er k-tomo match-er obosthan, k 1 theke
+// mot + 1 porjonto. "bbb"-te k 1, 2, 3, 4 dile obosthan
+// 0, 1, 2, 3. Sima-r baire hole bhul.
+onirapod kaj st4re_khali_n_tomo_obosthan(k: songkhya, mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4re_bhul(); }
+    jodi k < 1 { ferot st4re_bhul(); }
+    jodi k > mot + 1 { ferot st4re_bhul(); }
+    ferot k - 1;
+}
+
+// Byte offset: match shuru-r 0-bhittik obosthan. Khali
+// match-eo shuru-i offset, "bbb"-te 0, 1, 2, 3.
+onirapod kaj st4re_byte_offset(shuru: songkhya, mot: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot st4re_bhul(); }
+    jodi mot < shuru { ferot st4re_bhul(); }
+    ferot shuru;
+}
+
+// Column: 1-bhittik, shuru + 1. "bbb"-r khali match-gulor
+// column 1, 2, 3, 4; shesher-ta line-er lomba periye 4.
+onirapod kaj st4re_column(shuru: songkhya, mot: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot st4re_bhul(); }
+    jodi mot < shuru { ferot st4re_bhul(); }
+    ferot shuru + 1;
+}
+
+// Khali pattern-er shob obosthaner jogfol, 0 theke mot
+// porjonto. Hata diye gona hoy ar pahara dhap sima jachai
+// kore, jate ei loop nijeo oshesh na hoy. "bbb"-te jog 6,
+// column jog jogfol jog gona soman 10.
+onirapod kaj st4re_khali_obosthan_jog(mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4re_bhul(); }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano jog: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon obosthan <= mot {
+        dhap = dhap + 1;
+        jodi st4re_dhap_sima(mot) < dhap { ferot st4re_bhul(); }
+        jog = jog + obosthan;
+        dhoro notun: songkhya = st4re_poroborti_khonja(obosthan, obosthan, mot);
+        jodi st4re_pahara(obosthan, notun, mot, dhap) == st4re_bhul() { ferot st4re_bhul(); }
+        obosthan = notun;
+    }
+    ferot jog;
+}
+
+// Khali match-e egono poriman shobshomoy 1 byte, porer
+// akkhor joto byte-er-i hok. Obosthan line-er bhitore hole
+// akkhor lomba 1 theke 4, sheshe hole 0. Onno man bhul.
+onirapod kaj st4re_egono_byte_khali(obosthan: songkhya, mot: songkhya, akkhor_lomba: songkhya) -> songkhya {
+    jodi obosthan < 0 { ferot st4re_bhul(); }
+    jodi mot < obosthan { ferot st4re_bhul(); }
+    jodi obosthan == mot {
+        jodi akkhor_lomba == 0 { ferot 1; }
+        ferot st4re_bhul();
+    }
+    jodi akkhor_lomba < 1 { ferot st4re_bhul(); }
+    jodi akkhor_lomba > 4 { ferot st4re_bhul(); }
+    ferot 1;
+}
+
+// A-tara prarthi match-er shesh, obosthan theke. Dhoron 0
+// greedy: obosthan run-er bhitore hole shesh run_shesh,
+// baire hole khali match bole shesh obosthan nijei. Dhoron 1
+// lazy: shobshomoy khali, shesh obosthan nijei. Prarthi
+// shuru shobshomoy obosthan nijei, karon a-tara prottek
+// obosthane ontoto khali match dey, khonja egiye jay na.
+onirapod kaj st4re_tara_shesh(obosthan: songkhya, mot: songkhya, run_shuru: songkhya, run_shesh: songkhya, dhoron: songkhya) -> songkhya {
+    jodi obosthan < 0 { ferot st4re_bhul(); }
+    jodi mot < obosthan { ferot st4re_bhul(); }
+    jodi st4re_boidho_kina(run_shuru, run_shesh, mot) == 0 { ferot st4re_bhul(); }
+    jodi dhoron < 0 { ferot st4re_bhul(); }
+    jodi dhoron > 1 { ferot st4re_bhul(); }
+    jodi dhoron == 1 { ferot obosthan; }
+    jodi run_shuru <= obosthan {
+        jodi obosthan < run_shesh { ferot run_shesh; }
+    }
+    ferot obosthan;
+}
+
+// A-tara hata: puro -o krom chaliye ekta map ferot dey.
+// ki code: 0 match gona, 1 khali gona, 2 lomba gona,
+// 3 mot payload, 4 dhap, 5 daman gona, 6 shesh khonja
+// obosthan, 7 uposorgo chara mot ber byte.
+// Prottek dhap-e pahara egono ar dhap sima jachai kore;
+// pahara bhul bollei hata bhul ferot dey, loop atke na.
+// Daman match chhapay na, kintu egono thik-i hoy ar ager
+// chhapano match-er tothyo bodlay na.
+onirapod kaj st4re_tara_hata(mot: songkhya, run_shuru: songkhya, run_shesh: songkhya, dhoron: songkhya, ki: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4re_bhul(); }
+    jodi st4re_boidho_kina(run_shuru, run_shesh, mot) == 0 { ferot st4re_bhul(); }
+    jodi dhoron < 0 { ferot st4re_bhul(); }
+    jodi dhoron > 1 { ferot st4re_bhul(); }
+    jodi ki < 0 { ferot st4re_bhul(); }
+    jodi ki > 7 { ferot st4re_bhul(); }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano ager_shesh: songkhya = st4re_bhul();
+    dhoro bodlano ager_khali: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano khali_gona: songkhya = 0;
+    dhoro bodlano lomba_gona: songkhya = 0;
+    dhoro bodlano payload: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    dhoro bodlano daman_gona: songkhya = 0;
+    jotokkhon obosthan <= mot {
+        dhap = dhap + 1;
+        jodi st4re_dhap_sima(mot) < dhap { ferot st4re_bhul(); }
+        dhoro shuru: songkhya = obosthan;
+        dhoro shesh: songkhya = st4re_tara_shesh(obosthan, mot, run_shuru, run_shesh, dhoron);
+        jodi shesh == st4re_bhul() { ferot st4re_bhul(); }
+        dhoro daman: songkhya = st4re_daman_kina(shuru, shesh, mot, ager_shesh, ager_khali);
+        jodi daman == st4re_bhul() { ferot st4re_bhul(); }
+        jodi daman == 1 {
+            daman_gona = daman_gona + 1;
+        } nahole {
+            gona = gona + 1;
+            payload = payload + (shesh - shuru);
+            jodi shuru == shesh {
+                khali_gona = khali_gona + 1;
+                ager_khali = 1;
+            } nahole {
+                lomba_gona = lomba_gona + 1;
+                ager_khali = 0;
+            }
+            ager_shesh = shesh;
+        }
+        dhoro notun: songkhya = st4re_poroborti_khonja(shuru, shesh, mot);
+        jodi st4re_pahara(obosthan, notun, mot, dhap) == st4re_bhul() { ferot st4re_bhul(); }
+        obosthan = notun;
+    }
+    jodi ki == 0 { ferot gona; }
+    jodi ki == 1 { ferot khali_gona; }
+    jodi ki == 2 { ferot lomba_gona; }
+    jodi ki == 3 { ferot payload; }
+    jodi ki == 4 { ferot dhap; }
+    jodi ki == 5 { ferot daman_gona; }
+    jodi ki == 6 { ferot obosthan; }
+    ferot st4re_ber_mot_byte(0, gona, payload);
+}
+
+// Greedy a-tara match gona-r sutro, hata-r shathe miliye
+// dekhar jonno. Run na thakle prottek obosthane khali match,
+// mot + 1. Run thakle run nije 1, run-er age prottek
+// obosthane khali, run-er shesher khali daman, tar porer
+// prottek obosthane khali.
+onirapod kaj st4re_tara_gona_sutra(mot: songkhya, run_shuru: songkhya, run_shesh: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4re_bhul(); }
+    jodi st4re_boidho_kina(run_shuru, run_shesh, mot) == 0 { ferot st4re_bhul(); }
+    jodi run_shuru == run_shesh { ferot mot + 1; }
+    ferot run_shuru + (mot - run_shesh) + 1;
+}
+
+// Greedy a-tara khali match gona-r sutro: run na thakle
+// mot + 1, run thakle run-er age ar daman-er pore ja thake.
+onirapod kaj st4re_tara_khali_sutra(mot: songkhya, run_shuru: songkhya, run_shesh: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4re_bhul(); }
+    jodi st4re_boidho_kina(run_shuru, run_shesh, mot) == 0 { ferot st4re_bhul(); }
+    jodi run_shuru == run_shesh { ferot mot + 1; }
+    ferot run_shuru + (mot - run_shesh);
+}
+
+// Greedy a-tara daman gona-r sutro: run thakle thik 1-ta
+// khali match daman hoy, run-er thik sheshe. Run na thakle
+// ektao noy, karon ager match shob khali.
+onirapod kaj st4re_tara_daman_sutra(mot: songkhya, run_shuru: songkhya, run_shesh: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4re_bhul(); }
+    jodi st4re_boidho_kina(run_shuru, run_shesh, mot) == 0 { ferot st4re_bhul(); }
+    jodi run_shuru == run_shesh { ferot 0; }
+    ferot 1;
+}
+
+// Bhanga niyom: khali match-eo porer khonja shesh thekei,
+// egono nai. Eta diye loop chalale eki khali match bar bar
+// ashe. Shudhu pahara porikkhar jonno rakha.
+onirapod kaj st4re_bhanga_poroborti(shuru: songkhya, shesh: songkhya, mot: songkhya) -> songkhya {
+    jodi st4re_boidho_kina(shuru, shesh, mot) == 0 { ferot st4re_bhul(); }
+    ferot shesh;
+}
+
+// Bhanga niyom diye khali match-er hata: pahara koto dhap-e
+// dhore fele ta ferot dey. Prothom dhap-ei egono 0 bole
+// pahara bhul bole, tai fol 1. Pahara na thakle ei loop
+// kokhono thamto na.
+onirapod kaj st4re_bhanga_atke_dhap(mot: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4re_bhul(); }
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon obosthan <= mot {
+        dhap = dhap + 1;
+        dhoro notun: songkhya = st4re_bhanga_poroborti(obosthan, obosthan, mot);
+        jodi st4re_pahara(obosthan, notun, mot, dhap) == st4re_bhul() { ferot dhap; }
+        obosthan = notun;
+        jodi st4re_dhap_sima(mot) < dhap { ferot st4re_bhul(); }
+    }
+    ferot st4re_bhul();
+}
+
+// Check 1: egono niyom -- lomba match-e shesh theke, khali
+// match-e ek ghor egiye, sheshe mot + 1, tarpor khonja shesh.
+onirapod kaj st4re_check_advance() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4re_boidho_kina(0, 0, 0) != 1 { ok = 0; }
+    jodi st4re_boidho_kina(3, 3, 3) != 1 { ok = 0; }
+    jodi st4re_boidho_kina(4, 4, 3) != 0 { ok = 0; }
+    jodi st4re_lomba(0, 0) != 0 { ok = 0; }
+    jodi st4re_lomba(1, 3) != 2 { ok = 0; }
+    jodi st4re_khali_kina(2, 2) != 1 { ok = 0; }
+    jodi st4re_khali_kina(2, 3) != 0 { ok = 0; }
+    jodi st4re_poroborti_khonja(0, 3, 3) != 3 { ok = 0; }
+    jodi st4re_poroborti_khonja(1, 3, 4) != 3 { ok = 0; }
+    jodi st4re_poroborti_khonja(0, 0, 3) != 1 { ok = 0; }
+    jodi st4re_poroborti_khonja(1, 1, 3) != 2 { ok = 0; }
+    jodi st4re_poroborti_khonja(3, 3, 3) != 4 { ok = 0; }
+    jodi st4re_poroborti_khonja(0, 0, 0) != 1 { ok = 0; }
+    jodi st4re_khonja_shesh_kina(3, 3) != 0 { ok = 0; }
+    jodi st4re_khonja_shesh_kina(4, 3) != 1 { ok = 0; }
+    jodi st4re_khonja_shesh_kina(0, 0) != 0 { ok = 0; }
+    jodi st4re_khonja_shesh_kina(1, 0) != 1 { ok = 0; }
+    // Lomba match puro line khele-o khonja shesh noy, sheshe
+    // prarthi khali match ekhono ashte pare, daman hok ba na.
+    jodi st4re_khonja_shesh_kina(st4re_poroborti_khonja(0, 3, 3), 3) != 0 { ok = 0; }
+    jodi st4re_khonja_shesh_kina(st4re_poroborti_khonja(3, 3, 3), 3) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: prodhan udahoron -- a-tara "bbb" line-e, dhap dhore
+// dhore. Obosthan 0, 1, 2, 3 prottekta khali match chhapay,
+// payload 0, ber line 1 byte kore, mot ber 4 byte, shofol
+// code 0, line gona 1, match gona 4.
+onirapod kaj st4re_check_bbb() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro mot: songkhya = 3;
+    dhoro bodlano obosthan: songkhya = 0;
+    dhoro bodlano ager_shesh: songkhya = st4re_bhul();
+    dhoro bodlano ager_khali: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano payload: songkhya = 0;
+    dhoro bodlano ber: songkhya = 0;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon obosthan <= mot {
+        dhap = dhap + 1;
+        // K-tomo khali match-er obosthan dhap - 1.
+        jodi st4re_khali_n_tomo_obosthan(dhap, mot) != obosthan { ok = 0; }
+        jodi st4re_tara_shesh(obosthan, mot, 0, 0, 0) != obosthan { ok = 0; }
+        jodi st4re_chhapabe_kina(obosthan, obosthan, mot, ager_shesh, ager_khali) != 1 { ok = 0; }
+        jodi st4re_daman_kina(obosthan, obosthan, mot, ager_shesh, ager_khali) != 0 { ok = 0; }
+        jodi st4re_ber_line_byte(0, obosthan, obosthan, mot) != 1 { ok = 0; }
+        jodi st4re_byte_offset(obosthan, mot) != obosthan { ok = 0; }
+        jodi st4re_column(obosthan, mot) != obosthan + 1 { ok = 0; }
+        jodi st4re_egono_poriman(obosthan, obosthan, obosthan, mot) != 1 { ok = 0; }
+        gona = gona + 1;
+        payload = payload + st4re_lomba(obosthan, obosthan);
+        ber = ber + st4re_ber_line_byte(0, obosthan, obosthan, mot);
+        ager_shesh = obosthan;
+        ager_khali = 1;
+        dhoro notun: songkhya = st4re_poroborti_khonja(obosthan, obosthan, mot);
+        jodi st4re_pahara(obosthan, notun, mot, dhap) == st4re_bhul() { ok = 0; }
+        obosthan = notun;
+    }
+    jodi obosthan != 4 { ok = 0; }
+    jodi gona != 4 { ok = 0; }
+    jodi dhap != 4 { ok = 0; }
+    jodi payload != 0 { ok = 0; }
+    jodi ber != 4 { ok = 0; }
+    jodi st4re_dhap_sima(mot) != 4 { ok = 0; }
+    jodi st4re_shofol_code(gona) != 0 { ok = 0; }
+    jodi st4re_sari_gona(gona) != 1 { ok = 0; }
+    jodi st4re_khali_obosthan_jog(mot) != 6 { ok = 0; }
+    jodi st4re_khali_obosthan_jog(mot) + gona != 10 { ok = 0; }
+    // Hata diyeo eki map: run khali, dhoron greedy.
+    jodi st4re_tara_hata(3, 0, 0, 0, 0) != 4 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 0, 1) != 4 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 0, 2) != 0 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 0, 3) != 0 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 0, 4) != 4 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 0, 5) != 0 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 0, 6) != 4 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 0, 7) != 4 { ok = 0; }
+    // Run khali obosthan jekhanei dhora hok, fol eki.
+    jodi st4re_tara_hata(3, 3, 3, 0, 0) != 4 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 1, 0, 0) != 4 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: a-tara talika -- run-er obosthan onujayi gona,
+// khali gona, payload, dhap, daman, ber byte.
+onirapod kaj st4re_check_tara_talika() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // "aaa": shudhu lomba match, shesher khali daman.
+    jodi st4re_tara_hata(3, 0, 3, 0, 0) != 1 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 0, 1) != 0 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 0, 2) != 1 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 0, 3) != 3 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 0, 4) != 2 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 0, 5) != 1 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 0, 7) != 4 { ok = 0; }
+    // "baa": khali, "aa"; shesher khali daman.
+    jodi st4re_tara_hata(3, 1, 3, 0, 0) != 2 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 3, 0, 1) != 1 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 3, 0, 3) != 2 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 3, 0, 4) != 3 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 3, 0, 5) != 1 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 3, 0, 7) != 3 { ok = 0; }
+    // "aab": "aa", khali; majher khali daman, shesher-ta noy.
+    jodi st4re_tara_hata(3, 0, 2, 0, 0) != 2 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 2, 0, 1) != 1 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 2, 0, 3) != 2 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 2, 0, 4) != 3 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 2, 0, 5) != 1 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 2, 0, 7) != 4 { ok = 0; }
+    // "baab": khali, "aa", khali; mot 3, ber 5 byte.
+    jodi st4re_tara_hata(4, 1, 3, 0, 0) != 3 { ok = 0; }
+    jodi st4re_tara_hata(4, 1, 3, 0, 1) != 2 { ok = 0; }
+    jodi st4re_tara_hata(4, 1, 3, 0, 2) != 1 { ok = 0; }
+    jodi st4re_tara_hata(4, 1, 3, 0, 3) != 2 { ok = 0; }
+    jodi st4re_tara_hata(4, 1, 3, 0, 4) != 4 { ok = 0; }
+    jodi st4re_tara_hata(4, 1, 3, 0, 5) != 1 { ok = 0; }
+    jodi st4re_tara_hata(4, 1, 3, 0, 6) != 5 { ok = 0; }
+    jodi st4re_tara_hata(4, 1, 3, 0, 7) != 5 { ok = 0; }
+    // "bxa"-te x-tara: khali, "x", khali; 2 obosthaner khali
+    // daman, 3 obosthaner-ta chhapay.
+    jodi st4re_tara_hata(3, 1, 2, 0, 0) != 3 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 2, 0, 1) != 2 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 2, 0, 3) != 1 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 2, 0, 5) != 1 { ok = 0; }
+    jodi st4re_tara_hata(3, 1, 2, 0, 7) != 4 { ok = 0; }
+    // Faka line: ekta khali match, 1 byte ber, code 0.
+    jodi st4re_tara_hata(0, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4re_tara_hata(0, 0, 0, 0, 1) != 1 { ok = 0; }
+    jodi st4re_tara_hata(0, 0, 0, 0, 4) != 1 { ok = 0; }
+    jodi st4re_tara_hata(0, 0, 0, 0, 6) != 1 { ok = 0; }
+    jodi st4re_tara_hata(0, 0, 0, 0, 7) != 1 { ok = 0; }
+    // "b": khali 0 ar 1 obosthane, mot 2.
+    jodi st4re_tara_hata(1, 0, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4re_tara_hata(1, 0, 0, 0, 7) != 2 { ok = 0; }
+    // "ab" ar "ba": duitatei 2 match, 1 khali, payload 1.
+    jodi st4re_tara_hata(2, 0, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4re_tara_hata(2, 0, 1, 0, 1) != 1 { ok = 0; }
+    jodi st4re_tara_hata(2, 0, 1, 0, 7) != 3 { ok = 0; }
+    jodi st4re_tara_hata(2, 1, 2, 0, 0) != 2 { ok = 0; }
+    jodi st4re_tara_hata(2, 1, 2, 0, 1) != 1 { ok = 0; }
+    jodi st4re_tara_hata(2, 1, 2, 0, 7) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: daman siddhanto -- lomba match-er thik sheshe
+// khali match chhapay na, ek ghor pore hole chhapay, khali
+// match-er pore khali match chhapay, lomba match shobshomoy
+// chhapay. Oboidho krom bhul.
+onirapod kaj st4re_check_daman() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro nai: songkhya = st4re_bhul();
+    // Ager match nai: khali hok ba lomba, chhapay.
+    jodi st4re_daman_kina(0, 0, 3, nai, 0) != 0 { ok = 0; }
+    jodi st4re_chhapabe_kina(0, 0, 3, nai, 0) != 1 { ok = 0; }
+    jodi st4re_chhapabe_kina(0, 3, 3, nai, 0) != 1 { ok = 0; }
+    // Lomba [0,3) er thik sheshe khali [3,3): daman.
+    jodi st4re_daman_kina(3, 3, 3, 3, 0) != 1 { ok = 0; }
+    jodi st4re_chhapabe_kina(3, 3, 3, 3, 0) != 0 { ok = 0; }
+    // Lomba [1,3) er pore khali [4,4) "baab"-e: chhapay.
+    jodi st4re_daman_kina(4, 4, 4, 3, 0) != 0 { ok = 0; }
+    jodi st4re_chhapabe_kina(4, 4, 4, 3, 0) != 1 { ok = 0; }
+    // Khali [0,0) er pore khali [1,1): chhapay, "bbb"-r moto.
+    jodi st4re_daman_kina(1, 1, 3, 0, 1) != 0 { ok = 0; }
+    jodi st4re_chhapabe_kina(1, 1, 3, 0, 1) != 1 { ok = 0; }
+    // Khali [0,0) er pore lomba [1,3): chhapay.
+    jodi st4re_chhapabe_kina(1, 3, 4, 0, 1) != 1 { ok = 0; }
+    // Lomba match-er thik pore arekta lomba: chhapay.
+    jodi st4re_chhapabe_kina(3, 5, 5, 3, 0) != 1 { ok = 0; }
+    // Oboidho krom: eki khali match dohorano, overlap,
+    // ager tothyo oshongoto.
+    jodi st4re_daman_kina(0, 0, 3, 0, 1) != st4re_bhul() { ok = 0; }
+    jodi st4re_daman_kina(0, 2, 3, 0, 1) != st4re_bhul() { ok = 0; }
+    jodi st4re_daman_kina(2, 4, 5, 3, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_daman_kina(0, 0, 3, nai, 1) != st4re_bhul() { ok = 0; }
+    jodi st4re_daman_kina(0, 0, 3, 4, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_daman_kina(0, 0, 3, 0, 2) != st4re_bhul() { ok = 0; }
+    jodi st4re_chhapabe_kina(0, 0, 3, 0, 1) != st4re_bhul() { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: lazy bonam greedy ar khali pattern. Lazy shobshomoy
+// khali match dey bole "aaa"-teo 4, "baab"-eo 5, daman ektao
+// noy. Greedy "bbb"-te lazy-r soman, karon a nai. Khali
+// pattern-er gona mot + 1, dhap sima-r soman.
+onirapod kaj st4re_check_lazy() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4re_tara_shesh(0, 3, 0, 3, 1) != 0 { ok = 0; }
+    jodi st4re_tara_shesh(0, 3, 0, 3, 0) != 3 { ok = 0; }
+    jodi st4re_tara_shesh(1, 4, 1, 3, 0) != 3 { ok = 0; }
+    jodi st4re_tara_shesh(0, 4, 1, 3, 0) != 0 { ok = 0; }
+    jodi st4re_tara_shesh(3, 4, 1, 3, 0) != 3 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 1, 0) != 4 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 1, 1) != 4 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 1, 2) != 0 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 1, 3) != 0 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 1, 5) != 0 { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 3, 1, 7) != 4 { ok = 0; }
+    jodi st4re_tara_hata(4, 1, 3, 1, 0) != 5 { ok = 0; }
+    jodi st4re_tara_hata(4, 1, 3, 1, 4) != 5 { ok = 0; }
+    // "bbb"-te greedy ar lazy eki: 4 khali match.
+    jodi st4re_tara_hata(3, 0, 0, 1, 0) != st4re_tara_hata(3, 0, 0, 0, 0) { ok = 0; }
+    // Khali pattern: mot 0, 1, 3, 10 hole gona 1, 2, 4, 11.
+    jodi st4re_dhap_sima(0) != 1 { ok = 0; }
+    jodi st4re_dhap_sima(1) != 2 { ok = 0; }
+    jodi st4re_dhap_sima(3) != 4 { ok = 0; }
+    jodi st4re_dhap_sima(10) != 11 { ok = 0; }
+    jodi st4re_khali_obosthan_jog(0) != 0 { ok = 0; }
+    jodi st4re_khali_obosthan_jog(1) != 1 { ok = 0; }
+    jodi st4re_khali_obosthan_jog(4) != 10 { ok = 0; }
+    jodi st4re_khali_obosthan_jog(10) != 55 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: pahara -- egono thakle cholbe ba shesh, egono na
+// thakle bhul. Bhanga niyom prothom dhap-e dhora pore. Dhap
+// sima perole bhul, obosthan sima periye laf dileo bhul.
+onirapod kaj st4re_check_pahara() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4re_pahara(0, 1, 3, 1) != 1 { ok = 0; }
+    jodi st4re_pahara(1, 2, 3, 2) != 1 { ok = 0; }
+    jodi st4re_pahara(2, 3, 3, 3) != 1 { ok = 0; }
+    jodi st4re_pahara(3, 4, 3, 4) != 0 { ok = 0; }
+    jodi st4re_pahara(0, 3, 3, 1) != 1 { ok = 0; }
+    jodi st4re_pahara(0, 1, 0, 1) != 0 { ok = 0; }
+    // Egono nai ba pichone: oshesh loop-er lokkhon, bhul.
+    jodi st4re_pahara(0, 0, 3, 1) != st4re_bhul() { ok = 0; }
+    jodi st4re_pahara(2, 2, 3, 1) != st4re_bhul() { ok = 0; }
+    jodi st4re_pahara(2, 1, 3, 1) != st4re_bhul() { ok = 0; }
+    // Sima periye laf, dhap sima perono, bhul dhap krom.
+    jodi st4re_pahara(0, 5, 3, 1) != st4re_bhul() { ok = 0; }
+    jodi st4re_pahara(0, 1, 3, 5) != st4re_bhul() { ok = 0; }
+    jodi st4re_pahara(0, 1, 3, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_pahara(4, 5, 3, 1) != st4re_bhul() { ok = 0; }
+    // Egono poriman: khali-te 1, lomba-te lomba poriman,
+    // prarthi egiye thakle aro beshi.
+    jodi st4re_egono_poriman(0, 0, 0, 3) != 1 { ok = 0; }
+    jodi st4re_egono_poriman(3, 3, 3, 3) != 1 { ok = 0; }
+    jodi st4re_egono_poriman(0, 0, 3, 3) != 3 { ok = 0; }
+    jodi st4re_egono_poriman(1, 1, 3, 4) != 2 { ok = 0; }
+    jodi st4re_egono_poriman(0, 2, 2, 4) != 3 { ok = 0; }
+    jodi st4re_egono_poriman(2, 1, 3, 4) != st4re_bhul() { ok = 0; }
+    // Bhanga niyom: khali-te egono 0, pahara prothom dhap-e
+    // dhore. Lomba-te bhanga niyom-o egoy, tai sekhane thik.
+    jodi st4re_bhanga_poroborti(0, 0, 3) != 0 { ok = 0; }
+    jodi st4re_bhanga_poroborti(1, 3, 4) != 3 { ok = 0; }
+    jodi st4re_bhanga_atke_dhap(3) != 1 { ok = 0; }
+    jodi st4re_bhanga_atke_dhap(0) != 1 { ok = 0; }
+    jodi st4re_bhanga_atke_dhap(10) != 1 { ok = 0; }
+    // Byte egono: akkhor 2, 3, 4 byte holeo egono 1 byte.
+    jodi st4re_egono_byte_khali(0, 2, 2) != 1 { ok = 0; }
+    jodi st4re_egono_byte_khali(0, 3, 3) != 1 { ok = 0; }
+    jodi st4re_egono_byte_khali(0, 4, 4) != 1 { ok = 0; }
+    jodi st4re_egono_byte_khali(0, 1, 1) != 1 { ok = 0; }
+    jodi st4re_egono_byte_khali(3, 3, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: -o ber hisheb -- uposorgo shoho faka line, lomba
+// match-er line, shofol code, line gona bonam match gona.
+onirapod kaj st4re_check_ber() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    // Khali match: uposorgo 0 hole 1, 6 hole 7, 8 hole 9 byte.
+    jodi st4re_ber_line_byte(0, 0, 0, 3) != 1 { ok = 0; }
+    jodi st4re_ber_line_byte(6, 0, 0, 3) != 7 { ok = 0; }
+    jodi st4re_ber_line_byte(8, 3, 3, 3) != 9 { ok = 0; }
+    // Lomba match "aa" uposorgo 6 shoho 9 byte.
+    jodi st4re_ber_line_byte(6, 1, 3, 4) != 9 { ok = 0; }
+    jodi st4re_ber_line_byte(0, 1, 3, 4) != 3 { ok = 0; }
+    // "bbb" mot ber: uposorgo 0, 6, 8 hole 4, 28, 36.
+    jodi st4re_ber_mot_byte(0, 4, 0) != 4 { ok = 0; }
+    jodi st4re_ber_mot_byte(6, 4, 0) != 28 { ok = 0; }
+    jodi st4re_ber_mot_byte(8, 4, 0) != 36 { ok = 0; }
+    // "baab" ber: gona 3, payload 2, uposorgo 6 hole 23.
+    jodi st4re_ber_mot_byte(6, 3, 2) != 23 { ok = 0; }
+    jodi st4re_ber_mot_byte(0, 3, 2) != 5 { ok = 0; }
+    jodi st4re_ber_mot_byte(6, 0, 0) != 0 { ok = 0; }
+    // Shofol code ar line gona.
+    jodi st4re_shofol_code(4) != 0 { ok = 0; }
+    jodi st4re_shofol_code(1) != 0 { ok = 0; }
+    jodi st4re_shofol_code(0) != 1 { ok = 0; }
+    jodi st4re_sari_gona(4) != 1 { ok = 0; }
+    jodi st4re_sari_gona(1) != 1 { ok = 0; }
+    jodi st4re_sari_gona(0) != 0 { ok = 0; }
+    // K-tomo khali match, offset, column sima shoho.
+    jodi st4re_khali_n_tomo_obosthan(1, 3) != 0 { ok = 0; }
+    jodi st4re_khali_n_tomo_obosthan(4, 3) != 3 { ok = 0; }
+    jodi st4re_khali_n_tomo_obosthan(1, 0) != 0 { ok = 0; }
+    jodi st4re_byte_offset(3, 3) != 3 { ok = 0; }
+    jodi st4re_column(3, 3) != 4 { ok = 0; }
+    jodi st4re_column(0, 3) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: oboidho man -- prottek helper bhul ferot dey,
+// chupchap bhul fol banay na.
+onirapod kaj st4re_check_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4re_lomba(3, 2) != st4re_bhul() { ok = 0; }
+    jodi st4re_poroborti_khonja(3, 2, 4) != st4re_bhul() { ok = 0; }
+    jodi st4re_poroborti_khonja(0, 5, 4) != st4re_bhul() { ok = 0; }
+    jodi st4re_poroborti_khonja(st4re_bhul(), 1, 4) != st4re_bhul() { ok = 0; }
+    jodi st4re_egono_poriman(0, 0, 5, 4) != st4re_bhul() { ok = 0; }
+    jodi st4re_dhap_sima(st4re_bhul()) != st4re_bhul() { ok = 0; }
+    jodi st4re_ber_line_byte(st4re_bhul(), 0, 0, 3) != st4re_bhul() { ok = 0; }
+    jodi st4re_ber_line_byte(0, 2, 1, 3) != st4re_bhul() { ok = 0; }
+    jodi st4re_ber_mot_byte(0, st4re_bhul(), 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_ber_mot_byte(0, 1, st4re_bhul()) != st4re_bhul() { ok = 0; }
+    jodi st4re_shofol_code(st4re_bhul()) != st4re_bhul() { ok = 0; }
+    jodi st4re_sari_gona(st4re_bhul()) != st4re_bhul() { ok = 0; }
+    jodi st4re_khali_n_tomo_obosthan(0, 3) != st4re_bhul() { ok = 0; }
+    jodi st4re_khali_n_tomo_obosthan(5, 3) != st4re_bhul() { ok = 0; }
+    jodi st4re_khali_n_tomo_obosthan(1, st4re_bhul()) != st4re_bhul() { ok = 0; }
+    jodi st4re_byte_offset(4, 3) != st4re_bhul() { ok = 0; }
+    jodi st4re_column(st4re_bhul(), 3) != st4re_bhul() { ok = 0; }
+    jodi st4re_khali_obosthan_jog(st4re_bhul()) != st4re_bhul() { ok = 0; }
+    jodi st4re_egono_byte_khali(0, 2, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_egono_byte_khali(0, 5, 5) != st4re_bhul() { ok = 0; }
+    jodi st4re_egono_byte_khali(2, 2, 1) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_shesh(4, 3, 0, 0, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_shesh(0, 3, 2, 1, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_shesh(0, 3, 0, 0, 2) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_hata(st4re_bhul(), 0, 0, 0, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_hata(3, 2, 1, 0, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 4, 0, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 2, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 0, 8) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_hata(3, 0, 0, 0, st4re_bhul()) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_gona_sutra(3, 2, 1) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_khali_sutra(3, 0, 4) != st4re_bhul() { ok = 0; }
+    jodi st4re_tara_daman_sutra(st4re_bhul(), 0, 0) != st4re_bhul() { ok = 0; }
+    jodi st4re_bhanga_poroborti(2, 1, 3) != st4re_bhul() { ok = 0; }
+    jodi st4re_bhanga_atke_dhap(st4re_bhul()) != st4re_bhul() { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: shob obosthan ar span ghure dekha (mot 5, khonja
+// 0 theke 5, span khonja theke shuru, mot 56 jora). Prottek
+// khetre egono kompokkhe 1, poroborti mot + 1 er beshi noy,
+// pahara bhul bole na. Etai oshesh loop na howar proman.
+onirapod kaj st4re_check_ghure_span() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro mot: songkhya = 5;
+    dhoro bodlano khonja: songkhya = 0;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon khonja <= mot {
+        dhoro bodlano shuru: songkhya = khonja;
+        jotokkhon shuru <= mot {
+            dhoro bodlano shesh: songkhya = shuru;
+            jotokkhon shesh <= mot {
+                jora = jora + 1;
+                dhoro poroborti: songkhya = st4re_poroborti_khonja(shuru, shesh, mot);
+                jodi st4re_egono_poriman(khonja, shuru, shesh, mot) < 1 { ok = 0; }
+                jodi poroborti <= khonja { ok = 0; }
+                jodi poroborti > mot + 1 { ok = 0; }
+                jodi st4re_pahara(khonja, poroborti, mot, 1) == st4re_bhul() { ok = 0; }
+                jodi st4re_lomba(shuru, shesh) != shesh - shuru { ok = 0; }
+                jodi shuru == shesh {
+                    jodi poroborti != shesh + 1 { ok = 0; }
+                    jodi st4re_khali_kina(shuru, shesh) != 1 { ok = 0; }
+                } nahole {
+                    jodi poroborti != shesh { ok = 0; }
+                    jodi st4re_khali_kina(shuru, shesh) != 0 { ok = 0; }
+                }
+                shesh = shesh + 1;
+            }
+            shuru = shuru + 1;
+        }
+        khonja = khonja + 1;
+    }
+    jodi jora != 56 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: shob mot (0 theke 8) ar shob run ghure hata bonam
+// sutro miliye dekha, mot 165 jora. Greedy-te gona, khali
+// gona, daman sutro-r soman; gona jog daman soman dhap;
+// khali jog lomba soman gona; payload run-er lomba; ber
+// payload jog gona; shesh obosthan mot + 1; gona ar dhap
+// sima-r bhitore. Lazy-te shob khali, gona mot + 1.
+onirapod kaj st4re_check_ghure_tara() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano mot: songkhya = 0;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon mot <= 8 {
+        dhoro bodlano run_shuru: songkhya = 0;
+        jotokkhon run_shuru <= mot {
+            dhoro bodlano run_shesh: songkhya = run_shuru;
+            jotokkhon run_shesh <= mot {
+                jora = jora + 1;
+                dhoro gona: songkhya = st4re_tara_hata(mot, run_shuru, run_shesh, 0, 0);
+                dhoro khali_gona: songkhya = st4re_tara_hata(mot, run_shuru, run_shesh, 0, 1);
+                dhoro lomba_gona: songkhya = st4re_tara_hata(mot, run_shuru, run_shesh, 0, 2);
+                dhoro payload: songkhya = st4re_tara_hata(mot, run_shuru, run_shesh, 0, 3);
+                dhoro dhap: songkhya = st4re_tara_hata(mot, run_shuru, run_shesh, 0, 4);
+                dhoro daman_gona: songkhya = st4re_tara_hata(mot, run_shuru, run_shesh, 0, 5);
+                jodi gona != st4re_tara_gona_sutra(mot, run_shuru, run_shesh) { ok = 0; }
+                jodi khali_gona != st4re_tara_khali_sutra(mot, run_shuru, run_shesh) { ok = 0; }
+                jodi daman_gona != st4re_tara_daman_sutra(mot, run_shuru, run_shesh) { ok = 0; }
+                jodi gona + daman_gona != dhap { ok = 0; }
+                jodi khali_gona + lomba_gona != gona { ok = 0; }
+                jodi payload != run_shesh - run_shuru { ok = 0; }
+                jodi st4re_tara_hata(mot, run_shuru, run_shesh, 0, 6) != mot + 1 { ok = 0; }
+                jodi st4re_tara_hata(mot, run_shuru, run_shesh, 0, 7) != payload + gona { ok = 0; }
+                jodi st4re_dhap_sima(mot) < gona { ok = 0; }
+                jodi st4re_dhap_sima(mot) < dhap { ok = 0; }
+                jodi gona < 1 { ok = 0; }
+                jodi st4re_shofol_code(gona) != 0 { ok = 0; }
+                jodi st4re_tara_hata(mot, run_shuru, run_shesh, 1, 0) != mot + 1 { ok = 0; }
+                jodi st4re_tara_hata(mot, run_shuru, run_shesh, 1, 1) != mot + 1 { ok = 0; }
+                jodi st4re_tara_hata(mot, run_shuru, run_shesh, 1, 5) != 0 { ok = 0; }
+                jodi st4re_tara_hata(mot, run_shuru, run_shesh, 1, 3) != 0 { ok = 0; }
+                run_shesh = run_shesh + 1;
+            }
+            run_shuru = run_shuru + 1;
+        }
+        mot = mot + 1;
+    }
+    jodi jora != 165 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_rx_empty() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4re_check_advance();
+    passed = passed + st4re_check_bbb();
+    passed = passed + st4re_check_tara_talika();
+    passed = passed + st4re_check_daman();
+    passed = passed + st4re_check_lazy();
+    passed = passed + st4re_check_pahara();
+    passed = passed + st4re_check_ber();
+    passed = passed + st4re_check_oboidho();
+    passed = passed + st4re_check_ghure_span();
+    passed = passed + st4re_check_ghure_tara();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

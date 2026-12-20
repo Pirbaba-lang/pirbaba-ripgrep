@@ -1,0 +1,960 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_rx_escape2.prr -- Step 4 selftest: regex escape-er
+// bistarito model (Banglish). Bishoy: hex escape \xNN,
+// unicode escape \uNNNN ar \UNNNNNNNN, nam-kora kontrol
+// \a \f \t \n \v \r, ar oboidho escape-er bhul dhora.
+// Step 1 subset-e \a ar \u chhilo na; Step 4-e egulo jog
+// holo. \0 ager motoi NUL byte (maan 0) hishebe thaklo.
+// Songkhya diye byte ba codepoint bojhano hoy. Ulta-slash
+// holo 92. Escape bolte bojhay ulta-slash-er porer akkhor
+// shoho puro ongsho; ekhane beshirbhag function shudhu
+// porer akkhor ba digit akkhor gulo ney, pattern string
+// ney na.
+//
+// Niyom gulo:
+//   \a bell 7, \f form feed 12, \t tab 9, \n newline 10,
+//   \v vertical tab 11, \r carriage return 13, \0 NUL 0.
+//   \xNN thik dui hex digit, maan 0 theke 255. Ek digit ba
+//   tin digit noy: \x4 oboidho, \x414 mane \x41 tarpor
+//   alada akkhorik 4, karon thik dui digit khawa hoy.
+//   \uNNNN thik char hex digit. Maan boidho unicode scalar
+//   hote hobe: surrogate 55296 theke 57343 oboidho.
+//   \UNNNNNNNN thik aat hex digit, eki scalar shima:
+//   sorbochcho 1114111, tar beshi hole bhul.
+//   Hex digit chhoto boro dui hater-i chole: \x4a ar \x4A
+//   eki maan 74, \u00e9 ar \u00E9 eki maan 233.
+//   Brace rup \x{...} ba \u{...} ei model-e neya hoy na;
+//   bhul code 10 diye alada chinnito hoy, jate pore jog
+//   kora jay. Eta ripgrep-e oboidho bole dabi noy.
+//   Ojana akkhor-ongko escape bhul: \y \e \h \k \q \c,
+//   \1 theke \9 (backreference ba octal noy), ar boro
+//   hater \T \N \R \F \V \X \E \G \Y. Bishesh kore \e
+//   ripgrep default-e nai, PCRE2-te ache; \X ar \N-o noy.
+//   Akkhor-ongko chara byte escape korle shei byte-i
+//   akkhorik: \. \* \\ \/ \_ faka jayga shoho. Kontrol
+//   byte ar 128 theke 255 byte-o byte-model-e shoja jay.
+//   Onno bishesh escape ekhane shudhu chena hoy, maan deya
+//   hoy na: \d \D \w \W \s \S \b \B \A \z \p \P.
+//   Class-er bhitore \b mane backspace 8, baire word
+//   boundary. Class-er bhitore \B \A \z bhul.
+//   Pattern-er sheshe ekla ulta-slash bhul, code 1.
+//   Bhul pattern-e ripgrep exit code 2 dey.
+//
+// Prokar code: 0 bhul, 1 nam-kora kontrol, 2 hex byte,
+// 3 unicode char digit, 4 unicode aat digit, 5 akkhorik
+// chinno, 6 onno bishesh (onno module-er kaj).
+// Bhul code: 0 bhul nai, 1 sheshe ekla ulta-slash,
+// 2 ojana akkhor-ongko escape, 3 \x-e digit kom,
+// 4 \x-e oboidho digit, 5 \u-e digit kom, 6 \u-e oboidho
+// digit, 7 \U-e digit kom, 8 \U-e oboidho digit,
+// 9 scalar oboidho (surrogate ba shimar baire),
+// 10 brace rup ekhane neya hoy na.
+// Shob helper-er prefix: st4rx_ (entry st4_rx_escape2
+// chara). Shudhu jog biyog gun bhag bhagshesh byabohar
+// hoyeche, bitwise kichu nai.
+
+// Rinattok ek: oboidho maner chinno hishebe ferot jay.
+onirapod kaj st4rx_rin_ek() -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Byte boidho kina: 0 theke 255 er bhitore thakte hobe.
+onirapod kaj st4rx_byte_boidho_kina(b: songkhya) -> songkhya {
+    jodi b < 0 { ferot 0; }
+    jodi b > 255 { ferot 0; }
+    ferot 1;
+}
+
+// Ongko akkhor kina: 48 theke 57.
+onirapod kaj st4rx_ongko_kina(c: songkhya) -> songkhya {
+    jodi c < 48 { ferot 0; }
+    jodi c > 57 { ferot 0; }
+    ferot 1;
+}
+
+// Boro hater akkhor kina: 65 theke 90.
+onirapod kaj st4rx_boro_hater_kina(c: songkhya) -> songkhya {
+    jodi c < 65 { ferot 0; }
+    jodi c > 90 { ferot 0; }
+    ferot 1;
+}
+
+// Chhoto hater akkhor kina: 97 theke 122.
+onirapod kaj st4rx_chhoto_hater_kina(c: songkhya) -> songkhya {
+    jodi c < 97 { ferot 0; }
+    jodi c > 122 { ferot 0; }
+    ferot 1;
+}
+
+// Akkhor ba ongko kina. Ei shrenir ojana escape-i bhul;
+// underscore 95 ekhane noy, sheta chinno hishebe jay.
+onirapod kaj st4rx_akkhor_ongko_kina(c: songkhya) -> songkhya {
+    jodi st4rx_ongko_kina(c) == 1 { ferot 1; }
+    jodi st4rx_boro_hater_kina(c) == 1 { ferot 1; }
+    jodi st4rx_chhoto_hater_kina(c) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Hex digit kina: ongko, a theke f, A theke F. Mot 22 ta.
+onirapod kaj st4rx_hex_ongko_kina(c: songkhya) -> songkhya {
+    jodi st4rx_ongko_kina(c) == 1 { ferot 1; }
+    jodi c >= 97 {
+        jodi c <= 102 { ferot 1; }
+    }
+    jodi c >= 65 {
+        jodi c <= 70 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Hex digit akkhor theke maan 0 theke 15, oboidho hole -1.
+onirapod kaj st4rx_hex_maan(c: songkhya) -> songkhya {
+    jodi st4rx_ongko_kina(c) == 1 { ferot c - 48; }
+    jodi c >= 97 {
+        jodi c <= 102 { ferot c - 87; }
+    }
+    jodi c >= 65 {
+        jodi c <= 70 { ferot c - 55; }
+    }
+    ferot st4rx_rin_ek();
+}
+
+// Hex maan 0 theke 15 er chhoto hater akkhor, na hole -1.
+onirapod kaj st4rx_hex_akkhor(maan: songkhya) -> songkhya {
+    jodi maan < 0 { ferot st4rx_rin_ek(); }
+    jodi maan > 15 { ferot st4rx_rin_ek(); }
+    jodi maan < 10 { ferot maan + 48; }
+    ferot maan + 87;
+}
+
+// Hex maan 0 theke 15 er boro hater akkhor, na hole -1.
+onirapod kaj st4rx_hex_akkhor_boro(maan: songkhya) -> songkhya {
+    jodi maan < 0 { ferot st4rx_rin_ek(); }
+    jodi maan > 15 { ferot st4rx_rin_ek(); }
+    jodi maan < 10 { ferot maan + 48; }
+    ferot maan + 55;
+}
+
+// Nam-kora kontrol escape-er akkhor kina: a f t n v r ar 0.
+onirapod kaj st4rx_nam_kontrol_kina(c: songkhya) -> songkhya {
+    jodi c == 97 { ferot 1; }
+    jodi c == 102 { ferot 1; }
+    jodi c == 116 { ferot 1; }
+    jodi c == 110 { ferot 1; }
+    jodi c == 118 { ferot 1; }
+    jodi c == 114 { ferot 1; }
+    jodi c == 48 { ferot 1; }
+    ferot 0;
+}
+
+// Nam-kora kontrol-er maan: a 7, f 12, t 9, n 10, v 11,
+// r 13, 0 hole 0. Onno akkhor hole -1. Baire \b ekhane
+// nai, karon sheta boundary, backspace noy.
+onirapod kaj st4rx_nam_maan(c: songkhya) -> songkhya {
+    jodi c == 97 { ferot 7; }
+    jodi c == 102 { ferot 12; }
+    jodi c == 116 { ferot 9; }
+    jodi c == 110 { ferot 10; }
+    jodi c == 118 { ferot 11; }
+    jodi c == 114 { ferot 13; }
+    jodi c == 48 { ferot 0; }
+    ferot st4rx_rin_ek();
+}
+
+// Class-er bhitore nam maan: \b mane backspace 8, baki
+// nam-kora kontrol ager motoi.
+onirapod kaj st4rx_nam_maan_class_e(c: songkhya) -> songkhya {
+    jodi c == 98 { ferot 8; }
+    ferot st4rx_nam_maan(c);
+}
+
+// Maan theke nam akkhor ulto dike: 0 hole 48, 7 hole a,
+// 9 hole t, 10 hole n, 11 hole v, 12 hole f, 13 hole r.
+// Maan 8 hole -1, karon baire \b boundary. Maan 27 holeo
+// -1, karon \e ei engine-e nai, \x1b likhte hoy.
+onirapod kaj st4rx_nam_ulto_maan(maan: songkhya) -> songkhya {
+    jodi maan == 0 { ferot 48; }
+    jodi maan == 7 { ferot 97; }
+    jodi maan == 9 { ferot 116; }
+    jodi maan == 10 { ferot 110; }
+    jodi maan == 11 { ferot 118; }
+    jodi maan == 12 { ferot 102; }
+    jodi maan == 13 { ferot 114; }
+    ferot st4rx_rin_ek();
+}
+
+// Onno bishesh escape kina, ja onno module samlay:
+// d D w W s S b B A z p P, mot 12 ta.
+onirapod kaj st4rx_onno_bishesh_kina(c: songkhya) -> songkhya {
+    jodi c == 100 { ferot 1; }
+    jodi c == 68 { ferot 1; }
+    jodi c == 119 { ferot 1; }
+    jodi c == 87 { ferot 1; }
+    jodi c == 115 { ferot 1; }
+    jodi c == 83 { ferot 1; }
+    jodi c == 98 { ferot 1; }
+    jodi c == 66 { ferot 1; }
+    jodi c == 65 { ferot 1; }
+    jodi c == 122 { ferot 1; }
+    jodi c == 112 { ferot 1; }
+    jodi c == 80 { ferot 1; }
+    ferot 0;
+}
+
+// Ulta-slash-er porer akkhor-er prokar, class-er baire.
+// Byte-i oboidho hole 0. Nam kontrol 1, x 2, u 3, U 4,
+// onno bishesh 6, ojana akkhor-ongko 0, baki shob byte
+// akkhorik chinno 5.
+onirapod kaj st4rx_prokar(c: songkhya) -> songkhya {
+    jodi st4rx_byte_boidho_kina(c) == 0 { ferot 0; }
+    jodi st4rx_nam_kontrol_kina(c) == 1 { ferot 1; }
+    jodi c == 120 { ferot 2; }
+    jodi c == 117 { ferot 3; }
+    jodi c == 85 { ferot 4; }
+    jodi st4rx_onno_bishesh_kina(c) == 1 { ferot 6; }
+    jodi st4rx_akkhor_ongko_kina(c) == 1 { ferot 0; }
+    ferot 5;
+}
+
+// Class-er bhitore prokar: \b nam kontrol 1, kintu \B \A
+// \z class-e orthohin tai bhul 0. Baki baire-r motoi,
+// \p \P class-eo chole bole 6-i thake.
+onirapod kaj st4rx_prokar_class_e(c: songkhya) -> songkhya {
+    jodi st4rx_byte_boidho_kina(c) == 0 { ferot 0; }
+    jodi c == 98 { ferot 1; }
+    jodi c == 66 { ferot 0; }
+    jodi c == 65 { ferot 0; }
+    jodi c == 122 { ferot 0; }
+    ferot st4rx_prokar(c);
+}
+
+// Prokar onujayi pattern theke koy byte khawa hobe,
+// ulta-slash shoho: nam ar chinno 2, \xNN 4, \uNNNN 6,
+// \UNNNNNNNN 10. Onno bishesh-e vitti 2, \p{...} jatiyo
+// lomba rup onno module gune. Bhul prokar hole -1.
+onirapod kaj st4rx_khawa_lomba(prokar: songkhya) -> songkhya {
+    jodi prokar == 1 { ferot 2; }
+    jodi prokar == 2 { ferot 4; }
+    jodi prokar == 3 { ferot 6; }
+    jodi prokar == 4 { ferot 10; }
+    jodi prokar == 5 { ferot 2; }
+    jodi prokar == 6 { ferot 2; }
+    ferot st4rx_rin_ek();
+}
+
+// Prokar onujayi koyta hex digit lagbei: \x-e 2, \u-e 4,
+// \U-e 8, onno boidho prokar-e 0, bhul prokar-e -1.
+onirapod kaj st4rx_digit_dorkar(prokar: songkhya) -> songkhya {
+    jodi prokar == 2 { ferot 2; }
+    jodi prokar == 3 { ferot 4; }
+    jodi prokar == 4 { ferot 8; }
+    jodi prokar == 1 { ferot 0; }
+    jodi prokar == 5 { ferot 0; }
+    jodi prokar == 6 { ferot 0; }
+    ferot st4rx_rin_ek();
+}
+
+// Dui hex digit akkhor theke byte maan, jemon 4 ar 1
+// theke 65. Jekono digit oboidho hole -1.
+onirapod kaj st4rx_hex_jora_maan(d1: songkhya, d2: songkhya) -> songkhya {
+    dhoro v1: songkhya = st4rx_hex_maan(d1);
+    dhoro v2: songkhya = st4rx_hex_maan(d2);
+    jodi v1 < 0 { ferot st4rx_rin_ek(); }
+    jodi v2 < 0 { ferot st4rx_rin_ek(); }
+    dhoro bodlano maan: songkhya = v1 * 16;
+    maan = maan + v2;
+    ferot maan;
+}
+
+// Char hex digit akkhor theke maan 0 theke 65535.
+// Scalar boidho kina ekhane dekha hoy na, pore dekha hoy.
+onirapod kaj st4rx_hex_char_maan(d1: songkhya, d2: songkhya, d3: songkhya, d4: songkhya) -> songkhya {
+    dhoro v1: songkhya = st4rx_hex_maan(d1);
+    dhoro v2: songkhya = st4rx_hex_maan(d2);
+    dhoro v3: songkhya = st4rx_hex_maan(d3);
+    dhoro v4: songkhya = st4rx_hex_maan(d4);
+    jodi v1 < 0 { ferot st4rx_rin_ek(); }
+    jodi v2 < 0 { ferot st4rx_rin_ek(); }
+    jodi v3 < 0 { ferot st4rx_rin_ek(); }
+    jodi v4 < 0 { ferot st4rx_rin_ek(); }
+    dhoro bodlano maan: songkhya = v1;
+    maan = maan * 16;
+    maan = maan + v2;
+    maan = maan * 16;
+    maan = maan + v3;
+    maan = maan * 16;
+    maan = maan + v4;
+    ferot maan;
+}
+
+// Aat digit-er maan dui char-digit ongsho theke: uchcho
+// ongsho gun 65536 jog nichu ongsho. Prottek ongsho
+// 0 theke 65535 er bhitore na thakle -1.
+onirapod kaj st4rx_hex_at_maan(uchcho: songkhya, nichu: songkhya) -> songkhya {
+    jodi uchcho < 0 { ferot st4rx_rin_ek(); }
+    jodi uchcho > 65535 { ferot st4rx_rin_ek(); }
+    jodi nichu < 0 { ferot st4rx_rin_ek(); }
+    jodi nichu > 65535 { ferot st4rx_rin_ek(); }
+    dhoro bodlano maan: songkhya = uchcho * 65536;
+    maan = maan + nichu;
+    ferot maan;
+}
+
+// Codepoint boidho unicode scalar kina: 0 theke 1114111,
+// kintu surrogate 55296 theke 57343 baad.
+onirapod kaj st4rx_scalar_boidho_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0; }
+    jodi cp > 1114111 { ferot 0; }
+    jodi cp >= 55296 {
+        jodi cp <= 57343 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Maan-er shreni: 0 oboidho scalar, 1 ASCII, 2 Latin-1
+// byte shima, 3 BMP, 4 astral (BMP-er upore).
+onirapod kaj st4rx_maan_shreni(cp: songkhya) -> songkhya {
+    jodi st4rx_scalar_boidho_kina(cp) == 0 { ferot 0; }
+    jodi cp < 128 { ferot 1; }
+    jodi cp < 256 { ferot 2; }
+    jodi cp < 65536 { ferot 3; }
+    ferot 4;
+}
+
+// Maan ek byte-e dhore kina, jemon \u00e9 dhore kintu
+// \u20ac dhore na.
+onirapod kaj st4rx_byte_maan_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0; }
+    jodi cp > 255 { ferot 0; }
+    ferot 1;
+}
+
+// \xNN er maan: dui digit boidho holei byte, na hole -1.
+onirapod kaj st4rx_x_maan(d1: songkhya, d2: songkhya) -> songkhya {
+    ferot st4rx_hex_jora_maan(d1, d2);
+}
+
+// \uNNNN er maan: char digit boidho ar scalar boidho
+// holei maan. Surrogate hole -1.
+onirapod kaj st4rx_u_maan(d1: songkhya, d2: songkhya, d3: songkhya, d4: songkhya) -> songkhya {
+    dhoro maan: songkhya = st4rx_hex_char_maan(d1, d2, d3, d4);
+    jodi maan < 0 { ferot st4rx_rin_ek(); }
+    jodi st4rx_scalar_boidho_kina(maan) == 0 { ferot st4rx_rin_ek(); }
+    ferot maan;
+}
+
+// \UNNNNNNNN er maan, uchcho ar nichu char-digit ongsho
+// theke. Scalar oboidho hole -1.
+onirapod kaj st4rx_u_boro_maan(uchcho: songkhya, nichu: songkhya) -> songkhya {
+    dhoro maan: songkhya = st4rx_hex_at_maan(uchcho, nichu);
+    jodi maan < 0 { ferot st4rx_rin_ek(); }
+    jodi st4rx_scalar_boidho_kina(maan) == 0 { ferot st4rx_rin_ek(); }
+    ferot maan;
+}
+
+// Codepoint UTF-8 te koy byte hobe: 1, 2, 3 ba 4.
+// Oboidho scalar hole -1.
+onirapod kaj st4rx_utf8_lomba(cp: songkhya) -> songkhya {
+    jodi st4rx_scalar_boidho_kina(cp) == 0 { ferot st4rx_rin_ek(); }
+    jodi cp < 128 { ferot 1; }
+    jodi cp < 2048 { ferot 2; }
+    jodi cp < 65536 { ferot 3; }
+    ferot 4;
+}
+
+// UTF-8 rup-er nirdishto obosthan-er byte, shudhu bhag
+// ar bhagshesh diye. Obosthan baire ba scalar oboidho
+// hole -1.
+onirapod kaj st4rx_utf8_byte(cp: songkhya, obosthan: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st4rx_utf8_lomba(cp);
+    jodi lomba < 0 { ferot st4rx_rin_ek(); }
+    jodi obosthan < 0 { ferot st4rx_rin_ek(); }
+    jodi obosthan >= lomba { ferot st4rx_rin_ek(); }
+    jodi lomba == 1 { ferot cp; }
+    jodi lomba == 2 {
+        jodi obosthan == 0 {
+            dhoro maan2: songkhya = cp / 64;
+            ferot maan2 + 192;
+        }
+        dhoro shesh2: songkhya = cp % 64;
+        ferot shesh2 + 128;
+    }
+    jodi lomba == 3 {
+        jodi obosthan == 0 {
+            dhoro maan3: songkhya = cp / 4096;
+            ferot maan3 + 224;
+        }
+        jodi obosthan == 1 {
+            dhoro majh3: songkhya = cp / 64;
+            dhoro ongsho3: songkhya = majh3 % 64;
+            ferot ongsho3 + 128;
+        }
+        dhoro shesh3: songkhya = cp % 64;
+        ferot shesh3 + 128;
+    }
+    jodi obosthan == 0 {
+        dhoro maan4: songkhya = cp / 262144;
+        ferot maan4 + 240;
+    }
+    jodi obosthan == 1 {
+        dhoro majh4a: songkhya = cp / 4096;
+        dhoro ongsho4a: songkhya = majh4a % 64;
+        ferot ongsho4a + 128;
+    }
+    jodi obosthan == 2 {
+        dhoro majh4b: songkhya = cp / 64;
+        dhoro ongsho4b: songkhya = majh4b % 64;
+        ferot ongsho4b + 128;
+    }
+    dhoro shesh4: songkhya = cp % 64;
+    ferot shesh4 + 128;
+}
+
+// Dui digit-er moddhe koyta boidho hex digit.
+onirapod kaj st4rx_hex_gona2(d1: songkhya, d2: songkhya) -> songkhya {
+    dhoro gona: songkhya = st4rx_hex_ongko_kina(d1);
+    ferot gona + st4rx_hex_ongko_kina(d2);
+}
+
+// Char digit-er moddhe koyta boidho hex digit. Aat
+// digit-er khetre caller dui char-er gona jog kore.
+onirapod kaj st4rx_hex_gona4(d1: songkhya, d2: songkhya, d3: songkhya, d4: songkhya) -> songkhya {
+    dhoro bodlano gona: songkhya = st4rx_hex_ongko_kina(d1);
+    gona = gona + st4rx_hex_ongko_kina(d2);
+    gona = gona + st4rx_hex_ongko_kina(d3);
+    gona = gona + st4rx_hex_ongko_kina(d4);
+    ferot gona;
+}
+
+// Shurur bhul: porer byte na thakle code 1, porer akkhor
+// ojana akkhor-ongko hole code 2, nahole 0. Digit-er
+// bhul pore st4rx_bhul_code dhore.
+onirapod kaj st4rx_shuru_bhul_code(porer_ase: songkhya, c: songkhya) -> songkhya {
+    jodi porer_ase != 1 { ferot 1; }
+    jodi st4rx_prokar(c) == 0 { ferot 2; }
+    ferot 0;
+}
+
+// Puro bhul code. baki holo escape akkhor-er pore pattern-e
+// koy byte baki ache, prothom_digit holo digit ongsho-r
+// prothom byte, boidho_gona holo dorkari digit-gulor moddhe
+// koyta boidho hex, maan holo hisab kora codepoint.
+// Krom: age digit kom kina, tarpor brace rup kina, tarpor
+// oboidho digit, sheshe scalar shima.
+onirapod kaj st4rx_bhul_code(prokar: songkhya, baki: songkhya, prothom_digit: songkhya, boidho_gona: songkhya, maan: songkhya) -> songkhya {
+    jodi prokar == 0 { ferot 2; }
+    jodi prokar == 2 {
+        jodi baki < 2 { ferot 3; }
+        jodi prothom_digit == 123 { ferot 10; }
+        jodi boidho_gona < 2 { ferot 4; }
+        ferot 0;
+    }
+    jodi prokar == 3 {
+        jodi baki < 4 { ferot 5; }
+        jodi prothom_digit == 123 { ferot 10; }
+        jodi boidho_gona < 4 { ferot 6; }
+        jodi st4rx_scalar_boidho_kina(maan) == 0 { ferot 9; }
+        ferot 0;
+    }
+    jodi prokar == 4 {
+        jodi baki < 8 { ferot 7; }
+        jodi prothom_digit == 123 { ferot 10; }
+        jodi boidho_gona < 8 { ferot 8; }
+        jodi st4rx_scalar_boidho_kina(maan) == 0 { ferot 9; }
+        ferot 0;
+    }
+    jodi prokar == 1 { ferot 0; }
+    jodi prokar == 5 { ferot 0; }
+    jodi prokar == 6 { ferot 0; }
+    ferot 2;
+}
+
+// Bhul code theke exit code: bhul na thakle 0, bhul
+// thakle 2. Rinattok code oboidho man, tai -1.
+onirapod kaj st4rx_exit_code(bhul: songkhya) -> songkhya {
+    jodi bhul < 0 { ferot st4rx_rin_ek(); }
+    jodi bhul == 0 { ferot 0; }
+    ferot 2;
+}
+
+// Class range-er pranto hote pare kina: nam, hex, unicode
+// ar chinno pare, karon era ekta maan dey. Onno bishesh
+// jemon \d pare na, bhul-o pare na.
+onirapod kaj st4rx_range_pranto_boidho(prokar: songkhya) -> songkhya {
+    jodi prokar == 1 { ferot 1; }
+    jodi prokar == 2 { ferot 1; }
+    jodi prokar == 3 { ferot 1; }
+    jodi prokar == 4 { ferot 1; }
+    jodi prokar == 5 { ferot 1; }
+    ferot 0;
+}
+
+// Range boidho kina: dui pranto boidho scalar ar nichu
+// pranto uchcho pranto-r beshi noy.
+onirapod kaj st4rx_range_boidho(nichu: songkhya, uchcho: songkhya) -> songkhya {
+    jodi st4rx_scalar_boidho_kina(nichu) == 0 { ferot 0; }
+    jodi st4rx_scalar_boidho_kina(uchcho) == 0 { ferot 0; }
+    jodi uchcho < nichu { ferot 0; }
+    ferot 1;
+}
+
+// Escape atom-e quantifier boshe kina, class-er baire.
+// Nam, hex, unicode, chinno ar class-jatiyo onno bishesh
+// e boshe. Boundary jatiyo \b \B \A \z e boshe na,
+// bhul escape-eo na.
+onirapod kaj st4rx_quantifier_joggo(c: songkhya) -> songkhya {
+    dhoro prokar: songkhya = st4rx_prokar(c);
+    jodi prokar == 1 { ferot 1; }
+    jodi prokar == 2 { ferot 1; }
+    jodi prokar == 3 { ferot 1; }
+    jodi prokar == 4 { ferot 1; }
+    jodi prokar == 5 { ferot 1; }
+    jodi c == 100 { ferot 1; }
+    jodi c == 68 { ferot 1; }
+    jodi c == 119 { ferot 1; }
+    jodi c == 87 { ferot 1; }
+    jodi c == 115 { ferot 1; }
+    jodi c == 83 { ferot 1; }
+    jodi c == 112 { ferot 1; }
+    jodi c == 80 { ferot 1; }
+    ferot 0;
+}
+
+// Check 1: nam-kora kontrol maan, ulto maan, boro hater
+// rup bhul, \b baire boundary ar class-e backspace.
+onirapod kaj st4rx_check_nam() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rx_nam_maan(97) != 7 { ok = 0; }
+    jodi st4rx_nam_maan(102) != 12 { ok = 0; }
+    jodi st4rx_nam_maan(116) != 9 { ok = 0; }
+    jodi st4rx_nam_maan(110) != 10 { ok = 0; }
+    jodi st4rx_nam_maan(118) != 11 { ok = 0; }
+    jodi st4rx_nam_maan(114) != 13 { ok = 0; }
+    jodi st4rx_nam_maan(48) != 0 { ok = 0; }
+    jodi st4rx_nam_maan(98) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_nam_maan(101) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_nam_maan_class_e(98) != 8 { ok = 0; }
+    jodi st4rx_nam_maan_class_e(116) != 9 { ok = 0; }
+    jodi st4rx_nam_ulto_maan(7) != 97 { ok = 0; }
+    jodi st4rx_nam_ulto_maan(9) != 116 { ok = 0; }
+    jodi st4rx_nam_ulto_maan(10) != 110 { ok = 0; }
+    jodi st4rx_nam_ulto_maan(11) != 118 { ok = 0; }
+    jodi st4rx_nam_ulto_maan(12) != 102 { ok = 0; }
+    jodi st4rx_nam_ulto_maan(13) != 114 { ok = 0; }
+    jodi st4rx_nam_ulto_maan(0) != 48 { ok = 0; }
+    jodi st4rx_nam_ulto_maan(8) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_nam_ulto_maan(27) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_nam_ulto_maan(32) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_prokar(97) != 1 { ok = 0; }
+    jodi st4rx_prokar(65) != 6 { ok = 0; }
+    jodi st4rx_prokar(84) != 0 { ok = 0; }
+    jodi st4rx_prokar(78) != 0 { ok = 0; }
+    jodi st4rx_prokar(82) != 0 { ok = 0; }
+    jodi st4rx_prokar(70) != 0 { ok = 0; }
+    jodi st4rx_prokar(86) != 0 { ok = 0; }
+    jodi st4rx_prokar(98) != 6 { ok = 0; }
+    jodi st4rx_prokar_class_e(98) != 1 { ok = 0; }
+    jodi st4rx_prokar_class_e(66) != 0 { ok = 0; }
+    jodi st4rx_prokar_class_e(65) != 0 { ok = 0; }
+    jodi st4rx_prokar_class_e(122) != 0 { ok = 0; }
+    jodi st4rx_prokar_class_e(100) != 6 { ok = 0; }
+    jodi st4rx_prokar_class_e(112) != 6 { ok = 0; }
+    jodi st4rx_khawa_lomba(1) != 2 { ok = 0; }
+    jodi st4rx_digit_dorkar(1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: hex digit-er shima, maan, ar akkhor ghure
+// asha. Shimana byte gulo bishesh kore dekha.
+onirapod kaj st4rx_check_hex_digit() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rx_hex_ongko_kina(47) != 0 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(48) != 1 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(57) != 1 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(58) != 0 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(64) != 0 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(65) != 1 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(70) != 1 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(71) != 0 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(96) != 0 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(97) != 1 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(102) != 1 { ok = 0; }
+    jodi st4rx_hex_ongko_kina(103) != 0 { ok = 0; }
+    jodi st4rx_hex_maan(48) != 0 { ok = 0; }
+    jodi st4rx_hex_maan(57) != 9 { ok = 0; }
+    jodi st4rx_hex_maan(97) != 10 { ok = 0; }
+    jodi st4rx_hex_maan(102) != 15 { ok = 0; }
+    jodi st4rx_hex_maan(65) != 10 { ok = 0; }
+    jodi st4rx_hex_maan(70) != 15 { ok = 0; }
+    jodi st4rx_hex_maan(103) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_hex_maan(32) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_hex_akkhor(0) != 48 { ok = 0; }
+    jodi st4rx_hex_akkhor(9) != 57 { ok = 0; }
+    jodi st4rx_hex_akkhor(10) != 97 { ok = 0; }
+    jodi st4rx_hex_akkhor(15) != 102 { ok = 0; }
+    jodi st4rx_hex_akkhor_boro(10) != 65 { ok = 0; }
+    jodi st4rx_hex_akkhor_boro(15) != 70 { ok = 0; }
+    jodi st4rx_hex_akkhor(16) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_hex_akkhor(st4rx_rin_ek()) != st4rx_rin_ek() { ok = 0; }
+    dhoro bodlano maan: songkhya = 0;
+    jotokkhon maan < 16 {
+        jodi st4rx_hex_maan(st4rx_hex_akkhor(maan)) != maan { ok = 0; }
+        jodi st4rx_hex_maan(st4rx_hex_akkhor_boro(maan)) != maan { ok = 0; }
+        maan = maan + 1;
+    }
+    jodi st4rx_hex_gona2(52, 49) != 2 { ok = 0; }
+    jodi st4rx_hex_gona2(52, 103) != 1 { ok = 0; }
+    jodi st4rx_hex_gona2(103, 104) != 0 { ok = 0; }
+    jodi st4rx_hex_gona4(48, 48, 101, 57) != 4 { ok = 0; }
+    jodi st4rx_hex_gona4(48, 48, 103, 57) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: \xNN maan, pranto, chhoto boro hater soman,
+// oboidho digit, khawa lomba thik 4.
+onirapod kaj st4rx_check_x() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rx_prokar(120) != 2 { ok = 0; }
+    jodi st4rx_prokar(88) != 0 { ok = 0; }
+    jodi st4rx_khawa_lomba(2) != 4 { ok = 0; }
+    jodi st4rx_digit_dorkar(2) != 2 { ok = 0; }
+    jodi st4rx_x_maan(48, 48) != 0 { ok = 0; }
+    jodi st4rx_x_maan(52, 49) != 65 { ok = 0; }
+    jodi st4rx_x_maan(52, 97) != 74 { ok = 0; }
+    jodi st4rx_x_maan(52, 65) != 74 { ok = 0; }
+    jodi st4rx_x_maan(102, 102) != 255 { ok = 0; }
+    jodi st4rx_x_maan(70, 70) != 255 { ok = 0; }
+    jodi st4rx_x_maan(48, 97) != 10 { ok = 0; }
+    jodi st4rx_x_maan(48, 55) != 7 { ok = 0; }
+    jodi st4rx_x_maan(49, 98) != 27 { ok = 0; }
+    jodi st4rx_x_maan(55, 102) != 127 { ok = 0; }
+    jodi st4rx_x_maan(56, 48) != 128 { ok = 0; }
+    jodi st4rx_x_maan(52, 103) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_x_maan(103, 52) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_x_maan(52, 32) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_x_maan(123, 52) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_byte_maan_kina(st4rx_x_maan(102, 102)) != 1 { ok = 0; }
+    jodi st4rx_maan_shreni(st4rx_x_maan(52, 49)) != 1 { ok = 0; }
+    jodi st4rx_maan_shreni(st4rx_x_maan(102, 102)) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: \uNNNN maan, surrogate bhul, shima, khawa 6.
+// \u00e9 maan 233, \u20ac maan 8364, \uFFFF boidho.
+onirapod kaj st4rx_check_u() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rx_prokar(117) != 3 { ok = 0; }
+    jodi st4rx_khawa_lomba(3) != 6 { ok = 0; }
+    jodi st4rx_digit_dorkar(3) != 4 { ok = 0; }
+    jodi st4rx_u_maan(48, 48, 52, 49) != 65 { ok = 0; }
+    jodi st4rx_u_maan(48, 48, 48, 48) != 0 { ok = 0; }
+    jodi st4rx_u_maan(48, 48, 101, 57) != 233 { ok = 0; }
+    jodi st4rx_u_maan(48, 48, 69, 57) != 233 { ok = 0; }
+    jodi st4rx_u_maan(50, 48, 97, 99) != 8364 { ok = 0; }
+    jodi st4rx_u_maan(102, 102, 102, 102) != 65535 { ok = 0; }
+    jodi st4rx_u_maan(100, 55, 102, 102) != 55295 { ok = 0; }
+    jodi st4rx_u_maan(101, 48, 48, 48) != 57344 { ok = 0; }
+    jodi st4rx_u_maan(100, 56, 48, 48) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_u_maan(100, 98, 102, 102) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_u_maan(100, 102, 102, 102) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_u_maan(48, 48, 103, 49) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_hex_char_maan(100, 56, 48, 48) != 55296 { ok = 0; }
+    jodi st4rx_byte_maan_kina(233) != 1 { ok = 0; }
+    jodi st4rx_byte_maan_kina(8364) != 0 { ok = 0; }
+    jodi st4rx_maan_shreni(233) != 2 { ok = 0; }
+    jodi st4rx_maan_shreni(8364) != 3 { ok = 0; }
+    jodi st4rx_maan_shreni(65535) != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: \UNNNNNNNN maan, astral, sorbochcho shima,
+// shimar baire bhul, khawa lomba 10.
+onirapod kaj st4rx_check_u_boro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rx_prokar(85) != 4 { ok = 0; }
+    jodi st4rx_khawa_lomba(4) != 10 { ok = 0; }
+    jodi st4rx_digit_dorkar(4) != 8 { ok = 0; }
+    jodi st4rx_hex_at_maan(0, 65) != 65 { ok = 0; }
+    jodi st4rx_hex_at_maan(1, 62976) != 128512 { ok = 0; }
+    jodi st4rx_hex_at_maan(16, 65535) != 1114111 { ok = 0; }
+    jodi st4rx_hex_at_maan(17, 0) != 1114112 { ok = 0; }
+    jodi st4rx_hex_at_maan(65536, 0) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_hex_at_maan(0, 65536) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_hex_at_maan(st4rx_rin_ek(), 0) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_u_boro_maan(0, 0) != 0 { ok = 0; }
+    jodi st4rx_u_boro_maan(0, 65) != 65 { ok = 0; }
+    jodi st4rx_u_boro_maan(0, 233) != 233 { ok = 0; }
+    jodi st4rx_u_boro_maan(1, 62976) != 128512 { ok = 0; }
+    jodi st4rx_u_boro_maan(16, 65535) != 1114111 { ok = 0; }
+    jodi st4rx_u_boro_maan(17, 0) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_u_boro_maan(65535, 65535) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_u_boro_maan(0, 55296) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_hex_char_maan(70, 54, 48, 48) != 62976 { ok = 0; }
+    jodi st4rx_maan_shreni(128512) != 4 { ok = 0; }
+    jodi st4rx_maan_shreni(1114111) != 4 { ok = 0; }
+    jodi st4rx_maan_shreni(1114112) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: oboidho escape-er bhul code shobgulo, ar
+// exit code. Ojana akkhor, digit kom, oboidho digit,
+// surrogate, brace rup, sheshe ekla ulta-slash.
+onirapod kaj st4rx_check_bhul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rx_shuru_bhul_code(0, 0) != 1 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(0, 116) != 1 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 121) != 2 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 101) != 2 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 104) != 2 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 107) != 2 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 49) != 2 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 57) != 2 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 71) != 2 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 116) != 0 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 120) != 0 { ok = 0; }
+    jodi st4rx_shuru_bhul_code(1, 46) != 0 { ok = 0; }
+    jodi st4rx_bhul_code(0, 4, 52, 2, 65) != 2 { ok = 0; }
+    jodi st4rx_bhul_code(2, 1, 52, 1, st4rx_rin_ek()) != 3 { ok = 0; }
+    jodi st4rx_bhul_code(2, 0, 0, 0, st4rx_rin_ek()) != 3 { ok = 0; }
+    jodi st4rx_bhul_code(2, 2, 52, st4rx_hex_gona2(52, 103), st4rx_rin_ek()) != 4 { ok = 0; }
+    jodi st4rx_bhul_code(2, 2, 103, st4rx_hex_gona2(103, 52), st4rx_rin_ek()) != 4 { ok = 0; }
+    jodi st4rx_bhul_code(3, 3, 48, 3, st4rx_rin_ek()) != 5 { ok = 0; }
+    jodi st4rx_bhul_code(3, 0, 0, 0, st4rx_rin_ek()) != 5 { ok = 0; }
+    jodi st4rx_bhul_code(3, 4, 48, st4rx_hex_gona4(48, 48, 103, 49), st4rx_rin_ek()) != 6 { ok = 0; }
+    jodi st4rx_bhul_code(4, 7, 48, 7, st4rx_rin_ek()) != 7 { ok = 0; }
+    jodi st4rx_bhul_code(4, 8, 48, 7, 65) != 8 { ok = 0; }
+    jodi st4rx_bhul_code(3, 4, 100, 4, 55296) != 9 { ok = 0; }
+    jodi st4rx_bhul_code(4, 8, 48, 8, 1114112) != 9 { ok = 0; }
+    jodi st4rx_bhul_code(2, 4, 123, 0, st4rx_rin_ek()) != 10 { ok = 0; }
+    jodi st4rx_bhul_code(3, 6, 123, 0, st4rx_rin_ek()) != 10 { ok = 0; }
+    jodi st4rx_bhul_code(2, 2, 52, 2, 65) != 0 { ok = 0; }
+    jodi st4rx_bhul_code(3, 4, 48, 4, 65) != 0 { ok = 0; }
+    jodi st4rx_bhul_code(4, 8, 48, 8, 128512) != 0 { ok = 0; }
+    jodi st4rx_bhul_code(1, 0, 0, 0, 9) != 0 { ok = 0; }
+    jodi st4rx_bhul_code(5, 0, 0, 0, 46) != 0 { ok = 0; }
+    jodi st4rx_bhul_code(6, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4rx_bhul_code(9, 4, 52, 2, 65) != 2 { ok = 0; }
+    jodi st4rx_exit_code(0) != 0 { ok = 0; }
+    jodi st4rx_exit_code(1) != 2 { ok = 0; }
+    jodi st4rx_exit_code(9) != 2 { ok = 0; }
+    jodi st4rx_exit_code(10) != 2 { ok = 0; }
+    jodi st4rx_exit_code(st4rx_rin_ek()) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_khawa_lomba(0) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_digit_dorkar(0) != st4rx_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: chinno akkhorik, onno bishesh, quantifier
+// joggo kina, range pranto hote pare kina.
+onirapod kaj st4rx_check_chinno_onno() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rx_prokar(46) != 5 { ok = 0; }
+    jodi st4rx_prokar(42) != 5 { ok = 0; }
+    jodi st4rx_prokar(43) != 5 { ok = 0; }
+    jodi st4rx_prokar(92) != 5 { ok = 0; }
+    jodi st4rx_prokar(47) != 5 { ok = 0; }
+    jodi st4rx_prokar(95) != 5 { ok = 0; }
+    jodi st4rx_prokar(32) != 5 { ok = 0; }
+    jodi st4rx_prokar(45) != 5 { ok = 0; }
+    jodi st4rx_prokar(123) != 5 { ok = 0; }
+    jodi st4rx_prokar(200) != 5 { ok = 0; }
+    jodi st4rx_prokar(256) != 0 { ok = 0; }
+    jodi st4rx_prokar(st4rx_rin_ek()) != 0 { ok = 0; }
+    jodi st4rx_prokar(100) != 6 { ok = 0; }
+    jodi st4rx_prokar(68) != 6 { ok = 0; }
+    jodi st4rx_prokar(119) != 6 { ok = 0; }
+    jodi st4rx_prokar(87) != 6 { ok = 0; }
+    jodi st4rx_prokar(115) != 6 { ok = 0; }
+    jodi st4rx_prokar(83) != 6 { ok = 0; }
+    jodi st4rx_prokar(66) != 6 { ok = 0; }
+    jodi st4rx_prokar(122) != 6 { ok = 0; }
+    jodi st4rx_prokar(112) != 6 { ok = 0; }
+    jodi st4rx_prokar(80) != 6 { ok = 0; }
+    jodi st4rx_onno_bishesh_kina(121) != 0 { ok = 0; }
+    jodi st4rx_quantifier_joggo(116) != 1 { ok = 0; }
+    jodi st4rx_quantifier_joggo(120) != 1 { ok = 0; }
+    jodi st4rx_quantifier_joggo(117) != 1 { ok = 0; }
+    jodi st4rx_quantifier_joggo(85) != 1 { ok = 0; }
+    jodi st4rx_quantifier_joggo(46) != 1 { ok = 0; }
+    jodi st4rx_quantifier_joggo(100) != 1 { ok = 0; }
+    jodi st4rx_quantifier_joggo(112) != 1 { ok = 0; }
+    jodi st4rx_quantifier_joggo(98) != 0 { ok = 0; }
+    jodi st4rx_quantifier_joggo(66) != 0 { ok = 0; }
+    jodi st4rx_quantifier_joggo(65) != 0 { ok = 0; }
+    jodi st4rx_quantifier_joggo(122) != 0 { ok = 0; }
+    jodi st4rx_quantifier_joggo(121) != 0 { ok = 0; }
+    jodi st4rx_range_pranto_boidho(1) != 1 { ok = 0; }
+    jodi st4rx_range_pranto_boidho(2) != 1 { ok = 0; }
+    jodi st4rx_range_pranto_boidho(3) != 1 { ok = 0; }
+    jodi st4rx_range_pranto_boidho(4) != 1 { ok = 0; }
+    jodi st4rx_range_pranto_boidho(5) != 1 { ok = 0; }
+    jodi st4rx_range_pranto_boidho(6) != 0 { ok = 0; }
+    jodi st4rx_range_pranto_boidho(0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: scalar shima ar UTF-8 lomba o byte. Pranto
+// maan gulo: 127, 128, 2047, 2048, 65535, 65536,
+// 1114111, ar surrogate shima dui pashe.
+onirapod kaj st4rx_check_scalar_utf8() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4rx_scalar_boidho_kina(0) != 1 { ok = 0; }
+    jodi st4rx_scalar_boidho_kina(55295) != 1 { ok = 0; }
+    jodi st4rx_scalar_boidho_kina(55296) != 0 { ok = 0; }
+    jodi st4rx_scalar_boidho_kina(57343) != 0 { ok = 0; }
+    jodi st4rx_scalar_boidho_kina(57344) != 1 { ok = 0; }
+    jodi st4rx_scalar_boidho_kina(1114111) != 1 { ok = 0; }
+    jodi st4rx_scalar_boidho_kina(1114112) != 0 { ok = 0; }
+    jodi st4rx_scalar_boidho_kina(st4rx_rin_ek()) != 0 { ok = 0; }
+    jodi st4rx_utf8_lomba(0) != 1 { ok = 0; }
+    jodi st4rx_utf8_lomba(127) != 1 { ok = 0; }
+    jodi st4rx_utf8_lomba(128) != 2 { ok = 0; }
+    jodi st4rx_utf8_lomba(2047) != 2 { ok = 0; }
+    jodi st4rx_utf8_lomba(2048) != 3 { ok = 0; }
+    jodi st4rx_utf8_lomba(65535) != 3 { ok = 0; }
+    jodi st4rx_utf8_lomba(65536) != 4 { ok = 0; }
+    jodi st4rx_utf8_lomba(1114111) != 4 { ok = 0; }
+    jodi st4rx_utf8_lomba(55296) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_utf8_byte(36, 0) != 36 { ok = 0; }
+    jodi st4rx_utf8_byte(233, 0) != 195 { ok = 0; }
+    jodi st4rx_utf8_byte(233, 1) != 169 { ok = 0; }
+    jodi st4rx_utf8_byte(2047, 0) != 223 { ok = 0; }
+    jodi st4rx_utf8_byte(2047, 1) != 191 { ok = 0; }
+    jodi st4rx_utf8_byte(2048, 0) != 224 { ok = 0; }
+    jodi st4rx_utf8_byte(2048, 1) != 160 { ok = 0; }
+    jodi st4rx_utf8_byte(2048, 2) != 128 { ok = 0; }
+    jodi st4rx_utf8_byte(8364, 0) != 226 { ok = 0; }
+    jodi st4rx_utf8_byte(8364, 1) != 130 { ok = 0; }
+    jodi st4rx_utf8_byte(8364, 2) != 172 { ok = 0; }
+    jodi st4rx_utf8_byte(65535, 0) != 239 { ok = 0; }
+    jodi st4rx_utf8_byte(65535, 1) != 191 { ok = 0; }
+    jodi st4rx_utf8_byte(65535, 2) != 191 { ok = 0; }
+    jodi st4rx_utf8_byte(65536, 0) != 240 { ok = 0; }
+    jodi st4rx_utf8_byte(65536, 1) != 144 { ok = 0; }
+    jodi st4rx_utf8_byte(65536, 2) != 128 { ok = 0; }
+    jodi st4rx_utf8_byte(65536, 3) != 128 { ok = 0; }
+    jodi st4rx_utf8_byte(128512, 0) != 240 { ok = 0; }
+    jodi st4rx_utf8_byte(128512, 1) != 159 { ok = 0; }
+    jodi st4rx_utf8_byte(128512, 2) != 152 { ok = 0; }
+    jodi st4rx_utf8_byte(128512, 3) != 128 { ok = 0; }
+    jodi st4rx_utf8_byte(1114111, 0) != 244 { ok = 0; }
+    jodi st4rx_utf8_byte(1114111, 1) != 143 { ok = 0; }
+    jodi st4rx_utf8_byte(1114111, 2) != 191 { ok = 0; }
+    jodi st4rx_utf8_byte(1114111, 3) != 191 { ok = 0; }
+    jodi st4rx_utf8_byte(233, 2) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_utf8_byte(233, st4rx_rin_ek()) != st4rx_rin_ek() { ok = 0; }
+    jodi st4rx_utf8_byte(55296, 0) != st4rx_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: shob 256 byte ghure prokar gona. Baire: bhul
+// 40, nam 7, hex 1, unicode char 1, unicode aat 1,
+// chinno 194, onno 12. Class-e: bhul 43, nam 8, onno 8,
+// baki eki. Hex digit mot 22 ta.
+onirapod kaj st4rx_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano b: songkhya = 0;
+    dhoro bodlano gona_bhul: songkhya = 0;
+    dhoro bodlano gona_nam: songkhya = 0;
+    dhoro bodlano gona_hex: songkhya = 0;
+    dhoro bodlano gona_u: songkhya = 0;
+    dhoro bodlano gona_u_boro: songkhya = 0;
+    dhoro bodlano gona_chinno: songkhya = 0;
+    dhoro bodlano gona_onno: songkhya = 0;
+    dhoro bodlano gona_class_bhul: songkhya = 0;
+    dhoro bodlano gona_class_nam: songkhya = 0;
+    dhoro bodlano gona_class_onno: songkhya = 0;
+    dhoro bodlano gona_hex_digit: songkhya = 0;
+    jotokkhon b < 256 {
+        dhoro prokar: songkhya = st4rx_prokar(b);
+        dhoro prokar_class: songkhya = st4rx_prokar_class_e(b);
+        jodi prokar == 0 { gona_bhul = gona_bhul + 1; }
+        jodi prokar == 1 { gona_nam = gona_nam + 1; }
+        jodi prokar == 2 { gona_hex = gona_hex + 1; }
+        jodi prokar == 3 { gona_u = gona_u + 1; }
+        jodi prokar == 4 { gona_u_boro = gona_u_boro + 1; }
+        jodi prokar == 5 { gona_chinno = gona_chinno + 1; }
+        jodi prokar == 6 { gona_onno = gona_onno + 1; }
+        jodi prokar_class == 0 { gona_class_bhul = gona_class_bhul + 1; }
+        jodi prokar_class == 1 { gona_class_nam = gona_class_nam + 1; }
+        jodi prokar_class == 6 { gona_class_onno = gona_class_onno + 1; }
+        gona_hex_digit = gona_hex_digit + st4rx_hex_ongko_kina(b);
+        jodi prokar == 1 {
+            jodi st4rx_nam_maan(b) < 0 { ok = 0; }
+            jodi st4rx_nam_ulto_maan(st4rx_nam_maan(b)) != b { ok = 0; }
+        }
+        b = b + 1;
+    }
+    jodi gona_bhul != 40 { ok = 0; }
+    jodi gona_nam != 7 { ok = 0; }
+    jodi gona_hex != 1 { ok = 0; }
+    jodi gona_u != 1 { ok = 0; }
+    jodi gona_u_boro != 1 { ok = 0; }
+    jodi gona_chinno != 194 { ok = 0; }
+    jodi gona_onno != 12 { ok = 0; }
+    jodi gona_class_bhul != 43 { ok = 0; }
+    jodi gona_class_nam != 8 { ok = 0; }
+    jodi gona_class_onno != 8 { ok = 0; }
+    jodi gona_hex_digit != 22 { ok = 0; }
+    dhoro bodlano mot: songkhya = gona_bhul + gona_nam;
+    mot = mot + gona_hex + gona_u + gona_u_boro;
+    mot = mot + gona_chinno + gona_onno;
+    jodi mot != 256 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: mishro krom ar soman maan. Ek pattern-e
+// \t, \x41, \u00e9, \a, \\ thakle khawa mot 16 byte,
+// bair UTF-8 mot 6 byte. Newline, A ar bell-er shob
+// rup eki maan dey. Range pranto hex diyeo hoy.
+onirapod kaj st4rx_check_mishro() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano khawa_mot: songkhya = st4rx_khawa_lomba(st4rx_prokar(116));
+    khawa_mot = khawa_mot + st4rx_khawa_lomba(st4rx_prokar(120));
+    khawa_mot = khawa_mot + st4rx_khawa_lomba(st4rx_prokar(117));
+    khawa_mot = khawa_mot + st4rx_khawa_lomba(st4rx_prokar(97));
+    khawa_mot = khawa_mot + st4rx_khawa_lomba(st4rx_prokar(92));
+    jodi khawa_mot != 16 { ok = 0; }
+    dhoro bodlano bair_mot: songkhya = st4rx_utf8_lomba(st4rx_nam_maan(116));
+    bair_mot = bair_mot + st4rx_utf8_lomba(st4rx_x_maan(52, 49));
+    bair_mot = bair_mot + st4rx_utf8_lomba(st4rx_u_maan(48, 48, 101, 57));
+    bair_mot = bair_mot + st4rx_utf8_lomba(st4rx_nam_maan(97));
+    bair_mot = bair_mot + st4rx_utf8_lomba(92);
+    jodi bair_mot != 6 { ok = 0; }
+    jodi st4rx_nam_maan(110) != st4rx_x_maan(48, 97) { ok = 0; }
+    jodi st4rx_nam_maan(110) != st4rx_u_maan(48, 48, 48, 97) { ok = 0; }
+    jodi st4rx_nam_maan(110) != st4rx_u_boro_maan(0, 10) { ok = 0; }
+    jodi st4rx_nam_maan(97) != st4rx_x_maan(48, 55) { ok = 0; }
+    jodi st4rx_x_maan(52, 49) != st4rx_u_maan(48, 48, 52, 49) { ok = 0; }
+    jodi st4rx_x_maan(52, 49) != st4rx_u_boro_maan(0, 65) { ok = 0; }
+    jodi st4rx_nam_maan(48) != st4rx_x_maan(48, 48) { ok = 0; }
+    jodi st4rx_range_boidho(st4rx_x_maan(52, 49), st4rx_x_maan(53, 90)) != 1 { ok = 0; }
+    jodi st4rx_range_boidho(st4rx_x_maan(53, 90), st4rx_x_maan(52, 49)) != 0 { ok = 0; }
+    jodi st4rx_range_boidho(97, 97) != 1 { ok = 0; }
+    jodi st4rx_range_boidho(55296, 57343) != 0 { ok = 0; }
+    jodi st4rx_range_boidho(st4rx_u_maan(48, 48, 101, 57), 255) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_rx_escape2() -> songkhya {
+    dhoro bodlano jogfol: songkhya = 0;
+    jogfol = jogfol + st4rx_check_nam();
+    jogfol = jogfol + st4rx_check_hex_digit();
+    jogfol = jogfol + st4rx_check_x();
+    jogfol = jogfol + st4rx_check_u();
+    jogfol = jogfol + st4rx_check_u_boro();
+    jogfol = jogfol + st4rx_check_bhul();
+    jogfol = jogfol + st4rx_check_chinno_onno();
+    jogfol = jogfol + st4rx_check_scalar_utf8();
+    jogfol = jogfol + st4rx_check_ghure();
+    jogfol = jogfol + st4rx_check_mishro();
+    jodi jogfol == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

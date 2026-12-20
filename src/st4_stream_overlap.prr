@@ -1,0 +1,909 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_stream_overlap.prr -- Step 4 selftest: streaming search-e
+// overlap (upor-chapa) janala-r akar ar dubar report bad deya-r
+// gonit model (Banglish).
+//
+// Somossa: file tukro tukro porle ekta mil (match) tukro simana
+// periye jete pare -- mil-er prothom ongsho ek tukro-te, baki
+// ongsho porer tukro-te. Shudhu pasapashi tukro khujle shei mil
+// kono tukro-tei puro dekha jay na, hariye jay. Somadhan: porer
+// janala ager janala-r shesh ongsho abar dhore rakhe, shetai
+// overlap. Namuna (pattern) lomba p hole overlap kompokkhe p theke
+// ek kom hote hobe, karon simana perono mil simana-r age sorbochcho
+// p theke ek kom byte age shuru hote pare. Overlap thik shei poriman
+// hole prottek mil kompokkhe ek janala-te puro dekha jay.
+//
+// Kintu overlap beshi hole (rekha bohon, context, ba block-e gol
+// kore barano hole) ek-i mil ba ek-i rekha dui janala-tei dekha
+// jete pare, tokhon dubar report howar bhoy. Tai malikana niyom:
+// prottek mil ba rekha-r malik holo shei janala, jaar nijer notun
+// ongsho-te (step poriman egono anchol-e) mil ba rekha-r shuru
+// obosthan pore. Shudhu malik janala-i report kore, onno janala-te
+// dekha geleo chup thake. Shesh janala-r malikana file shesh
+// porjonto lomba, karon tar pore ar janala nai. Eibhabe prottek
+// mil ar prottek rekha thik ekbar-i report hoy: hariye-o jay na,
+// dubar-o hoy na.
+//
+// Rekha chinno holo rekha shuru obosthan (ba rekha number).
+// Bikalpo dedupe holo watermark: shesh report kora rekha shuru
+// mone rakha, tar cheye boro shuru elei notun rekha, soman ba
+// chhoto ele ager janala-r punorabritti bole bad. Dui poddhot-i
+// ek-i fol dey, check-e miliye dekha hoyeche.
+//
+// Janala akar: chaowa tukro akar namuna-r cheye chhoto hole janala
+// namuna porjonto barate hoy, nahole mil kokhonoi puro dhore na.
+// Tokhon step matro ek byte, kaj chole kintu dhire; bhalo step
+// chaile janala hobe step jog overlap. Cap thakle namuna cap-er
+// beshi hole ei model cholbe na, rekha bohon poddhot lagbe --
+// sheta rinattok fol diye janano hoy, chupchap bhul hisab noy.
+//
+// Shob helper-er prefix: st4so_ (st4_stream_overlap chara, entry).
+// Shudhu jog-biyog-gun-bhag gonit, kono bitwise kaj nai, ar kono
+// gonit ba tulona-te literal baam dike bosano hoy ni.
+
+// Rinattok ek: oboidho hisab-er chinno. Literal baam dike na
+// bosiye shunno theke biyog kore banano.
+onirapod kaj st4so_rin_ek() -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Dui man-er boro-ta.
+onirapod kaj st4so_boro(a: songkhya, b: songkhya) -> songkhya {
+    jodi a < b { ferot b; }
+    ferot a;
+}
+
+// Dui man-er chhoto-ta.
+onirapod kaj st4so_chhoto(a: songkhya, b: songkhya) -> songkhya {
+    jodi b < a { ferot b; }
+    ferot a;
+}
+
+// Namuna lomba p-r jonno sorbonimno overlap: p theke ek kom.
+// Khali namuna (p shunno) ba ek byte namuna simana perote pare na
+// bole overlap shunno. Rinattok p oboidho.
+onirapod kaj st4so_overlap_nyunotomo(p: songkhya) -> songkhya {
+    jodi p < 0 { ferot st4so_rin_ek(); }
+    jodi p <= 1 { ferot 0; }
+    ferot p - 1;
+}
+
+// Deya overlap namuna-r jonno jotheshto kina: sorbonimno overlap-er
+// soman ba beshi holei simana perono mil dhora porbe. Kom hole
+// kichu mil hariye jabe. Oboidho man-e rinattok ek.
+onirapod kaj st4so_overlap_jotheshto(overlap: songkhya, p: songkhya) -> songkhya {
+    jodi overlap < 0 { ferot st4so_rin_ek(); }
+    dhoro nyunotomo: songkhya = st4so_overlap_nyunotomo(p);
+    jodi nyunotomo < 0 { ferot st4so_rin_ek(); }
+    jodi overlap < nyunotomo { ferot 0; }
+    ferot 1;
+}
+
+// Context shoho overlap: mil-er age-pore context byte-o janala-te
+// thakte hole overlap sorbonimno-r cheye context poriman beshi.
+// Beshi overlap manei beshi punorabritti, dedupe tokhon joruri.
+onirapod kaj st4so_overlap_context(p: songkhya, context: songkhya) -> songkhya {
+    jodi context < 0 { ferot st4so_rin_ek(); }
+    dhoro nyunotomo: songkhya = st4so_overlap_nyunotomo(p);
+    jodi nyunotomo < 0 { ferot st4so_rin_ek(); }
+    ferot nyunotomo + context;
+}
+
+// Overlap block akar-e gol kore barano (page ba buffer simana
+// milanor jonno). Gol korle overlap bare, kome na kokhono, tai
+// jotheshto thake. Overlap shunno hole gol koreo shunno-i thake.
+onirapod kaj st4so_overlap_gol(p: songkhya, block: songkhya) -> songkhya {
+    jodi block < 1 { ferot st4so_rin_ek(); }
+    dhoro nyunotomo: songkhya = st4so_overlap_nyunotomo(p);
+    jodi nyunotomo < 0 { ferot st4so_rin_ek(); }
+    jodi nyunotomo == 0 { ferot 0; }
+    ferot ((nyunotomo + block - 1) / block) * block;
+}
+
+// Janala-r sorbonimno akar: chaowa tukro akar ar namuna lomba-r
+// boro-ta. Tukro namuna-r cheye chhoto hole janala baratei hobe,
+// nahole mil puro dhore na. Khali namuna-te chaowa akar-i janala.
+onirapod kaj st4so_window_nyunotomo(chaowa: songkhya, p: songkhya) -> songkhya {
+    jodi chaowa < 1 { ferot st4so_rin_ek(); }
+    jodi p < 0 { ferot st4so_rin_ek(); }
+    ferot st4so_boro(chaowa, p);
+}
+
+// Chaowa step (proti janala-te kototuku notun egono) rekhe janala
+// akar: step jog sorbonimno overlap. Boro namuna-teo step boro
+// rakha jay, binimoye janala boro hoy.
+onirapod kaj st4so_window_step(step: songkhya, p: songkhya) -> songkhya {
+    jodi step < 1 { ferot st4so_rin_ek(); }
+    dhoro overlap: songkhya = st4so_overlap_nyunotomo(p);
+    jodi overlap < 0 { ferot st4so_rin_ek(); }
+    ferot step + overlap;
+}
+
+// Deya step ar deya overlap diye janala akar, jokhon overlap
+// sorbonimno-r beshi (context ba gol kora) neya hoyeche.
+onirapod kaj st4so_window_overlap_shohho(step: songkhya, overlap: songkhya) -> songkhya {
+    jodi step < 1 { ferot st4so_rin_ek(); }
+    jodi overlap < 0 { ferot st4so_rin_ek(); }
+    ferot step + overlap;
+}
+
+// Cap shoho janala akar: janala cap perobe na, chaowa beshi hole
+// cap-e theme jabe. Kintu namuna-i cap-er beshi hole janala diye
+// kaj hobe na, rinattok ek -- tokhon rekha bohon ba boro cap lagbe.
+onirapod kaj st4so_window_cap(chaowa: songkhya, p: songkhya, cap: songkhya) -> songkhya {
+    jodi cap < 1 { ferot st4so_rin_ek(); }
+    dhoro window: songkhya = st4so_window_nyunotomo(chaowa, p);
+    jodi window < 0 { ferot st4so_rin_ek(); }
+    jodi cap < p { ferot st4so_rin_ek(); }
+    ferot st4so_chhoto(window, cap);
+}
+
+// Deya janala ar overlap theke step: janala theke overlap baad.
+// Overlap janala-r soman ba beshi hole step shunno ba rinattok,
+// janala egobe na, tai oboidho. Step kompokkhe ek hotei hobe.
+onirapod kaj st4so_step_deya(window: songkhya, overlap: songkhya) -> songkhya {
+    jodi window < 1 { ferot st4so_rin_ek(); }
+    jodi overlap < 0 { ferot st4so_rin_ek(); }
+    jodi window <= overlap { ferot st4so_rin_ek(); }
+    ferot window - overlap;
+}
+
+// Chaowa tukro ar namuna theke step: sorbonimno janala theke
+// sorbonimno overlap baad. Tukro namuna-r cheye boro hole step
+// tukro theke p baad diye ek beshi, tukro chhoto hole step matro
+// ek -- janala namuna soman, prottek dhap-e ek byte egoy.
+onirapod kaj st4so_step(chaowa: songkhya, p: songkhya) -> songkhya {
+    dhoro window: songkhya = st4so_window_nyunotomo(chaowa, p);
+    jodi window < 0 { ferot st4so_rin_ek(); }
+    dhoro overlap: songkhya = st4so_overlap_nyunotomo(p);
+    ferot st4so_step_deya(window, overlap);
+}
+
+// Dokkhota hajar bhag-e: janala-r kototuku notun kaj, baki-ta
+// overlap punorabritti. Namuna tukro-r cheye onek boro hole
+// dokkhota shunno-r kachakachi neme jay, shetai boro janala
+// neyar jukti.
+onirapod kaj st4so_dokkho_hajar(chaowa: songkhya, p: songkhya) -> songkhya {
+    dhoro window: songkhya = st4so_window_nyunotomo(chaowa, p);
+    jodi window < 0 { ferot st4so_rin_ek(); }
+    dhoro step: songkhya = st4so_step(chaowa, p);
+    ferot (step * 1000) / window;
+}
+
+// Barti punorabritti hajar bhag-e: overlap janala-r kototuku.
+// Dokkhota ar barti jog korle hajar-er kachakachi, bhag-er
+// baki-r karone ek-dui kom hote pare.
+onirapod kaj st4so_barti_hajar(chaowa: songkhya, p: songkhya) -> songkhya {
+    dhoro window: songkhya = st4so_window_nyunotomo(chaowa, p);
+    jodi window < 0 { ferot st4so_rin_ek(); }
+    dhoro overlap: songkhya = st4so_overlap_nyunotomo(p);
+    ferot (overlap * 1000) / window;
+}
+
+// Deya janala-overlap-e mot file-e koy janala lagbe. Prothom janala
+// puro window dhore, porer prottek janala step poriman notun
+// dhore. Khali file-e janala nai, file window-te dhorle ek janala.
+onirapod kaj st4so_chunks_deya(mot: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4so_rin_ek(); }
+    dhoro step: songkhya = st4so_step_deya(window, overlap);
+    jodi step < 0 { ferot st4so_rin_ek(); }
+    jodi mot == 0 { ferot 0; }
+    jodi mot <= window { ferot 1; }
+    ferot ((mot - window + step - 1) / step) + 1;
+}
+
+// Chaowa tukro ar namuna diye janala gona.
+onirapod kaj st4so_chunks(mot: songkhya, chaowa: songkhya, p: songkhya) -> songkhya {
+    dhoro window: songkhya = st4so_window_nyunotomo(chaowa, p);
+    jodi window < 0 { ferot st4so_rin_ek(); }
+    dhoro overlap: songkhya = st4so_overlap_nyunotomo(p);
+    ferot st4so_chunks_deya(mot, window, overlap);
+}
+
+// Krom number janala file-er kotha theke shuru (shunno theke gona):
+// krom gun step. Overlap ongsho ager janala thekei abar ashe bole
+// shuru obosthan step kore egoy, window kore noy.
+onirapod kaj st4so_chunk_shuru_deya(krom: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    jodi krom < 0 { ferot st4so_rin_ek(); }
+    dhoro step: songkhya = st4so_step_deya(window, overlap);
+    jodi step < 0 { ferot st4so_rin_ek(); }
+    ferot krom * step;
+}
+
+// Krom number janala kothay shesh (ordho-khola: shesh byte baad).
+// Shesh janala mot-e theme jay. Janala gona-r baire krom chaile
+// oboidho, jodio step hisabe shuru obosthan mot-er bhetore thakte
+// pare -- shei janala ashole khola-i hoy na.
+onirapod kaj st4so_chunk_shesh_deya(mot: songkhya, krom: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    jodi mot < 1 { ferot st4so_rin_ek(); }
+    dhoro gona: songkhya = st4so_chunks_deya(mot, window, overlap);
+    jodi gona < 0 { ferot st4so_rin_ek(); }
+    jodi krom < 0 { ferot st4so_rin_ek(); }
+    jodi gona <= krom { ferot st4so_rin_ek(); }
+    dhoro shuru: songkhya = st4so_chunk_shuru_deya(krom, window, overlap);
+    ferot st4so_chhoto(mot, shuru + window);
+}
+
+// Chaowa tukro ar namuna diye janala shuru obosthan.
+onirapod kaj st4so_chunk_shuru(krom: songkhya, chaowa: songkhya, p: songkhya) -> songkhya {
+    dhoro window: songkhya = st4so_window_nyunotomo(chaowa, p);
+    jodi window < 0 { ferot st4so_rin_ek(); }
+    dhoro overlap: songkhya = st4so_overlap_nyunotomo(p);
+    ferot st4so_chunk_shuru_deya(krom, window, overlap);
+}
+
+// Chaowa tukro ar namuna diye janala shesh obosthan.
+onirapod kaj st4so_chunk_shesh(mot: songkhya, krom: songkhya, chaowa: songkhya, p: songkhya) -> songkhya {
+    dhoro window: songkhya = st4so_window_nyunotomo(chaowa, p);
+    jodi window < 0 { ferot st4so_rin_ek(); }
+    dhoro overlap: songkhya = st4so_overlap_nyunotomo(p);
+    ferot st4so_chunk_shesh_deya(mot, krom, window, overlap);
+}
+
+// Krom janala ar tar porer janala-r majhe ashol overlap anchol
+// kototuku lomba. Majher janala-gulo-te thik deya overlap poriman,
+// shesh janala-r pore janala nai bole shunno. Oboidho krom-e
+// rinattok ek.
+onirapod kaj st4so_overlap_anchol_lomba(mot: songkhya, krom: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    dhoro shesh: songkhya = st4so_chunk_shesh_deya(mot, krom, window, overlap);
+    jodi shesh < 0 { ferot st4so_rin_ek(); }
+    dhoro gona: songkhya = st4so_chunks_deya(mot, window, overlap);
+    jodi gona <= krom + 1 { ferot 0; }
+    dhoro porer_shuru: songkhya = st4so_chunk_shuru_deya(krom + 1, window, overlap);
+    ferot shesh - porer_shuru;
+}
+
+// Overlap anchol kotha theke shuru: porer janala-r shuru
+// obosthan. Overlap anchol na thakle shunno, oboidho hole
+// rinattok ek.
+onirapod kaj st4so_overlap_anchol_shuru(mot: songkhya, krom: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st4so_overlap_anchol_lomba(mot, krom, window, overlap);
+    jodi lomba < 0 { ferot st4so_rin_ek(); }
+    jodi lomba == 0 { ferot 0; }
+    ferot st4so_chunk_shuru_deya(krom + 1, window, overlap);
+}
+
+// Obosthan-er malik janala: obosthan-ke step diye bhag korlei
+// krom, karon prottek janala-r notun anchol step lomba. Shesh
+// janala-r malikana mot porjonto lomba bole bhag-fol janala
+// gona periye gele shesh janala-tei atke deya hoy. Obosthan
+// mot-er baire hole oboidho.
+onirapod kaj st4so_malik_deya(mot: songkhya, obosthan: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    jodi mot < 1 { ferot st4so_rin_ek(); }
+    jodi obosthan < 0 { ferot st4so_rin_ek(); }
+    jodi mot <= obosthan { ferot st4so_rin_ek(); }
+    dhoro step: songkhya = st4so_step_deya(window, overlap);
+    jodi step < 0 { ferot st4so_rin_ek(); }
+    dhoro gona: songkhya = st4so_chunks_deya(mot, window, overlap);
+    ferot st4so_chhoto(obosthan / step, gona - 1);
+}
+
+// Chaowa tukro ar namuna diye malik janala.
+onirapod kaj st4so_malik(mot: songkhya, obosthan: songkhya, chaowa: songkhya, p: songkhya) -> songkhya {
+    dhoro window: songkhya = st4so_window_nyunotomo(chaowa, p);
+    jodi window < 0 { ferot st4so_rin_ek(); }
+    dhoro overlap: songkhya = st4so_overlap_nyunotomo(p);
+    ferot st4so_malik_deya(mot, obosthan, window, overlap);
+}
+
+// Mil krom janala-te puro dekha jay kina: mil shuru janala shuru-r
+// age noy, mil shesh janala shesh-er pore noy. Overlap beshi hole
+// ek-i mil dui janala-tei drishyo hote pare, shetai dubar report-er
+// karon, malikana niyom sheta atkay.
+onirapod kaj st4so_match_drishyo_deya(krom: songkhya, mil_shuru: songkhya, p: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    jodi krom < 0 { ferot st4so_rin_ek(); }
+    jodi mil_shuru < 0 { ferot st4so_rin_ek(); }
+    jodi p < 0 { ferot st4so_rin_ek(); }
+    dhoro shuru: songkhya = st4so_chunk_shuru_deya(krom, window, overlap);
+    jodi shuru < 0 { ferot st4so_rin_ek(); }
+    jodi mil_shuru < shuru { ferot 0; }
+    jodi shuru + window < mil_shuru + p { ferot 0; }
+    ferot 1;
+}
+
+// Mil report hobe kina ei janala theke: malik janala hole ar shei
+// janala-te puro drishyo holei ek. Malik na hole drishyo holeo
+// shunno, karon malik janala report korbe. Overlap kom hole malik
+// janala-teo drishyo na hote pare, tokhon mil hariye jay --
+// prottek-ekbar check sheta dhore fele.
+onirapod kaj st4so_match_report_deya(mot: songkhya, krom: songkhya, mil_shuru: songkhya, p: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    dhoro malik: songkhya = st4so_malik_deya(mot, mil_shuru, window, overlap);
+    jodi malik < 0 { ferot st4so_rin_ek(); }
+    dhoro drishyo: songkhya = st4so_match_drishyo_deya(krom, mil_shuru, p, window, overlap);
+    jodi drishyo < 0 { ferot st4so_rin_ek(); }
+    jodi malik != krom { ferot 0; }
+    ferot drishyo;
+}
+
+// Rekha krom janala-te dekha jay kina: rekha shuru obosthan
+// janala-r bhetore thaklei. Rekha janala shesh periye lomba hote
+// pare, chinno shuru obosthan-i, tai dedupe shuru diyei hoy.
+onirapod kaj st4so_rekha_drishyo_deya(mot: songkhya, krom: songkhya, rekha_shuru: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    jodi rekha_shuru < 0 { ferot st4so_rin_ek(); }
+    dhoro shuru: songkhya = st4so_chunk_shuru_deya(krom, window, overlap);
+    jodi shuru < 0 { ferot st4so_rin_ek(); }
+    dhoro shesh: songkhya = st4so_chunk_shesh_deya(mot, krom, window, overlap);
+    jodi shesh < 0 { ferot st4so_rin_ek(); }
+    jodi rekha_shuru < shuru { ferot 0; }
+    jodi shesh <= rekha_shuru { ferot 0; }
+    ferot 1;
+}
+
+// Rekha report hobe kina ei janala theke: malik janala holei ek,
+// overlap-e abar dekha geleo onno janala chup. Prottek rekha
+// thik ek janala-r malikanay pore bole dubar report hoy na.
+onirapod kaj st4so_rekha_report_deya(mot: songkhya, krom: songkhya, rekha_shuru: songkhya, window: songkhya, overlap: songkhya) -> songkhya {
+    dhoro malik: songkhya = st4so_malik_deya(mot, rekha_shuru, window, overlap);
+    jodi malik < 0 { ferot st4so_rin_ek(); }
+    dhoro drishyo: songkhya = st4so_rekha_drishyo_deya(mot, krom, rekha_shuru, window, overlap);
+    jodi drishyo < 0 { ferot st4so_rin_ek(); }
+    jodi malik != krom { ferot 0; }
+    ferot drishyo;
+}
+
+// Watermark dedupe: rekha shuru shesh report kora shuru-r cheye
+// boro holei notun rekha. Soman hole ek-i rekha abar esheche,
+// chhoto hole ager janala-r overlap punorabritti, dutotei bad.
+// Shuru-te watermark rinattok ek, tai prothom rekha shob somoy notun.
+onirapod kaj st4so_rekha_notun(rekha_shuru: songkhya, shesh_report: songkhya) -> songkhya {
+    jodi rekha_shuru < 0 { ferot st4so_rin_ek(); }
+    jodi shesh_report < rekha_shuru { ferot 1; }
+    ferot 0;
+}
+
+// Watermark egono: notun rekha ele watermark shei shuru porjonto,
+// punorabritti ele ager jaygay-i thake, kokhono pichay na.
+onirapod kaj st4so_watermark_poroborti(shesh_report: songkhya, rekha_shuru: songkhya) -> songkhya {
+    jodi rekha_shuru < 0 { ferot st4so_rin_ek(); }
+    ferot st4so_boro(shesh_report, rekha_shuru);
+}
+
+// Rekha number diye dedupe: number ek theke gona, shesh report
+// kora number-er cheye boro holei notun. Shunno ba rinattok
+// number oboidho.
+onirapod kaj st4so_rekha_number_notun(number: songkhya, shesh_number: songkhya) -> songkhya {
+    jodi number < 1 { ferot st4so_rin_ek(); }
+    jodi shesh_number < number { ferot 1; }
+    ferot 0;
+}
+
+// Somana lomba rekha diye mot rekha gona, shesh angshik rekha
+// shoho. Khali file-e rekha nai.
+onirapod kaj st4so_rekha_mot(mot: songkhya, rekha_lomba: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4so_rin_ek(); }
+    jodi rekha_lomba < 1 { ferot st4so_rin_ek(); }
+    jodi mot == 0 { ferot 0; }
+    ferot ((mot + rekha_lomba - 1) / rekha_lomba);
+}
+
+// Chalano model: shob sombhob mil shuru obosthan-e (file-er
+// bhetore puro dhore emon) koybar mil janala-gulo-te drishyo hoy,
+// dedupe chara kacha gona. Overlap thik sorbonimno hole kacha
+// gona-i ashol mil gona, beshi hole kacha gona boro.
+onirapod kaj st4so_chalano_match_kacha(mot: songkhya, window: songkhya, overlap: songkhya, p: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4so_rin_ek(); }
+    jodi p < 0 { ferot st4so_rin_ek(); }
+    dhoro gona_janala: songkhya = st4so_chunks_deya(mot, window, overlap);
+    jodi gona_janala < 0 { ferot st4so_rin_ek(); }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano krom: songkhya = 0;
+    jotokkhon krom < gona_janala {
+        dhoro bodlano mil: songkhya = 0;
+        jotokkhon mil + p <= mot {
+            jodi st4so_match_drishyo_deya(krom, mil, p, window, overlap) == 1 {
+                gona = gona + 1;
+            }
+            mil = mil + 1;
+        }
+        krom = krom + 1;
+    }
+    ferot gona;
+}
+
+// Chalano model: malikana niyom-e report howa mil gona. Overlap
+// jotheshto hole prottek sombhob mil thik ekbar report hoy, tai
+// gona hobe mot theke p baad diye ek beshi. Overlap kom hole
+// gona kom, hariye jawa mil-er poriman bujha jay.
+onirapod kaj st4so_chalano_match_report(mot: songkhya, window: songkhya, overlap: songkhya, p: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4so_rin_ek(); }
+    jodi p < 0 { ferot st4so_rin_ek(); }
+    dhoro gona_janala: songkhya = st4so_chunks_deya(mot, window, overlap);
+    jodi gona_janala < 0 { ferot st4so_rin_ek(); }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano krom: songkhya = 0;
+    jotokkhon krom < gona_janala {
+        dhoro bodlano mil: songkhya = 0;
+        jotokkhon mil + p <= mot {
+            jodi st4so_match_report_deya(mot, krom, mil, p, window, overlap) == 1 {
+                gona = gona + 1;
+            }
+            mil = mil + 1;
+        }
+        krom = krom + 1;
+    }
+    ferot gona;
+}
+
+// Dedupe na korle koyta barti dubar report hoto: kacha gona theke
+// malikana report gona baad. Overlap sorbonimno hole shunno,
+// overlap barle bare.
+onirapod kaj st4so_chalano_match_dubli(mot: songkhya, window: songkhya, overlap: songkhya, p: songkhya) -> songkhya {
+    dhoro kacha: songkhya = st4so_chalano_match_kacha(mot, window, overlap, p);
+    jodi kacha < 0 { ferot st4so_rin_ek(); }
+    dhoro report: songkhya = st4so_chalano_match_report(mot, window, overlap, p);
+    jodi report < 0 { ferot st4so_rin_ek(); }
+    ferot kacha - report;
+}
+
+// Prottek sombhob mil thik ekbar report hoy kina, janala dhore
+// ghure jachai. Ekta mil-o hariye gele ba dubar hole shunno.
+// Namuna file-er cheye lomba hole mil-i nai, faka bhabe thik.
+onirapod kaj st4so_chalano_prottek_ekbar(mot: songkhya, window: songkhya, overlap: songkhya, p: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4so_rin_ek(); }
+    jodi p < 0 { ferot st4so_rin_ek(); }
+    dhoro gona_janala: songkhya = st4so_chunks_deya(mot, window, overlap);
+    jodi gona_janala < 0 { ferot st4so_rin_ek(); }
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro bodlano mil: songkhya = 0;
+    jotokkhon mil + p <= mot {
+        dhoro bodlano report_gona: songkhya = 0;
+        dhoro bodlano krom: songkhya = 0;
+        jotokkhon krom < gona_janala {
+            jodi st4so_match_report_deya(mot, krom, mil, p, window, overlap) == 1 {
+                report_gona = report_gona + 1;
+            }
+            krom = krom + 1;
+        }
+        jodi report_gona != 1 { thik_man = 0; }
+        mil = mil + 1;
+    }
+    ferot thik_man;
+}
+
+// Simana perono mil gona: jey mil-gulo kono janala shesh simana
+// periye jay, overlap na thakle egulo-i hariye jeto. Shesh
+// janala-r shesh simana file shesh, shekhane perono mil nai.
+onirapod kaj st4so_chalano_simana_perono(mot: songkhya, window: songkhya, overlap: songkhya, p: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4so_rin_ek(); }
+    jodi p < 0 { ferot st4so_rin_ek(); }
+    dhoro gona_janala: songkhya = st4so_chunks_deya(mot, window, overlap);
+    jodi gona_janala < 0 { ferot st4so_rin_ek(); }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano mil: songkhya = 0;
+    jotokkhon mil + p <= mot {
+        dhoro bodlano perolo: songkhya = 0;
+        dhoro bodlano krom: songkhya = 0;
+        jotokkhon krom + 1 < gona_janala {
+            dhoro simana: songkhya = st4so_chunk_shesh_deya(mot, krom, window, overlap);
+            jodi mil < simana {
+                jodi simana < mil + p { perolo = 1; }
+            }
+            krom = krom + 1;
+        }
+        gona = gona + perolo;
+        mil = mil + 1;
+    }
+    ferot gona;
+}
+
+// Chalano model: soman lomba rekha dedupe chara koybar janala-
+// gulo-te dekha jay, kacha gona. Overlap-e rekha shuru porle
+// shei rekha dui janala-tei gona hoy.
+onirapod kaj st4so_chalano_rekha_kacha(mot: songkhya, window: songkhya, overlap: songkhya, rekha_lomba: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4so_rin_ek(); }
+    jodi rekha_lomba < 1 { ferot st4so_rin_ek(); }
+    dhoro gona_janala: songkhya = st4so_chunks_deya(mot, window, overlap);
+    jodi gona_janala < 0 { ferot st4so_rin_ek(); }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano krom: songkhya = 0;
+    jotokkhon krom < gona_janala {
+        dhoro bodlano rekha: songkhya = 0;
+        jotokkhon rekha < mot {
+            jodi st4so_rekha_drishyo_deya(mot, krom, rekha, window, overlap) == 1 {
+                gona = gona + 1;
+            }
+            rekha = rekha + rekha_lomba;
+        }
+        krom = krom + 1;
+    }
+    ferot gona;
+}
+
+// Chalano model: malikana niyom-e dedupe kora rekha gona.
+// Prottek rekha thik ekbar, tai mot rekha gona-r soman hote hobe.
+onirapod kaj st4so_chalano_rekha_dedupe(mot: songkhya, window: songkhya, overlap: songkhya, rekha_lomba: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4so_rin_ek(); }
+    jodi rekha_lomba < 1 { ferot st4so_rin_ek(); }
+    dhoro gona_janala: songkhya = st4so_chunks_deya(mot, window, overlap);
+    jodi gona_janala < 0 { ferot st4so_rin_ek(); }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano krom: songkhya = 0;
+    jotokkhon krom < gona_janala {
+        dhoro bodlano rekha: songkhya = 0;
+        jotokkhon rekha < mot {
+            jodi st4so_rekha_report_deya(mot, krom, rekha, window, overlap) == 1 {
+                gona = gona + 1;
+            }
+            rekha = rekha + rekha_lomba;
+        }
+        krom = krom + 1;
+    }
+    ferot gona;
+}
+
+// Chalano model: watermark poddhotite dedupe kora rekha gona.
+// Janala krom-e, janala-r bhetore rekha shuru barar krom-e dekha
+// hoy, notun shuru elei gona bare ar watermark egoy. Fol
+// malikana poddhotir soman hote hobe.
+onirapod kaj st4so_chalano_rekha_watermark(mot: songkhya, window: songkhya, overlap: songkhya, rekha_lomba: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4so_rin_ek(); }
+    jodi rekha_lomba < 1 { ferot st4so_rin_ek(); }
+    dhoro gona_janala: songkhya = st4so_chunks_deya(mot, window, overlap);
+    jodi gona_janala < 0 { ferot st4so_rin_ek(); }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano watermark: songkhya = st4so_rin_ek();
+    dhoro bodlano krom: songkhya = 0;
+    jotokkhon krom < gona_janala {
+        dhoro bodlano rekha: songkhya = 0;
+        jotokkhon rekha < mot {
+            jodi st4so_rekha_drishyo_deya(mot, krom, rekha, window, overlap) == 1 {
+                jodi st4so_rekha_notun(rekha, watermark) == 1 {
+                    gona = gona + 1;
+                    watermark = st4so_watermark_poroborti(watermark, rekha);
+                }
+            }
+            rekha = rekha + rekha_lomba;
+        }
+        krom = krom + 1;
+    }
+    ferot gona;
+}
+
+// Check 1: overlap, janala, step akar nirbachon -- khali namuna,
+// ek byte namuna, tukro-r cheye chhoto ar boro namuna, context,
+// block-e gol, cap, dokkhota hisab.
+onirapod kaj st4so_check_akar() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4so_overlap_nyunotomo(0) != 0 { thik_man = 0; }
+    jodi st4so_overlap_nyunotomo(1) != 0 { thik_man = 0; }
+    jodi st4so_overlap_nyunotomo(2) != 1 { thik_man = 0; }
+    jodi st4so_overlap_nyunotomo(5) != 4 { thik_man = 0; }
+    jodi st4so_overlap_nyunotomo(100) != 99 { thik_man = 0; }
+    jodi st4so_overlap_nyunotomo(st4so_rin_ek()) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_overlap_jotheshto(4, 5) != 1 { thik_man = 0; }
+    jodi st4so_overlap_jotheshto(3, 5) != 0 { thik_man = 0; }
+    jodi st4so_overlap_jotheshto(0, 1) != 1 { thik_man = 0; }
+    jodi st4so_overlap_jotheshto(0, 2) != 0 { thik_man = 0; }
+    jodi st4so_overlap_jotheshto(10, 5) != 1 { thik_man = 0; }
+    jodi st4so_overlap_context(5, 10) != 14 { thik_man = 0; }
+    jodi st4so_overlap_context(1, 10) != 10 { thik_man = 0; }
+    jodi st4so_overlap_context(5, st4so_rin_ek()) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_overlap_gol(5, 8) != 8 { thik_man = 0; }
+    jodi st4so_overlap_gol(9, 8) != 8 { thik_man = 0; }
+    jodi st4so_overlap_gol(10, 8) != 16 { thik_man = 0; }
+    jodi st4so_overlap_gol(1, 8) != 0 { thik_man = 0; }
+    jodi st4so_overlap_gol(5, 1) != 4 { thik_man = 0; }
+    jodi st4so_overlap_gol(5, 0) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_window_nyunotomo(16, 5) != 16 { thik_man = 0; }
+    jodi st4so_window_nyunotomo(4, 9) != 9 { thik_man = 0; }
+    jodi st4so_window_nyunotomo(16, 1) != 16 { thik_man = 0; }
+    jodi st4so_window_nyunotomo(16, 0) != 16 { thik_man = 0; }
+    jodi st4so_window_nyunotomo(0, 5) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_window_step(12, 5) != 16 { thik_man = 0; }
+    jodi st4so_window_step(1, 9) != 9 { thik_man = 0; }
+    jodi st4so_window_step(0, 5) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_window_overlap_shohho(12, 4) != 16 { thik_man = 0; }
+    jodi st4so_window_cap(16, 5, 64) != 16 { thik_man = 0; }
+    jodi st4so_window_cap(100, 5, 64) != 64 { thik_man = 0; }
+    jodi st4so_window_cap(16, 100, 64) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_window_cap(4, 9, 64) != 9 { thik_man = 0; }
+    jodi st4so_step_deya(16, 4) != 12 { thik_man = 0; }
+    jodi st4so_step_deya(16, 16) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_step_deya(16, 17) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_step(16, 5) != 12 { thik_man = 0; }
+    jodi st4so_step(4, 9) != 1 { thik_man = 0; }
+    jodi st4so_step(16, 1) != 16 { thik_man = 0; }
+    jodi st4so_step(9, 9) != 1 { thik_man = 0; }
+    jodi st4so_step(16, 17) != 1 { thik_man = 0; }
+    jodi st4so_dokkho_hajar(16, 5) != 750 { thik_man = 0; }
+    jodi st4so_barti_hajar(16, 5) != 250 { thik_man = 0; }
+    jodi st4so_dokkho_hajar(4, 9) != 111 { thik_man = 0; }
+    jodi st4so_barti_hajar(4, 9) != 888 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 2: janala gona, shuru-shesh obosthan, overlap anchol --
+// khali file, thik janala soman file, shesh angshik janala, ar
+// gona-r baire krom oboidho.
+onirapod kaj st4so_check_janala() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4so_chunks_deya(0, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_chunks_deya(16, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_chunks_deya(17, 16, 4) != 2 { thik_man = 0; }
+    jodi st4so_chunks_deya(40, 16, 4) != 3 { thik_man = 0; }
+    jodi st4so_chunks_deya(41, 16, 4) != 4 { thik_man = 0; }
+    jodi st4so_chunks_deya(100, 16, 4) != 8 { thik_man = 0; }
+    jodi st4so_chunks(40, 16, 5) != 3 { thik_man = 0; }
+    jodi st4so_chunks(100, 4, 9) != 92 { thik_man = 0; }
+    jodi st4so_chunks(100, 16, 1) != 7 { thik_man = 0; }
+    jodi st4so_chunk_shuru_deya(0, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_chunk_shuru_deya(2, 16, 4) != 24 { thik_man = 0; }
+    jodi st4so_chunk_shuru(2, 16, 5) != 24 { thik_man = 0; }
+    jodi st4so_chunk_shesh_deya(40, 0, 16, 4) != 16 { thik_man = 0; }
+    jodi st4so_chunk_shesh_deya(40, 1, 16, 4) != 28 { thik_man = 0; }
+    jodi st4so_chunk_shesh_deya(40, 2, 16, 4) != 40 { thik_man = 0; }
+    jodi st4so_chunk_shesh(40, 2, 16, 5) != 40 { thik_man = 0; }
+    // Step hisabe porer shuru mot-er bhetore thakleo shei janala
+    // khola hoy na, krom oboidho.
+    jodi st4so_chunk_shesh_deya(40, 3, 16, 4) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_overlap_anchol_lomba(40, 0, 16, 4) != 4 { thik_man = 0; }
+    jodi st4so_overlap_anchol_lomba(40, 1, 16, 4) != 4 { thik_man = 0; }
+    jodi st4so_overlap_anchol_lomba(40, 2, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_overlap_anchol_lomba(40, 3, 16, 4) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_overlap_anchol_shuru(40, 0, 16, 4) != 12 { thik_man = 0; }
+    jodi st4so_overlap_anchol_shuru(40, 1, 16, 4) != 24 { thik_man = 0; }
+    jodi st4so_overlap_anchol_shuru(40, 2, 16, 4) != 0 { thik_man = 0; }
+    // Shesh janala angshik holeo ager overlap anchol puro thake.
+    jodi st4so_overlap_anchol_lomba(41, 2, 16, 4) != 4 { thik_man = 0; }
+    jodi st4so_overlap_anchol_lomba(41, 3, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_chunk_shesh_deya(41, 3, 16, 4) != 41 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 3: thik sorbonimno overlap-e simana perono mil. Janala
+// sholo, overlap char, namuna panch, mot challish: janala shuru
+// shunno, baro, chobbish. Simana perono mil porer janala-te puro
+// dekha jay, malik shei janala-i, dubli shunno. Overlap ek kom
+// hole simana-r mil hariye jay, check sheta dhore.
+onirapod kaj st4so_check_simana_mil() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4so_malik_deya(40, 0, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_malik_deya(40, 11, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_malik_deya(40, 12, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_malik_deya(40, 23, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_malik_deya(40, 24, 16, 4) != 2 { thik_man = 0; }
+    jodi st4so_malik(40, 35, 16, 5) != 2 { thik_man = 0; }
+    // Mil shesh thik janala shesh-e: prothom janala-tei drishyo.
+    jodi st4so_match_drishyo_deya(0, 11, 5, 16, 4) != 1 { thik_man = 0; }
+    // Ek byte pore shuru hole simana peroy, prothom janala-te nai,
+    // porer janala-te puro ache.
+    jodi st4so_match_drishyo_deya(0, 12, 5, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_match_drishyo_deya(1, 12, 5, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_match_drishyo_deya(1, 11, 5, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_match_drishyo_deya(2, 35, 5, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_match_report_deya(40, 0, 11, 5, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_match_report_deya(40, 1, 11, 5, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_match_report_deya(40, 1, 12, 5, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_match_report_deya(40, 0, 12, 5, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_match_report_deya(40, 2, 35, 5, 16, 4) != 1 { thik_man = 0; }
+    // Dui simana-te char kore simana perono mil.
+    jodi st4so_chalano_simana_perono(40, 16, 4, 5) != 8 { thik_man = 0; }
+    // Shob sombhob mil chhattrish-ta, kacha ar report soman.
+    jodi st4so_chalano_match_kacha(40, 16, 4, 5) != 36 { thik_man = 0; }
+    jodi st4so_chalano_match_report(40, 16, 4, 5) != 36 { thik_man = 0; }
+    jodi st4so_chalano_match_dubli(40, 16, 4, 5) != 0 { thik_man = 0; }
+    jodi st4so_chalano_prottek_ekbar(40, 16, 4, 5) != 1 { thik_man = 0; }
+    // Overlap ek kom: simana-r mil dui-ta hariye jay.
+    jodi st4so_chalano_match_kacha(40, 16, 3, 5) != 34 { thik_man = 0; }
+    jodi st4so_chalano_match_report(40, 16, 3, 5) != 34 { thik_man = 0; }
+    jodi st4so_chalano_prottek_ekbar(40, 16, 3, 5) != 0 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 4: beshi overlap-e dubar report ar dedupe. Janala kuri,
+// overlap dosh, namuna panch, mot ponchash: step dosh, janala
+// char-ta. Overlap anchol-e mil dui janala-tei drishyo, kintu
+// malik ekjon-i report kore. Rekha-teo ek-i kotha, watermark
+// poddhotio ek-i fol dey.
+onirapod kaj st4so_check_dedupe() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4so_chunks_deya(50, 20, 10) != 4 { thik_man = 0; }
+    // Mil baro theke shuru: dui janala-tei drishyo, malik porer-ta.
+    jodi st4so_match_drishyo_deya(0, 12, 5, 20, 10) != 1 { thik_man = 0; }
+    jodi st4so_match_drishyo_deya(1, 12, 5, 20, 10) != 1 { thik_man = 0; }
+    jodi st4so_malik_deya(50, 12, 20, 10) != 1 { thik_man = 0; }
+    jodi st4so_match_report_deya(50, 0, 12, 5, 20, 10) != 0 { thik_man = 0; }
+    jodi st4so_match_report_deya(50, 1, 12, 5, 20, 10) != 1 { thik_man = 0; }
+    // Mil noy theke shuru: shudhu prothom janala-te drishyo.
+    jodi st4so_match_drishyo_deya(1, 9, 5, 20, 10) != 0 { thik_man = 0; }
+    jodi st4so_match_report_deya(50, 0, 9, 5, 20, 10) != 1 { thik_man = 0; }
+    // Shob mil chhechollish-ta, kacha gona choushotti, dubli atharo.
+    jodi st4so_chalano_match_kacha(50, 20, 10, 5) != 64 { thik_man = 0; }
+    jodi st4so_chalano_match_report(50, 20, 10, 5) != 46 { thik_man = 0; }
+    jodi st4so_chalano_match_dubli(50, 20, 10, 5) != 18 { thik_man = 0; }
+    jodi st4so_chalano_prottek_ekbar(50, 20, 10, 5) != 1 { thik_man = 0; }
+    // Dosh lomba rekha panch-ta, kacha at-bar dekha, dedupe panch.
+    jodi st4so_rekha_mot(50, 10) != 5 { thik_man = 0; }
+    jodi st4so_chalano_rekha_kacha(50, 20, 10, 10) != 8 { thik_man = 0; }
+    jodi st4so_chalano_rekha_dedupe(50, 20, 10, 10) != 5 { thik_man = 0; }
+    jodi st4so_chalano_rekha_watermark(50, 20, 10, 10) != 5 { thik_man = 0; }
+    // Shat lomba rekha at-ta, kacha baro-bar, dedupe at.
+    jodi st4so_rekha_mot(50, 7) != 8 { thik_man = 0; }
+    jodi st4so_chalano_rekha_kacha(50, 20, 10, 7) != 12 { thik_man = 0; }
+    jodi st4so_chalano_rekha_dedupe(50, 20, 10, 7) != 8 { thik_man = 0; }
+    jodi st4so_chalano_rekha_watermark(50, 20, 10, 7) != 8 { thik_man = 0; }
+    // Watermark ekok hisab: notun, dubar, purono, egono.
+    jodi st4so_rekha_notun(0, st4so_rin_ek()) != 1 { thik_man = 0; }
+    jodi st4so_rekha_notun(0, 0) != 0 { thik_man = 0; }
+    jodi st4so_rekha_notun(7, 14) != 0 { thik_man = 0; }
+    jodi st4so_rekha_notun(21, 14) != 1 { thik_man = 0; }
+    jodi st4so_watermark_poroborti(14, 7) != 14 { thik_man = 0; }
+    jodi st4so_watermark_poroborti(14, 21) != 21 { thik_man = 0; }
+    jodi st4so_rekha_number_notun(1, 0) != 1 { thik_man = 0; }
+    jodi st4so_rekha_number_notun(3, 3) != 0 { thik_man = 0; }
+    jodi st4so_rekha_number_notun(2, 3) != 0 { thik_man = 0; }
+    jodi st4so_rekha_number_notun(0, 0) != st4so_rin_ek() { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 5: rekha dedupe sorbonimno overlap-e ar shesh janala-r
+// lomba malikana. Rekha shuru overlap-e porle ager janala-teo
+// dekha jay, malik porer janala. File shesh-er kachher rekha-r
+// malik shesh janala-i, bhag-fol periye geleo.
+onirapod kaj st4so_check_rekha_malik() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    // Mot eksho, janala sholo, overlap char, rekha trish lomba:
+    // rekha shuru shunno, trish, shat, nobboi. Shat shuru rekha
+    // dui janala-te dekha jay, malik jey janala shat theke shuru.
+    jodi st4so_rekha_mot(100, 30) != 4 { thik_man = 0; }
+    jodi st4so_chalano_rekha_kacha(100, 16, 4, 30) != 5 { thik_man = 0; }
+    jodi st4so_chalano_rekha_dedupe(100, 16, 4, 30) != 4 { thik_man = 0; }
+    jodi st4so_chalano_rekha_watermark(100, 16, 4, 30) != 4 { thik_man = 0; }
+    jodi st4so_malik_deya(100, 60, 16, 4) != 5 { thik_man = 0; }
+    jodi st4so_rekha_drishyo_deya(100, 4, 60, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_rekha_report_deya(100, 4, 60, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_rekha_report_deya(100, 5, 60, 16, 4) != 1 { thik_man = 0; }
+    // Rekha shuru thik janala shesh-e hole shei janala-te drishyo
+    // noy, porer janala thekei report hobe.
+    jodi st4so_rekha_drishyo_deya(100, 0, 16, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_rekha_report_deya(100, 1, 16, 16, 4) != 1 { thik_man = 0; }
+    // Shesh rekha shuru shatanobboi: bhag-fol janala gona peroy,
+    // malik shesh janala-te atke jay, rekha hariye jay na.
+    jodi st4so_rekha_mot(100, 97) != 2 { thik_man = 0; }
+    jodi st4so_malik_deya(100, 97, 16, 4) != 7 { thik_man = 0; }
+    jodi st4so_rekha_report_deya(100, 7, 97, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_chalano_rekha_kacha(100, 16, 4, 97) != 2 { thik_man = 0; }
+    jodi st4so_chalano_rekha_dedupe(100, 16, 4, 97) != 2 { thik_man = 0; }
+    jodi st4so_chalano_rekha_watermark(100, 16, 4, 97) != 2 { thik_man = 0; }
+    jodi st4so_rekha_mot(0, 7) != 0 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 6: ghure dekha -- janala, overlap, namuna-r nana jora-te
+// prottek mil ekbar, rekha dedupe ar watermark mot rekha-r soman,
+// kacha gona dedupe-r kom noy. Tarpor chaowa tukro ar namuna-r
+// shob jora-te akar niyom ar ekbar report jachai.
+onirapod kaj st4so_check_ghure() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano window: songkhya = 4;
+    jotokkhon window <= 32 {
+        dhoro bodlano overlap: songkhya = 0;
+        jotokkhon overlap < window {
+            // Namuna overlap-er thik ek beshi, sorbonimno simana.
+            dhoro p: songkhya = overlap + 1;
+            jora = jora + 1;
+            jodi st4so_chalano_prottek_ekbar(97, window, overlap, p) != 1 { thik_man = 0; }
+            jodi st4so_chalano_match_report(97, window, overlap, p) != 97 - p + 1 { thik_man = 0; }
+            jodi st4so_chalano_rekha_dedupe(97, window, overlap, 7) != 14 { thik_man = 0; }
+            jodi st4so_chalano_rekha_watermark(97, window, overlap, 7) != 14 { thik_man = 0; }
+            jodi st4so_chalano_rekha_kacha(97, window, overlap, 7) < 14 { thik_man = 0; }
+            overlap = overlap + 3;
+        }
+        window = window + 4;
+    }
+    jodi jora != 51 { thik_man = 0; }
+    dhoro bodlano jora_dui: songkhya = 0;
+    dhoro bodlano chaowa: songkhya = 1;
+    jotokkhon chaowa <= 20 {
+        dhoro bodlano p: songkhya = 1;
+        jotokkhon p <= 20 {
+            jora_dui = jora_dui + 1;
+            dhoro window_dui: songkhya = st4so_window_nyunotomo(chaowa, p);
+            dhoro overlap_dui: songkhya = st4so_overlap_nyunotomo(p);
+            jodi window_dui < p { thik_man = 0; }
+            jodi st4so_overlap_jotheshto(overlap_dui, p) != 1 { thik_man = 0; }
+            jodi st4so_step(chaowa, p) < 1 { thik_man = 0; }
+            jodi window_dui - st4so_step(chaowa, p) != overlap_dui { thik_man = 0; }
+            jodi st4so_chalano_prottek_ekbar(53, window_dui, overlap_dui, p) != 1 { thik_man = 0; }
+            p = p + 1;
+        }
+        chaowa = chaowa + 1;
+    }
+    jodi jora_dui != 400 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 7: boro namuna drishyo -- namuna chaowa tukro-r cheye
+// boro hole janala barano, step ek byte-e neme jawa, boro step
+// chaile boro janala, cap-e atke gele rinattok fol, block-e gol
+// overlap. Khali file ar file-er cheye lomba namuna-o ache.
+onirapod kaj st4so_check_boro_namuna() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4so_window_nyunotomo(4096, 5000) != 5000 { thik_man = 0; }
+    jodi st4so_overlap_nyunotomo(5000) != 4999 { thik_man = 0; }
+    jodi st4so_step(4096, 5000) != 1 { thik_man = 0; }
+    jodi st4so_chunks(20000, 4096, 5000) != 15001 { thik_man = 0; }
+    jodi st4so_dokkho_hajar(4096, 5000) != 0 { thik_man = 0; }
+    jodi st4so_barti_hajar(4096, 5000) != 999 { thik_man = 0; }
+    // Step chaowa akar-e rakhte chaile janala shei onujayi boro.
+    jodi st4so_window_step(4096, 5000) != 9095 { thik_man = 0; }
+    jodi st4so_step_deya(9095, 4999) != 4096 { thik_man = 0; }
+    // Overlap block-e gol korle aro bare, janala-o bare.
+    jodi st4so_overlap_gol(5000, 4096) != 8192 { thik_man = 0; }
+    jodi st4so_window_overlap_shohho(4096, 8192) != 12288 { thik_man = 0; }
+    // Cap namuna-r cheye chhoto hole janala poddhot cholbe na.
+    jodi st4so_window_cap(4096, 5000, 4096) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_window_cap(4096, 5000, 8192) != 5000 { thik_man = 0; }
+    // Khali file: janala nai, mil nai, rekha nai.
+    jodi st4so_chunks(0, 16, 5) != 0 { thik_man = 0; }
+    jodi st4so_chalano_match_kacha(0, 16, 4, 5) != 0 { thik_man = 0; }
+    jodi st4so_chalano_match_report(0, 16, 4, 5) != 0 { thik_man = 0; }
+    jodi st4so_chalano_rekha_dedupe(0, 16, 4, 7) != 0 { thik_man = 0; }
+    jodi st4so_chalano_rekha_watermark(0, 16, 4, 7) != 0 { thik_man = 0; }
+    // Namuna file-er cheye lomba: mil nai, faka bhabe prottek ekbar.
+    jodi st4so_chunks_deya(10, 16, 4) != 1 { thik_man = 0; }
+    jodi st4so_chalano_match_kacha(10, 16, 4, 20) != 0 { thik_man = 0; }
+    jodi st4so_chalano_match_report(10, 16, 4, 20) != 0 { thik_man = 0; }
+    jodi st4so_chalano_prottek_ekbar(10, 16, 4, 20) != 1 { thik_man = 0; }
+    // Ek byte namuna: overlap nai, janala pasapashi, dubli nai.
+    jodi st4so_chalano_prottek_ekbar(40, 16, 0, 1) != 1 { thik_man = 0; }
+    jodi st4so_chalano_match_dubli(40, 16, 0, 1) != 0 { thik_man = 0; }
+    jodi st4so_chalano_simana_perono(40, 16, 0, 1) != 0 { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Check 8: haate chalano sommilito drishyo ar oboidho man.
+// Janala sholo, overlap char, namuna panch, mot challish, rekha
+// at lomba: rekha panch-ta, kacha chhoy-bar, dedupe panch.
+// Simana perono mil malik janala thekei report. Oboidho man
+// shob jaygay rinattok ek, chupchap bhul fol noy.
+onirapod kaj st4so_check_drishyo_oboidho() -> songkhya {
+    dhoro bodlano thik_man: songkhya = 1;
+    jodi st4so_rekha_mot(40, 8) != 5 { thik_man = 0; }
+    jodi st4so_chalano_rekha_kacha(40, 16, 4, 8) != 6 { thik_man = 0; }
+    jodi st4so_chalano_rekha_dedupe(40, 16, 4, 8) != 5 { thik_man = 0; }
+    jodi st4so_chalano_rekha_watermark(40, 16, 4, 8) != 5 { thik_man = 0; }
+    // Simana perono mil tero theke shuru, malik dwitiyo janala.
+    jodi st4so_match_report_deya(40, 0, 13, 5, 16, 4) != 0 { thik_man = 0; }
+    jodi st4so_match_report_deya(40, 1, 13, 5, 16, 4) != 1 { thik_man = 0; }
+    // Namuna overlap-er dui beshi hole ek byte overlap kom pore,
+    // simana-r mil hariye jay.
+    jodi st4so_overlap_jotheshto(4, 6) != 0 { thik_man = 0; }
+    jodi st4so_chalano_prottek_ekbar(40, 16, 4, 6) != 0 { thik_man = 0; }
+    // Oboidho man shob helper-e rinattok ek.
+    jodi st4so_chunks_deya(10, 16, 16) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_chunks_deya(st4so_rin_ek(), 16, 4) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_malik_deya(40, 40, 16, 4) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_malik_deya(40, st4so_rin_ek(), 16, 4) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_match_report_deya(40, 0, 40, 5, 16, 4) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_rekha_report_deya(40, 0, 40, 16, 4) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_rekha_notun(st4so_rin_ek(), 0) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_watermark_poroborti(0, st4so_rin_ek()) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_rekha_mot(40, 0) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_chalano_rekha_dedupe(40, 16, 4, 0) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_chalano_match_report(40, 16, 4, st4so_rin_ek()) != st4so_rin_ek() { thik_man = 0; }
+    jodi st4so_chalano_prottek_ekbar(40, 16, 16, 5) != st4so_rin_ek() { thik_man = 0; }
+    ferot thik_man;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj st4_stream_overlap() -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    gona = gona + st4so_check_akar();
+    gona = gona + st4so_check_janala();
+    gona = gona + st4so_check_simana_mil();
+    gona = gona + st4so_check_dedupe();
+    gona = gona + st4so_check_rekha_malik();
+    gona = gona + st4so_check_ghure();
+    gona = gona + st4so_check_boro_namuna();
+    gona = gona + st4so_check_drishyo_oboidho();
+    jodi gona == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

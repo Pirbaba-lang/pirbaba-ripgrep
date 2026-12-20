@@ -1,0 +1,1369 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_swar_scan.prr -- Step 4 selftest: SWAR byte-scan model.
+// SWAR mane SIMD Within A Register: ekta 32-bit word-er bhitore
+// char ta byte lane rekhe ekbare char byte porikkha kora. Lane 0
+// holo sobcheye kom gurutter byte (little-endian memory te prothom
+// byte), lane 3 sobcheye beshi gurutter byte. Tai word-er maan:
+// lane0 jog lane1 gun 256 jog lane2 gun 65536 jog lane3 gun
+// 16777216. Word sobsomoy 0 theke 4294967295 er bhitore thake,
+// tai signed 64-bit songkhya te kokhono overflow hoy na.
+//
+// Ei file-e kono bitwise operator nai. Word-er upor and, or, xor,
+// not, jog ar biyog -- sob e bhag ar bhagshesh diye bit dhore
+// dhore simulate kora hoyeche. Lane ber korao bhag-bhagshesh:
+// lane i holo (word bhag 256 er i ghat) bhagshesh 256. Mane asol
+// SWAR trick ta ekhane gonit diye sajano ekta model; uddesho holo
+// trick ta thik kina naive byte-by-byte scan-er shathe miliye
+// proman kora, goti noy. Asol code-e ei ek-i gonit ekta kore
+// machine instruction hobe.
+//
+// Duto haszero mask model kora hoyeche:
+// 1. Classic mask: and(and(biyog32(word, ones), not32(word)),
+//    highs), jekhane ones prottek lane-e 1, highs prottek lane-e
+//    128. Kono lane shunno hole mask shunno noy, ar mask-er
+//    prothom flagged lane tai prothom shunno lane. Kintu mask-e
+//    bhul flag o thakte pare: shunno lane theke dhar (borrow)
+//    porer lane-e giye shekhaneo flag bosate pare, bishesh kore
+//    porer lane-er maan 1 hole. Tai classic mask diye shudhu
+//    "ache kina" ar "prothom ta kothay" bola jay, gona jay na.
+// 2. Exact mask: and(not32(or(jog32(and(word, low7s), low7s),
+//    word)), highs), jekhane low7s prottek lane-e 127. Lane-er
+//    nicher 7 bit-e 127 jog korle jogfol 254 er beshi hoy na,
+//    tai lane theke lane-e carry jay na. Shunno lane-ei kebol
+//    high bit shunno thake, tai exact mask-e prottek flag-i
+//    shotti shunno lane, ar gona, shesh obosthan, sob e thik.
+//
+// Byte khonja mane: target byte ta char lane-e broadcast kore
+// word-er shathe xor kora; jekhane byte mile jay shekhane lane
+// shunno hoye jay, tarpor haszero mask-i uttor. Er upor tail
+// (shesh angshik word, jekhane bairer lane-e sentinel bosano),
+// tin word-er scan (12 byte), doirgho diye kata scan, ar dui
+// byte ekshathe khonja (memchr2 dhoroner) model kora hoyeche.
+// Shob helper-er prefix st4sw_, entry point st4_swar_scan.
+// Oboidho input-e (word simar baire, byte 0..255 er baire, lane
+// 0..3 er baire) beshir bhag function -1 ferot dey, jate bhul
+// input ar "pawa jay ni" ek hoye na jay.
+
+// ---- Dhrubok (constants) ----
+
+// Word-e lane-er shongkhya.
+onirapod kaj st4sw_lanes() -> songkhya {
+    ferot 4;
+}
+
+// Ek lane-er maan porer lane-e nite gun korte hoy ei shongkhya diye.
+onirapod kaj st4sw_byte_base() -> songkhya {
+    ferot 256;
+}
+
+// 32-bit word-er sobcheye boro maan: prottek lane-e 255.
+onirapod kaj st4sw_max32() -> songkhya {
+    ferot 4294967295;
+}
+
+// 32-bit jog-biyog je simay ghure ashe (wraparound modulus).
+onirapod kaj st4sw_mod32() -> songkhya {
+    ferot 4294967296;
+}
+
+// Prottek lane-e 1: 1 jog 256 jog 65536 jog 16777216.
+onirapod kaj st4sw_ones() -> songkhya {
+    ferot 16843009;
+}
+
+// Prottek lane-e 128, mane prottek lane-er high bit bosano.
+onirapod kaj st4sw_highs() -> songkhya {
+    ferot 2155905152;
+}
+
+// Prottek lane-e 127, mane high bit chara baki shob bit bosano.
+onirapod kaj st4sw_low7s() -> songkhya {
+    ferot 2139062143;
+}
+
+// ---- Boidhota (validation) ----
+
+// Byte boidho kina: 0..255.
+onirapod kaj st4sw_byte_ok(b: songkhya) -> songkhya {
+    jodi b < 0 { ferot 0; }
+    jodi b > 255 { ferot 0; }
+    ferot 1;
+}
+
+// Word boidho kina: 0..4294967295.
+onirapod kaj st4sw_word_ok(w: songkhya) -> songkhya {
+    jodi w < 0 { ferot 0; }
+    jodi w > st4sw_max32() { ferot 0; }
+    ferot 1;
+}
+
+// Lane index boidho kina: 0..3.
+onirapod kaj st4sw_lane_ok(i: songkhya) -> songkhya {
+    jodi i < 0 { ferot 0; }
+    jodi i > 3 { ferot 0; }
+    ferot 1;
+}
+
+// ---- Ghat ar lane scale ----
+
+// 2 er n ghat, n 0..31 er bhitore. Baire hole -1. Gun kore
+// banano, shift diye noy.
+onirapod kaj st4sw_pow2(n: songkhya) -> songkhya {
+    jodi n < 0 { ferot 0 - 1; }
+    jodi n > 31 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < n {
+        fol = fol * 2;
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// Lane i-er scale: 256 er i ghat. Lane oboidho hole -1.
+onirapod kaj st4sw_lane_scale(i: songkhya) -> songkhya {
+    jodi st4sw_lane_ok(i) == 0 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano k: songkhya = 0;
+    jotokkhon k < i {
+        fol = fol * 256;
+        k = k + 1;
+    }
+    ferot fol;
+}
+
+// ---- Pack, lane ber kora, broadcast ----
+
+// Char byte ke ek word-e sajano: b0 lane 0 te, b3 lane 3 te.
+// Kono byte oboidho hole -1.
+onirapod kaj st4sw_pack(b0: songkhya, b1: songkhya, b2: songkhya, b3: songkhya) -> songkhya {
+    jodi st4sw_byte_ok(b0) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(b1) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(b2) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(b3) == 0 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = b0;
+    fol = fol + b1 * st4sw_lane_scale(1);
+    fol = fol + b2 * st4sw_lane_scale(2);
+    fol = fol + b3 * st4sw_lane_scale(3);
+    ferot fol;
+}
+
+// Word theke lane i-er byte ber kora bhag-bhagshesh diye.
+// Word ba lane oboidho hole -1.
+onirapod kaj st4sw_lane(w: songkhya, i: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi st4sw_lane_ok(i) == 0 { ferot 0 - 1; }
+    ferot (w / st4sw_lane_scale(i)) % 256;
+}
+
+// Word ke lane dhore khule abar sajano; fol ager word-i howar
+// kotha. Oboidho word hole -1.
+onirapod kaj st4sw_repack(w: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    ferot st4sw_pack(st4sw_lane(w, 0), st4sw_lane(w, 1), st4sw_lane(w, 2), st4sw_lane(w, 3));
+}
+
+// Ek byte ke char lane-ei bosano: byte gun ones. Prottek lane-e
+// byte 255 porjonto, tai lane theke lane-e carry jay na.
+// Byte oboidho hole -1.
+onirapod kaj st4sw_broadcast(b: songkhya) -> songkhya {
+    jodi st4sw_byte_ok(b) == 0 { ferot 0 - 1; }
+    ferot b * st4sw_ones();
+}
+
+// Word-er lane i te notun byte bosano, baki lane oporibortito.
+// Purono byte bad diye notun byte jog kora hoy scale gun kore.
+// Oboidho input hole -1.
+onirapod kaj st4sw_set_lane(w: songkhya, i: songkhya, b: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi st4sw_lane_ok(i) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(b) == 0 { ferot 0 - 1; }
+    dhoro purono: songkhya = st4sw_lane(w, i);
+    dhoro parthokko: songkhya = b - purono;
+    ferot w + parthokko * st4sw_lane_scale(i);
+}
+
+// ---- Bitwise kajer gonit simulation ----
+
+// Word-er idx-tomo bit: (word bhag 2 er idx ghat) bhagshesh 2.
+// idx 0..31 er baire ba word oboidho hole -1.
+onirapod kaj st4sw_bit(w: songkhya, idx: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx > 31 { ferot 0 - 1; }
+    ferot (w / st4sw_pow2(idx)) % 2;
+}
+
+// Dui word-er bitwise kaj bit dhore dhore: op 0 hole and,
+// op 1 hole or, op 2 hole xor. Prottek bit-e bhag-bhagshesh
+// diye dui word-er bit pore siddhanto neya hoy, fol-e sei
+// bit-er maan jog hoy. Oboidho word ba op hole -1.
+onirapod kaj st4sw_bitwise_model(a: songkhya, b: songkhya, op: songkhya) -> songkhya {
+    jodi st4sw_word_ok(a) == 0 { ferot 0 - 1; }
+    jodi st4sw_word_ok(b) == 0 { ferot 0 - 1; }
+    jodi op < 0 { ferot 0 - 1; }
+    jodi op > 2 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 0;
+    dhoro bodlano maan: songkhya = 1;
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < 32 {
+        dhoro bit_a: songkhya = (a / maan) % 2;
+        dhoro bit_b: songkhya = (b / maan) % 2;
+        dhoro bodlano rakho: songkhya = 0;
+        jodi op == 0 {
+            jodi bit_a == 1 {
+                jodi bit_b == 1 { rakho = 1; }
+            }
+        }
+        jodi op == 1 {
+            jodi bit_a == 1 { rakho = 1; }
+            jodi bit_b == 1 { rakho = 1; }
+        }
+        jodi op == 2 {
+            jodi bit_a != bit_b { rakho = 1; }
+        }
+        jodi rakho == 1 { fol = fol + maan; }
+        maan = maan * 2;
+        idx = idx + 1;
+    }
+    ferot fol;
+}
+
+// Bitwise and-er simulation.
+onirapod kaj st4sw_and32(a: songkhya, b: songkhya) -> songkhya {
+    ferot st4sw_bitwise_model(a, b, 0);
+}
+
+// Bitwise or-er simulation.
+onirapod kaj st4sw_or32(a: songkhya, b: songkhya) -> songkhya {
+    ferot st4sw_bitwise_model(a, b, 1);
+}
+
+// Bitwise xor-er simulation.
+onirapod kaj st4sw_xor32(a: songkhya, b: songkhya) -> songkhya {
+    ferot st4sw_bitwise_model(a, b, 2);
+}
+
+// Bitwise not, 32-bit simar bhitore: max32 biyog word.
+// Oboidho word hole -1.
+onirapod kaj st4sw_not32(w: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    ferot st4sw_max32() - w;
+}
+
+// 32-bit jog wraparound soho: jogfol sima perole ekbar modulus
+// biyog. Dui word-i simar bhitore thakle jogfol dui modulus-er
+// kom, tai ekbar biyog-i jothesto. Oboidho hole -1.
+onirapod kaj st4sw_add32(a: songkhya, b: songkhya) -> songkhya {
+    jodi st4sw_word_ok(a) == 0 { ferot 0 - 1; }
+    jodi st4sw_word_ok(b) == 0 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = a + b;
+    jodi fol >= st4sw_mod32() {
+        fol = fol - st4sw_mod32();
+    }
+    ferot fol;
+}
+
+// 32-bit biyog wraparound soho: a chhoto hole age modulus jog
+// kore neya hoy, jate majhkhane kokhono negative maan na ashe
+// ar bhag-bhagshesh-er achoron niye sondeho na thake. Ei
+// biyog-ei lane theke lane-e dhar (borrow) jay, ja classic
+// haszero trick-er pran. Oboidho hole -1.
+onirapod kaj st4sw_sub32(a: songkhya, b: songkhya) -> songkhya {
+    jodi st4sw_word_ok(a) == 0 { ferot 0 - 1; }
+    jodi st4sw_word_ok(b) == 0 { ferot 0 - 1; }
+    jodi a >= b { ferot a - b; }
+    ferot a + st4sw_mod32() - b;
+}
+
+// ---- Haszero mask: naive, classic, exact ----
+
+// Naive mask: lane dhore dekhe shunno lane-e 128 bosano.
+// Eta-i holo bicharer man (ground truth). Oboidho hole -1.
+onirapod kaj st4sw_naive_zero_mask(w: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    dhoro bodlano mask: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        jodi st4sw_lane(w, i) == 0 {
+            mask = mask + st4sw_lane_scale(i) * 128;
+        }
+        i = i + 1;
+    }
+    ferot mask;
+}
+
+// Classic haszero mask: and(and(sub32(word, ones), not32(word)),
+// highs). Shunno lane theke dhar giye porer lane-e bhul flag
+// bosate pare, tai ei mask diye gona jay na; kintu mask shunno
+// kina ar prothom flag kothay, dutoi shotti. Oboidho hole -1.
+onirapod kaj st4sw_classic_zero_mask(w: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    dhoro biyog: songkhya = st4sw_sub32(w, st4sw_ones());
+    dhoro ulto: songkhya = st4sw_not32(w);
+    dhoro majher: songkhya = st4sw_and32(biyog, ulto);
+    ferot st4sw_and32(majher, st4sw_highs());
+}
+
+// Exact haszero mask: and(not32(or(add32(and(word, low7s),
+// low7s), word)), highs). Lane-er nicher 7 bit shunno na hole
+// 127 jog kore high bit boshe; lane-i shunno hole high bit
+// shunno thake. Jogfol lane-e 254 er beshi noy bole carry
+// lane peroy na, tai prottek flag-i shotti. Oboidho hole -1.
+onirapod kaj st4sw_exact_zero_mask(w: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    dhoro nichu: songkhya = st4sw_and32(w, st4sw_low7s());
+    dhoro tola: songkhya = st4sw_add32(nichu, st4sw_low7s());
+    dhoro mesha: songkhya = st4sw_or32(tola, w);
+    dhoro ulto: songkhya = st4sw_not32(mesha);
+    ferot st4sw_and32(ulto, st4sw_highs());
+}
+
+// Mask-er lane i te flag (128) ache kina. Mask ba lane oboidho
+// hole -1.
+onirapod kaj st4sw_mask_flag(mask: songkhya, i: songkhya) -> songkhya {
+    jodi st4sw_word_ok(mask) == 0 { ferot 0 - 1; }
+    jodi st4sw_lane_ok(i) == 0 { ferot 0 - 1; }
+    jodi st4sw_lane(mask, i) == 128 { ferot 1; }
+    ferot 0;
+}
+
+// Mask-er prothom flagged lane; flag na thakle -1.
+// Oboidho mask holeo -1.
+onirapod kaj st4sw_first_flag(mask: songkhya) -> songkhya {
+    jodi st4sw_word_ok(mask) == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        jodi st4sw_mask_flag(mask, i) == 1 { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Mask-er shesh flagged lane; flag na thakle -1.
+onirapod kaj st4sw_last_flag(mask: songkhya) -> songkhya {
+    jodi st4sw_word_ok(mask) == 0 { ferot 0 - 1; }
+    dhoro bodlano shesh: songkhya = 0 - 1;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        jodi st4sw_mask_flag(mask, i) == 1 { shesh = i; }
+        i = i + 1;
+    }
+    ferot shesh;
+}
+
+// Mask-e kota flag ache. Oboidho mask hole -1.
+onirapod kaj st4sw_count_flags(mask: songkhya) -> songkhya {
+    jodi st4sw_word_ok(mask) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        jodi st4sw_mask_flag(mask, i) == 1 { gona = gona + 1; }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Classic mask diye "shunno lane ache kina": mask shunno na
+// hole 1. Oboidho word hole -1.
+onirapod kaj st4sw_has_zero_classic(w: songkhya) -> songkhya {
+    dhoro mask: songkhya = st4sw_classic_zero_mask(w);
+    jodi mask < 0 { ferot 0 - 1; }
+    jodi mask == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Exact mask diye eki proshno. Oboidho word hole -1.
+onirapod kaj st4sw_has_zero_exact(w: songkhya) -> songkhya {
+    dhoro mask: songkhya = st4sw_exact_zero_mask(w);
+    jodi mask < 0 { ferot 0 - 1; }
+    jodi mask == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Classic mask-er proman ek jaygay: exact mask naive mask-er
+// soman, classic mask-e naive-r shob flag ache (superset),
+// classic mask shunno kina naive-r shathe mile, classic-er
+// prothom flag naive-r prothom flag-er soman, ar classic-er
+// kono flag-i prothom shotti shunno lane-er age nai. Shob
+// thik thakle 1, na hole 0. Oboidho word hole 0.
+onirapod kaj st4sw_classic_sound(w: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0; }
+    dhoro classic: songkhya = st4sw_classic_zero_mask(w);
+    dhoro exact: songkhya = st4sw_exact_zero_mask(w);
+    dhoro naive: songkhya = st4sw_naive_zero_mask(w);
+    jodi exact != naive { ferot 0; }
+    jodi st4sw_and32(classic, exact) != exact { ferot 0; }
+    dhoro bodlano classic_ache: songkhya = 1;
+    jodi classic == 0 { classic_ache = 0; }
+    dhoro bodlano naive_ache: songkhya = 1;
+    jodi naive == 0 { naive_ache = 0; }
+    jodi classic_ache != naive_ache { ferot 0; }
+    jodi st4sw_first_flag(classic) != st4sw_first_flag(naive) { ferot 0; }
+    dhoro prothom: songkhya = st4sw_first_flag(naive);
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        jodi st4sw_mask_flag(classic, i) == 1 {
+            jodi prothom < 0 { ferot 0; }
+            jodi i < prothom { ferot 0; }
+        }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// ---- Naive byte scan (bicharer man) ----
+
+// Naive prothom obosthan: lane dhore target khonja.
+// Na pele -1, oboidho input holeo -1.
+onirapod kaj st4sw_naive_first_byte(w: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(target) == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        jodi st4sw_lane(w, i) == target { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Naive gona: target kota lane-e ache. Oboidho hole -1.
+onirapod kaj st4sw_naive_count_byte(w: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(target) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        jodi st4sw_lane(w, i) == target { gona = gona + 1; }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Naive shesh obosthan. Na pele -1, oboidho holeo -1.
+onirapod kaj st4sw_naive_last_byte(w: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(target) == 0 { ferot 0 - 1; }
+    dhoro bodlano shesh: songkhya = 0 - 1;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        jodi st4sw_lane(w, i) == target { shesh = i; }
+        i = i + 1;
+    }
+    ferot shesh;
+}
+
+// ---- SWAR byte khonja: broadcast, xor, mask ----
+
+// Word-er shathe target-er broadcast xor: mile jawa lane
+// shunno hoy, na mila lane shunno hoy na. Oboidho hole -1.
+onirapod kaj st4sw_xored(w: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(target) == 0 { ferot 0 - 1; }
+    ferot st4sw_xor32(w, st4sw_broadcast(target));
+}
+
+// Target-er exact mask: jekhane byte mileche shekhane 128.
+// Oboidho hole -1.
+onirapod kaj st4sw_mask_for_byte(w: songkhya, target: songkhya) -> songkhya {
+    dhoro xored: songkhya = st4sw_xored(w, target);
+    jodi xored < 0 { ferot 0 - 1; }
+    ferot st4sw_exact_zero_mask(xored);
+}
+
+// Target-er classic mask: prothom flag shotti, porer flag
+// bhul hote pare. Oboidho hole -1.
+onirapod kaj st4sw_classic_mask_for_byte(w: songkhya, target: songkhya) -> songkhya {
+    dhoro xored: songkhya = st4sw_xored(w, target);
+    jodi xored < 0 { ferot 0 - 1; }
+    ferot st4sw_classic_zero_mask(xored);
+}
+
+// SWAR prothom obosthan exact mask diye. Na pele -1.
+onirapod kaj st4sw_find_byte(w: songkhya, target: songkhya) -> songkhya {
+    ferot st4sw_first_flag(st4sw_mask_for_byte(w, target));
+}
+
+// SWAR prothom obosthan classic mask diye; bhul flag prothom
+// shotti mil-er porei kebol aste pare bole fol naive-r soman.
+// Na pele -1.
+onirapod kaj st4sw_find_byte_classic(w: songkhya, target: songkhya) -> songkhya {
+    ferot st4sw_first_flag(st4sw_classic_mask_for_byte(w, target));
+}
+
+// SWAR gona exact mask diye. Oboidho hole -1.
+onirapod kaj st4sw_count_byte(w: songkhya, target: songkhya) -> songkhya {
+    ferot st4sw_count_flags(st4sw_mask_for_byte(w, target));
+}
+
+// SWAR shesh obosthan exact mask diye. Na pele -1.
+onirapod kaj st4sw_last_byte(w: songkhya, target: songkhya) -> songkhya {
+    ferot st4sw_last_flag(st4sw_mask_for_byte(w, target));
+}
+
+// Target word-e ache kina: mask shunno na hole 1.
+// Oboidho hole -1, jate bhul input "nai" bole na chole.
+onirapod kaj st4sw_has_byte(w: songkhya, target: songkhya) -> songkhya {
+    dhoro mask: songkhya = st4sw_mask_for_byte(w, target);
+    jodi mask < 0 { ferot 0 - 1; }
+    jodi mask == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Char lane-i target kina: mask highs-er soman hole 1.
+// Oboidho hole -1.
+onirapod kaj st4sw_all_byte(w: songkhya, target: songkhya) -> songkhya {
+    dhoro mask: songkhya = st4sw_mask_for_byte(w, target);
+    jodi mask < 0 { ferot 0 - 1; }
+    jodi mask == st4sw_highs() { ferot 1; }
+    ferot 0;
+}
+
+// ---- Tail: angshik shesh word ----
+
+// Target-er porer byte, 255 hole ghure 0. Ei sentinel kokhono
+// target-er soman noy, tai padding lane-e bosale shekhane
+// bhul kore mil pawa jay na. Oboidho target hole -1.
+onirapod kaj st4sw_sentinel(target: songkhya) -> songkhya {
+    jodi st4sw_byte_ok(target) == 0 { ferot 0 - 1; }
+    ferot (target + 1) % 256;
+}
+
+// Tail word: prothom valid ta lane asol, baki lane-e sentinel.
+// valid 0..4. Oboidho input hole -1.
+onirapod kaj st4sw_tail_word(w: songkhya, valid: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi valid < 0 { ferot 0 - 1; }
+    jodi valid > 4 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(target) == 0 { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        dhoro bodlano b: songkhya = st4sw_sentinel(target);
+        jodi i < valid { b = st4sw_lane(w, i); }
+        fol = fol + b * st4sw_lane_scale(i);
+        i = i + 1;
+    }
+    ferot fol;
+}
+
+// Tail-e prothom mil: fol valid-er bhitorei thakbe ba -1,
+// karon padding-e sentinel target noy. Oboidho hole -1.
+onirapod kaj st4sw_find_byte_tail(w: songkhya, valid: songkhya, target: songkhya) -> songkhya {
+    dhoro tail: songkhya = st4sw_tail_word(w, valid, target);
+    jodi tail < 0 { ferot 0 - 1; }
+    ferot st4sw_find_byte(tail, target);
+}
+
+// Tail-e gona. Oboidho hole -1.
+onirapod kaj st4sw_count_byte_tail(w: songkhya, valid: songkhya, target: songkhya) -> songkhya {
+    dhoro tail: songkhya = st4sw_tail_word(w, valid, target);
+    jodi tail < 0 { ferot 0 - 1; }
+    ferot st4sw_count_byte(tail, target);
+}
+
+// Naive tail prothom obosthan: shudhu valid lane dekha.
+// Oboidho hole -1.
+onirapod kaj st4sw_naive_first_tail(w: songkhya, valid: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi valid < 0 { ferot 0 - 1; }
+    jodi valid > 4 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(target) == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < valid {
+        jodi st4sw_lane(w, i) == target { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Naive tail gona. Oboidho hole -1.
+onirapod kaj st4sw_naive_count_tail(w: songkhya, valid: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi valid < 0 { ferot 0 - 1; }
+    jodi valid > 4 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(target) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < valid {
+        jodi st4sw_lane(w, i) == target { gona = gona + 1; }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// ---- Tin word-er scan: 12 byte ----
+
+// Tin word theke i-tomo word; i 0..2 er baire hole -1.
+onirapod kaj st4sw_word_at3(w0: songkhya, w1: songkhya, w2: songkhya, i: songkhya) -> songkhya {
+    jodi i == 0 { ferot w0; }
+    jodi i == 1 { ferot w1; }
+    jodi i == 2 { ferot w2; }
+    ferot 0 - 1;
+}
+
+// Tin word ar target boidho kina ekshathe: boidho hole 1.
+onirapod kaj st4sw_scan3_ok(w0: songkhya, w1: songkhya, w2: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w0) == 0 { ferot 0; }
+    jodi st4sw_word_ok(w1) == 0 { ferot 0; }
+    jodi st4sw_word_ok(w2) == 0 { ferot 0; }
+    jodi st4sw_byte_ok(target) == 0 { ferot 0; }
+    ferot 1;
+}
+
+// SWAR scan: word dhore egiye prothom mil-er global obosthan
+// (0..11). Na pele -1, oboidho holeo -1.
+onirapod kaj st4sw_scan3_first(w0: songkhya, w1: songkhya, w2: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 3 {
+        dhoro pawa: songkhya = st4sw_find_byte(st4sw_word_at3(w0, w1, w2, i), target);
+        jodi pawa >= 0 { ferot i * 4 + pawa; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// SWAR scan-e mot gona. Oboidho hole -1.
+onirapod kaj st4sw_scan3_count(w0: songkhya, w1: songkhya, w2: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 3 {
+        gona = gona + st4sw_count_byte(st4sw_word_at3(w0, w1, w2, i), target);
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// SWAR scan-e shesh mil-er global obosthan. Na pele -1.
+onirapod kaj st4sw_scan3_last(w0: songkhya, w1: songkhya, w2: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    dhoro bodlano shesh: songkhya = 0 - 1;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 3 {
+        dhoro pawa: songkhya = st4sw_last_byte(st4sw_word_at3(w0, w1, w2, i), target);
+        jodi pawa >= 0 { shesh = i * 4 + pawa; }
+        i = i + 1;
+    }
+    ferot shesh;
+}
+
+// Naive 12 byte scan: global obosthan dhore byte ber kore
+// milano. Word holo obosthan bhag 4, lane obosthan bhagshesh 4.
+onirapod kaj st4sw_naive_scan3_byte(w0: songkhya, w1: songkhya, w2: songkhya, pos: songkhya) -> songkhya {
+    jodi pos < 0 { ferot 0 - 1; }
+    jodi pos > 11 { ferot 0 - 1; }
+    dhoro w: songkhya = st4sw_word_at3(w0, w1, w2, pos / 4);
+    ferot st4sw_lane(w, pos % 4);
+}
+
+// Naive prothom obosthan 12 byte-e. Na pele -1.
+onirapod kaj st4sw_naive_scan3_first(w0: songkhya, w1: songkhya, w2: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos < 12 {
+        jodi st4sw_naive_scan3_byte(w0, w1, w2, pos) == target { ferot pos; }
+        pos = pos + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Naive gona 12 byte-e. Oboidho hole -1.
+onirapod kaj st4sw_naive_scan3_count(w0: songkhya, w1: songkhya, w2: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos < 12 {
+        jodi st4sw_naive_scan3_byte(w0, w1, w2, pos) == target { gona = gona + 1; }
+        pos = pos + 1;
+    }
+    ferot gona;
+}
+
+// Naive shesh obosthan 12 byte-e. Na pele -1.
+onirapod kaj st4sw_naive_scan3_last(w0: songkhya, w1: songkhya, w2: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    dhoro bodlano shesh: songkhya = 0 - 1;
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos < 12 {
+        jodi st4sw_naive_scan3_byte(w0, w1, w2, pos) == target { shesh = pos; }
+        pos = pos + 1;
+    }
+    ferot shesh;
+}
+
+// Mot doirgho total (0..12) hole i-tomo word-e kota byte
+// boidho: total biyog i gun 4, 0..4 er bhitore atke rakha.
+// Oboidho total ba i hole -1.
+onirapod kaj st4sw_valid_in_word(total: songkhya, i: songkhya) -> songkhya {
+    jodi total < 0 { ferot 0 - 1; }
+    jodi total > 12 { ferot 0 - 1; }
+    jodi i < 0 { ferot 0 - 1; }
+    jodi i > 2 { ferot 0 - 1; }
+    dhoro baki: songkhya = total - i * 4;
+    jodi baki < 0 { ferot 0; }
+    jodi baki > 4 { ferot 4; }
+    ferot baki;
+}
+
+// Doirgho diye kata SWAR scan: prottek word-e tail niyom.
+// total-er bairer byte kokhono mil hisebe gonno hoy na.
+// Na pele -1, oboidho holeo -1.
+onirapod kaj st4sw_scan3_first_len(w0: songkhya, w1: songkhya, w2: songkhya, total: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    jodi total < 0 { ferot 0 - 1; }
+    jodi total > 12 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 3 {
+        dhoro valid: songkhya = st4sw_valid_in_word(total, i);
+        dhoro pawa: songkhya = st4sw_find_byte_tail(st4sw_word_at3(w0, w1, w2, i), valid, target);
+        jodi pawa >= 0 { ferot i * 4 + pawa; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Doirgho diye kata SWAR gona. Oboidho hole -1.
+onirapod kaj st4sw_scan3_count_len(w0: songkhya, w1: songkhya, w2: songkhya, total: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    jodi total < 0 { ferot 0 - 1; }
+    jodi total > 12 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 3 {
+        dhoro valid: songkhya = st4sw_valid_in_word(total, i);
+        gona = gona + st4sw_count_byte_tail(st4sw_word_at3(w0, w1, w2, i), valid, target);
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// Naive doirgho-kata prothom obosthan. Na pele -1.
+onirapod kaj st4sw_naive_scan3_first_len(w0: songkhya, w1: songkhya, w2: songkhya, total: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    jodi total < 0 { ferot 0 - 1; }
+    jodi total > 12 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos < total {
+        jodi st4sw_naive_scan3_byte(w0, w1, w2, pos) == target { ferot pos; }
+        pos = pos + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Naive doirgho-kata gona. Oboidho hole -1.
+onirapod kaj st4sw_naive_scan3_count_len(w0: songkhya, w1: songkhya, w2: songkhya, total: songkhya, target: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, target) == 0 { ferot 0 - 1; }
+    jodi total < 0 { ferot 0 - 1; }
+    jodi total > 12 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos < total {
+        jodi st4sw_naive_scan3_byte(w0, w1, w2, pos) == target { gona = gona + 1; }
+        pos = pos + 1;
+    }
+    ferot gona;
+}
+
+// ---- Dui byte ekshathe khonja (memchr2 dhoroner) ----
+
+// Dui target-er exact mask or kore mesha mask: jekhane jekono
+// ekta mileche shekhane flag. Dui target soman hole ek target-
+// er mask-i. Oboidho hole -1.
+onirapod kaj st4sw_mask_two(w: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    dhoro mask_a: songkhya = st4sw_mask_for_byte(w, a);
+    dhoro mask_b: songkhya = st4sw_mask_for_byte(w, b);
+    jodi mask_a < 0 { ferot 0 - 1; }
+    jodi mask_b < 0 { ferot 0 - 1; }
+    ferot st4sw_or32(mask_a, mask_b);
+}
+
+// Dui target-er moddhe jeta age ashe tar obosthan. Na pele -1.
+onirapod kaj st4sw_find_two(w: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    ferot st4sw_first_flag(st4sw_mask_two(w, a, b));
+}
+
+// Dui target mile mot kota lane. Oboidho hole -1.
+onirapod kaj st4sw_count_two(w: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    ferot st4sw_count_flags(st4sw_mask_two(w, a, b));
+}
+
+// Naive dui-target prothom obosthan. Na pele -1.
+onirapod kaj st4sw_naive_first_two(w: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(a) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(b) == 0 { ferot 0 - 1; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        dhoro byte_i: songkhya = st4sw_lane(w, i);
+        jodi byte_i == a { ferot i; }
+        jodi byte_i == b { ferot i; }
+        i = i + 1;
+    }
+    ferot 0 - 1;
+}
+
+// Naive dui-target gona. Oboidho hole -1.
+onirapod kaj st4sw_naive_count_two(w: songkhya, a: songkhya, b: songkhya) -> songkhya {
+    jodi st4sw_word_ok(w) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(a) == 0 { ferot 0 - 1; }
+    jodi st4sw_byte_ok(b) == 0 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < 4 {
+        dhoro byte_i: songkhya = st4sw_lane(w, i);
+        dhoro bodlano mileche: songkhya = 0;
+        jodi byte_i == a { mileche = 1; }
+        jodi byte_i == b { mileche = 1; }
+        jodi mileche == 1 { gona = gona + 1; }
+        i = i + 1;
+    }
+    ferot gona;
+}
+
+// ---- Ripgrep-e byabohar: newline scan ----
+
+// Tin word-e prothom newline (byte 10) er obosthan. Na pele -1.
+onirapod kaj st4sw_first_newline3(w0: songkhya, w1: songkhya, w2: songkhya) -> songkhya {
+    ferot st4sw_scan3_first(w0, w1, w2, 10);
+}
+
+// Prothom line-er doirgho: newline-er obosthan, newline na
+// thakle puro 12. Oboidho word hole -1.
+onirapod kaj st4sw_line_len3(w0: songkhya, w1: songkhya, w2: songkhya) -> songkhya {
+    jodi st4sw_scan3_ok(w0, w1, w2, 10) == 0 { ferot 0 - 1; }
+    dhoro pawa: songkhya = st4sw_first_newline3(w0, w1, w2);
+    jodi pawa < 0 { ferot 12; }
+    ferot pawa;
+}
+
+// ---- Porikkhar namuna (samples) ----
+
+// Namuna byte-er shongkhya.
+onirapod kaj st4sw_sample_byte_count() -> songkhya {
+    ferot 16;
+}
+
+// Simana-ghesha namuna byte: 0, 1, 2, niyantran byte, fanka,
+// okkhor, 127, 128, 129, uchcho byte, 254, 255. i simar
+// baire hole -1.
+onirapod kaj st4sw_sample_byte(i: songkhya) -> songkhya {
+    jodi i == 0 { ferot 0; }
+    jodi i == 1 { ferot 1; }
+    jodi i == 2 { ferot 2; }
+    jodi i == 3 { ferot 9; }
+    jodi i == 4 { ferot 10; }
+    jodi i == 5 { ferot 13; }
+    jodi i == 6 { ferot 32; }
+    jodi i == 7 { ferot 65; }
+    jodi i == 8 { ferot 97; }
+    jodi i == 9 { ferot 127; }
+    jodi i == 10 { ferot 128; }
+    jodi i == 11 { ferot 129; }
+    jodi i == 12 { ferot 200; }
+    jodi i == 13 { ferot 254; }
+    jodi i == 14 { ferot 255; }
+    jodi i == 15 { ferot 66; }
+    ferot 0 - 1;
+}
+
+// Namuna word-er shongkhya.
+onirapod kaj st4sw_sample_word_count() -> songkhya {
+    ferot 16;
+}
+
+// Namuna word: shob shunno, shob ek, shob 255, shob 128,
+// dhar-er bhul flag-er sajano, newline, simana byte, ityadi.
+// i simar baire hole -1.
+onirapod kaj st4sw_sample_word(i: songkhya) -> songkhya {
+    jodi i == 0 { ferot st4sw_pack(0, 0, 0, 0); }
+    jodi i == 1 { ferot st4sw_pack(1, 1, 1, 1); }
+    jodi i == 2 { ferot st4sw_pack(255, 255, 255, 255); }
+    jodi i == 3 { ferot st4sw_pack(128, 128, 128, 128); }
+    jodi i == 4 { ferot st4sw_pack(0, 1, 65, 66); }
+    jodi i == 5 { ferot st4sw_pack(65, 0, 1, 66); }
+    jodi i == 6 { ferot st4sw_pack(65, 66, 0, 1); }
+    jodi i == 7 { ferot st4sw_pack(65, 66, 67, 0); }
+    jodi i == 8 { ferot st4sw_pack(10, 65, 10, 66); }
+    jodi i == 9 { ferot st4sw_pack(127, 128, 129, 255); }
+    jodi i == 10 { ferot st4sw_pack(255, 0, 255, 0); }
+    jodi i == 11 { ferot st4sw_pack(1, 0, 1, 0); }
+    jodi i == 12 { ferot st4sw_pack(0, 0, 1, 1); }
+    jodi i == 13 { ferot st4sw_pack(97, 98, 99, 100); }
+    jodi i == 14 { ferot st4sw_pack(0, 128, 0, 128); }
+    jodi i == 15 { ferot st4sw_pack(2, 3, 5, 7); }
+    ferot 0 - 1;
+}
+
+// ---- Porikkha (checks) ----
+
+// Check 1: dhrubok, pack, lane ber kora, broadcast, set_lane,
+// repack. Dhrubok gulo lane diye banaleo ek-i maan asha uchit.
+onirapod kaj st4sw_check_constants() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4sw_lanes() != 4 { ok = 0; }
+    jodi st4sw_byte_base() != 256 { ok = 0; }
+    jodi st4sw_pack(1, 1, 1, 1) != st4sw_ones() { ok = 0; }
+    jodi st4sw_pack(128, 128, 128, 128) != st4sw_highs() { ok = 0; }
+    jodi st4sw_pack(127, 127, 127, 127) != st4sw_low7s() { ok = 0; }
+    jodi st4sw_pack(255, 255, 255, 255) != st4sw_max32() { ok = 0; }
+    jodi st4sw_pack(0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4sw_pack(1, 2, 3, 4) != 67305985 { ok = 0; }
+    jodi st4sw_max32() + 1 != st4sw_mod32() { ok = 0; }
+    dhoro w: songkhya = st4sw_pack(65, 66, 67, 68);
+    jodi st4sw_lane(w, 0) != 65 { ok = 0; }
+    jodi st4sw_lane(w, 1) != 66 { ok = 0; }
+    jodi st4sw_lane(w, 2) != 67 { ok = 0; }
+    jodi st4sw_lane(w, 3) != 68 { ok = 0; }
+    jodi st4sw_repack(w) != w { ok = 0; }
+    jodi st4sw_broadcast(0) != 0 { ok = 0; }
+    jodi st4sw_broadcast(1) != st4sw_ones() { ok = 0; }
+    jodi st4sw_broadcast(127) != st4sw_low7s() { ok = 0; }
+    jodi st4sw_broadcast(128) != st4sw_highs() { ok = 0; }
+    jodi st4sw_broadcast(255) != st4sw_max32() { ok = 0; }
+    jodi st4sw_lane(st4sw_broadcast(200), 2) != 200 { ok = 0; }
+    jodi st4sw_set_lane(w, 2, 0) != st4sw_pack(65, 66, 0, 68) { ok = 0; }
+    jodi st4sw_set_lane(w, 0, 255) != st4sw_pack(255, 66, 67, 68) { ok = 0; }
+    jodi st4sw_set_lane(w, 3, 65) != st4sw_pack(65, 66, 67, 65) { ok = 0; }
+    jodi st4sw_set_lane(st4sw_set_lane(w, 1, 0), 1, 66) != w { ok = 0; }
+    jodi st4sw_lane_scale(0) != 1 { ok = 0; }
+    jodi st4sw_lane_scale(1) != 256 { ok = 0; }
+    jodi st4sw_lane_scale(2) != 65536 { ok = 0; }
+    jodi st4sw_lane_scale(3) != 16777216 { ok = 0; }
+    jodi st4sw_pow2(0) != 1 { ok = 0; }
+    jodi st4sw_pow2(7) != 128 { ok = 0; }
+    jodi st4sw_pow2(8) != 256 { ok = 0; }
+    jodi st4sw_pow2(31) != 2147483648 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: bitwise simulation -- chhoto udahoron, wraparound
+// jog-biyog, bit obosthan, ar namuna word-e porichoy (identity)
+// o De Morgan niyom.
+onirapod kaj st4sw_check_bitops() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4sw_and32(12, 10) != 8 { ok = 0; }
+    jodi st4sw_or32(12, 10) != 14 { ok = 0; }
+    jodi st4sw_xor32(12, 10) != 6 { ok = 0; }
+    jodi st4sw_and32(st4sw_max32(), st4sw_highs()) != st4sw_highs() { ok = 0; }
+    jodi st4sw_or32(0, st4sw_highs()) != st4sw_highs() { ok = 0; }
+    jodi st4sw_not32(0) != st4sw_max32() { ok = 0; }
+    jodi st4sw_not32(st4sw_max32()) != 0 { ok = 0; }
+    jodi st4sw_not32(st4sw_highs()) != st4sw_low7s() { ok = 0; }
+    jodi st4sw_not32(st4sw_ones()) != st4sw_pack(254, 254, 254, 254) { ok = 0; }
+    jodi st4sw_sub32(0, 1) != st4sw_max32() { ok = 0; }
+    jodi st4sw_sub32(st4sw_ones(), st4sw_ones()) != 0 { ok = 0; }
+    jodi st4sw_sub32(5, 9) != st4sw_max32() - 3 { ok = 0; }
+    jodi st4sw_add32(st4sw_max32(), 1) != 0 { ok = 0; }
+    jodi st4sw_add32(st4sw_low7s(), st4sw_low7s()) != 4278124286 { ok = 0; }
+    jodi st4sw_add32(st4sw_highs(), st4sw_highs()) != 16843008 { ok = 0; }
+    dhoro bodlano idx: songkhya = 0;
+    jotokkhon idx < 32 {
+        dhoro bodlano asha: songkhya = 0;
+        jodi idx % 8 == 7 { asha = 1; }
+        jodi st4sw_bit(st4sw_highs(), idx) != asha { ok = 0; }
+        dhoro bodlano asha_ones: songkhya = 0;
+        jodi idx % 8 == 0 { asha_ones = 1; }
+        jodi st4sw_bit(st4sw_ones(), idx) != asha_ones { ok = 0; }
+        idx = idx + 1;
+    }
+    dhoro bodlano wi: songkhya = 0;
+    jotokkhon wi < st4sw_sample_word_count() {
+        dhoro w: songkhya = st4sw_sample_word(wi);
+        dhoro onno: songkhya = st4sw_sample_word((wi + 5) % 16);
+        jodi st4sw_and32(w, w) != w { ok = 0; }
+        jodi st4sw_or32(w, w) != w { ok = 0; }
+        jodi st4sw_xor32(w, w) != 0 { ok = 0; }
+        jodi st4sw_xor32(w, 0) != w { ok = 0; }
+        jodi st4sw_and32(w, st4sw_max32()) != w { ok = 0; }
+        jodi st4sw_or32(w, 0) != w { ok = 0; }
+        jodi st4sw_not32(st4sw_not32(w)) != w { ok = 0; }
+        jodi st4sw_add32(w, 0) != w { ok = 0; }
+        jodi st4sw_sub32(w, 0) != w { ok = 0; }
+        jodi st4sw_sub32(w, w) != 0 { ok = 0; }
+        jodi st4sw_repack(w) != w { ok = 0; }
+        dhoro baam: songkhya = st4sw_and32(st4sw_not32(w), st4sw_not32(onno));
+        dhoro daan: songkhya = st4sw_not32(st4sw_or32(w, onno));
+        jodi baam != daan { ok = 0; }
+        wi = wi + 1;
+    }
+    ferot ok;
+}
+
+// Check 3: sajano word-e classic o exact mask-er nirdishto
+// maan, bhul flag soho. Lane sajano (0, 1, 65, 66) te classic
+// mask lane 0 ar lane 1 duitotei flag dey, kintu lane 1 shotti
+// shunno noy -- dhar-er bhul. (0, 1, 1, 1) te dhar shringkhol
+// char lane-ei flag bosay. Exact mask du khetrei shudhu lane 0.
+onirapod kaj st4sw_check_crafted_masks() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro w1: songkhya = st4sw_pack(0, 1, 65, 66);
+    jodi w1 != 1111556352 { ok = 0; }
+    jodi st4sw_classic_zero_mask(w1) != 32896 { ok = 0; }
+    jodi st4sw_exact_zero_mask(w1) != 128 { ok = 0; }
+    jodi st4sw_naive_zero_mask(w1) != 128 { ok = 0; }
+    jodi st4sw_count_flags(st4sw_classic_zero_mask(w1)) != 2 { ok = 0; }
+    jodi st4sw_count_flags(st4sw_exact_zero_mask(w1)) != 1 { ok = 0; }
+    jodi st4sw_first_flag(st4sw_classic_zero_mask(w1)) != 0 { ok = 0; }
+    dhoro w2: songkhya = st4sw_pack(0, 1, 1, 1);
+    jodi st4sw_classic_zero_mask(w2) != st4sw_highs() { ok = 0; }
+    jodi st4sw_exact_zero_mask(w2) != 128 { ok = 0; }
+    dhoro w3: songkhya = st4sw_pack(65, 0, 1, 66);
+    jodi st4sw_classic_zero_mask(w3) != 8421376 { ok = 0; }
+    jodi st4sw_exact_zero_mask(w3) != 32768 { ok = 0; }
+    jodi st4sw_first_flag(st4sw_classic_zero_mask(w3)) != 1 { ok = 0; }
+    dhoro w4: songkhya = st4sw_pack(65, 66, 0, 1);
+    jodi st4sw_classic_zero_mask(w4) != 2155872256 { ok = 0; }
+    jodi st4sw_exact_zero_mask(w4) != 8388608 { ok = 0; }
+    jodi st4sw_first_flag(st4sw_classic_zero_mask(w4)) != 2 { ok = 0; }
+    dhoro w5: songkhya = st4sw_pack(65, 66, 67, 0);
+    jodi st4sw_classic_zero_mask(w5) != 2147483648 { ok = 0; }
+    jodi st4sw_exact_zero_mask(w5) != 2147483648 { ok = 0; }
+    dhoro w6: songkhya = st4sw_pack(0, 0, 1, 1);
+    jodi st4sw_classic_zero_mask(w6) != st4sw_highs() { ok = 0; }
+    jodi st4sw_exact_zero_mask(w6) != 32896 { ok = 0; }
+    dhoro w7: songkhya = st4sw_pack(1, 0, 1, 0);
+    jodi st4sw_classic_zero_mask(w7) != 2155905024 { ok = 0; }
+    jodi st4sw_exact_zero_mask(w7) != 2147516416 { ok = 0; }
+    jodi st4sw_classic_zero_mask(0) != st4sw_highs() { ok = 0; }
+    jodi st4sw_exact_zero_mask(0) != st4sw_highs() { ok = 0; }
+    jodi st4sw_classic_zero_mask(st4sw_ones()) != 0 { ok = 0; }
+    jodi st4sw_exact_zero_mask(st4sw_ones()) != 0 { ok = 0; }
+    jodi st4sw_classic_zero_mask(st4sw_max32()) != 0 { ok = 0; }
+    jodi st4sw_exact_zero_mask(st4sw_max32()) != 0 { ok = 0; }
+    jodi st4sw_has_zero_classic(w1) != 1 { ok = 0; }
+    jodi st4sw_has_zero_exact(w1) != 1 { ok = 0; }
+    jodi st4sw_has_zero_classic(st4sw_ones()) != 0 { ok = 0; }
+    jodi st4sw_has_zero_exact(st4sw_highs()) != 0 { ok = 0; }
+    dhoro bodlano wi: songkhya = 0;
+    jotokkhon wi < st4sw_sample_word_count() {
+        jodi st4sw_classic_sound(st4sw_sample_word(wi)) != 1 { ok = 0; }
+        wi = wi + 1;
+    }
+    ferot ok;
+}
+
+// Check 4: prottek lane-e prottek byte (0..255) bosiye classic
+// proman, exact prothom mil, classic prothom mil ar shunno
+// gona naive-r shathe milano. Baki lane-e 1, 128, 255, 65
+// thakay dhar ar high bit-er simana duitai porikkha hoy.
+onirapod kaj st4sw_check_exhaustive_lane() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro base: songkhya = st4sw_pack(1, 128, 255, 65);
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon pos < 4 {
+        dhoro bodlano b: songkhya = 0;
+        jotokkhon b <= 255 {
+            dhoro w: songkhya = st4sw_set_lane(base, pos, b);
+            gona = gona + 1;
+            jodi st4sw_classic_sound(w) != 1 { ok = 0; }
+            jodi st4sw_find_byte(w, b) != st4sw_naive_first_byte(w, b) { ok = 0; }
+            jodi st4sw_find_byte_classic(w, b) != st4sw_naive_first_byte(w, b) { ok = 0; }
+            jodi st4sw_count_byte(w, 0) != st4sw_naive_count_byte(w, 0) { ok = 0; }
+            jodi st4sw_last_byte(w, b) != st4sw_naive_last_byte(w, b) { ok = 0; }
+            b = b + 1;
+        }
+        pos = pos + 1;
+    }
+    jodi gona != 1024 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: pasapasi lane-er jora -- ek lane-e shob byte,
+// onno lane-e simana namuna, du dik thekei. Dhar ek lane
+// theke porer lane-e jay bole ei jora-i trick-er durbol
+// jayga; uporer lane-e (0, 1) sajano rekheo porikkha hoy.
+onirapod kaj st4sw_check_boundary_pairs() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano b: songkhya = 0;
+    jotokkhon b <= 255 {
+        dhoro bodlano s: songkhya = 0;
+        jotokkhon s < st4sw_sample_byte_count() {
+            dhoro namuna: songkhya = st4sw_sample_byte(s);
+            dhoro w1: songkhya = st4sw_pack(b, namuna, 65, 66);
+            dhoro w2: songkhya = st4sw_pack(namuna, b, 0, 1);
+            gona = gona + 2;
+            jodi st4sw_classic_sound(w1) != 1 { ok = 0; }
+            jodi st4sw_classic_sound(w2) != 1 { ok = 0; }
+            s = s + 1;
+        }
+        b = b + 1;
+    }
+    jodi gona != 8192 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: namuna word ar namuna target-e find, classic find,
+// count, last, has, all naive-r shathe; tarpor tin word-e
+// shob target (0..255) ghure eki mil.
+onirapod kaj st4sw_check_find_vs_naive() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro sajano: songkhya = st4sw_pack(65, 66, 65, 10);
+    jodi st4sw_find_byte(sajano, 65) != 0 { ok = 0; }
+    jodi st4sw_count_byte(sajano, 65) != 2 { ok = 0; }
+    jodi st4sw_last_byte(sajano, 65) != 2 { ok = 0; }
+    jodi st4sw_find_byte(sajano, 10) != 3 { ok = 0; }
+    jodi st4sw_find_byte(sajano, 0) != 0 - 1 { ok = 0; }
+    jodi st4sw_has_byte(sajano, 66) != 1 { ok = 0; }
+    jodi st4sw_has_byte(sajano, 67) != 0 { ok = 0; }
+    jodi st4sw_all_byte(st4sw_pack(97, 97, 97, 97), 97) != 1 { ok = 0; }
+    jodi st4sw_all_byte(sajano, 65) != 0 { ok = 0; }
+    jodi st4sw_mask_for_byte(st4sw_pack(97, 97, 97, 97), 97) != st4sw_highs() { ok = 0; }
+    dhoro bodlano wi: songkhya = 0;
+    jotokkhon wi < st4sw_sample_word_count() {
+        dhoro w: songkhya = st4sw_sample_word(wi);
+        dhoro bodlano s: songkhya = 0;
+        jotokkhon s < st4sw_sample_byte_count() {
+            dhoro target: songkhya = st4sw_sample_byte(s);
+            dhoro naive_gona: songkhya = st4sw_naive_count_byte(w, target);
+            dhoro bodlano ache: songkhya = 0;
+            jodi naive_gona > 0 { ache = 1; }
+            dhoro bodlano shob: songkhya = 0;
+            jodi naive_gona == 4 { shob = 1; }
+            jodi st4sw_find_byte(w, target) != st4sw_naive_first_byte(w, target) { ok = 0; }
+            jodi st4sw_find_byte_classic(w, target) != st4sw_naive_first_byte(w, target) { ok = 0; }
+            jodi st4sw_count_byte(w, target) != naive_gona { ok = 0; }
+            jodi st4sw_last_byte(w, target) != st4sw_naive_last_byte(w, target) { ok = 0; }
+            jodi st4sw_has_byte(w, target) != ache { ok = 0; }
+            jodi st4sw_all_byte(w, target) != shob { ok = 0; }
+            s = s + 1;
+        }
+        wi = wi + 1;
+    }
+    dhoro w_a: songkhya = st4sw_pack(10, 65, 10, 66);
+    dhoro w_b: songkhya = st4sw_pack(127, 128, 129, 255);
+    dhoro w_c: songkhya = st4sw_pack(97, 98, 99, 100);
+    dhoro bodlano target: songkhya = 0;
+    jotokkhon target <= 255 {
+        jodi st4sw_find_byte(w_a, target) != st4sw_naive_first_byte(w_a, target) { ok = 0; }
+        jodi st4sw_count_byte(w_a, target) != st4sw_naive_count_byte(w_a, target) { ok = 0; }
+        jodi st4sw_find_byte(w_b, target) != st4sw_naive_first_byte(w_b, target) { ok = 0; }
+        jodi st4sw_count_byte(w_b, target) != st4sw_naive_count_byte(w_b, target) { ok = 0; }
+        jodi st4sw_find_byte(w_c, target) != st4sw_naive_first_byte(w_c, target) { ok = 0; }
+        jodi st4sw_count_byte(w_c, target) != st4sw_naive_count_byte(w_c, target) { ok = 0; }
+        target = target + 1;
+    }
+    ferot ok;
+}
+
+// Check 7: tail -- namuna word, shob valid (0..4), namuna
+// target-e find o count naive tail-er shathe; sajano khetre
+// padding-e thaka target dhora pore na, sentinel ghure
+// asha (255 er por 0) o thik thake.
+onirapod kaj st4sw_check_tail() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro w: songkhya = st4sw_pack(65, 66, 67, 68);
+    jodi st4sw_sentinel(65) != 66 { ok = 0; }
+    jodi st4sw_sentinel(255) != 0 { ok = 0; }
+    jodi st4sw_sentinel(0) != 1 { ok = 0; }
+    jodi st4sw_tail_word(w, 2, 67) != st4sw_pack(65, 66, 68, 68) { ok = 0; }
+    jodi st4sw_tail_word(w, 4, 67) != w { ok = 0; }
+    jodi st4sw_tail_word(w, 0, 65) != st4sw_pack(66, 66, 66, 66) { ok = 0; }
+    jodi st4sw_find_byte_tail(w, 2, 67) != 0 - 1 { ok = 0; }
+    jodi st4sw_count_byte_tail(w, 2, 67) != 0 { ok = 0; }
+    jodi st4sw_find_byte_tail(w, 3, 67) != 2 { ok = 0; }
+    jodi st4sw_find_byte_tail(w, 0, 65) != 0 - 1 { ok = 0; }
+    jodi st4sw_find_byte_tail(st4sw_pack(65, 255, 255, 255), 1, 255) != 0 - 1 { ok = 0; }
+    jodi st4sw_find_byte_tail(st4sw_pack(65, 0, 0, 0), 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4sw_count_byte_tail(st4sw_pack(255, 0, 255, 0), 2, 255) != 1 { ok = 0; }
+    jodi st4sw_find_byte_tail(st4sw_pack(255, 0, 255, 0), 2, 255) != 0 { ok = 0; }
+    dhoro bodlano wi: songkhya = 0;
+    jotokkhon wi < st4sw_sample_word_count() {
+        dhoro namuna_w: songkhya = st4sw_sample_word(wi);
+        dhoro bodlano valid: songkhya = 0;
+        jotokkhon valid <= 4 {
+            dhoro bodlano s: songkhya = 0;
+            jotokkhon s < st4sw_sample_byte_count() {
+                dhoro target: songkhya = st4sw_sample_byte(s);
+                jodi st4sw_find_byte_tail(namuna_w, valid, target) != st4sw_naive_first_tail(namuna_w, valid, target) { ok = 0; }
+                jodi st4sw_count_byte_tail(namuna_w, valid, target) != st4sw_naive_count_tail(namuna_w, valid, target) { ok = 0; }
+                s = s + 1;
+            }
+            valid = valid + 1;
+        }
+        wi = wi + 1;
+    }
+    ferot ok;
+}
+
+// Check 8: tin word-er scan -- sajano maan, namuna target-e
+// naive 12 byte scan-er shathe mil, ar shob total (0..12) o
+// namuna target-e doirgho-kata scan naive-r shathe mil.
+onirapod kaj st4sw_check_scan3() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro w0: songkhya = st4sw_pack(97, 98, 99, 100);
+    dhoro w1: songkhya = st4sw_pack(10, 97, 10, 98);
+    dhoro w2: songkhya = st4sw_pack(99, 100, 0, 10);
+    jodi st4sw_scan3_first(w0, w1, w2, 10) != 4 { ok = 0; }
+    jodi st4sw_scan3_count(w0, w1, w2, 10) != 3 { ok = 0; }
+    jodi st4sw_scan3_last(w0, w1, w2, 10) != 11 { ok = 0; }
+    jodi st4sw_scan3_first(w0, w1, w2, 97) != 0 { ok = 0; }
+    jodi st4sw_scan3_count(w0, w1, w2, 97) != 2 { ok = 0; }
+    jodi st4sw_scan3_last(w0, w1, w2, 97) != 5 { ok = 0; }
+    jodi st4sw_scan3_first(w0, w1, w2, 0) != 10 { ok = 0; }
+    jodi st4sw_scan3_first(w0, w1, w2, 122) != 0 - 1 { ok = 0; }
+    jodi st4sw_scan3_count(w0, w1, w2, 122) != 0 { ok = 0; }
+    jodi st4sw_scan3_last(w0, w1, w2, 122) != 0 - 1 { ok = 0; }
+    jodi st4sw_valid_in_word(0, 0) != 0 { ok = 0; }
+    jodi st4sw_valid_in_word(5, 1) != 1 { ok = 0; }
+    jodi st4sw_valid_in_word(5, 2) != 0 { ok = 0; }
+    jodi st4sw_valid_in_word(12, 2) != 4 { ok = 0; }
+    jodi st4sw_valid_in_word(9, 2) != 1 { ok = 0; }
+    jodi st4sw_scan3_first_len(w0, w1, w2, 10, 10) != 4 { ok = 0; }
+    jodi st4sw_scan3_count_len(w0, w1, w2, 10, 10) != 2 { ok = 0; }
+    jodi st4sw_scan3_first_len(w0, w1, w2, 4, 10) != 0 - 1 { ok = 0; }
+    jodi st4sw_scan3_first_len(w0, w1, w2, 11, 0) != 10 { ok = 0; }
+    jodi st4sw_scan3_count_len(w0, w1, w2, 11, 0) != 1 { ok = 0; }
+    jodi st4sw_scan3_first_len(w0, w1, w2, 10, 0) != 0 - 1 { ok = 0; }
+    jodi st4sw_scan3_first_len(w0, w1, w2, 0, 97) != 0 - 1 { ok = 0; }
+    jodi st4sw_scan3_count_len(w0, w1, w2, 0, 97) != 0 { ok = 0; }
+    dhoro bodlano s: songkhya = 0;
+    jotokkhon s < st4sw_sample_byte_count() {
+        dhoro target: songkhya = st4sw_sample_byte(s);
+        jodi st4sw_scan3_first(w0, w1, w2, target) != st4sw_naive_scan3_first(w0, w1, w2, target) { ok = 0; }
+        jodi st4sw_scan3_count(w0, w1, w2, target) != st4sw_naive_scan3_count(w0, w1, w2, target) { ok = 0; }
+        jodi st4sw_scan3_last(w0, w1, w2, target) != st4sw_naive_scan3_last(w0, w1, w2, target) { ok = 0; }
+        s = s + 1;
+    }
+    dhoro bodlano total: songkhya = 0;
+    jotokkhon total <= 12 {
+        dhoro bodlano t: songkhya = 0;
+        jotokkhon t < st4sw_sample_byte_count() {
+            dhoro target2: songkhya = st4sw_sample_byte(t);
+            jodi st4sw_scan3_first_len(w0, w1, w2, total, target2) != st4sw_naive_scan3_first_len(w0, w1, w2, total, target2) { ok = 0; }
+            jodi st4sw_scan3_count_len(w0, w1, w2, total, target2) != st4sw_naive_scan3_count_len(w0, w1, w2, total, target2) { ok = 0; }
+            t = t + 1;
+        }
+        total = total + 1;
+    }
+    ferot ok;
+}
+
+// Check 9: dui byte khonja ar newline scan. Char namuna word-e
+// namuna target-er shob jora naive-r shathe; sajano khetre
+// jeta age ashe shetai jite, dui target soman hole ek target-
+// er motoi fol.
+onirapod kaj st4sw_check_two_newline() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro w: songkhya = st4sw_pack(65, 66, 67, 10);
+    jodi st4sw_find_two(w, 67, 66) != 1 { ok = 0; }
+    jodi st4sw_find_two(w, 10, 65) != 0 { ok = 0; }
+    jodi st4sw_count_two(w, 65, 10) != 2 { ok = 0; }
+    jodi st4sw_find_two(w, 10, 10) != 3 { ok = 0; }
+    jodi st4sw_count_two(w, 10, 10) != 1 { ok = 0; }
+    jodi st4sw_find_two(w, 0, 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_count_two(w, 0, 1) != 0 { ok = 0; }
+    dhoro bodlano wi: songkhya = 0;
+    jotokkhon wi < 4 {
+        dhoro namuna_w: songkhya = st4sw_sample_word(wi * 4 + 1);
+        dhoro bodlano sa: songkhya = 0;
+        jotokkhon sa < st4sw_sample_byte_count() {
+            dhoro bodlano sb: songkhya = 0;
+            jotokkhon sb < st4sw_sample_byte_count() {
+                dhoro a: songkhya = st4sw_sample_byte(sa);
+                dhoro b: songkhya = st4sw_sample_byte(sb);
+                jodi st4sw_find_two(namuna_w, a, b) != st4sw_naive_first_two(namuna_w, a, b) { ok = 0; }
+                jodi st4sw_count_two(namuna_w, a, b) != st4sw_naive_count_two(namuna_w, a, b) { ok = 0; }
+                sb = sb + 1;
+            }
+            sa = sa + 1;
+        }
+        wi = wi + 1;
+    }
+    dhoro w0: songkhya = st4sw_pack(97, 98, 99, 100);
+    dhoro w1: songkhya = st4sw_pack(10, 97, 10, 98);
+    dhoro w2: songkhya = st4sw_pack(99, 100, 0, 10);
+    jodi st4sw_first_newline3(w0, w1, w2) != 4 { ok = 0; }
+    jodi st4sw_line_len3(w0, w1, w2) != 4 { ok = 0; }
+    jodi st4sw_first_newline3(w0, w0, w0) != 0 - 1 { ok = 0; }
+    jodi st4sw_line_len3(w0, w0, w0) != 12 { ok = 0; }
+    jodi st4sw_line_len3(st4sw_pack(10, 97, 98, 99), w0, w0) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: oboidho input-e -1 (ba boidhota porikkhay 0), ar
+// simanar boidho maan (0, 255, max32) thikmoto chole.
+onirapod kaj st4sw_check_invalid() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro w: songkhya = st4sw_pack(65, 66, 67, 68);
+    jodi st4sw_byte_ok(0) != 1 { ok = 0; }
+    jodi st4sw_byte_ok(255) != 1 { ok = 0; }
+    jodi st4sw_byte_ok(256) != 0 { ok = 0; }
+    jodi st4sw_byte_ok(0 - 1) != 0 { ok = 0; }
+    jodi st4sw_word_ok(0) != 1 { ok = 0; }
+    jodi st4sw_word_ok(st4sw_max32()) != 1 { ok = 0; }
+    jodi st4sw_word_ok(st4sw_mod32()) != 0 { ok = 0; }
+    jodi st4sw_word_ok(0 - 1) != 0 { ok = 0; }
+    jodi st4sw_pack(256, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4sw_pack(0, 0, 0, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_lane(w, 4) != 0 - 1 { ok = 0; }
+    jodi st4sw_lane(w, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_lane(0 - 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4sw_broadcast(256) != 0 - 1 { ok = 0; }
+    jodi st4sw_set_lane(w, 4, 65) != 0 - 1 { ok = 0; }
+    jodi st4sw_set_lane(w, 0, 256) != 0 - 1 { ok = 0; }
+    jodi st4sw_pow2(32) != 0 - 1 { ok = 0; }
+    jodi st4sw_pow2(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_lane_scale(4) != 0 - 1 { ok = 0; }
+    jodi st4sw_bit(w, 32) != 0 - 1 { ok = 0; }
+    jodi st4sw_bit(w, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_and32(0 - 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4sw_or32(0, st4sw_mod32()) != 0 - 1 { ok = 0; }
+    jodi st4sw_xor32(0 - 1, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_bitwise_model(1, 2, 3) != 0 - 1 { ok = 0; }
+    jodi st4sw_not32(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_add32(0 - 1, 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_sub32(1, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_classic_zero_mask(st4sw_mod32()) != 0 - 1 { ok = 0; }
+    jodi st4sw_exact_zero_mask(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_naive_zero_mask(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_first_flag(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_count_flags(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_mask_flag(st4sw_highs(), 4) != 0 - 1 { ok = 0; }
+    jodi st4sw_find_byte(w, 256) != 0 - 1 { ok = 0; }
+    jodi st4sw_count_byte(0 - 1, 65) != 0 - 1 { ok = 0; }
+    jodi st4sw_has_byte(w, 256) != 0 - 1 { ok = 0; }
+    jodi st4sw_all_byte(w, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4sw_sentinel(256) != 0 - 1 { ok = 0; }
+    jodi st4sw_tail_word(w, 5, 65) != 0 - 1 { ok = 0; }
+    jodi st4sw_find_byte_tail(w, 0 - 1, 65) != 0 - 1 { ok = 0; }
+    jodi st4sw_scan3_first(w, w, w, 256) != 0 - 1 { ok = 0; }
+    jodi st4sw_scan3_count(0 - 1, w, w, 65) != 0 - 1 { ok = 0; }
+    jodi st4sw_scan3_first_len(w, w, w, 13, 65) != 0 - 1 { ok = 0; }
+    jodi st4sw_scan3_count_len(w, w, w, 0 - 1, 65) != 0 - 1 { ok = 0; }
+    jodi st4sw_valid_in_word(13, 0) != 0 - 1 { ok = 0; }
+    jodi st4sw_valid_in_word(5, 3) != 0 - 1 { ok = 0; }
+    jodi st4sw_word_at3(w, w, w, 3) != 0 - 1 { ok = 0; }
+    jodi st4sw_mask_two(w, 65, 256) != 0 - 1 { ok = 0; }
+    jodi st4sw_find_two(w, 0 - 1, 65) != 0 - 1 { ok = 0; }
+    jodi st4sw_line_len3(0 - 1, w, w) != 0 - 1 { ok = 0; }
+    jodi st4sw_sample_byte(16) != 0 - 1 { ok = 0; }
+    jodi st4sw_sample_word(16) != 0 - 1 { ok = 0; }
+    jodi st4sw_classic_sound(0 - 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_swar_scan() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4sw_check_constants();
+    passed = passed + st4sw_check_bitops();
+    passed = passed + st4sw_check_crafted_masks();
+    passed = passed + st4sw_check_exhaustive_lane();
+    passed = passed + st4sw_check_boundary_pairs();
+    passed = passed + st4sw_check_find_vs_naive();
+    passed = passed + st4sw_check_tail();
+    passed = passed + st4sw_check_scan3();
+    passed = passed + st4sw_check_two_newline();
+    passed = passed + st4sw_check_invalid();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

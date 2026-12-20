@@ -1,0 +1,1126 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_verbose_mode.prr -- Step 4 selftest: (?x) verbose mode-er
+// ashol ortho (Banglish). Eta ripgrep-er default Rust regex
+// engine-er niyom, Python ba PCRE2-er na. Parthokko guruttopurno:
+//
+// 1. Verbose chalu thakle pattern-er faka jayga upekkha hoy
+//    SHOB jaygay, character class-er bhitoreo. Tai (?x)[a b]
+//    shudhu a ba b dhore, space dhore na; (?x)[ ] to bhul-i,
+//    karon faka muche gele class khali/unclosed hoye jay.
+//    Python/PCRE2-te class-er bhitore space literal thake,
+//    ekhane thake na. Space chaile palano space, hex escape,
+//    ba (?-x: ) diye samoyik bondho kore likhte hoy.
+// 2. Hash chinho montobbo shuru kore, class-er bhitoreo.
+//    (?x)[a # note newline b] mane class-e a ar b; hash nije
+//    sodosyo na. (?x)[#] bhul, karon montobbo bondho bracket
+//    kheye fele. Hash literal chaile palano hash lagbe.
+//    Montobbo shesh hoy shudhu newline-e: CR eka, ba U+2028,
+//    montobbo shesh kore na. Pattern-er ekdom sheshe newline
+//    chara montobbo ripgrep-e bhul, karon ripgrep pattern-ke
+//    group diye mure dey ar montobbo shei bondho bracket kheye
+//    fele (unclosed group). Regex crate eka hole sheta cholto.
+// 3. Faka jayga mane Unicode White_Space guner shob codepoint:
+//    tab, LF, VT, FF, CR, space, U+0085, U+00A0, U+1680,
+//    U+2000 theke U+200A, U+2028, U+2029, U+202F, U+205F,
+//    U+3000. Mot 25-ta. U+200B (zero width) ar U+FEFF faka na.
+// 4. Palano ASCII faka (space, tab, VT, FF, CR) literal hoy,
+//    palano hash-o literal. Kintu palano Unicode faka, jemon
+//    backslash-er pore U+00A0, ajana escape bole bhul. Palano
+//    ashol newline ripgrep -U chara ney na (literal newline
+//    nishedh); verbose bondho obosthay ashol newline-o tai.
+// 5. Faka token-er majheo muche jay: a +, a{ 2 }, palano-x
+//    er pore faka diye 20, eshob chole, karon strip parse-er
+//    agei ghote. Kintu flag directive-er bhitore faka chole
+//    na: (? x) ar (?x ) duitai bhul. Capture name-er bhitore
+//    ar POSIX class-er name-eo faka chole na; [[: space :]]
+//    POSIX class na hoye nested class-er okkhor hoye jay.
+// 6. Scope: (?x) ghera group-er shesh porjonto, (?x:...) shudhu
+//    oi group-e, (?-x) ar (?-x:...) bondho kore. Plain group-e
+//    (?-x) dile group shesh hole ager obostha fire ashe.
+//    Alternation periyeo obostha theke jay. Ek-i flag dubar,
+//    jemon (?xx) ba (?x-x), duplicate bole bhul.
+// 7. Verbose shudhu pattern-er dik bodlay, khonja text-er na.
+//    Text-er space tokhon-i mile jokhon pattern-e literal,
+//    palano, class, ba backslash-s jatiyo kichu thake.
+//
+// Model: pattern token-er sari, base-32 ghore sajano packed
+// songkhya, sorbochcho 11 token. Token code:
+//   1 a        2 b        3 space     4 ASCII faka (tab adi)
+//   5 newline  6 hash     7 backslash 8 [        9 ]
+//   10 (       11 )       12 ?        13 x       14 -
+//   15 :       16 +       17 caret    18 s       19 {
+//   20 }       21 digit2  22 digit0   23 Unicode faka
+//   24 c       25 ba      26 dot      27 star    28 d
+// Strip fol code: ber_packed * 100 + ber_lomba * 4 +
+// shesh_verbose * 2 + bhul. Ber token-e space ba hash mane
+// literal space/hash, palano chinho muche geche; tai ber
+// sari eki verbose diye abar parse korar jinis na, orther
+// sari. Directive token ber sari-te theke jay.
+// Model-er sima: onno flag, capture name, POSIX class, class
+// set operation model-e nai; eta verbose strip stor, puro
+// regex parser na (jemon atom chara quantifier bichar kore
+// na). Bhul dhora hoy: ajana token, directive-e faka ba
+// duplicate, palano Unicode faka/newline, verbose-bondho
+// newline, sheshe palano/montobbo/unclosed class/group,
+// ar mela-na khawa bondho bracket.
+// Shob helper-er prefix: st4vm_ (entry st4_verbose_mode chara).
+// Bitwise kaj nai, shob jog-biyog-gun-bhag-baki diye.
+
+// Rin ek, literal-left na likhe.
+onirapod kaj st4vm_rin_ek() -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Man 0 ba 1 kina.
+onirapod kaj st4vm_ha_na_kina(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 1; }
+    jodi man == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Token code boidho kina: 1 theke 28.
+onirapod kaj st4vm_token_boidho_kina(token: songkhya) -> songkhya {
+    jodi token < 1 { ferot 0; }
+    jodi token > 28 { ferot 0; }
+    ferot 1;
+}
+
+// Token faka kina: space, ASCII faka, newline, Unicode faka.
+// Ajana token hole -1.
+onirapod kaj st4vm_faka_token_kina(token: songkhya) -> songkhya {
+    jodi st4vm_token_boidho_kina(token) == 0 { ferot st4vm_rin_ek(); }
+    jodi token == 3 { ferot 1; }
+    jodi token == 4 { ferot 1; }
+    jodi token == 5 { ferot 1; }
+    jodi token == 23 { ferot 1; }
+    ferot 0;
+}
+
+// Palano token literal hoy kina: space, ASCII faka, hash.
+// Newline ar Unicode faka palano hole bhul, ekhane 0.
+onirapod kaj st4vm_palano_literal_kina(token: songkhya) -> songkhya {
+    jodi st4vm_token_boidho_kina(token) == 0 { ferot st4vm_rin_ek(); }
+    jodi token == 3 { ferot 1; }
+    jodi token == 4 { ferot 1; }
+    jodi token == 6 { ferot 1; }
+    ferot 0;
+}
+
+// Codepoint Unicode White_Space kina. Oboidho codepoint -1.
+onirapod kaj st4vm_codepoint_faka_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot st4vm_rin_ek(); }
+    jodi cp > 1114111 { ferot st4vm_rin_ek(); }
+    jodi cp >= 9 {
+        jodi cp <= 13 { ferot 1; }
+    }
+    jodi cp == 32 { ferot 1; }
+    jodi cp == 133 { ferot 1; }
+    jodi cp == 160 { ferot 1; }
+    jodi cp == 5760 { ferot 1; }
+    jodi cp >= 8192 {
+        jodi cp <= 8202 { ferot 1; }
+    }
+    jodi cp == 8232 { ferot 1; }
+    jodi cp == 8233 { ferot 1; }
+    jodi cp == 8239 { ferot 1; }
+    jodi cp == 8287 { ferot 1; }
+    jodi cp == 12288 { ferot 1; }
+    ferot 0;
+}
+
+// Codepoint ASCII faka kina: 9 theke 13, ar 32.
+onirapod kaj st4vm_codepoint_ascii_faka_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot st4vm_rin_ek(); }
+    jodi cp > 1114111 { ferot st4vm_rin_ek(); }
+    jodi cp >= 9 {
+        jodi cp <= 13 { ferot 1; }
+    }
+    jodi cp == 32 { ferot 1; }
+    ferot 0;
+}
+
+// Palano faka boidho kina: ASCII faka, kintu newline na
+// (ripgrep -U chara literal newline ney na), Unicode faka na.
+onirapod kaj st4vm_palano_faka_boidho_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot st4vm_rin_ek(); }
+    jodi cp > 1114111 { ferot st4vm_rin_ek(); }
+    jodi cp == 9 { ferot 1; }
+    jodi cp == 11 { ferot 1; }
+    jodi cp == 12 { ferot 1; }
+    jodi cp == 13 { ferot 1; }
+    jodi cp == 32 { ferot 1; }
+    ferot 0;
+}
+
+// 32-er ghat ber kora. Ghat 0 theke 11, baire hole -1.
+onirapod kaj st4vm_ghat32(ghat: songkhya) -> songkhya {
+    jodi ghat < 0 { ferot st4vm_rin_ek(); }
+    jodi ghat > 11 { ferot st4vm_rin_ek(); }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano dhap: songkhya = 0;
+    jotokkhon dhap < ghat {
+        fol = fol * 32;
+        dhap = dhap + 1;
+    }
+    ferot fol;
+}
+
+// Packed-er sheshe token jog. 11 token perole ba ajana
+// token hole -1.
+onirapod kaj st4vm_jog(packed: songkhya, token: songkhya) -> songkhya {
+    jodi packed < 0 { ferot st4vm_rin_ek(); }
+    jodi st4vm_token_boidho_kina(token) == 0 { ferot st4vm_rin_ek(); }
+    jodi packed >= st4vm_ghat32(10) { ferot st4vm_rin_ek(); }
+    ferot packed * 32 + token;
+}
+
+// Packed-e koyta token ache (base-32 onko gona).
+onirapod kaj st4vm_packed_lomba(packed: songkhya) -> songkhya {
+    jodi packed < 0 { ferot st4vm_rin_ek(); }
+    jodi packed == 0 { ferot 0; }
+    dhoro bodlano baki: songkhya = packed;
+    dhoro bodlano lomba: songkhya = 0;
+    jotokkhon baki > 0 {
+        baki = baki / 32;
+        lomba = lomba + 1;
+    }
+    ferot lomba;
+}
+
+// Packed-er idx-tomo token (0 theke gona). Baire hole -1.
+onirapod kaj st4vm_token(packed: songkhya, lomba: songkhya, idx: songkhya) -> songkhya {
+    jodi packed < 0 { ferot st4vm_rin_ek(); }
+    jodi lomba < 1 { ferot st4vm_rin_ek(); }
+    jodi lomba > 11 { ferot st4vm_rin_ek(); }
+    jodi idx < 0 { ferot st4vm_rin_ek(); }
+    jodi idx >= lomba { ferot st4vm_rin_ek(); }
+    ferot (packed / st4vm_ghat32(lomba - 1 - idx)) % 32;
+}
+
+// Packed ar lomba mile kina, prottek token boidho kina.
+onirapod kaj st4vm_packed_boidho_kina(packed: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < 0 { ferot 0; }
+    jodi lomba > 11 { ferot 0; }
+    jodi lomba == 0 {
+        jodi packed == 0 { ferot 1; }
+        ferot 0;
+    }
+    jodi packed < st4vm_ghat32(lomba - 1) { ferot 0; }
+    jodi packed >= st4vm_ghat32(lomba) { ferot 0; }
+    dhoro bodlano idx: songkhya = 0;
+    dhoro bodlano ok: songkhya = 1;
+    jotokkhon idx < lomba {
+        dhoro token: songkhya = st4vm_token(packed, lomba, idx);
+        jodi st4vm_token_boidho_kina(token) == 0 { ok = 0; }
+        idx = idx + 1;
+    }
+    ferot ok;
+}
+
+// Scope stack: sentinel 1, push mane stack * 2 + saved
+// verbose, top mane stack % 2, pop mane stack / 2.
+onirapod kaj st4vm_scope_push(stack_code: songkhya, saved: songkhya) -> songkhya {
+    jodi stack_code < 1 { ferot st4vm_rin_ek(); }
+    jodi st4vm_ha_na_kina(saved) == 0 { ferot st4vm_rin_ek(); }
+    ferot stack_code * 2 + saved;
+}
+
+// Scope stack-er top (saved verbose). Khali hole -1.
+onirapod kaj st4vm_scope_top(stack_code: songkhya) -> songkhya {
+    jodi stack_code < 2 { ferot st4vm_rin_ek(); }
+    ferot stack_code % 2;
+}
+
+// Scope stack pop. Khali hole -1.
+onirapod kaj st4vm_scope_pop(stack_code: songkhya) -> songkhya {
+    jodi stack_code < 2 { ferot st4vm_rin_ek(); }
+    ferot stack_code / 2;
+}
+
+// Scope stack-er govirota. Oboidho hole -1.
+onirapod kaj st4vm_scope_govirota(stack_code: songkhya) -> songkhya {
+    jodi stack_code < 1 { ferot st4vm_rin_ek(); }
+    dhoro bodlano baki: songkhya = stack_code;
+    dhoro bodlano govirota: songkhya = 0;
+    jotokkhon baki > 1 {
+        baki = baki / 2;
+        govirota = govirota + 1;
+    }
+    ferot govirota;
+}
+
+// Class stack: sentinel 1, prottek stor-er obostha base-4
+// ghore. Obostha 0 = matro khula (caret hole negation, bondho
+// bracket hole literal sodosyo), 1 = caret-er pore (bondho
+// bracket literal), 2 = sodosyo ache (bondho bracket bondho
+// kore). Faka ba montobbo obostha bodlay na, tai space-caret class-eo
+// negation hoy ar [ ]a] te bondho bracket literal thake.
+onirapod kaj st4vm_class_push(stack_code: songkhya, obostha: songkhya) -> songkhya {
+    jodi stack_code < 1 { ferot st4vm_rin_ek(); }
+    jodi obostha < 0 { ferot st4vm_rin_ek(); }
+    jodi obostha > 2 { ferot st4vm_rin_ek(); }
+    ferot stack_code * 4 + obostha;
+}
+
+// Class stack-er top obostha. Khali hole -1.
+onirapod kaj st4vm_class_top(stack_code: songkhya) -> songkhya {
+    jodi stack_code < 4 { ferot st4vm_rin_ek(); }
+    dhoro obostha: songkhya = stack_code % 4;
+    jodi obostha > 2 { ferot st4vm_rin_ek(); }
+    ferot obostha;
+}
+
+// Class stack-er top obostha bodol. Khali hole -1.
+onirapod kaj st4vm_class_top_bodol(stack_code: songkhya, obostha: songkhya) -> songkhya {
+    jodi st4vm_class_top(stack_code) == st4vm_rin_ek() { ferot st4vm_rin_ek(); }
+    jodi obostha < 0 { ferot st4vm_rin_ek(); }
+    jodi obostha > 2 { ferot st4vm_rin_ek(); }
+    ferot (stack_code / 4) * 4 + obostha;
+}
+
+// Class stack pop. Khali hole -1.
+onirapod kaj st4vm_class_pop(stack_code: songkhya) -> songkhya {
+    jodi st4vm_class_top(stack_code) == st4vm_rin_ek() { ferot st4vm_rin_ek(); }
+    ferot stack_code / 4;
+}
+
+// Directive parse: idx-te ( ar idx+1-te ? thakte hobe.
+// Fol code: dhoron * 1000 + notun_verbose * 100 + khoroch.
+// Dhoron 1 = (?x) ba (?-x) global, 2 = (?x:) ba (?-x:) scoped,
+// 3 = (?: noncapturing. Bhitore faka, duplicate x, dash-er
+// pore x na thaka, ba onno chinho hole -1.
+onirapod kaj st4vm_directive(packed: songkhya, lomba: songkhya, idx: songkhya, verbose: songkhya) -> songkhya {
+    jodi st4vm_packed_boidho_kina(packed, lomba) == 0 { ferot st4vm_rin_ek(); }
+    jodi st4vm_ha_na_kina(verbose) == 0 { ferot st4vm_rin_ek(); }
+    jodi idx < 0 { ferot st4vm_rin_ek(); }
+    jodi lomba <= idx + 1 { ferot st4vm_rin_ek(); }
+    jodi st4vm_token(packed, lomba, idx) != 10 { ferot st4vm_rin_ek(); }
+    jodi st4vm_token(packed, lomba, idx + 1) != 12 { ferot st4vm_rin_ek(); }
+    jodi lomba > idx + 2 {
+        jodi st4vm_token(packed, lomba, idx + 2) == 15 {
+            dhoro dhoron3: songkhya = 3;
+            ferot dhoron3 * 1000 + verbose * 100 + 3;
+        }
+    }
+    dhoro bodlano obosthan: songkhya = idx + 2;
+    dhoro bodlano dhap: songkhya = 0;
+    dhoro bodlano notun_verbose: songkhya = verbose;
+    dhoro bodlano dhoron: songkhya = 0;
+    dhoro bodlano khoroch: songkhya = 0;
+    dhoro bodlano boidho: songkhya = 1;
+    dhoro bodlano cholbe: songkhya = 1;
+    jotokkhon cholbe == 1 {
+        jodi obosthan >= lomba {
+            boidho = 0;
+            cholbe = 0;
+        }
+        jodi cholbe == 1 {
+            dhoro token: songkhya = st4vm_token(packed, lomba, obosthan);
+            dhoro bodlano kaj_holo: songkhya = 0;
+            jodi token == 13 {
+                jodi dhap == 0 {
+                    dhap = 1;
+                    notun_verbose = 1;
+                    kaj_holo = 1;
+                }
+                jodi dhap == 2 {
+                    dhap = 3;
+                    notun_verbose = 0;
+                    kaj_holo = 1;
+                }
+                jodi kaj_holo == 1 { obosthan = obosthan + 1; }
+            }
+            jodi token == 14 {
+                jodi dhap == 0 {
+                    dhap = 2;
+                    kaj_holo = 1;
+                }
+                jodi dhap == 1 {
+                    dhap = 4;
+                    kaj_holo = 1;
+                }
+                jodi kaj_holo == 1 { obosthan = obosthan + 1; }
+            }
+            jodi token == 11 {
+                jodi dhap == 1 { kaj_holo = 1; }
+                jodi dhap == 3 { kaj_holo = 1; }
+                jodi kaj_holo == 1 {
+                    dhoron = 1;
+                    khoroch = obosthan - idx + 1;
+                }
+                cholbe = 0;
+            }
+            jodi token == 15 {
+                jodi dhap == 1 { kaj_holo = 1; }
+                jodi dhap == 3 { kaj_holo = 1; }
+                jodi kaj_holo == 1 {
+                    dhoron = 2;
+                    khoroch = obosthan - idx + 1;
+                }
+                cholbe = 0;
+            }
+            jodi kaj_holo == 0 {
+                boidho = 0;
+                cholbe = 0;
+            }
+        }
+    }
+    jodi boidho == 0 { ferot st4vm_rin_ek(); }
+    jodi dhoron == 0 { ferot st4vm_rin_ek(); }
+    ferot dhoron * 1000 + notun_verbose * 100 + khoroch;
+}
+
+// Directive fol boidho kina.
+onirapod kaj st4vm_directive_boidho_kina(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0; }
+    dhoro dhoron: songkhya = code / 1000;
+    dhoro notun_verbose: songkhya = (code / 100) % 10;
+    dhoro khoroch: songkhya = code % 100;
+    jodi dhoron < 1 { ferot 0; }
+    jodi dhoron > 3 { ferot 0; }
+    jodi st4vm_ha_na_kina(notun_verbose) == 0 { ferot 0; }
+    jodi khoroch < 3 { ferot 0; }
+    jodi khoroch > 6 { ferot 0; }
+    ferot 1;
+}
+
+// Directive fol theke dhoron. Oboidho hole -1.
+onirapod kaj st4vm_directive_dhoron(code: songkhya) -> songkhya {
+    jodi st4vm_directive_boidho_kina(code) == 0 { ferot st4vm_rin_ek(); }
+    ferot code / 1000;
+}
+
+// Directive fol theke notun verbose. Oboidho hole -1.
+onirapod kaj st4vm_directive_notun(code: songkhya) -> songkhya {
+    jodi st4vm_directive_boidho_kina(code) == 0 { ferot st4vm_rin_ek(); }
+    ferot (code / 100) % 10;
+}
+
+// Directive fol theke khoroch (koyta token khawa holo).
+onirapod kaj st4vm_directive_khoroch(code: songkhya) -> songkhya {
+    jodi st4vm_directive_boidho_kina(code) == 0 { ferot st4vm_rin_ek(); }
+    ferot code % 100;
+}
+
+// Strip fol boidho kina: ber lomba 0 theke 11, ber packed
+// shei lomba-r ghore.
+onirapod kaj st4vm_fol_boidho_kina(fol: songkhya) -> songkhya {
+    jodi fol < 0 { ferot 0; }
+    dhoro ber_packed: songkhya = fol / 100;
+    dhoro ber_lomba: songkhya = (fol % 100) / 4;
+    jodi ber_lomba > 11 { ferot 0; }
+    ferot st4vm_packed_boidho_kina(ber_packed, ber_lomba);
+}
+
+// Strip fol theke ber packed. Oboidho hole -1.
+onirapod kaj st4vm_fol_packed(fol: songkhya) -> songkhya {
+    jodi st4vm_fol_boidho_kina(fol) == 0 { ferot st4vm_rin_ek(); }
+    ferot fol / 100;
+}
+
+// Strip fol theke ber lomba. Oboidho hole -1.
+onirapod kaj st4vm_fol_lomba(fol: songkhya) -> songkhya {
+    jodi st4vm_fol_boidho_kina(fol) == 0 { ferot st4vm_rin_ek(); }
+    ferot (fol % 100) / 4;
+}
+
+// Strip fol theke shesh verbose. Oboidho hole -1.
+onirapod kaj st4vm_fol_verbose(fol: songkhya) -> songkhya {
+    jodi st4vm_fol_boidho_kina(fol) == 0 { ferot st4vm_rin_ek(); }
+    ferot (fol % 4) / 2;
+}
+
+// Strip fol theke bhul kina. Oboidho hole -1.
+onirapod kaj st4vm_fol_bhul(fol: songkhya) -> songkhya {
+    jodi st4vm_fol_boidho_kina(fol) == 0 { ferot st4vm_rin_ek(); }
+    ferot fol % 2;
+}
+
+// Asol strip: packed pattern, lomba, shuru verbose.
+// Input-i oboidho hole -1; pattern bhul hole fol-er bhul
+// onko 1, ber sari tokhon angshik.
+onirapod kaj st4vm_strip(packed: songkhya, lomba: songkhya, shuru_verbose: songkhya) -> songkhya {
+    jodi st4vm_ha_na_kina(shuru_verbose) == 0 { ferot st4vm_rin_ek(); }
+    jodi st4vm_packed_boidho_kina(packed, lomba) == 0 { ferot st4vm_rin_ek(); }
+    dhoro bodlano verbose: songkhya = shuru_verbose;
+    dhoro bodlano idx: songkhya = 0;
+    dhoro bodlano ber_packed: songkhya = 0;
+    dhoro bodlano ber_lomba: songkhya = 0;
+    dhoro bodlano bhul_kina: songkhya = 0;
+    dhoro bodlano montobbo: songkhya = 0;
+    dhoro bodlano palano: songkhya = 0;
+    dhoro bodlano class_stack: songkhya = 1;
+    dhoro bodlano class_govirota: songkhya = 0;
+    dhoro bodlano scope_stack: songkhya = 1;
+    dhoro bodlano scope_govirota: songkhya = 0;
+    jotokkhon idx < lomba {
+        dhoro token: songkhya = st4vm_token(packed, lomba, idx);
+        dhoro bodlano khawa: songkhya = 0;
+        // Montobbo: newline na asha porjonto shob khawa,
+        // bondho bracket shoho. Newline nijeo upekkha.
+        jodi montobbo == 1 {
+            jodi token == 5 { montobbo = 0; }
+            khawa = 1;
+        }
+        // Palano: porer token literal ba escape-er ongsho.
+        jodi khawa == 0 {
+            jodi palano == 1 {
+                palano = 0;
+                khawa = 1;
+                dhoro bodlano ber_holo: songkhya = 0;
+                jodi token == 5 {
+                    bhul_kina = 1;
+                    ber_holo = 1;
+                }
+                jodi ber_holo == 0 {
+                    jodi token == 23 {
+                        bhul_kina = 1;
+                        ber_holo = 1;
+                    }
+                }
+                jodi ber_holo == 0 {
+                    jodi st4vm_palano_literal_kina(token) == 1 {
+                        ber_packed = st4vm_jog(ber_packed, token);
+                        ber_lomba = ber_lomba + 1;
+                        ber_holo = 1;
+                    }
+                }
+                jodi ber_holo == 0 {
+                    ber_packed = st4vm_jog(ber_packed, 7);
+                    ber_lomba = ber_lomba + 1;
+                    ber_packed = st4vm_jog(ber_packed, token);
+                    ber_lomba = ber_lomba + 1;
+                }
+                jodi class_govirota > 0 {
+                    class_stack = st4vm_class_top_bodol(class_stack, 2);
+                }
+            }
+        }
+        // Verbose faka ar montobbo, class-er bhitoreo.
+        jodi khawa == 0 {
+            jodi verbose == 1 {
+                jodi st4vm_faka_token_kina(token) == 1 { khawa = 1; }
+                jodi token == 6 {
+                    montobbo = 1;
+                    khawa = 1;
+                }
+            }
+        }
+        // Backslash: porer token palano hobe.
+        jodi khawa == 0 {
+            jodi token == 7 {
+                palano = 1;
+                khawa = 1;
+            }
+        }
+        // Class-er bhitore: directive na, shob sodosyo, nested
+        // class khule, obostha onujayi bondho bracket.
+        jodi khawa == 0 {
+            jodi class_govirota > 0 {
+                dhoro obostha: songkhya = st4vm_class_top(class_stack);
+                dhoro bodlano class_kaj: songkhya = 0;
+                jodi token == 8 {
+                    class_stack = st4vm_class_top_bodol(class_stack, 2);
+                    class_stack = st4vm_class_push(class_stack, 0);
+                    class_govirota = class_govirota + 1;
+                    ber_packed = st4vm_jog(ber_packed, token);
+                    ber_lomba = ber_lomba + 1;
+                    class_kaj = 1;
+                }
+                jodi token == 9 {
+                    ber_packed = st4vm_jog(ber_packed, token);
+                    ber_lomba = ber_lomba + 1;
+                    jodi obostha == 2 {
+                        class_stack = st4vm_class_pop(class_stack);
+                        class_govirota = class_govirota - 1;
+                    }
+                    jodi obostha < 2 {
+                        class_stack = st4vm_class_top_bodol(class_stack, 2);
+                    }
+                    class_kaj = 1;
+                }
+                jodi token == 17 {
+                    ber_packed = st4vm_jog(ber_packed, token);
+                    ber_lomba = ber_lomba + 1;
+                    jodi obostha == 0 {
+                        class_stack = st4vm_class_top_bodol(class_stack, 1);
+                    }
+                    jodi obostha > 0 {
+                        class_stack = st4vm_class_top_bodol(class_stack, 2);
+                    }
+                    class_kaj = 1;
+                }
+                jodi class_kaj == 0 {
+                    jodi token == 5 { bhul_kina = 1; }
+                    ber_packed = st4vm_jog(ber_packed, token);
+                    ber_lomba = ber_lomba + 1;
+                    class_stack = st4vm_class_top_bodol(class_stack, 2);
+                }
+                khawa = 1;
+            }
+        }
+        // Class-er baire.
+        jodi khawa == 0 {
+            jodi token == 8 {
+                ber_packed = st4vm_jog(ber_packed, token);
+                ber_lomba = ber_lomba + 1;
+                class_stack = st4vm_class_push(class_stack, 0);
+                class_govirota = class_govirota + 1;
+                khawa = 1;
+            }
+            jodi token == 10 {
+                dhoro bodlano porer: songkhya = st4vm_rin_ek();
+                jodi lomba > idx + 1 {
+                    porer = st4vm_token(packed, lomba, idx + 1);
+                }
+                jodi porer == 12 {
+                    dhoro code: songkhya = st4vm_directive(packed, lomba, idx, verbose);
+                    jodi code == st4vm_rin_ek() {
+                        bhul_kina = 1;
+                        ber_packed = st4vm_jog(ber_packed, token);
+                        ber_lomba = ber_lomba + 1;
+                        khawa = 1;
+                    }
+                    jodi code > st4vm_rin_ek() {
+                        dhoro dhoron: songkhya = st4vm_directive_dhoron(code);
+                        dhoro notun_verbose: songkhya = st4vm_directive_notun(code);
+                        dhoro khoroch: songkhya = st4vm_directive_khoroch(code);
+                        dhoro bodlano dhap: songkhya = 0;
+                        jotokkhon dhap < khoroch {
+                            ber_packed = st4vm_jog(ber_packed, st4vm_token(packed, lomba, idx + dhap));
+                            ber_lomba = ber_lomba + 1;
+                            dhap = dhap + 1;
+                        }
+                        jodi dhoron == 1 { verbose = notun_verbose; }
+                        jodi dhoron == 2 {
+                            scope_stack = st4vm_scope_push(scope_stack, verbose);
+                            scope_govirota = scope_govirota + 1;
+                            verbose = notun_verbose;
+                        }
+                        jodi dhoron == 3 {
+                            scope_stack = st4vm_scope_push(scope_stack, verbose);
+                            scope_govirota = scope_govirota + 1;
+                        }
+                        idx = idx + khoroch;
+                        khawa = 2;
+                    }
+                }
+                jodi porer != 12 {
+                    ber_packed = st4vm_jog(ber_packed, token);
+                    ber_lomba = ber_lomba + 1;
+                    scope_stack = st4vm_scope_push(scope_stack, verbose);
+                    scope_govirota = scope_govirota + 1;
+                    khawa = 1;
+                }
+            }
+            jodi token == 11 {
+                ber_packed = st4vm_jog(ber_packed, token);
+                ber_lomba = ber_lomba + 1;
+                jodi scope_govirota == 0 { bhul_kina = 1; }
+                jodi scope_govirota > 0 {
+                    verbose = st4vm_scope_top(scope_stack);
+                    scope_stack = st4vm_scope_pop(scope_stack);
+                    scope_govirota = scope_govirota - 1;
+                }
+                khawa = 1;
+            }
+            jodi khawa == 0 {
+                jodi token == 5 { bhul_kina = 1; }
+                ber_packed = st4vm_jog(ber_packed, token);
+                ber_lomba = ber_lomba + 1;
+                khawa = 1;
+            }
+        }
+        jodi khawa == 1 { idx = idx + 1; }
+    }
+    jodi palano == 1 { bhul_kina = 1; }
+    jodi montobbo == 1 { bhul_kina = 1; }
+    jodi class_govirota > 0 { bhul_kina = 1; }
+    jodi scope_govirota > 0 { bhul_kina = 1; }
+    ferot ber_packed * 100 + ber_lomba * 4 + verbose * 2 + bhul_kina;
+}
+
+// Check sahajjo: strip kore asha ber packed, shesh verbose,
+// bhul mile kina.
+onirapod kaj st4vm_check_strip(packed: songkhya, verbose: songkhya, asha_packed: songkhya, asha_verbose: songkhya, asha_bhul: songkhya) -> songkhya {
+    dhoro fol: songkhya = st4vm_strip(packed, st4vm_packed_lomba(packed), verbose);
+    jodi fol == st4vm_rin_ek() { ferot 0; }
+    jodi st4vm_fol_packed(fol) != asha_packed { ferot 0; }
+    jodi st4vm_fol_lomba(fol) != st4vm_packed_lomba(asha_packed) { ferot 0; }
+    jodi st4vm_fol_verbose(fol) != asha_verbose { ferot 0; }
+    jodi st4vm_fol_bhul(fol) != asha_bhul { ferot 0; }
+    ferot 1;
+}
+
+// Check 1: Unicode White_Space talika, mot 25, zero width ar
+// BOM faka na, palano faka-r sima.
+onirapod kaj st4vm_check_faka() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4vm_codepoint_faka_kina(9) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(10) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(13) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(32) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(133) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(160) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(5760) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(8192) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(8202) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(8232) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(8239) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(8287) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(12288) != 1 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(8203) != 0 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(65279) != 0 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(6158) != 0 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(97) != 0 { ok = 0; }
+    jodi st4vm_codepoint_faka_kina(st4vm_rin_ek()) != st4vm_rin_ek() { ok = 0; }
+    dhoro bodlano cp: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon cp <= 12288 {
+        jodi st4vm_codepoint_faka_kina(cp) == 1 { gona = gona + 1; }
+        cp = cp + 1;
+    }
+    jodi gona != 25 { ok = 0; }
+    jodi st4vm_codepoint_ascii_faka_kina(160) != 0 { ok = 0; }
+    jodi st4vm_palano_faka_boidho_kina(32) != 1 { ok = 0; }
+    jodi st4vm_palano_faka_boidho_kina(9) != 1 { ok = 0; }
+    jodi st4vm_palano_faka_boidho_kina(13) != 1 { ok = 0; }
+    jodi st4vm_palano_faka_boidho_kina(10) != 0 { ok = 0; }
+    jodi st4vm_palano_faka_boidho_kina(160) != 0 { ok = 0; }
+    jodi st4vm_palano_faka_boidho_kina(12288) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: token, packed, jog, scope/class stack sahajjo.
+onirapod kaj st4vm_check_sahajjo() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4vm_ghat32(0) != 1 { ok = 0; }
+    jodi st4vm_ghat32(2) != 1024 { ok = 0; }
+    jodi st4vm_ghat32(12) != st4vm_rin_ek() { ok = 0; }
+    dhoro bodlano p: songkhya = 0;
+    p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13); p = st4vm_jog(p, 11);
+    jodi st4vm_packed_lomba(p) != 4 { ok = 0; }
+    jodi st4vm_packed_boidho_kina(p, 4) != 1 { ok = 0; }
+    jodi st4vm_packed_boidho_kina(p, 5) != 0 { ok = 0; }
+    jodi st4vm_token(p, 4, 0) != 10 { ok = 0; }
+    jodi st4vm_token(p, 4, 2) != 13 { ok = 0; }
+    jodi st4vm_token(p, 4, 4) != st4vm_rin_ek() { ok = 0; }
+    jodi st4vm_jog(p, 29) != st4vm_rin_ek() { ok = 0; }
+    jodi st4vm_faka_token_kina(23) != 1 { ok = 0; }
+    jodi st4vm_faka_token_kina(6) != 0 { ok = 0; }
+    jodi st4vm_palano_literal_kina(6) != 1 { ok = 0; }
+    jodi st4vm_palano_literal_kina(23) != 0 { ok = 0; }
+    dhoro bodlano scope_stack: songkhya = 1;
+    scope_stack = st4vm_scope_push(scope_stack, 1);
+    scope_stack = st4vm_scope_push(scope_stack, 0);
+    jodi st4vm_scope_govirota(scope_stack) != 2 { ok = 0; }
+    jodi st4vm_scope_top(scope_stack) != 0 { ok = 0; }
+    scope_stack = st4vm_scope_pop(scope_stack);
+    jodi st4vm_scope_top(scope_stack) != 1 { ok = 0; }
+    scope_stack = st4vm_scope_pop(scope_stack);
+    jodi scope_stack != 1 { ok = 0; }
+    jodi st4vm_scope_top(scope_stack) != st4vm_rin_ek() { ok = 0; }
+    dhoro bodlano class_stack: songkhya = 1;
+    class_stack = st4vm_class_push(class_stack, 0);
+    class_stack = st4vm_class_top_bodol(class_stack, 1);
+    jodi st4vm_class_top(class_stack) != 1 { ok = 0; }
+    class_stack = st4vm_class_push(class_stack, 0);
+    class_stack = st4vm_class_top_bodol(class_stack, 2);
+    jodi st4vm_class_top(class_stack) != 2 { ok = 0; }
+    class_stack = st4vm_class_pop(class_stack);
+    jodi st4vm_class_top(class_stack) != 1 { ok = 0; }
+    class_stack = st4vm_class_pop(class_stack);
+    jodi class_stack != 1 { ok = 0; }
+    jodi st4vm_class_top(class_stack) != st4vm_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: moulik upekkha. (?x)a b mane ab, a b na. Verbose
+// bondho thakle space ar hash literal. (?x)-er ager space-o
+// literal, karon tokhon verbose chalu hoyni.
+onirapod kaj st4vm_check_moulik() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano q: songkhya = 0;
+    // (?x)a b, ber (?x)ab, shesh verbose 1.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13); p = st4vm_jog(p, 11);
+    p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 10); q = st4vm_jog(q, 12); q = st4vm_jog(q, 13); q = st4vm_jog(q, 11);
+    q = st4vm_jog(q, 1); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 0, q, 1, 0) != 1 { ok = 0; }
+    // Shuru thekei verbose: a space b tab b newline b, ber abbb.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2); p = st4vm_jog(p, 4);
+    p = st4vm_jog(p, 2); p = st4vm_jog(p, 5); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 2); q = st4vm_jog(q, 2); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Verbose bondho: a space b hash b, ber eki.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2); p = st4vm_jog(p, 6); p = st4vm_jog(p, 2);
+    jodi st4vm_check_strip(p, 0, p, 0, 0) != 1 { ok = 0; }
+    // Space (?x)a b, ber space (?x)ab.
+    p = 0; p = st4vm_jog(p, 3); p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13);
+    p = st4vm_jog(p, 11); p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 3); q = st4vm_jog(q, 10); q = st4vm_jog(q, 12); q = st4vm_jog(q, 13);
+    q = st4vm_jog(q, 11); q = st4vm_jog(q, 1); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 0, q, 1, 0) != 1 { ok = 0; }
+    // Unicode faka-o upekkha: a unicode-faka b, ber ab.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 23); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Shudhu faka: ber khali, khali match.
+    p = 0; p = st4vm_jog(p, 3); p = st4vm_jog(p, 4); p = st4vm_jog(p, 5);
+    jodi st4vm_check_strip(p, 1, 0, 1, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: montobbo. Hash theke newline porjonto khawa,
+// bondho bracket shoho; CR montobbo shesh kore na; sheshe
+// newline chara montobbo ripgrep-e bhul; palano hash literal;
+// palano backslash-er pore hash montobbo-i.
+onirapod kaj st4vm_check_montobbo() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano q: songkhya = 0;
+    // a space hash b b newline b, ber ab.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 6); p = st4vm_jog(p, 2);
+    p = st4vm_jog(p, 2); p = st4vm_jog(p, 5); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Group-er bhitore montobbo bondho bracket khay: (a hash
+    // bondho newline b bondho, ber (ab).
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 6);
+    p = st4vm_jog(p, 11); p = st4vm_jog(p, 5); p = st4vm_jog(p, 2); p = st4vm_jog(p, 11);
+    q = 0; q = st4vm_jog(q, 10); q = st4vm_jog(q, 1); q = st4vm_jog(q, 2); q = st4vm_jog(q, 11);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // CR montobbo shesh kore na: a hash b CR-token b newline
+    // b, ber ab, majher b montobbo-te.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 6); p = st4vm_jog(p, 2); p = st4vm_jog(p, 4);
+    p = st4vm_jog(p, 2); p = st4vm_jog(p, 5); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Sheshe montobbo newline chara: bhul, ber shudhu a.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 6); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1);
+    jodi st4vm_check_strip(p, 1, q, 1, 1) != 1 { ok = 0; }
+    // Montobbo newline diye shesh hole thik: a hash b newline.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 6); p = st4vm_jog(p, 2); p = st4vm_jog(p, 5);
+    q = 0; q = st4vm_jog(q, 1);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Palano hash literal: a backslash hash b, ber a hash b.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 6); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 6); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Palano backslash-er pore hash montobbo: a backslash
+    // backslash hash b newline b, ber a backslash backslash b.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 7); p = st4vm_jog(p, 6);
+    p = st4vm_jog(p, 2); p = st4vm_jog(p, 5); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 7); q = st4vm_jog(q, 7); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: palano space ar onno escape. Palano space literal,
+// palano tab literal, palano Unicode faka bhul, palano newline
+// bhul, backslash-s thake, palano backslash-er pore space
+// upekkha, escape-er bhitore faka upekkha.
+onirapod kaj st4vm_check_palano() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano q: songkhya = 0;
+    // a palano-space b, ber a space b. Verbose chalu-bondho dui.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 3); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    jodi st4vm_check_strip(p, 0, q, 0, 0) != 1 { ok = 0; }
+    // a palano-tab b, ber a tab-token b.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 4); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 4); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Palano Unicode faka bhul.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 23); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 1) != 1 { ok = 0; }
+    // Palano newline bhul.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 5); p = st4vm_jog(p, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 1) != 1 { ok = 0; }
+    // a backslash-s space b, ber a backslash s b.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 18); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 7); q = st4vm_jog(q, 18); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // a palano-backslash space b, ber a backslash backslash b.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 7); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 7); q = st4vm_jog(q, 7); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Escape-er bhitore faka: backslash x space digit2 digit0,
+    // ber backslash x digit2 digit0, mane hex space.
+    p = 0; p = st4vm_jog(p, 7); p = st4vm_jog(p, 13); p = st4vm_jog(p, 3); p = st4vm_jog(p, 21); p = st4vm_jog(p, 22);
+    q = 0; q = st4vm_jog(q, 7); q = st4vm_jog(q, 13); q = st4vm_jog(q, 21); q = st4vm_jog(q, 22);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Palano space-er pore quantifier: a palano-space plus,
+    // ber a space plus.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 3); p = st4vm_jog(p, 16);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 3); q = st4vm_jog(q, 16);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: class-er bhitore. Space sodosyo na, hash montobbo,
+// caret-er age faka thakleo negation, prothom bondho bracket
+// literal, range-er majhe faka muche range-i hoy, palano
+// space/hash sodosyo, directive class-e literal, nested class.
+onirapod kaj st4vm_check_class() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano q: songkhya = 0;
+    // [a space b] verbose, ber [ab].
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8); q = st4vm_jog(q, 1); q = st4vm_jog(q, 2); q = st4vm_jog(q, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // [a space b] verbose bondho, ber eki, space sodosyo.
+    jodi st4vm_check_strip(p, 0, p, 0, 0) != 1 { ok = 0; }
+    // [ space ] verbose bhul: bondho bracket prothom bole
+    // literal, class unclosed.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 3); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8); q = st4vm_jog(q, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 1) != 1 { ok = 0; }
+    // [ space ]a] verbose thik: ber []a], sodosyo bondho
+    // bracket ar a, space na.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 3); p = st4vm_jog(p, 9); p = st4vm_jog(p, 1); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8); q = st4vm_jog(q, 9); q = st4vm_jog(q, 1); q = st4vm_jog(q, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // [ space caret a] ber [caret a], negation-i.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 3); p = st4vm_jog(p, 17); p = st4vm_jog(p, 1); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8); q = st4vm_jog(q, 17); q = st4vm_jog(q, 1); q = st4vm_jog(q, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // [caret space a] ber [caret a], space negated set-e ache
+    // mane space match kore.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 17); p = st4vm_jog(p, 3); p = st4vm_jog(p, 1); p = st4vm_jog(p, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // [a space dash space b] ber [a dash b], range.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 14);
+    p = st4vm_jog(p, 3); p = st4vm_jog(p, 2); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8); q = st4vm_jog(q, 1); q = st4vm_jog(q, 14); q = st4vm_jog(q, 2); q = st4vm_jog(q, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Class-e montobbo: [a space hash b newline b], ber [ab].
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 6);
+    p = st4vm_jog(p, 2); p = st4vm_jog(p, 5); p = st4vm_jog(p, 2); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8); q = st4vm_jog(q, 1); q = st4vm_jog(q, 2); q = st4vm_jog(q, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // [hash] verbose bhul, montobbo bondho bracket khay.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 6); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8);
+    jodi st4vm_check_strip(p, 1, q, 1, 1) != 1 { ok = 0; }
+    // [palano-hash] ber [hash], hash sodosyo.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 7); p = st4vm_jog(p, 6); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8); q = st4vm_jog(q, 6); q = st4vm_jog(q, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // [a palano-space b] ber [a space b], space sodosyo.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 1); p = st4vm_jog(p, 7); p = st4vm_jog(p, 3);
+    p = st4vm_jog(p, 2); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8); q = st4vm_jog(q, 1); q = st4vm_jog(q, 3); q = st4vm_jog(q, 2); q = st4vm_jog(q, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Directive class-e literal: [(?x)] ber eki, verbose bodlay
+    // na, shuru 0 hole shesh 0.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13);
+    p = st4vm_jog(p, 11); p = st4vm_jog(p, 9);
+    jodi st4vm_check_strip(p, 0, p, 0, 0) != 1 { ok = 0; }
+    // Nested class: [a[b space]c] ber [a[b]c].
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 1); p = st4vm_jog(p, 8); p = st4vm_jog(p, 2);
+    p = st4vm_jog(p, 3); p = st4vm_jog(p, 9); p = st4vm_jog(p, 24); p = st4vm_jog(p, 9);
+    q = 0; q = st4vm_jog(q, 8); q = st4vm_jog(q, 1); q = st4vm_jog(q, 8); q = st4vm_jog(q, 2);
+    q = st4vm_jog(q, 9); q = st4vm_jog(q, 24); q = st4vm_jog(q, 9);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: scope. Scoped group-er baire ager obostha, plain
+// group-e global bondho group shesh-e fire ashe, alternation
+// periye obostha thake, noncapturing group.
+onirapod kaj st4vm_check_scope() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano q: songkhya = 0;
+    // (?x:a space b) space c, shuru 0, ber (?x:ab) space c,
+    // shesh verbose 0.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13); p = st4vm_jog(p, 15);
+    p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2); p = st4vm_jog(p, 11);
+    p = st4vm_jog(p, 3); p = st4vm_jog(p, 24);
+    q = 0; q = st4vm_jog(q, 10); q = st4vm_jog(q, 12); q = st4vm_jog(q, 13); q = st4vm_jog(q, 15);
+    q = st4vm_jog(q, 1); q = st4vm_jog(q, 2); q = st4vm_jog(q, 11); q = st4vm_jog(q, 3); q = st4vm_jog(q, 24);
+    jodi st4vm_check_strip(p, 0, q, 0, 0) != 1 { ok = 0; }
+    // a (?-x: space) space b, shuru 1, ber a (?-x: space) b:
+    // bhitore space literal, baire space upekkha.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 14);
+    p = st4vm_jog(p, 13); p = st4vm_jog(p, 15); p = st4vm_jog(p, 3); p = st4vm_jog(p, 11);
+    p = st4vm_jog(p, 3); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 10); q = st4vm_jog(q, 12); q = st4vm_jog(q, 14);
+    q = st4vm_jog(q, 13); q = st4vm_jog(q, 15); q = st4vm_jog(q, 3); q = st4vm_jog(q, 11); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // (a (?-x) space) space b, shuru 1, ber (a (?-x) space) b:
+    // global bondho group-er bhitorei shesh.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 1); p = st4vm_jog(p, 10); p = st4vm_jog(p, 12);
+    p = st4vm_jog(p, 14); p = st4vm_jog(p, 13); p = st4vm_jog(p, 11); p = st4vm_jog(p, 3);
+    p = st4vm_jog(p, 11); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 10); q = st4vm_jog(q, 1); q = st4vm_jog(q, 10); q = st4vm_jog(q, 12);
+    q = st4vm_jog(q, 14); q = st4vm_jog(q, 13); q = st4vm_jog(q, 11); q = st4vm_jog(q, 3);
+    q = st4vm_jog(q, 11); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // a (?x) space b ba b space b, shuru 0, ber a (?x) b ba bb:
+    // alternation-er opareo verbose thake.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13);
+    p = st4vm_jog(p, 11); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2); p = st4vm_jog(p, 25);
+    p = st4vm_jog(p, 2); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 10); q = st4vm_jog(q, 12); q = st4vm_jog(q, 13);
+    q = st4vm_jog(q, 11); q = st4vm_jog(q, 2); q = st4vm_jog(q, 25); q = st4vm_jog(q, 2); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 0, q, 1, 0) != 1 { ok = 0; }
+    // Noncapturing: (?: space a) shuru 1, ber (?:a).
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 15); p = st4vm_jog(p, 3);
+    p = st4vm_jog(p, 1); p = st4vm_jog(p, 11);
+    q = 0; q = st4vm_jog(q, 10); q = st4vm_jog(q, 12); q = st4vm_jog(q, 15); q = st4vm_jog(q, 1); q = st4vm_jog(q, 11);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: directive bhul. Bhitore faka, duplicate x, dash-er
+// pore x nai, khali directive, unclosed directive.
+onirapod kaj st4vm_check_directive_bhul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0;
+    // (? space x)a bhul.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 3); p = st4vm_jog(p, 13);
+    p = st4vm_jog(p, 11); p = st4vm_jog(p, 1);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 1);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // (?x space)a bhul, verbose chalu thakleo directive-e faka na.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13); p = st4vm_jog(p, 3);
+    p = st4vm_jog(p, 11); p = st4vm_jog(p, 1);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 1);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // (?xx)a duplicate bhul.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13); p = st4vm_jog(p, 13);
+    p = st4vm_jog(p, 11); p = st4vm_jog(p, 1);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 0);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // (?x-x)a duplicate bhul.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13); p = st4vm_jog(p, 14);
+    p = st4vm_jog(p, 13); p = st4vm_jog(p, 11); p = st4vm_jog(p, 1);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 0);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // (?- )a dash-er pore x nai, bhul.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 14); p = st4vm_jog(p, 3);
+    p = st4vm_jog(p, 11); p = st4vm_jog(p, 1);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 1);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // (?)a khali directive bhul.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 11); p = st4vm_jog(p, 1);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 0);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // (?x unclosed directive bhul.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 13);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 0);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // Thik directive code: (?-x:) dhoron 2, notun 0, khoroch 5.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 12); p = st4vm_jog(p, 14); p = st4vm_jog(p, 13); p = st4vm_jog(p, 15);
+    dhoro code: songkhya = st4vm_directive(p, st4vm_packed_lomba(p), 0, 1);
+    jodi st4vm_directive_dhoron(code) != 2 { ok = 0; }
+    jodi st4vm_directive_notun(code) != 0 { ok = 0; }
+    jodi st4vm_directive_khoroch(code) != 5 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: token-er majhe faka. Quantifier, counted repeat,
+// lazy chinho, group ar alternation-er charpashe faka muche
+// eki ortho thake.
+onirapod kaj st4vm_check_token_faka() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano q: songkhya = 0;
+    // a space plus, ber a plus.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 16);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 16);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // a space { space digit2 space }, ber a { digit2 }.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 19); p = st4vm_jog(p, 3);
+    p = st4vm_jog(p, 21); p = st4vm_jog(p, 3); p = st4vm_jog(p, 20);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 19); q = st4vm_jog(q, 21); q = st4vm_jog(q, 20);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // a space star space ?, ber a star ?, lazy-i thake.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 3); p = st4vm_jog(p, 27); p = st4vm_jog(p, 3); p = st4vm_jog(p, 12);
+    q = 0; q = st4vm_jog(q, 1); q = st4vm_jog(q, 27); q = st4vm_jog(q, 12);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // ( space a space ba space b space ), ber (a ba b).
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 3); p = st4vm_jog(p, 1); p = st4vm_jog(p, 3);
+    p = st4vm_jog(p, 25); p = st4vm_jog(p, 3); p = st4vm_jog(p, 2); p = st4vm_jog(p, 3); p = st4vm_jog(p, 11);
+    q = 0; q = st4vm_jog(q, 10); q = st4vm_jog(q, 1); q = st4vm_jog(q, 25); q = st4vm_jog(q, 2); q = st4vm_jog(q, 11);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // backslash-d space plus, ber backslash d plus.
+    p = 0; p = st4vm_jog(p, 7); p = st4vm_jog(p, 28); p = st4vm_jog(p, 3); p = st4vm_jog(p, 16);
+    q = 0; q = st4vm_jog(q, 7); q = st4vm_jog(q, 28); q = st4vm_jog(q, 16);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: shesh-er bhul ar oboidho input. Sheshe backslash,
+// unclosed class/group, mela-na bondho bracket, verbose
+// bondho newline, khali pattern thik.
+onirapod kaj st4vm_check_shesh_bhul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano p: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0;
+    // a backslash, sheshe palano bhul.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 7);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 1);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // [ab unclosed class bhul.
+    p = 0; p = st4vm_jog(p, 8); p = st4vm_jog(p, 1); p = st4vm_jog(p, 2);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 1);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // (ab unclosed group bhul.
+    p = 0; p = st4vm_jog(p, 10); p = st4vm_jog(p, 1); p = st4vm_jog(p, 2);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 1);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // Bondho bracket eka bhul.
+    p = 0; p = st4vm_jog(p, 11); p = st4vm_jog(p, 1);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 1);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // a newline b verbose bondho: literal newline bhul.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 5); p = st4vm_jog(p, 2);
+    fol = st4vm_strip(p, st4vm_packed_lomba(p), 0);
+    jodi st4vm_fol_bhul(fol) != 1 { ok = 0; }
+    // Eki pattern verbose chalu: thik, ber ab.
+    dhoro bodlano q: songkhya = 0;
+    q = st4vm_jog(q, 1); q = st4vm_jog(q, 2);
+    jodi st4vm_check_strip(p, 1, q, 1, 0) != 1 { ok = 0; }
+    // Khali pattern thik, ber khali.
+    jodi st4vm_check_strip(0, 0, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4vm_check_strip(0, 1, 0, 1, 0) != 1 { ok = 0; }
+    // Oboidho input: lomba mile na, verbose 2.
+    p = 0; p = st4vm_jog(p, 1); p = st4vm_jog(p, 2);
+    jodi st4vm_strip(p, 3, 0) != st4vm_rin_ek() { ok = 0; }
+    jodi st4vm_strip(p, 2, 2) != st4vm_rin_ek() { ok = 0; }
+    jodi st4vm_strip(p, 12, 0) != st4vm_rin_ek() { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_verbose_mode() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st4vm_check_faka();
+    pass_gona = pass_gona + st4vm_check_sahajjo();
+    pass_gona = pass_gona + st4vm_check_moulik();
+    pass_gona = pass_gona + st4vm_check_montobbo();
+    pass_gona = pass_gona + st4vm_check_palano();
+    pass_gona = pass_gona + st4vm_check_class();
+    pass_gona = pass_gona + st4vm_check_scope();
+    pass_gona = pass_gona + st4vm_check_directive_bhul();
+    pass_gona = pass_gona + st4vm_check_token_faka();
+    pass_gona = pass_gona + st4vm_check_shesh_bhul();
+    jodi pass_gona == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

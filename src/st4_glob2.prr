@@ -1,0 +1,996 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_glob2.prr -- Step 4 selftest: purno glob matcher model.
+// glob.prr er niyom er shathe brace alternation {a,b} jog kora.
+// Pattern ar name raw buffer (thikana, doirgho) jora; tulona
+// byte hishebe hoy, tai UTF-8 lekha byte-wise mile.
+//
+// Niyom:
+//   *        jekono songkhya byte, kintu '/' (47) par hoy na
+//   **       porpor 2 ba tar beshi tara: '/' shoho par hoy.
+//            Tai "a/**/b" diye "a/b" mile na, karon majher dui
+//            '/' alada kore milte hoy; kintu "a**b" diye
+//            "a/x/b" mile, karon tara jora nijei '/' khay.
+//   ?        thik ekta byte, kintu '/' noy
+//   [abc]    class er jekono ekta byte; [a-z] range chole.
+//            Prothom ']' literal (jemon []a]), shuru ba shesher
+//            '-' literal (jemon [-a], [a-]), ulta range [z-a]
+//            kichui dhore na.
+//   ulta class ([^abc] ba [!abc]) '/' kokhono dhore na;
+//            positive class e '/' nije ba '/' shoho range
+//            thakle tobei '/' milte pare.
+//   {a,b}    brace bikolpo: koma diye alada prottek bikolpo
+//            chesta hoy. Khali bikolpo chole ({a,}, {,b}),
+//            nested brace chole ({a,{b,c}}). Koma na thakle
+//            ba bondho '}' na thakle '{' literal ({a}, {},
+//            {a,b). Class ba escape er bhitore koma ba brace
+//            bikolpo alada kore na.
+//   \x       x literal, pattern e, class e ar brace er
+//            bhitoreo; pattern er sheshe eka '\' nijei literal.
+//   [        bondho ']' na thakle literal '['.
+//
+// Brace bikolpo boraddo kora buffer e bosiye (prefix, bikolpo,
+// suffix) recursion diye milano hoy, tai prottek bikolpo te
+// baki sob niyom eki bhabe chole. Sob helper er prefix st4gl_,
+// entry st4_glob2. Folafol 1 = mileche, 0 = mile ni. Shudhu
+// jog, biyog ar tulona byabohar hoy; bitwise operator nai.
+
+// Buffer er i-tomo byte poro.
+onirapod kaj st4gl_byte(addr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(addr, i);
+    }
+    ferot v;
+}
+
+// Buffer er i-tomo jaygay ekta byte lekho.
+onirapod kaj st4gl_put(addr: songkhya, i: songkhya, v: songkhya) -> songkhya {
+    onirapod {
+        lekho8(addr, i, v);
+    }
+    ferot 1;
+}
+
+// pat[p] == '[' dhore class er shesh index (bondho ']' er porer
+// jayga) ferot dao. Class bondho na hole 0, mane '[' literal.
+onirapod kaj st4gl_class_shesh(pat: songkhya, plen: songkhya, p: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = p + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano prothom: songkhya = 1;
+    jodi i < plen {
+        c = st4gl_byte(pat, i);
+        jodi c == 94 {
+            i = i + 1;
+        }
+        jodi c == 33 {
+            i = i + 1;
+        }
+    }
+    jotokkhon i < plen {
+        c = st4gl_byte(pat, i);
+        jodi c == 93 {
+            jodi prothom == 0 {
+                ferot i + 1;
+            }
+        }
+        jodi c == 92 {
+            jodi plen > i + 1 {
+                i = i + 1;
+            }
+        }
+        i = i + 1;
+        prothom = 0;
+    }
+    ferot 0;
+}
+
+// Bondho class pat[p..] diye ch mile kina. Class bondho na
+// hole 0. Ulta class '/' dhore na, positive class dhorte pare.
+onirapod kaj st4gl_class_hit(pat: songkhya, plen: songkhya, p: songkhya, ch: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = p + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano neg: songkhya = 0;
+    dhoro bodlano matched: songkhya = 0;
+    dhoro bodlano prothom: songkhya = 1;
+    dhoro bodlano lo: songkhya = 0;
+    dhoro bodlano hi: songkhya = 0;
+    dhoro bodlano rng: songkhya = 0;
+    dhoro bodlano hit: songkhya = 0;
+    jodi i < plen {
+        c = st4gl_byte(pat, i);
+        jodi c == 94 {
+            neg = 1;
+            i = i + 1;
+        }
+        jodi c == 33 {
+            neg = 1;
+            i = i + 1;
+        }
+    }
+    jotokkhon i < plen {
+        c = st4gl_byte(pat, i);
+        jodi c == 93 {
+            jodi prothom == 0 {
+                hit = matched;
+                jodi neg == 1 {
+                    hit = 0;
+                    jodi matched == 0 {
+                        hit = 1;
+                    }
+                }
+                jodi ch == 47 {
+                    jodi neg == 1 {
+                        hit = 0;
+                    }
+                }
+                ferot hit;
+            }
+        }
+        lo = c;
+        jodi c == 92 {
+            jodi plen > i + 1 {
+                i = i + 1;
+                lo = st4gl_byte(pat, i);
+            }
+        }
+        i = i + 1;
+        prothom = 0;
+        rng = 0;
+        jodi i < plen {
+            jodi st4gl_byte(pat, i) == 45 {
+                jodi plen > i + 1 {
+                    jodi st4gl_byte(pat, i + 1) != 93 {
+                        rng = 1;
+                    }
+                }
+            }
+        }
+        jodi rng == 1 {
+            i = i + 1;
+            hi = st4gl_byte(pat, i);
+            jodi hi == 92 {
+                jodi plen > i + 1 {
+                    i = i + 1;
+                    hi = st4gl_byte(pat, i);
+                }
+            }
+            i = i + 1;
+            jodi lo <= ch {
+                jodi ch <= hi {
+                    matched = 1;
+                }
+            }
+        } nahole {
+            jodi ch == lo {
+                matched = 1;
+            }
+        }
+    }
+    ferot 0;
+}
+
+// pat[khola] == '{' dhore milano bondho '}' er index ferot dao,
+// kintu shudhu tokhoni jokhon uporer store ontoto ekta koma
+// ache (asol bikolpo). Na hole 0, mane '{' literal. Nested
+// brace, class ar escape er bhitore koma ba '}' gona hoy na.
+onirapod kaj st4gl_brace_bondho(pat: songkhya, plen: songkhya, khola: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = khola + 1;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano govir: songkhya = 1;
+    dhoro bodlano koma: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano kaj_holo: songkhya = 0;
+    jotokkhon i < plen {
+        c = st4gl_byte(pat, i);
+        kaj_holo = 0;
+        jodi c == 92 {
+            i = i + 1;
+            jodi i < plen {
+                i = i + 1;
+            }
+            kaj_holo = 1;
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 91 {
+                shesh = st4gl_class_shesh(pat, plen, i);
+                jodi shesh > 0 {
+                    i = shesh;
+                } nahole {
+                    i = i + 1;
+                }
+                kaj_holo = 1;
+            }
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 123 {
+                govir = govir + 1;
+                i = i + 1;
+                kaj_holo = 1;
+            }
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 125 {
+                govir = govir - 1;
+                i = i + 1;
+                kaj_holo = 1;
+                jodi govir == 0 {
+                    jodi koma > 0 {
+                        ferot i - 1;
+                    }
+                    ferot 0;
+                }
+            }
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 44 {
+                jodi govir == 1 {
+                    koma = koma + 1;
+                }
+                i = i + 1;
+                kaj_holo = 1;
+            }
+        }
+        jodi kaj_holo == 0 {
+            i = i + 1;
+        }
+    }
+    ferot 0;
+}
+
+// Brace bikolpo pat[shuru..bondho) er shesh kothay: uporer
+// store koma pele tar index, na pele bondho nijei. Nested
+// brace, class ar escape er bhitore koma alada kore na.
+onirapod kaj st4gl_alt_shesh(pat: songkhya, plen: songkhya, shuru: songkhya, bondho: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = shuru;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano govir: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano kaj_holo: songkhya = 0;
+    jotokkhon i < bondho {
+        c = st4gl_byte(pat, i);
+        kaj_holo = 0;
+        jodi c == 92 {
+            i = i + 1;
+            jodi i < bondho {
+                i = i + 1;
+            }
+            kaj_holo = 1;
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 91 {
+                shesh = st4gl_class_shesh(pat, plen, i);
+                jodi shesh > 0 {
+                    i = shesh;
+                } nahole {
+                    i = i + 1;
+                }
+                kaj_holo = 1;
+            }
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 123 {
+                govir = govir + 1;
+                i = i + 1;
+                kaj_holo = 1;
+            }
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 125 {
+                jodi govir > 0 {
+                    govir = govir - 1;
+                }
+                i = i + 1;
+                kaj_holo = 1;
+            }
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 44 {
+                jodi govir == 0 {
+                    ferot i;
+                }
+                i = i + 1;
+                kaj_holo = 1;
+            }
+        }
+        jodi kaj_holo == 0 {
+            i = i + 1;
+        }
+    }
+    ferot bondho;
+}
+
+// src[s0..s0+gona) byte dst[d0..] jaygay bosao; porer khali
+// jaygar index ferot dao.
+onirapod kaj st4gl_copy(dst: songkhya, d0: songkhya, src: songkhya, s0: songkhya, gona: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < gona {
+        st4gl_put(dst, d0 + i, st4gl_byte(src, s0 + i));
+        i = i + 1;
+    }
+    ferot d0 + gona;
+}
+
+// Brace chara mul matcher: pat[p0..] diye txt[t0..] milay.
+// Tara pele recursion diye backtrack kore: tara kototuku
+// khabe tar prottek sombhabona chesta kore. '{', '}' ar ','
+// ekhane literal, karon asol brace group agei khule fela hoy.
+onirapod kaj st4gl_core(pat: songkhya, plen: songkhya, p0: songkhya, txt: songkhya, tlen: songkhya, t0: songkhya) -> songkhya {
+    dhoro bodlano p: songkhya = p0;
+    dhoro bodlano t: songkhya = t0;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano ch: songkhya = 0;
+    dhoro bodlano stars: songkhya = 0;
+    dhoro bodlano chol: songkhya = 0;
+    dhoro bodlano k: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano hit: songkhya = 0;
+    jotokkhon p < plen {
+        c = st4gl_byte(pat, p);
+        jodi c == 42 {
+            stars = 0;
+            chol = 1;
+            jotokkhon chol == 1 {
+                jodi p < plen {
+                    jodi st4gl_byte(pat, p) == 42 {
+                        stars = stars + 1;
+                        p = p + 1;
+                    } nahole {
+                        chol = 0;
+                    }
+                } nahole {
+                    chol = 0;
+                }
+            }
+            jodi p >= plen {
+                jodi stars >= 2 {
+                    ferot 1;
+                }
+                k = t;
+                jotokkhon k < tlen {
+                    jodi st4gl_byte(txt, k) == 47 {
+                        ferot 0;
+                    }
+                    k = k + 1;
+                }
+                ferot 1;
+            }
+            k = t;
+            chol = 1;
+            jotokkhon chol == 1 {
+                jodi st4gl_core(pat, plen, p, txt, tlen, k) == 1 {
+                    ferot 1;
+                }
+                jodi k >= tlen {
+                    chol = 0;
+                } nahole {
+                    jodi stars >= 2 {
+                        k = k + 1;
+                    } nahole {
+                        jodi st4gl_byte(txt, k) == 47 {
+                            chol = 0;
+                        } nahole {
+                            k = k + 1;
+                        }
+                    }
+                }
+            }
+            ferot 0;
+        }
+        jodi t >= tlen {
+            ferot 0;
+        }
+        ch = st4gl_byte(txt, t);
+        jodi c == 63 {
+            jodi ch == 47 {
+                ferot 0;
+            }
+            p = p + 1;
+            t = t + 1;
+        } nahole {
+            jodi c == 91 {
+                shesh = st4gl_class_shesh(pat, plen, p);
+                jodi shesh == 0 {
+                    jodi ch != 91 {
+                        ferot 0;
+                    }
+                    p = p + 1;
+                    t = t + 1;
+                } nahole {
+                    hit = st4gl_class_hit(pat, plen, p, ch);
+                    jodi hit == 0 {
+                        ferot 0;
+                    }
+                    p = shesh;
+                    t = t + 1;
+                }
+            } nahole {
+                jodi c == 92 {
+                    jodi plen > p + 1 {
+                        jodi st4gl_byte(pat, p + 1) != ch {
+                            ferot 0;
+                        }
+                        p = p + 2;
+                        t = t + 1;
+                    } nahole {
+                        jodi ch != 92 {
+                            ferot 0;
+                        }
+                        p = p + 1;
+                        t = t + 1;
+                    }
+                } nahole {
+                    jodi c != ch {
+                        ferot 0;
+                    }
+                    p = p + 1;
+                    t = t + 1;
+                }
+            }
+        }
+    }
+    jodi t == tlen {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Puro matcher: prothom asol brace group pele prottek bikolpo
+// notun buffer e bosiye recursion; na pele mul matcher.
+onirapod kaj st4gl_match(pat: songkhya, plen: songkhya, txt: songkhya, tlen: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano c: songkhya = 0;
+    dhoro bodlano shesh: songkhya = 0;
+    dhoro bodlano khola: songkhya = 0;
+    dhoro bodlano bondho: songkhya = 0;
+    dhoro bodlano alt_shuru: songkhya = 0;
+    dhoro bodlano alt_shesh: songkhya = 0;
+    dhoro bodlano alt_len: songkhya = 0;
+    dhoro bodlano suffix_len: songkhya = 0;
+    dhoro bodlano newlen: songkhya = 0;
+    dhoro bodlano buf: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano r: songkhya = 0;
+    dhoro bodlano chol: songkhya = 0;
+    dhoro bodlano kaj_holo: songkhya = 0;
+    jodi plen < 0 {
+        ferot 0;
+    }
+    jodi tlen < 0 {
+        ferot 0;
+    }
+    jotokkhon i < plen {
+        c = st4gl_byte(pat, i);
+        kaj_holo = 0;
+        jodi c == 92 {
+            i = i + 1;
+            jodi i < plen {
+                i = i + 1;
+            }
+            kaj_holo = 1;
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 91 {
+                shesh = st4gl_class_shesh(pat, plen, i);
+                jodi shesh > 0 {
+                    i = shesh;
+                } nahole {
+                    i = i + 1;
+                }
+                kaj_holo = 1;
+            }
+        }
+        jodi kaj_holo == 0 {
+            jodi c == 123 {
+                bondho = st4gl_brace_bondho(pat, plen, i);
+                jodi bondho > 0 {
+                    khola = i;
+                    alt_shuru = khola + 1;
+                    chol = 1;
+                    jotokkhon chol == 1 {
+                        alt_shesh = st4gl_alt_shesh(pat, plen, alt_shuru, bondho);
+                        alt_len = alt_shesh - alt_shuru;
+                        suffix_len = plen - bondho - 1;
+                        newlen = khola + alt_len + suffix_len;
+                        buf = boraddo(newlen + 1);
+                        pos = 0;
+                        pos = st4gl_copy(buf, pos, pat, 0, khola);
+                        pos = st4gl_copy(buf, pos, pat, alt_shuru, alt_len);
+                        pos = st4gl_copy(buf, pos, pat, bondho + 1, suffix_len);
+                        r = st4gl_match(buf, newlen, txt, tlen);
+                        mukto(buf);
+                        jodi r == 1 {
+                            ferot 1;
+                        }
+                        jodi alt_shesh >= bondho {
+                            chol = 0;
+                        } nahole {
+                            alt_shuru = alt_shesh + 1;
+                        }
+                    }
+                    ferot 0;
+                }
+                i = i + 1;
+                kaj_holo = 1;
+            }
+        }
+        jodi kaj_holo == 0 {
+            i = i + 1;
+        }
+    }
+    ferot st4gl_core(pat, plen, 0, txt, tlen, 0);
+}
+
+// Ekta check: match er folafol want er shoman hole 1, nahole 0.
+onirapod kaj st4gl_expect(pat: &lekha, txt: &lekha, want: songkhya) -> songkhya {
+    dhoro bodlano pat_ptr: songkhya = 0;
+    dhoro bodlano txt_ptr: songkhya = 0;
+    dhoro bodlano got: songkhya = 0;
+    onirapod {
+        pat_ptr = lekha_thikana(pat);
+        txt_ptr = lekha_thikana(txt);
+    }
+    got = st4gl_match(pat_ptr, pat.doirgho(), txt_ptr, txt.doirgho());
+    jodi got == want {
+        ferot 1;
+    }
+    ferot 0;
+}
+
+// Check 1: literal, khali pattern/name, case, '.' wildcard noy.
+onirapod kaj st4gl_check_literal() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("", "", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a", "", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("main.prr", "main.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("main.prr", "main.rs", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("Main.prr", "main.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a/b/c", "a/b/c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a/b", "ab", 0) == 0 { ok = 0; }
+    jodi st4gl_expect(".", ".", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a.c", "abc", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("-", "-", 1) == 0 { ok = 0; }
+    jodi st4gl_expect(",", ",", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("}", "}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("]", "]", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a b", "a b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a+b", "aab", 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: eka '*' segment er moddhe thake, '/' par hoy na.
+onirapod kaj st4gl_check_star() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("*", "", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*", "abc", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*", "a/b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*.prr", "glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*.prr", ".prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*.prr", "glob.rs", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*.prr", "src/glob.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("src/*.prr", "src/glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("src/*.prr", "src/sub/glob.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a*c", "ac", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a*c", "abbbc", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a*c", "a/c", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a*c", "ab", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a*b*c", "axxbyyc", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a*b*c", "acb", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*a*a*b", "aaab", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*a*b", "ba", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*/b", "a/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*/b", "/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*/b", "a/c/b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a/*", "a/", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a/*", "a/b/c", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*/*", "a/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*/*", "ab", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*/*", "a/b/c", 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: '**' '/' par hoy, kintu pasher '/' literal thake.
+onirapod kaj st4gl_check_doublestar() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("**", "", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**", "a/b/c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**", "/", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("***", "a/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("****", "a/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/*.prr", "src/glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/*.prr", "a/b/c.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/*.prr", "glob.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("**/*.prr", "/glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/*.prr", "a.prr/b.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("src/**", "src/", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("src/**", "src/a/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("src/**", "src", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("src/**/glob.prr", "src/a/b/glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("src/**/glob.prr", "src/glob.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("src/**/glob.prr", "src//glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a/**/b", "a/b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a/**/b", "a/x/y/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**a", "x/y/a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a**", "a/b/c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a**b", "a/x/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**b", "a/b/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/**", "a/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/**", "ab", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("x/**/**/y", "x/a/b/y", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("x/**/**/y", "x/y", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("x/**/**/y", "x///y", 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: '?' thik ekta byte, '/' noy.
+onirapod kaj st4gl_check_question() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("?", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("?", "", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("?", "ab", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("?", "/", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("?", ".", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("?", "*", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("?.prr", "a.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("?.prr", "ab.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("?.prr", ".prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("??", "ab", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("??", "a/", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("??", "/a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("src/?.prr", "src/a.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("src/?.prr", "src/ab.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a?c", "abc", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a?c", "a/c", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a?c", "ac", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("?*?", "ab", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("?*?", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("?*?", "a/b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("file?.txt", "file1.txt", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("file?.txt", "file.txt", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("file?.txt", "file12.txt", 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: positive class, range, prothom ']', pranter '-'.
+onirapod kaj st4gl_check_class() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("[abc]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[abc]", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[abc]", "d", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[abc]", "", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[abc]", "ab", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-z]", "m", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-z]", "A", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-z]", "9", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[A-Z]", "Q", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[A-Z]", "q", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[0-9]", "0", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[0-9]", "9", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[0-9]", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-zA-Z]", "Z", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-zA-Z]", "5", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-cx-z]", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-cx-z]", "y", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-cx-z]", "d", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-cx-z]", "w", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("file[0-9].txt", "file7.txt", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("file[0-9].txt", "filex.txt", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("file[0-9].txt", "file77.txt", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[abc]*.prr", "bfoo.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[abc]*.prr", "dfoo.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[]a]", "]", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[]a]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[]a]", "b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[-a]", "-", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[-a]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-]", "-", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[.]", ".", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[*]", "*", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[?]", "?", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[[]", "[", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[/]", "/", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[/]", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[a/]", "/", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[--0]", "-", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[--0]", ".", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[--0]", "/", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[--0]", "0", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[--0]", "1", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[]-a]", "]", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[]-a]", "^", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[]-a]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[]-a]", "b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[z-a]", "m", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[z-a]", "z", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[z-a]", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-a]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a-a]", "b", 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: ulta class, dui chinnoi chole, '/' kokhono noy.
+onirapod kaj st4gl_check_class_neg() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("[^abc]", "d", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^abc]", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^abc]", "/", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[!abc]", "d", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[!abc]", "b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[!abc]", "/", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^a-z]", "A", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^a-z]", "9", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^a-z]", "m", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^a-z]", "/", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[!0-9]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[!0-9]", "5", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^]a]", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^]a]", "]", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^]a]", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[!]a]", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[!]a]", "]", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^^]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^^]", "^", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^!]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^!]", "!", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[!^]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[!^]", "^", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^/]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^/]", "/", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^a/]", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^a/]", "/", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^z-a]", "m", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^z-a]", "/", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("src/[^_]*.prr", "src/glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("src/[^_]*.prr", "src/_glob.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^a-z]*", "9abc", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^a-z]*", "abc", 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: brace bikolpo, khali bikolpo, porpor brace group.
+onirapod kaj st4gl_check_brace() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("{a,b}", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}", "c", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}", "ab", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}", "", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{main,lib}.prr", "main.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{main,lib}.prr", "lib.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{main,lib}.prr", "test.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*.{prr,rs}", "glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*.{prr,rs}", "glob.rs", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*.{prr,rs}", "glob.txt", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{src,tests}/main.prr", "src/main.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{src,tests}/main.prr", "tests/main.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{src,tests}/main.prr", "docs/main.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b,c}", "c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b,c}", "d", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("x{a,b}y", "xay", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("x{a,b}y", "xby", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("x{a,b}y", "xy", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("x{a,b}y", "xaay", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{tar.gz,zip}", "tar.gz", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{tar.gz,zip}", "zip", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{tar.gz,zip}", "tar", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*.{tar.gz,zip}", "a.tar.gz", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*.{tar.gz,zip}", "a.zip", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*.{tar.gz,zip}", "a.gz", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,}", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,}", "", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,}", "b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{,b}", "", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{,b}", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{,}", "", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{,}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,a}", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{aa,aaa}", "aa", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{aa,aaa}", "aaa", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{aa,aaa}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}{c,d}", "ac", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}{c,d}", "ad", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}{c,d}", "bc", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}{c,d}", "bd", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}{c,d}", "ab", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("pre{a,b}post{c,d}", "preapostd", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("pre{a,b}post{c,d}", "prebpostc", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("pre{a,b}post{c,d}", "preapost", 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: nested brace, bikolpo te wildcard/class/'/'.
+onirapod kaj st4gl_check_brace_nested() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("{a,{b,c}}", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,{b,c}}", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,{b,c}}", "c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,{b,c}}", "d", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("x{a,{b,c}}y", "xay", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("x{a,{b,c}}y", "xby", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("x{a,{b,c}}y", "xcy", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("x{a,{b,c}}y", "xdy", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{{a,b}}", "{a}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{{a,b}}", "{b}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{{a,b}}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,{b}}", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,{b}}", "{b}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,{b}}", "b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{{a,b},c}", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{{a,b},c}", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{{a,b},c}", "c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{*.prr,*.rs}", "a.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{*.prr,*.rs}", "a.rs", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{*.prr,*.rs}", "src/a.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{**,*.prr}", "src/a.txt", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{src/**,tests/**}", "src/a/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{src/**,tests/**}", "tests/a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{src/**,tests/**}", "docs/a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("**/*.{prr,rs}", "src/a.rs", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/*.{prr,rs}", "a.rs", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{src,tests}/**/*.prr", "tests/a/b.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{src,tests}/**/*.prr", "src/a.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a-z],9}", "m", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a-z],9}", "9", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a-z],9}", "A", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{?,??}", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{?,??}", "ab", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{?,??}", "abc", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{?,??}", "/", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a/b,c}", "a/b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a/b,c}", "c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b/c}", "b/c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b/c}", "b", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{*a,*b}", "xa", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{*a,*b}", "xb", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{*a,*b}", "xc", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{*a,*b}", "x/a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a,b],c}", ",", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a,b],c}", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a,b],c}", "c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a,b],c}", "d", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{[,],x}", ",", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[,],x}", "x", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[}],x}", "}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[}],x}", "x", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[}],x}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{[{],x}", "{", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[{],x}", "x", 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: escaping, pattern/class/brace er bhitore, sheshe eka.
+onirapod kaj st4gl_check_escape() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("\\*", "*", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("\\*", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\*", "", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\?", "?", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("\\?", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\[a]", "[a]", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("\\[a]", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\{a,b}", "{a,b}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("\\{a,b}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\{a,b\\}", "{a,b}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a\\,b", "a,b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a\\,b", "ab", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a\\,b,c}", "a,b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a\\,b,c}", "c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a\\,b,c}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a\\}b,c}", "a}b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a\\}b,c}", "c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{\\{a,b}", "{a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{\\{a,b}", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("\\a", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("\\a", "\\a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\\\", "\\", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a\\\\b", "a\\b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("\\/", "/", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("src\\/main.prr", "src/main.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a\\", "a\\", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("a\\", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\", "\\", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("\\", "", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\**", "*abc", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("\\**", "abc", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\**", "*/a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("\\***", "*/a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[\\]]", "]", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[\\]]", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[\\-]", "-", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a\\-z]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a\\-z]", "-", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a\\-z]", "z", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a\\-z]", "m", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[\\\\]", "\\", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[\\\\]", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[\\[]", "[", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[\\*]", "*", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[\\^]", "^", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a\\]]", "a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a\\]]", "]", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[a\\]]", "b", 0) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: bondho na howa class/brace literal, mishro bastob
+// pattern e sob niyom ekshathe.
+onirapod kaj st4gl_check_malformed_mixed() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4gl_expect("[abc", "[abc", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[abc", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[", "[", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[]", "[]", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[]", "]", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^]", "[^]", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^]", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[a", "[a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a", "{a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b", "{a,b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{a}", "{a}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{}", "{}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{}", "", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("a}b", "a}b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}}", "a}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}}", "b}", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{a,b}}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{{a,b}", "{a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{{a,b}", "{b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{{a,b}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[{a,b}", "[a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[{a,b}", "[b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[{a,b}", "{a,b}", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a,b}", "[a", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a,b}", "b", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{[a,b}", "a", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("src/**/*.{prr,rs}", "src/a/b.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("src/**/*.{prr,rs}", "src/b.rs", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("src/**/*.{prr,rs}", "src//b.rs", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/{main,lib}.prr", "src/main.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/{main,lib}.prr", "main.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("**/{main,lib}.prr", "src/test/lib.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{src,tests}/**/*.{prr,rs}", "tests/x/y.rs", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("{src,tests}/**/*.{prr,rs}", "src/y.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*.[ch]", "main.c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*.[ch]", "main.h", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*.[ch]", "main.rs", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("*.{c,h,cpp}", "x.cpp", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("*.{c,h,cpp}", "x.c", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("file[0-9][0-9].txt", "file42.txt", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("file[0-9][0-9].txt", "file4.txt", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("[^_]*.prr", "glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("[^_]*.prr", "_glob.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("**/[^_]*.prr", "src/glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("**/[^_]*.prr", "src/_glob.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("{*.prr,*.rs,*.toml}", "Cargo.toml", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("st?_*.prr", "st2_glob.prr", 1) == 0 { ok = 0; }
+    jodi st4gl_expect("st?_*.prr", "st22_glob.prr", 0) == 0 { ok = 0; }
+    jodi st4gl_expect("st[0-9]_*.prr", "st4_glob2.prr", 1) == 0 { ok = 0; }
+    ferot ok;
+}
+
+// Entry: sob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_glob2() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4gl_check_literal();
+    passed = passed + st4gl_check_star();
+    passed = passed + st4gl_check_doublestar();
+    passed = passed + st4gl_check_question();
+    passed = passed + st4gl_check_class();
+    passed = passed + st4gl_check_class_neg();
+    passed = passed + st4gl_check_brace();
+    passed = passed + st4gl_check_brace_nested();
+    passed = passed + st4gl_check_escape();
+    passed = passed + st4gl_check_malformed_mixed();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,1147 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_flag_encoding2.prr -- Step 4 selftest: --encoding siddhanto
+// (Banglish). Bishoy: utf-16le, utf-16be, latin1, none, ar auto
+// BOM siddhanto. Shob helper-er prefix st4en_, entry point
+// st4_flag_encoding2. Shob hisab shudhu gonit diye, bitwise
+// operator nai, ar tulonay literal bam dike boshe na.
+//
+// Encoding kod: kod 0 mane auto, kod 1 mane none, kod 2 mane
+// utf-8, kod 3 mane utf-16le, kod 4 mane utf-16be, kod 5 mane
+// latin1. Kod 2 ekhane muloto auto-r BOM-chara fol ar utf-8 BOM
+// bojhate ashe, jodio shora-shori utf-8 chaileo eki niyom chole.
+//
+// Siddhanto-r sar-kotha:
+//   auto: file-er ekdom shurute BOM khonja hoy. UTF-8 BOM
+//     EF BB BF, UTF-16LE BOM FF FE, UTF-16BE BOM FE FF. BOM
+//     mille sheta baad jay, utf-16 hole UTF-8-e transcode hoy.
+//     BOM na mille byte jemon ache temon-i khonja hoy, mane
+//     utf-8 pass-through, kono transcode noy.
+//   none: BOM khonja-o hoy na, transcode-o noy. FF FE ba
+//     EF BB BF shurute thakleo shegulo shadharon byte hishebe
+//     thake, baad jay na. UTF-16 file-e NUL byte-gulo raw
+//     theke jay bole binary shonakto shegulo dekhte pay.
+//   utf-16le ba utf-16be shora-shori: BOM thakuk ba na thakuk
+//     transcode hobei. Mile jawa BOM baad jay. Na-mila BOM
+//     baad jay na, sheta U+FFFE codepoint hoye ashe, karon
+//     ulto krome porle FF FE-o FFFE, FE FF-o FFFE. BOM chara
+//     file-e prothom unit thekei pora shuru hoy.
+//   latin1: prottek byte-i ekta codepoint, byte-er man-i
+//     codepoint-er man. BOM bole kichu nai, tai EF BB BF tinte
+//     alada akkhor ar FF FE duto alada akkhor, kichui baad jay
+//     na. Byte 128 theke 255 porjonto UTF-8-e dui byte hoy.
+//     Eta khanti ISO-8859-1 model. WHATWG label hishebe
+//     latin1 nam-ta windows-1252-te jay, jekhane 128 theke 159
+//     porjonto C1 ongsho-ta alada hote pare, tai shei ongsho
+//     st4en_c1_kina diye alada kore chinno deya ache, chupchap
+//     ek kore deya hoy ni.
+//   utf-8 shora-shori: shudhu mile jawa EF BB BF BOM baad jay,
+//     baki byte pass-through. Oboidho UTF-8 jachai onno
+//     module-er kaj, ekhane byte hishebei gona hoy.
+//
+// Aro kichu pranto: BOM shudhu file-er shurutei bishesh,
+// majhkhane ele sheta shadharon codepoint. Ordhek BOM, jemon
+// shudhu EF BB, BOM noy. UTF-32 BOM FF FE 00 00 ekhane alada
+// kore dhora hoy na, auto shetake utf-16le BOM dhore, porer
+// 00 00 ekta NUL codepoint hoy. UTF-16-e bijora baki byte ba
+// eka surrogate ele bodli akkhor U+FFFD ashe. Khonja chole
+// transcode kora UTF-8 jaygay, none ar BOM-chara auto chara,
+// tai newline utf-16 theke ek byte 10 hoye ber hoy.
+//
+// Siddhanto ek shongkhay bandha ache st4en_siddhanto diye:
+// karjokor kod gun 100, jog baad byte gun 10, jog transcode
+// chinno. Jemon auto-te LE BOM ele 321, none-e eki byte ele
+// 100, latin1-e ele 501.
+
+// Biyog ek, literal bam dike na bosiye.
+onirapod kaj st4en_minus_ek() -> songkhya {
+    dhoro bodlano x: songkhya = 0;
+    x = x - 1;
+    ferot x;
+}
+
+// Kod boidho kina: auto theke latin1 porjonto, mane 0 theke 5.
+onirapod kaj st4en_boidho_kina(kod: songkhya) -> songkhya {
+    jodi kod < 0 { ferot 0; }
+    jodi kod > 5 { ferot 0; }
+    ferot 1;
+}
+
+// Ekta byte boidho kina: 0 theke 255.
+onirapod kaj st4en_byte_kina(bait: songkhya) -> songkhya {
+    jodi bait < 0 { ferot 0; }
+    jodi bait > 255 { ferot 0; }
+    ferot 1;
+}
+
+// BOM khonja hobe kina: shudhu auto-te. Oboidho kod hole
+// minus ek.
+onirapod kaj st4en_sniff_kina(chaowa: songkhya) -> songkhya {
+    jodi st4en_boidho_kina(chaowa) == 0 { ferot st4en_minus_ek(); }
+    jodi chaowa == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Input boidho kina: chaowa kod boidho, lomba negative noy,
+// ar lomba-r modhye pora prothom tin byte-er protteke boidho
+// byte. Lomba-r baire byte upekkha kora hoy, karon chhoto
+// file-e shegulo pora-i hoy ni.
+onirapod kaj st4en_input_boidho_kina(chaowa: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    jodi st4en_boidho_kina(chaowa) == 0 { ferot 0; }
+    jodi lomba < 0 { ferot 0; }
+    jodi lomba >= 1 {
+        jodi st4en_byte_kina(b0) == 0 { ferot 0; }
+    }
+    jodi lomba >= 2 {
+        jodi st4en_byte_kina(b1) == 0 { ferot 0; }
+    }
+    jodi lomba >= 3 {
+        jodi st4en_byte_kina(b2) == 0 { ferot 0; }
+    }
+    ferot 1;
+}
+
+// Prothom tin byte dekhe BOM shonakto kora. Fol holo BOM-er
+// encoding kod, BOM na thakle ba input oboidho hole minus ek.
+// Dui byte-er BOM age dekha hoy, tai FF FE 00 00 utf-16le-i
+// dhora pore, utf-32 noy. EF BB diye shuru kintu tritiyo byte
+// BF na hole ba file dui byte-ei shesh hole BOM nai.
+onirapod kaj st4en_bom_kod(b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    jodi lomba < 2 { ferot st4en_minus_ek(); }
+    jodi st4en_byte_kina(b0) == 0 { ferot st4en_minus_ek(); }
+    jodi st4en_byte_kina(b1) == 0 { ferot st4en_minus_ek(); }
+    jodi b0 == 255 {
+        jodi b1 == 254 { ferot 3; }
+    }
+    jodi b0 == 254 {
+        jodi b1 == 255 { ferot 4; }
+    }
+    jodi lomba < 3 { ferot st4en_minus_ek(); }
+    jodi st4en_byte_kina(b2) == 0 { ferot st4en_minus_ek(); }
+    jodi b0 == 239 {
+        jodi b1 == 187 {
+            jodi b2 == 191 { ferot 2; }
+        }
+    }
+    ferot st4en_minus_ek();
+}
+
+// Ekta encoding-er BOM koy byte lomba. Auto, none ar latin1-er
+// nijer kono BOM nai, tai tader belay fol 0.
+onirapod kaj st4en_bom_lomba(kod: songkhya) -> songkhya {
+    jodi kod == 2 { ferot 3; }
+    jodi kod == 3 { ferot 2; }
+    jodi kod == 4 { ferot 2; }
+    ferot 0;
+}
+
+// Shesh porjonto konta cholbe. Auto hole BOM-er encoding, BOM
+// na thakle utf-8 pass-through. None hole none-i, latin1 hole
+// latin1-i, BOM jai thakuk. Shora-shori dile shetai. Oboidho
+// input hole minus ek.
+onirapod kaj st4en_karjokor(chaowa: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    jodi st4en_input_boidho_kina(chaowa, b0, b1, b2, lomba) == 0 { ferot st4en_minus_ek(); }
+    jodi chaowa == 0 {
+        dhoro bom: songkhya = st4en_bom_kod(b0, b1, b2, lomba);
+        jodi bom < 0 { ferot 2; }
+        ferot bom;
+    }
+    ferot chaowa;
+}
+
+// Shuru theke koy byte baad jabe. Auto-te shonakto BOM baad,
+// none ar latin1-e kichui baad noy, shora-shori encoding-e
+// shudhu mile jawa BOM baad. Na-mila BOM theke jay ar
+// codepoint hishebe pora hoy.
+onirapod kaj st4en_baad(chaowa: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    jodi st4en_input_boidho_kina(chaowa, b0, b1, b2, lomba) == 0 { ferot st4en_minus_ek(); }
+    jodi chaowa == 1 { ferot 0; }
+    jodi chaowa == 5 { ferot 0; }
+    dhoro bom: songkhya = st4en_bom_kod(b0, b1, b2, lomba);
+    jodi bom < 0 { ferot 0; }
+    jodi chaowa == 0 { ferot st4en_bom_lomba(bom); }
+    jodi bom == chaowa { ferot st4en_bom_lomba(bom); }
+    ferot 0;
+}
+
+// Transcode hobe kina: karjokor encoding utf-16le, utf-16be
+// ba latin1 hole hya. None, utf-8 pass-through, auto-te
+// BOM-chara file ar auto-te utf-8 BOM hole noy, karon tokhon
+// shudhu BOM baad jay, byte bodlay na.
+onirapod kaj st4en_transcode_kina(chaowa: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    dhoro karjokor: songkhya = st4en_karjokor(chaowa, b0, b1, b2, lomba);
+    jodi karjokor < 0 { ferot st4en_minus_ek(); }
+    jodi karjokor == 3 { ferot 1; }
+    jodi karjokor == 4 { ferot 1; }
+    jodi karjokor == 5 { ferot 1; }
+    ferot 0;
+}
+
+// BOM-er obostha: fol 0 mane BOM nai, fol 1 mane BOM ache ar
+// baad geche, fol 2 mane BOM-er moto byte ache kintu theke
+// geche. None, latin1 ar na-mila shora-shori encoding-e fol 2.
+onirapod kaj st4en_bom_obostha(chaowa: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    jodi st4en_input_boidho_kina(chaowa, b0, b1, b2, lomba) == 0 { ferot st4en_minus_ek(); }
+    dhoro bom: songkhya = st4en_bom_kod(b0, b1, b2, lomba);
+    jodi bom < 0 { ferot 0; }
+    jodi st4en_baad(chaowa, b0, b1, b2, lomba) > 0 { ferot 1; }
+    ferot 2;
+}
+
+// Puro siddhanto ek shongkhay: karjokor kod gun 100, jog baad
+// gun 10, jog transcode chinno. Oboidho input hole minus ek.
+onirapod kaj st4en_siddhanto(chaowa: songkhya, b0: songkhya, b1: songkhya, b2: songkhya, lomba: songkhya) -> songkhya {
+    dhoro karjokor: songkhya = st4en_karjokor(chaowa, b0, b1, b2, lomba);
+    jodi karjokor < 0 { ferot st4en_minus_ek(); }
+    dhoro baad: songkhya = st4en_baad(chaowa, b0, b1, b2, lomba);
+    dhoro transcode: songkhya = st4en_transcode_kina(chaowa, b0, b1, b2, lomba);
+    ferot karjokor * 100 + baad * 10 + transcode;
+}
+
+// ASCII lekha raw byte-e NUL thakbe kina: utf-16le ar
+// utf-16be-te prottek ASCII akkhor-er shathe ekta NUL byte
+// thake. Transcode hole shei NUL khonja-r jaygay ashe na,
+// none hole raw theke jay. Onno encoding-e emon badhyo NUL
+// nai. Oboidho kod hole minus ek.
+onirapod kaj st4en_ascii_raw_nul_kina(kod: songkhya) -> songkhya {
+    jodi st4en_boidho_kina(kod) == 0 { ferot st4en_minus_ek(); }
+    jodi kod == 3 { ferot 1; }
+    jodi kod == 4 { ferot 1; }
+    ferot 0;
+}
+
+// BOM baad deyar por utf-16-e ordhek unit baki ache kina:
+// baki byte bijora hole shesh byte-ta eka pore bodli akkhor
+// hoy. Onno encoding-e ordhek unit bole kichu nai.
+onirapod kaj st4en_ordhek_unit_kina(kod: songkhya, mot: songkhya, baad: songkhya) -> songkhya {
+    jodi st4en_boidho_kina(kod) == 0 { ferot st4en_minus_ek(); }
+    jodi mot < 0 { ferot st4en_minus_ek(); }
+    jodi baad < 0 { ferot st4en_minus_ek(); }
+    jodi mot < baad { ferot st4en_minus_ek(); }
+    jodi kod == 3 { ferot (mot - baad) % 2; }
+    jodi kod == 4 { ferot (mot - baad) % 2; }
+    ferot 0;
+}
+
+// Dui byte theke ekta UTF-16 unit. LE-te prothom byte nichu
+// ongsho, BE-te prothom byte uchu ongsho. Gun ar jog diye
+// hisab, bitwise nai.
+onirapod kaj st4en_unit(b0: songkhya, b1: songkhya, kod: songkhya) -> songkhya {
+    jodi st4en_byte_kina(b0) == 0 { ferot st4en_minus_ek(); }
+    jodi st4en_byte_kina(b1) == 0 { ferot st4en_minus_ek(); }
+    jodi kod == 3 { ferot b0 + b1 * 256; }
+    jodi kod == 4 { ferot b0 * 256 + b1; }
+    ferot st4en_minus_ek();
+}
+
+// Unit-er nirdishto byte: obosthan 0 mane file-e prothom
+// byte, obosthan 1 mane dwitiyo. LE-te nichu byte age, BE-te
+// uchu byte age. Bhag ar bhagshesh diye ongsho alada kora.
+onirapod kaj st4en_unit_byte(unit: songkhya, kod: songkhya, obosthan: songkhya) -> songkhya {
+    jodi unit < 0 { ferot st4en_minus_ek(); }
+    jodi unit > 65535 { ferot st4en_minus_ek(); }
+    jodi obosthan < 0 { ferot st4en_minus_ek(); }
+    jodi obosthan > 1 { ferot st4en_minus_ek(); }
+    dhoro nichu: songkhya = unit % 256;
+    dhoro uchu: songkhya = unit / 256;
+    jodi kod == 3 {
+        jodi obosthan == 0 { ferot nichu; }
+        ferot uchu;
+    }
+    jodi kod == 4 {
+        jodi obosthan == 0 { ferot uchu; }
+        ferot nichu;
+    }
+    ferot st4en_minus_ek();
+}
+
+// Unit-ta uchu surrogate kina: D800 theke DBFF porjonto.
+onirapod kaj st4en_uchu_kina(unit: songkhya) -> songkhya {
+    jodi unit < 55296 { ferot 0; }
+    jodi unit > 56319 { ferot 0; }
+    ferot 1;
+}
+
+// Unit-ta nichu surrogate kina: DC00 theke DFFF porjonto.
+onirapod kaj st4en_nichu_kina(unit: songkhya) -> songkhya {
+    jodi unit < 56320 { ferot 0; }
+    jodi unit > 57343 { ferot 0; }
+    ferot 1;
+}
+
+// Codepoint boidho kina: negative noy, U+10FFFF-er boro noy,
+// ar surrogate ongsho-te noy. U+FFFE ar U+FEFF boidho, tara
+// noncharacter ba chinno holeo codepoint hishebe ashte pare.
+onirapod kaj st4en_cp_boidho_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0; }
+    jodi cp > 1114111 { ferot 0; }
+    jodi st4en_uchu_kina(cp) == 1 { ferot 0; }
+    jodi st4en_nichu_kina(cp) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Codepoint ASCII kina.
+onirapod kaj st4en_ascii_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0; }
+    jodi cp > 127 { ferot 0; }
+    ferot 1;
+}
+
+// Ekta unit, ar dorkar hole porer unit, theke codepoint.
+// Uchu ar nichu jora mile boro codepoint hoy. Eka surrogate
+// hole bodli akkhor U+FFFD, jemon ashol transcoder kore.
+onirapod kaj st4en_jora_cp(unit: songkhya, porer: songkhya) -> songkhya {
+    jodi unit < 0 { ferot st4en_minus_ek(); }
+    jodi unit > 65535 { ferot st4en_minus_ek(); }
+    jodi st4en_uchu_kina(unit) == 1 {
+        jodi st4en_nichu_kina(porer) == 1 {
+            ferot (unit - 55296) * 1024 + (porer - 56320) + 65536;
+        }
+        ferot 65533;
+    }
+    jodi st4en_nichu_kina(unit) == 1 { ferot 65533; }
+    ferot unit;
+}
+
+// Codepoint UTF-16-e koy unit hobe: BMP hole ek, boro hole
+// jora. Oboidho codepoint hole minus ek.
+onirapod kaj st4en_cp_unit_gona(cp: songkhya) -> songkhya {
+    jodi st4en_cp_boidho_kina(cp) == 0 { ferot st4en_minus_ek(); }
+    jodi cp < 65536 { ferot 1; }
+    ferot 2;
+}
+
+// Codepoint-er nirdishto UTF-16 unit. Boro codepoint-e
+// obosthan 0 uchu surrogate, obosthan 1 nichu surrogate.
+onirapod kaj st4en_cp_unit(cp: songkhya, obosthan: songkhya) -> songkhya {
+    dhoro gona: songkhya = st4en_cp_unit_gona(cp);
+    jodi gona < 0 { ferot st4en_minus_ek(); }
+    jodi obosthan < 0 { ferot st4en_minus_ek(); }
+    jodi obosthan >= gona { ferot st4en_minus_ek(); }
+    jodi gona == 1 { ferot cp; }
+    dhoro baki: songkhya = cp - 65536;
+    jodi obosthan == 0 { ferot baki / 1024 + 55296; }
+    ferot baki % 1024 + 56320;
+}
+
+// Codepoint UTF-8-e koy byte hobe. Oboidho hole minus ek.
+onirapod kaj st4en_cp_utf8_lomba(cp: songkhya) -> songkhya {
+    jodi st4en_cp_boidho_kina(cp) == 0 { ferot st4en_minus_ek(); }
+    jodi cp < 128 { ferot 1; }
+    jodi cp < 2048 { ferot 2; }
+    jodi cp < 65536 { ferot 3; }
+    ferot 4;
+}
+
+// Codepoint-er UTF-8 roop-er nirdishto obosthan-er byte.
+// Bhag ar bhagshesh diye hisab. Obosthan lomba perole minus
+// ek.
+onirapod kaj st4en_cp_utf8_byte(cp: songkhya, obosthan: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st4en_cp_utf8_lomba(cp);
+    jodi lomba < 0 { ferot st4en_minus_ek(); }
+    jodi obosthan < 0 { ferot st4en_minus_ek(); }
+    jodi obosthan >= lomba { ferot st4en_minus_ek(); }
+    jodi lomba == 1 { ferot cp; }
+    jodi lomba == 2 {
+        jodi obosthan == 0 { ferot cp / 64 + 192; }
+        ferot cp % 64 + 128;
+    }
+    jodi lomba == 3 {
+        jodi obosthan == 0 { ferot cp / 4096 + 224; }
+        jodi obosthan == 1 { ferot (cp / 64) % 64 + 128; }
+        ferot cp % 64 + 128;
+    }
+    jodi obosthan == 0 { ferot cp / 262144 + 240; }
+    jodi obosthan == 1 { ferot (cp / 4096) % 64 + 128; }
+    jodi obosthan == 2 { ferot (cp / 64) % 64 + 128; }
+    ferot cp % 64 + 128;
+}
+
+// Latin1 byte theke codepoint: man ek-i. Oboidho byte hole
+// minus ek.
+onirapod kaj st4en_latin1_cp(bait: songkhya) -> songkhya {
+    jodi st4en_byte_kina(bait) == 0 { ferot st4en_minus_ek(); }
+    ferot bait;
+}
+
+// Codepoint theke latin1 byte: codepoint 255 porjonto hole
+// shei byte-i, boro hole latin1-e shei akkhor nai bole minus
+// ek. Jemon euro chinno latin1-e nai, AC byte-ta sekhane
+// onno akkhor.
+onirapod kaj st4en_latin1_byte(cp: songkhya) -> songkhya {
+    jodi st4en_cp_boidho_kina(cp) == 0 { ferot st4en_minus_ek(); }
+    jodi cp > 255 { ferot st4en_minus_ek(); }
+    ferot cp;
+}
+
+// Byte-ta C1 control ongsho-te kina: 128 theke 159. Khanti
+// latin1-e egulo control codepoint, windows-1252 label-e ei
+// ongsho-tai beshir bhag khetre chapa joggo chinno hoye jay.
+onirapod kaj st4en_c1_kina(bait: songkhya) -> songkhya {
+    jodi bait < 128 { ferot 0; }
+    jodi bait > 159 { ferot 0; }
+    ferot 1;
+}
+
+// Latin1 byte transcode hole UTF-8-e koy byte hobe.
+onirapod kaj st4en_latin1_utf8_lomba(bait: songkhya) -> songkhya {
+    dhoro cp: songkhya = st4en_latin1_cp(bait);
+    jodi cp < 0 { ferot st4en_minus_ek(); }
+    ferot st4en_cp_utf8_lomba(cp);
+}
+
+// Buffer-er i number byte poro.
+onirapod kaj st4en_get(buf: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano b: songkhya = 0;
+    onirapod {
+        b = poro8(buf, i);
+    }
+    ferot b;
+}
+
+// Buffer-er i number jaygay byte lekho, porikkhar fixture-er
+// jonno.
+onirapod kaj st4en_put(buf: songkhya, i: songkhya, bait: songkhya) -> songkhya {
+    onirapod {
+        lekho8(buf, i, bait);
+    }
+    ferot 1;
+}
+
+// Buffer theke prothom diker byte, lomba-r baire hole 0.
+// Siddhanto function-gulo lomba diyei bujhe ney konta pora
+// hoyeche, tai baire-r man niye chinta nai.
+onirapod kaj st4en_prothom_byte(buf: songkhya, mot: songkhya, i: songkhya) -> songkhya {
+    jodi i < 0 { ferot 0; }
+    jodi i >= mot { ferot 0; }
+    ferot st4en_get(buf, i);
+}
+
+// Ek dhap decode: karjokor kod onujayi obosthan theke ekta
+// codepoint. None ar utf-8 pass-through-e fol raw byte-er
+// man, codepoint noy. Latin1-e byte-i codepoint. UTF-16-e
+// unit ba jora theke codepoint, eka surrogate ba ordhek
+// unit ele bodli akkhor. Obosthan baire ba kod oboidho hole
+// minus ek. Auto ekhane ashe na, age karjokor kod ber korte
+// hoy.
+onirapod kaj st4en_dhap_cp(buf: songkhya, kod: songkhya, obosthan: songkhya, mot: songkhya) -> songkhya {
+    jodi kod < 1 { ferot st4en_minus_ek(); }
+    jodi kod > 5 { ferot st4en_minus_ek(); }
+    jodi obosthan < 0 { ferot st4en_minus_ek(); }
+    jodi obosthan >= mot { ferot st4en_minus_ek(); }
+    jodi kod == 1 { ferot st4en_get(buf, obosthan); }
+    jodi kod == 2 { ferot st4en_get(buf, obosthan); }
+    jodi kod == 5 { ferot st4en_latin1_cp(st4en_get(buf, obosthan)); }
+    jodi mot <= obosthan + 1 { ferot 65533; }
+    dhoro unit: songkhya = st4en_unit(st4en_get(buf, obosthan), st4en_get(buf, obosthan + 1), kod);
+    jodi st4en_uchu_kina(unit) == 1 {
+        jodi mot > obosthan + 3 {
+            dhoro porer: songkhya = st4en_unit(st4en_get(buf, obosthan + 2), st4en_get(buf, obosthan + 3), kod);
+            ferot st4en_jora_cp(unit, porer);
+        }
+        ferot 65533;
+    }
+    ferot st4en_jora_cp(unit, 0);
+}
+
+// Ek dhap-e input theke koy byte khawa hobe. Jora surrogate
+// hole char, sadharon unit hole dui, ordhek unit hole ek,
+// baki encoding-e ek. Obosthan baire hole 0, oboidho kod hole
+// minus ek.
+onirapod kaj st4en_dhap_input_lomba(buf: songkhya, kod: songkhya, obosthan: songkhya, mot: songkhya) -> songkhya {
+    jodi kod < 1 { ferot st4en_minus_ek(); }
+    jodi kod > 5 { ferot st4en_minus_ek(); }
+    jodi obosthan < 0 { ferot 0; }
+    jodi obosthan >= mot { ferot 0; }
+    jodi kod == 1 { ferot 1; }
+    jodi kod == 2 { ferot 1; }
+    jodi kod == 5 { ferot 1; }
+    jodi mot <= obosthan + 1 { ferot 1; }
+    dhoro unit: songkhya = st4en_unit(st4en_get(buf, obosthan), st4en_get(buf, obosthan + 1), kod);
+    jodi st4en_uchu_kina(unit) == 1 {
+        jodi mot > obosthan + 3 {
+            dhoro porer: songkhya = st4en_unit(st4en_get(buf, obosthan + 2), st4en_get(buf, obosthan + 3), kod);
+            jodi st4en_nichu_kina(porer) == 1 { ferot 4; }
+        }
+    }
+    ferot 2;
+}
+
+// Ek dhap-er fol koy byte lomba hobe khonja-r jaygay. None ar
+// utf-8 pass-through-e raw byte ek byte-i thake, byte boro
+// holeo. Latin1 ar utf-16-e codepoint-er UTF-8 lomba.
+onirapod kaj st4en_dhap_output_lomba(buf: songkhya, kod: songkhya, obosthan: songkhya, mot: songkhya) -> songkhya {
+    dhoro cp: songkhya = st4en_dhap_cp(buf, kod, obosthan, mot);
+    jodi cp < 0 { ferot st4en_minus_ek(); }
+    jodi kod == 1 { ferot 1; }
+    jodi kod == 2 { ferot 1; }
+    ferot st4en_cp_utf8_lomba(cp);
+}
+
+// Ek dhap-er fol-er nirdishto byte. Pass-through-e ekmatro
+// byte-ta raw byte-i, transcode-e UTF-8 roop-er byte.
+onirapod kaj st4en_dhap_output_byte(buf: songkhya, kod: songkhya, obosthan: songkhya, mot: songkhya, fol_obosthan: songkhya) -> songkhya {
+    dhoro lomba: songkhya = st4en_dhap_output_lomba(buf, kod, obosthan, mot);
+    jodi lomba < 0 { ferot st4en_minus_ek(); }
+    jodi fol_obosthan < 0 { ferot st4en_minus_ek(); }
+    jodi fol_obosthan >= lomba { ferot st4en_minus_ek(); }
+    jodi kod == 1 { ferot st4en_get(buf, obosthan); }
+    jodi kod == 2 { ferot st4en_get(buf, obosthan); }
+    ferot st4en_cp_utf8_byte(st4en_dhap_cp(buf, kod, obosthan, mot), fol_obosthan);
+}
+
+// Puro buffer ghure gona. Dhoron 0 mane dhap ba codepoint-er
+// shongkhya, dhoron 1 mane fol-er mot byte, dhoron 2 mane
+// U+FFFD-er shongkhya, dhoron 3 mane newline-er shongkhya,
+// dhoron 4 mane NUL-er shongkhya. Chaowa kod theke karjokor
+// kod ar baad byte age ber kore neya hoy, tai auto, none,
+// latin1 shob ek poth-ei chole. Ashol U+FFFD ar bodli hishebe
+// asha U+FFFD alada kora jay na, dutoi gona-te pore.
+onirapod kaj st4en_gona(buf: songkhya, chaowa: songkhya, mot: songkhya, dhoron: songkhya) -> songkhya {
+    jodi mot < 0 { ferot st4en_minus_ek(); }
+    jodi dhoron < 0 { ferot st4en_minus_ek(); }
+    jodi dhoron > 4 { ferot st4en_minus_ek(); }
+    dhoro b0: songkhya = st4en_prothom_byte(buf, mot, 0);
+    dhoro b1: songkhya = st4en_prothom_byte(buf, mot, 1);
+    dhoro b2: songkhya = st4en_prothom_byte(buf, mot, 2);
+    dhoro karjokor: songkhya = st4en_karjokor(chaowa, b0, b1, b2, mot);
+    jodi karjokor < 0 { ferot st4en_minus_ek(); }
+    dhoro bodlano obosthan: songkhya = st4en_baad(chaowa, b0, b1, b2, mot);
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon obosthan < mot {
+        dhoro cp: songkhya = st4en_dhap_cp(buf, karjokor, obosthan, mot);
+        jodi dhoron == 0 { gona = gona + 1; }
+        jodi dhoron == 1 { gona = gona + st4en_dhap_output_lomba(buf, karjokor, obosthan, mot); }
+        jodi dhoron == 2 {
+            jodi cp == 65533 { gona = gona + 1; }
+        }
+        jodi dhoron == 3 {
+            jodi cp == 10 { gona = gona + 1; }
+        }
+        jodi dhoron == 4 {
+            jodi cp == 0 { gona = gona + 1; }
+        }
+        obosthan = obosthan + st4en_dhap_input_lomba(buf, karjokor, obosthan, mot);
+    }
+    ferot gona;
+}
+
+// Mot dhap ba codepoint.
+onirapod kaj st4en_mot_cp(buf: songkhya, chaowa: songkhya, mot: songkhya) -> songkhya {
+    ferot st4en_gona(buf, chaowa, mot, 0);
+}
+
+// Fol-er mot byte, mane khonja-r jayga koto lomba hobe.
+onirapod kaj st4en_mot_output(buf: songkhya, chaowa: songkhya, mot: songkhya) -> songkhya {
+    ferot st4en_gona(buf, chaowa, mot, 1);
+}
+
+// U+FFFD koyta elo.
+onirapod kaj st4en_fffd_gona(buf: songkhya, chaowa: songkhya, mot: songkhya) -> songkhya {
+    ferot st4en_gona(buf, chaowa, mot, 2);
+}
+
+// Newline koyta elo khonja-r jaygay.
+onirapod kaj st4en_newline_gona(buf: songkhya, chaowa: songkhya, mot: songkhya) -> songkhya {
+    ferot st4en_gona(buf, chaowa, mot, 3);
+}
+
+// NUL koyta elo khonja-r jaygay.
+onirapod kaj st4en_nul_gona(buf: songkhya, chaowa: songkhya, mot: songkhya) -> songkhya {
+    ferot st4en_gona(buf, chaowa, mot, 4);
+}
+
+// Got ar want mile gele kharap oporibortito, na mille kharap
+// ek bare.
+onirapod kaj st4en_jachai(kharap: songkhya, got: songkhya, want: songkhya) -> songkhya {
+    jodi got == want { ferot kharap; }
+    ferot kharap + 1;
+}
+
+// Check 1: BOM shonakto, tin rokom BOM, BOM chara, ordhek
+// BOM, chhoto file, utf-32-r moto shuru, oboidho byte.
+onirapod kaj st4en_check_bom() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4en_jachai(kharap, st4en_bom_kod(239, 187, 191, 10), 2);
+    kharap = st4en_jachai(kharap, st4en_bom_kod(255, 254, 65, 10), 3);
+    kharap = st4en_jachai(kharap, st4en_bom_kod(254, 255, 0, 10), 4);
+    kharap = st4en_jachai(kharap, st4en_bom_kod(65, 66, 67, 10), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_bom_kod(255, 254, 0, 2), 3);
+    kharap = st4en_jachai(kharap, st4en_bom_kod(254, 255, 0, 2), 4);
+    kharap = st4en_jachai(kharap, st4en_bom_kod(239, 187, 191, 3), 2);
+    kharap = st4en_jachai(kharap, st4en_bom_kod(239, 187, 191, 2), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_bom_kod(239, 187, 65, 10), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_bom_kod(255, 254, 0, 1), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_bom_kod(255, 254, 0, 0), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_bom_kod(255, 254, 0, 4), 3);
+    kharap = st4en_jachai(kharap, st4en_bom_kod(0, 0, 254, 10), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_bom_kod(256, 254, 0, 10), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_bom_lomba(2), 3);
+    kharap = st4en_jachai(kharap, st4en_bom_lomba(3), 2);
+    kharap = st4en_jachai(kharap, st4en_bom_lomba(4), 2);
+    kharap = st4en_jachai(kharap, st4en_bom_lomba(0), 0);
+    kharap = st4en_jachai(kharap, st4en_bom_lomba(1), 0);
+    kharap = st4en_jachai(kharap, st4en_bom_lomba(5), 0);
+    kharap = st4en_jachai(kharap, st4en_sniff_kina(0), 1);
+    kharap = st4en_jachai(kharap, st4en_sniff_kina(1), 0);
+    kharap = st4en_jachai(kharap, st4en_sniff_kina(5), 0);
+    kharap = st4en_jachai(kharap, st4en_sniff_kina(6), st4en_minus_ek());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 2: siddhanto-r table. Prottek chaowa kod-er belay
+// BOM-chara, utf-8 BOM, LE BOM ar BE BOM. Auto BOM dhore,
+// none ar latin1 shob upekkha kore, shora-shori shudhu mile
+// jawa BOM baad dey.
+onirapod kaj st4en_check_siddhanto() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4en_jachai(kharap, st4en_siddhanto(0, 65, 66, 67, 10), 200);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(0, 239, 187, 191, 10), 230);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(0, 255, 254, 65, 10), 321);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(0, 254, 255, 0, 10), 421);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(1, 65, 66, 67, 10), 100);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(1, 239, 187, 191, 10), 100);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(1, 255, 254, 65, 10), 100);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(1, 254, 255, 0, 10), 100);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(2, 65, 66, 67, 10), 200);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(2, 239, 187, 191, 10), 230);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(2, 255, 254, 65, 10), 200);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(2, 254, 255, 0, 10), 200);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(3, 65, 0, 66, 10), 301);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(3, 239, 187, 191, 10), 301);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(3, 255, 254, 65, 10), 321);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(3, 254, 255, 0, 10), 301);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(4, 0, 65, 0, 10), 401);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(4, 239, 187, 191, 10), 401);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(4, 255, 254, 65, 10), 401);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(4, 254, 255, 0, 10), 421);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(5, 65, 66, 67, 10), 501);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(5, 239, 187, 191, 10), 501);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(5, 255, 254, 65, 10), 501);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(5, 254, 255, 0, 10), 501);
+    kharap = st4en_jachai(kharap, st4en_bom_obostha(0, 255, 254, 65, 10), 1);
+    kharap = st4en_jachai(kharap, st4en_bom_obostha(1, 255, 254, 65, 10), 2);
+    kharap = st4en_jachai(kharap, st4en_bom_obostha(5, 255, 254, 65, 10), 2);
+    kharap = st4en_jachai(kharap, st4en_bom_obostha(4, 255, 254, 65, 10), 2);
+    kharap = st4en_jachai(kharap, st4en_bom_obostha(3, 255, 254, 65, 10), 1);
+    kharap = st4en_jachai(kharap, st4en_bom_obostha(0, 65, 66, 67, 10), 0);
+    kharap = st4en_jachai(kharap, st4en_siddhanto(6, 65, 66, 67, 10), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_siddhanto(0, 65, 66, 67, st4en_minus_ek()), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_siddhanto(0, 256, 66, 67, 10), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_ascii_raw_nul_kina(3), 1);
+    kharap = st4en_jachai(kharap, st4en_ascii_raw_nul_kina(4), 1);
+    kharap = st4en_jachai(kharap, st4en_ascii_raw_nul_kina(5), 0);
+    kharap = st4en_jachai(kharap, st4en_ascii_raw_nul_kina(1), 0);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 3: utf-16 unit pora ar lekha, LE ar BE ulto krom,
+// newline unit, surrogate pranto, jora theke boro codepoint,
+// codepoint theke abar jora.
+onirapod kaj st4en_check_unit() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4en_jachai(kharap, st4en_unit(65, 0, 3), 65);
+    kharap = st4en_jachai(kharap, st4en_unit(0, 65, 4), 65);
+    kharap = st4en_jachai(kharap, st4en_unit(10, 0, 3), 10);
+    kharap = st4en_jachai(kharap, st4en_unit(0, 10, 4), 10);
+    kharap = st4en_jachai(kharap, st4en_unit(233, 0, 3), 233);
+    kharap = st4en_jachai(kharap, st4en_unit(0, 233, 4), 233);
+    kharap = st4en_jachai(kharap, st4en_unit(172, 32, 3), 8364);
+    kharap = st4en_jachai(kharap, st4en_unit(32, 172, 4), 8364);
+    kharap = st4en_jachai(kharap, st4en_unit(255, 254, 4), 65534);
+    kharap = st4en_jachai(kharap, st4en_unit(254, 255, 3), 65534);
+    kharap = st4en_jachai(kharap, st4en_unit(255, 254, 3), 65279);
+    kharap = st4en_jachai(kharap, st4en_unit(254, 255, 4), 65279);
+    kharap = st4en_jachai(kharap, st4en_unit(65, 0, 5), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_unit(256, 0, 3), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_unit_byte(8364, 3, 0), 172);
+    kharap = st4en_jachai(kharap, st4en_unit_byte(8364, 3, 1), 32);
+    kharap = st4en_jachai(kharap, st4en_unit_byte(8364, 4, 0), 32);
+    kharap = st4en_jachai(kharap, st4en_unit_byte(8364, 4, 1), 172);
+    kharap = st4en_jachai(kharap, st4en_unit_byte(10, 3, 0), 10);
+    kharap = st4en_jachai(kharap, st4en_unit_byte(10, 3, 1), 0);
+    kharap = st4en_jachai(kharap, st4en_unit_byte(10, 4, 0), 0);
+    kharap = st4en_jachai(kharap, st4en_unit_byte(10, 4, 1), 10);
+    kharap = st4en_jachai(kharap, st4en_uchu_kina(55296), 1);
+    kharap = st4en_jachai(kharap, st4en_uchu_kina(56319), 1);
+    kharap = st4en_jachai(kharap, st4en_uchu_kina(56320), 0);
+    kharap = st4en_jachai(kharap, st4en_nichu_kina(56320), 1);
+    kharap = st4en_jachai(kharap, st4en_nichu_kina(57343), 1);
+    kharap = st4en_jachai(kharap, st4en_nichu_kina(57344), 0);
+    kharap = st4en_jachai(kharap, st4en_jora_cp(55357, 56832), 128512);
+    kharap = st4en_jachai(kharap, st4en_jora_cp(55296, 56320), 65536);
+    kharap = st4en_jachai(kharap, st4en_jora_cp(56319, 57343), 1114111);
+    kharap = st4en_jachai(kharap, st4en_jora_cp(55357, 65), 65533);
+    kharap = st4en_jachai(kharap, st4en_jora_cp(56832, 65), 65533);
+    kharap = st4en_jachai(kharap, st4en_jora_cp(65, 56832), 65);
+    kharap = st4en_jachai(kharap, st4en_cp_unit_gona(65), 1);
+    kharap = st4en_jachai(kharap, st4en_cp_unit_gona(65535), 1);
+    kharap = st4en_jachai(kharap, st4en_cp_unit_gona(65536), 2);
+    kharap = st4en_jachai(kharap, st4en_cp_unit(128512, 0), 55357);
+    kharap = st4en_jachai(kharap, st4en_cp_unit(128512, 1), 56832);
+    kharap = st4en_jachai(kharap, st4en_cp_unit(1114111, 0), 56319);
+    kharap = st4en_jachai(kharap, st4en_cp_unit(1114111, 1), 57343);
+    kharap = st4en_jachai(kharap, st4en_cp_unit(65, 1), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_cp_unit_gona(55357), st4en_minus_ek());
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 4: codepoint theke UTF-8 roop, prottek lomba-r
+// pranto shoho. Na-mila BOM-er FFFE, bodli FFFD ar majher
+// FEFF-o ekhane ache.
+onirapod kaj st4en_check_utf8() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_lomba(0), 1);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_lomba(127), 1);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_lomba(128), 2);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(128, 0), 194);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(128, 1), 128);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(233, 0), 195);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(233, 1), 169);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_lomba(2047), 2);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_lomba(2048), 3);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(8364, 0), 226);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(8364, 1), 130);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(8364, 2), 172);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65279, 0), 239);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65279, 1), 187);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65279, 2), 191);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65534, 0), 239);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65534, 1), 191);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65534, 2), 190);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65533, 0), 239);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65533, 1), 191);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65533, 2), 189);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_lomba(65535), 3);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_lomba(65536), 4);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65536, 0), 240);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65536, 1), 144);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(128512, 0), 240);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(128512, 1), 159);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(128512, 2), 152);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(128512, 3), 128);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(1114111, 0), 244);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(1114111, 1), 143);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(1114111, 2), 191);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(1114111, 3), 191);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_lomba(1114112), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_lomba(55296), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(65, 1), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_cp_boidho_kina(65534), 1);
+    kharap = st4en_jachai(kharap, st4en_cp_boidho_kina(57343), 0);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 5: latin1 shob byte ghure dekha. Prottek byte-i
+// codepoint, ordhek ek byte-e, ordhek dui byte-e, C1 ongsho
+// 32-ta, ar ulto poth-e 255 porjonto-i fere.
+onirapod kaj st4en_check_latin1() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano bait: songkhya = 0;
+    dhoro bodlano ek_byte: songkhya = 0;
+    dhoro bodlano dui_byte: songkhya = 0;
+    dhoro bodlano c1_gona: songkhya = 0;
+    dhoro bodlano ascii_gona: songkhya = 0;
+    jotokkhon bait < 256 {
+        kharap = st4en_jachai(kharap, st4en_latin1_cp(bait), bait);
+        kharap = st4en_jachai(kharap, st4en_latin1_byte(bait), bait);
+        jodi st4en_latin1_utf8_lomba(bait) == 1 { ek_byte = ek_byte + 1; }
+        jodi st4en_latin1_utf8_lomba(bait) == 2 { dui_byte = dui_byte + 1; }
+        jodi st4en_c1_kina(bait) == 1 { c1_gona = c1_gona + 1; }
+        jodi st4en_ascii_kina(bait) == 1 { ascii_gona = ascii_gona + 1; }
+        bait = bait + 1;
+    }
+    kharap = st4en_jachai(kharap, ek_byte, 128);
+    kharap = st4en_jachai(kharap, dui_byte, 128);
+    kharap = st4en_jachai(kharap, c1_gona, 32);
+    kharap = st4en_jachai(kharap, ascii_gona, 128);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(255, 0), 195);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(255, 1), 191);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(254, 0), 195);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(254, 1), 190);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(239, 0), 195);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(239, 1), 175);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(187, 0), 194);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(187, 1), 187);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(191, 0), 194);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(191, 1), 191);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(159, 0), 194);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(159, 1), 159);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(160, 0), 194);
+    kharap = st4en_jachai(kharap, st4en_cp_utf8_byte(160, 1), 160);
+    kharap = st4en_jachai(kharap, st4en_latin1_byte(8364), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_latin1_cp(256), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_c1_kina(127), 0);
+    kharap = st4en_jachai(kharap, st4en_c1_kina(128), 1);
+    kharap = st4en_jachai(kharap, st4en_c1_kina(159), 1);
+    kharap = st4en_jachai(kharap, st4en_c1_kina(160), 0);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 6: puro poth utf-16. LE BOM shoho A, e-acute, euro
+// ar newline transcode hole fol 7 byte. BE BOM shoho A ar
+// hashi mukh fol 5 byte. Na-mila BOM FFFE hoye theke jay.
+onirapod kaj st4en_check_utf16_puro() -> songkhya {
+    dhoro buf: songkhya = boraddo(32);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = st4en_put(buf, 0, 255);
+    x = st4en_put(buf, 1, 254);
+    x = st4en_put(buf, 2, 65);
+    x = st4en_put(buf, 3, 0);
+    x = st4en_put(buf, 4, 233);
+    x = st4en_put(buf, 5, 0);
+    x = st4en_put(buf, 6, 172);
+    x = st4en_put(buf, 7, 32);
+    x = st4en_put(buf, 8, 10);
+    x = st4en_put(buf, 9, 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, 10), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 10), 7);
+    kharap = st4en_jachai(kharap, st4en_newline_gona(buf, 0, 10), 1);
+    kharap = st4en_jachai(kharap, st4en_nul_gona(buf, 0, 10), 0);
+    kharap = st4en_jachai(kharap, st4en_fffd_gona(buf, 0, 10), 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 10), 4);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 2, 10), 65);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 4, 10), 233);
+    kharap = st4en_jachai(kharap, st4en_dhap_output_byte(buf, 3, 4, 10, 0), 195);
+    kharap = st4en_jachai(kharap, st4en_dhap_output_byte(buf, 3, 4, 10, 1), 169);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 6, 10), 8364);
+    kharap = st4en_jachai(kharap, st4en_dhap_input_lomba(buf, 3, 6, 10), 2);
+    kharap = st4en_jachai(kharap, st4en_dhap_output_lomba(buf, 3, 6, 10), 3);
+    x = st4en_put(buf, 0, 254);
+    x = st4en_put(buf, 1, 255);
+    x = st4en_put(buf, 2, 0);
+    x = st4en_put(buf, 3, 65);
+    x = st4en_put(buf, 4, 216);
+    x = st4en_put(buf, 5, 61);
+    x = st4en_put(buf, 6, 222);
+    x = st4en_put(buf, 7, 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, 8), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 8), 5);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 4, 4, 8), 128512);
+    kharap = st4en_jachai(kharap, st4en_dhap_input_lomba(buf, 4, 4, 8), 4);
+    kharap = st4en_jachai(kharap, st4en_dhap_output_byte(buf, 4, 4, 8, 0), 240);
+    kharap = st4en_jachai(kharap, st4en_dhap_output_byte(buf, 4, 4, 8, 3), 128);
+    x = st4en_put(buf, 0, 255);
+    x = st4en_put(buf, 1, 254);
+    x = st4en_put(buf, 2, 65);
+    x = st4en_put(buf, 3, 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 4, 4), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 4, 4), 6);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 4, 0, 4), 65534);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 4, 2, 4), 16640);
+    x = st4en_put(buf, 0, 254);
+    x = st4en_put(buf, 1, 255);
+    x = st4en_put(buf, 2, 0);
+    x = st4en_put(buf, 3, 65);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 4), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 3, 4), 6);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 0, 4), 65534);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 2, 4), 16640);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 7: eka surrogate ar ordhek unit. Uchu surrogate-er
+// pore nichu na ele bodli, nichu eka ele bodli, file-er
+// sheshe ordhek unit eleo bodli, protteke thik toto byte-i
+// khawa hoy jate porer dhap thik jayga theke shuru hoy.
+onirapod kaj st4en_check_bodli() -> songkhya {
+    dhoro buf: songkhya = boraddo(32);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = st4en_put(buf, 0, 61);
+    x = st4en_put(buf, 1, 216);
+    x = st4en_put(buf, 2, 65);
+    x = st4en_put(buf, 3, 0);
+    x = st4en_put(buf, 4, 66);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 5), 3);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 3, 5), 7);
+    kharap = st4en_jachai(kharap, st4en_fffd_gona(buf, 3, 5), 2);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 0, 5), 65533);
+    kharap = st4en_jachai(kharap, st4en_dhap_input_lomba(buf, 3, 0, 5), 2);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 4, 5), 65533);
+    kharap = st4en_jachai(kharap, st4en_dhap_input_lomba(buf, 3, 4, 5), 1);
+    kharap = st4en_jachai(kharap, st4en_ordhek_unit_kina(3, 5, 0), 1);
+    kharap = st4en_jachai(kharap, st4en_ordhek_unit_kina(3, 4, 0), 0);
+    kharap = st4en_jachai(kharap, st4en_ordhek_unit_kina(5, 5, 0), 0);
+    x = st4en_put(buf, 0, 0);
+    x = st4en_put(buf, 1, 222);
+    x = st4en_put(buf, 2, 65);
+    x = st4en_put(buf, 3, 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 4), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 3, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_fffd_gona(buf, 3, 4), 1);
+    x = st4en_put(buf, 0, 65);
+    x = st4en_put(buf, 1, 0);
+    x = st4en_put(buf, 2, 61);
+    x = st4en_put(buf, 3, 216);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 4), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 3, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_fffd_gona(buf, 3, 4), 1);
+    x = st4en_put(buf, 0, 61);
+    x = st4en_put(buf, 1, 216);
+    x = st4en_put(buf, 2, 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 3), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 3, 3), 6);
+    kharap = st4en_jachai(kharap, st4en_fffd_gona(buf, 3, 3), 2);
+    x = st4en_put(buf, 0, 61);
+    x = st4en_put(buf, 1, 216);
+    x = st4en_put(buf, 2, 61);
+    x = st4en_put(buf, 3, 216);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 4), 2);
+    kharap = st4en_jachai(kharap, st4en_fffd_gona(buf, 3, 4), 2);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 4, 4), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_dhap_input_lomba(buf, 3, 4, 4), 0);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 0, 0, 4), st4en_minus_ek());
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 8: eki byte, alada siddhanto. FF FE 41 00 auto-te
+// A ar NUL, none-e char raw byte, latin1-e char akkhor kintu
+// fol 6 byte. EF BB BF 41 auto ar utf-8-e shudhu A, none-e
+// char byte, latin1-e char akkhor fol 7 byte.
+onirapod kaj st4en_check_eki_byte() -> songkhya {
+    dhoro buf: songkhya = boraddo(32);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    x = st4en_put(buf, 0, 255);
+    x = st4en_put(buf, 1, 254);
+    x = st4en_put(buf, 2, 65);
+    x = st4en_put(buf, 3, 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, 4), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 4), 2);
+    kharap = st4en_jachai(kharap, st4en_nul_gona(buf, 0, 4), 1);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 1, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 1, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_nul_gona(buf, 1, 4), 1);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 1, 0, 4), 255);
+    kharap = st4en_jachai(kharap, st4en_dhap_output_lomba(buf, 1, 0, 4), 1);
+    kharap = st4en_jachai(kharap, st4en_dhap_output_byte(buf, 1, 0, 4, 0), 255);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 5, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 5, 4), 6);
+    kharap = st4en_jachai(kharap, st4en_nul_gona(buf, 5, 4), 1);
+    kharap = st4en_jachai(kharap, st4en_dhap_output_byte(buf, 5, 0, 4, 0), 195);
+    kharap = st4en_jachai(kharap, st4en_dhap_output_byte(buf, 5, 0, 4, 1), 191);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 2, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 2, 4), 4);
+    x = st4en_put(buf, 0, 239);
+    x = st4en_put(buf, 1, 187);
+    x = st4en_put(buf, 2, 191);
+    x = st4en_put(buf, 3, 65);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, 4), 1);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 4), 1);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 2, 4), 1);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 1, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 1, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 5, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 5, 4), 7);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 4), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 3, 4), 6);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 0, 4), 48111);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 2, 4), 16831);
+    x = st4en_put(buf, 0, 65);
+    x = st4en_put(buf, 1, 10);
+    x = st4en_put(buf, 2, 233);
+    x = st4en_put(buf, 3, 66);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 5, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 5, 4), 5);
+    kharap = st4en_jachai(kharap, st4en_newline_gona(buf, 5, 4), 1);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 1, 4), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 4), 4);
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Check 9: khali file, shudhu BOM, ordhek BOM, utf-32-r moto
+// shuru, ar majhkhane BOM. Majher FEFF auto-te raw byte
+// hishebe thake, shora-shori utf-16le-te codepoint hoy.
+onirapod kaj st4en_check_pranto() -> songkhya {
+    dhoro buf: songkhya = boraddo(32);
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano x: songkhya = 0;
+    dhoro bodlano chaowa: songkhya = 0;
+    jotokkhon chaowa <= 5 {
+        kharap = st4en_jachai(kharap, st4en_mot_cp(buf, chaowa, 0), 0);
+        kharap = st4en_jachai(kharap, st4en_mot_output(buf, chaowa, 0), 0);
+        chaowa = chaowa + 1;
+    }
+    kharap = st4en_jachai(kharap, st4en_siddhanto(0, 0, 0, 0, 0), 200);
+    x = st4en_put(buf, 0, 255);
+    x = st4en_put(buf, 1, 254);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, 2), 0);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 2), 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 2), 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 4, 2), 1);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 4, 2), 3);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 1, 2), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 1, 2), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 5, 2), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 5, 2), 4);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 2, 2), 2);
+    x = st4en_put(buf, 0, 239);
+    x = st4en_put(buf, 1, 187);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, 2), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 2), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 2, 2), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 5, 2), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 5, 2), 4);
+    x = st4en_put(buf, 0, 255);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, 1), 1);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 1), 1);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 1), 1);
+    kharap = st4en_jachai(kharap, st4en_fffd_gona(buf, 3, 1), 1);
+    x = st4en_put(buf, 0, 255);
+    x = st4en_put(buf, 1, 254);
+    x = st4en_put(buf, 2, 0);
+    x = st4en_put(buf, 3, 0);
+    x = st4en_put(buf, 4, 65);
+    x = st4en_put(buf, 5, 0);
+    x = st4en_put(buf, 6, 0);
+    x = st4en_put(buf, 7, 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, 8), 3);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 8), 3);
+    kharap = st4en_jachai(kharap, st4en_nul_gona(buf, 0, 8), 2);
+    x = st4en_put(buf, 0, 65);
+    x = st4en_put(buf, 1, 0);
+    x = st4en_put(buf, 2, 255);
+    x = st4en_put(buf, 3, 254);
+    x = st4en_put(buf, 4, 66);
+    x = st4en_put(buf, 5, 0);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 3, 6), 3);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 3, 6), 5);
+    kharap = st4en_jachai(kharap, st4en_dhap_cp(buf, 3, 2, 6), 65279);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, 6), 6);
+    kharap = st4en_jachai(kharap, st4en_mot_output(buf, 0, 6), 6);
+    kharap = st4en_jachai(kharap, st4en_nul_gona(buf, 0, 6), 2);
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 6, 6), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_gona(buf, 0, 6, 5), st4en_minus_ek());
+    kharap = st4en_jachai(kharap, st4en_mot_cp(buf, 0, st4en_minus_ek()), st4en_minus_ek());
+    mukto(buf);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Namuna BOM obostha-r byte: obostha 0 BOM-chara, obostha 1
+// utf-8 BOM, obostha 2 LE BOM, obostha 3 BE BOM.
+onirapod kaj st4en_namuna_byte(obostha: songkhya, i: songkhya) -> songkhya {
+    jodi obostha == 0 {
+        jodi i == 0 { ferot 65; }
+        jodi i == 1 { ferot 66; }
+        ferot 67;
+    }
+    jodi obostha == 1 {
+        jodi i == 0 { ferot 239; }
+        jodi i == 1 { ferot 187; }
+        ferot 191;
+    }
+    jodi obostha == 2 {
+        jodi i == 0 { ferot 255; }
+        jodi i == 1 { ferot 254; }
+        ferot 65;
+    }
+    jodi i == 0 { ferot 254; }
+    jodi i == 1 { ferot 255; }
+    ferot 0;
+}
+
+// Check 10: ghure dekha. Chhoy chaowa kod gun char BOM
+// obostha, mot 24 jora. Siddhanto khulle karjokor, baad ar
+// transcode alada function-er shathe milte hobe. None ar
+// latin1-e baad kokhonoi noy, transcode shudhu utf-16 ar
+// latin1-e. Shate shob unit ghure surrogate gona.
+onirapod kaj st4en_check_ghure() -> songkhya {
+    dhoro bodlano kharap: songkhya = 0;
+    dhoro bodlano chaowa: songkhya = 0;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon chaowa <= 5 {
+        dhoro bodlano obostha: songkhya = 0;
+        jotokkhon obostha <= 3 {
+            dhoro b0: songkhya = st4en_namuna_byte(obostha, 0);
+            dhoro b1: songkhya = st4en_namuna_byte(obostha, 1);
+            dhoro b2: songkhya = st4en_namuna_byte(obostha, 2);
+            dhoro siddhanto: songkhya = st4en_siddhanto(chaowa, b0, b1, b2, 10);
+            dhoro karjokor: songkhya = st4en_karjokor(chaowa, b0, b1, b2, 10);
+            dhoro baad: songkhya = st4en_baad(chaowa, b0, b1, b2, 10);
+            dhoro transcode: songkhya = st4en_transcode_kina(chaowa, b0, b1, b2, 10);
+            jora = jora + 1;
+            kharap = st4en_jachai(kharap, siddhanto / 100, karjokor);
+            kharap = st4en_jachai(kharap, (siddhanto / 10) % 10, baad);
+            kharap = st4en_jachai(kharap, siddhanto % 10, transcode);
+            jodi chaowa == 1 {
+                kharap = st4en_jachai(kharap, baad, 0);
+                kharap = st4en_jachai(kharap, transcode, 0);
+            }
+            jodi chaowa == 5 {
+                kharap = st4en_jachai(kharap, baad, 0);
+                kharap = st4en_jachai(kharap, transcode, 1);
+            }
+            jodi baad > 0 {
+                jodi st4en_bom_kod(b0, b1, b2, 10) < 0 { kharap = kharap + 1; }
+                kharap = st4en_jachai(kharap, baad, st4en_bom_lomba(karjokor));
+            }
+            jodi karjokor == 3 {
+                kharap = st4en_jachai(kharap, transcode, 1);
+            }
+            jodi karjokor == 4 {
+                kharap = st4en_jachai(kharap, transcode, 1);
+            }
+            jodi karjokor == 5 {
+                kharap = st4en_jachai(kharap, transcode, 1);
+            }
+            jodi karjokor == 1 {
+                kharap = st4en_jachai(kharap, transcode, 0);
+            }
+            jodi karjokor == 2 {
+                kharap = st4en_jachai(kharap, transcode, 0);
+            }
+            obostha = obostha + 1;
+        }
+        chaowa = chaowa + 1;
+    }
+    kharap = st4en_jachai(kharap, jora, 24);
+    dhoro bodlano unit: songkhya = 0;
+    dhoro bodlano uchu_gona: songkhya = 0;
+    dhoro bodlano nichu_gona: songkhya = 0;
+    jotokkhon unit < 65536 {
+        jodi st4en_uchu_kina(unit) == 1 { uchu_gona = uchu_gona + 1; }
+        jodi st4en_nichu_kina(unit) == 1 { nichu_gona = nichu_gona + 1; }
+        kharap = st4en_jachai(kharap, st4en_unit(st4en_unit_byte(unit, 3, 0), st4en_unit_byte(unit, 3, 1), 3), unit);
+        kharap = st4en_jachai(kharap, st4en_unit(st4en_unit_byte(unit, 4, 0), st4en_unit_byte(unit, 4, 1), 4), unit);
+        unit = unit + 1;
+    }
+    kharap = st4en_jachai(kharap, uchu_gona, 1024);
+    kharap = st4en_jachai(kharap, nichu_gona, 1024);
+    jodi kharap == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_flag_encoding2() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4en_check_bom();
+    passed = passed + st4en_check_siddhanto();
+    passed = passed + st4en_check_unit();
+    passed = passed + st4en_check_utf8();
+    passed = passed + st4en_check_latin1();
+    passed = passed + st4en_check_utf16_puro();
+    passed = passed + st4en_check_bodli();
+    passed = passed + st4en_check_eki_byte();
+    passed = passed + st4en_check_pranto();
+    passed = passed + st4en_check_ghure();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

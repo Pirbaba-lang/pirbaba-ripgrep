@@ -1,0 +1,1047 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_stream_main.prr -- Step 4: main-er jonno sotti streaming
+// chunked search state machine-er gonit model (Banglish). Boro
+// file ba stdin puro memory-te ana hoy na: simito akarer tukro
+// pora hoy, sompurno rekha (newline shoho ongsho) songe songe
+// search hoy, shesh angshik rekha bohon (carry) hisebe buffer-er
+// shuru-te soriye rekhe porer tukro tar pore boshe. Tai rekha ba
+// match tukro simana periye geleo haray na, dubar-o report hoy na.
+// Shob helper-er prefix st4sm_, check st4sm_check_*, entry
+// st4_stream_main. Sudhu jog-biyog-gun-bhag-mod gonit.
+//
+// Obostha (state) code:
+//   0 bondho       file khola hoy ni, ba reset-er por
+//   1 khola        khola ache, bohon khali, porer tukro-r opekkha
+//   2 majhe        khola ache, angshik rekha bohon-e ache
+//   3 shesh_angshik EOF esheche, bohon-e newline chara shesh
+//                  rekha ache, ekbar flush kortei hobe
+//   4 shesh        EOF shesh, flush hoye geche, somapto
+//   5 bhul         porha bhul; reset chara ber howa jay na
+// Ghotona code:
+//   0 kholo        file khola holo
+//   1 tukro_nl     tukro pora holo, bohon khali (newline-e shesh)
+//   2 tukro_angshik tukro pora holo, bohon-e angshik rekha roilo
+//   3 eof_porishkar EOF, bohon khali (newline-e shesh ba khali file)
+//   4 eof_angshik  EOF, bohon-e shesh angshik rekha ache
+//   5 flush        shesh angshik rekha search kore fela holo
+//   6 bhul_porha   read bhul (EINTR chara)
+//   7 reset        porer file-er jonno bondho obostha-y fera
+//   8 abar         EINTR: kichu pora hoy ni, abar porte hobe
+//
+// Main loop-er akriti: kholo, jotokkhon pora jay (obostha 1 ba 2)
+// buffer dorkar moto bariye (sima perole spill) tukro poro,
+// porha fol theke ghotona baniye rupantor koro, sompurno ongsho
+// search kore bohon soriye rakho. Short read EOF noy: porha_fol > 0
+// hole tukro ghotona, porer read-e abar chesta. EOF-e obostha 3
+// hole flush ekbar-i, tarpor 4; obostha 4-e tukro, dubar EOF ba
+// dubar flush ele bhul (5), main tokhon error exit debe. Bohon
+// rekha lomba-r kom thake bole buffer bound tukro + rekha - 1;
+// rekha sima perole count/search-only mode-e overlap rekhe ager
+// ongsho fela jay, kintu rekha chhapate hole fela jay na, spill
+// ba dhore rakhtei hoy. Match duto pothe dhora pore: rekha bohon
+// pothe match rekha shesh (ba EOF flush) hole report hoy, ar
+// overlap janala pothe (multiline ba lomba rekha) ager tukro-r
+// shesh patlen - 1 byte rekhe match agei dhora jay, report
+// shudhu tokhon-i jokhon match-er shesh prothombar dekha gelo,
+// tai simana perono match thik ekbar-i report hoy.
+
+// Tukro akar nirbachon: chaowa na thakle default 32768, khub
+// chhoto chaile 1024, khub boro chaile sorbochcho 262144.
+onirapod kaj st4sm_tukro_akar(chaowa: songkhya) -> songkhya {
+    jodi chaowa <= 0 { ferot 32768; }
+    jodi chaowa < 1024 { ferot 1024; }
+    jodi chaowa > 262144 { ferot 262144; }
+    ferot chaowa;
+}
+
+// Buffer capacity-r kothin sima: er beshi dorkar hole buffer ar
+// barano hobe na, spill ba lomba-rekha mode-e jete hobe.
+onirapod kaj st4sm_buffer_sima() -> songkhya {
+    ferot 16777216;
+}
+
+// Obostha code boidho kina (0 theke 5).
+onirapod kaj st4sm_boidho_obostha(obostha: songkhya) -> songkhya {
+    jodi obostha < 0 { ferot 0; }
+    jodi obostha > 5 { ferot 0; }
+    ferot 1;
+}
+
+// Ghotona code boidho kina (0 theke 8).
+onirapod kaj st4sm_boidho_ghotona(ghotona: songkhya) -> songkhya {
+    jodi ghotona < 0 { ferot 0; }
+    jodi ghotona > 8 { ferot 0; }
+    ferot 1;
+}
+
+// Somapto kina: shudhu obostha 4. Bhul obostha somapto noy,
+// reset lagbe. Oboidho code-e -1.
+onirapod kaj st4sm_somapto_kina(obostha: songkhya) -> songkhya {
+    jodi st4sm_boidho_obostha(obostha) == 0 { ferot 0 - 1; }
+    jodi obostha == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Ekhon pora jay kina: khola (1) ba majhe (2) holei.
+onirapod kaj st4sm_pora_jay_kina(obostha: songkhya) -> songkhya {
+    jodi st4sm_boidho_obostha(obostha) == 0 { ferot 0 - 1; }
+    jodi obostha == 1 { ferot 1; }
+    jodi obostha == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Flush lagbei kina: shesh_angshik (3) hole bohon search kore
+// feltei hobe, nahole shesh rekha-r match harabe.
+onirapod kaj st4sm_flush_lagbe_kina(obostha: songkhya) -> songkhya {
+    jodi st4sm_boidho_obostha(obostha) == 0 { ferot 0 - 1; }
+    jodi obostha == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Bondho (0) theke: kholo -> khola, reset -> bondho, baki bhul.
+onirapod kaj st4sm_rup_bondho(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 0 { ferot 1; }
+    jodi ghotona == 7 { ferot 0; }
+    ferot 5;
+}
+
+// Khola (1, bohon khali) theke: tukro newline-e shesh hole khola,
+// angshik thakle majhe, porishkar EOF hole shesh. Angshik EOF
+// ekhane osombhob (bohon khali), ele hisab bhul dhore bhul.
+onirapod kaj st4sm_rup_khola(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 1 { ferot 1; }
+    jodi ghotona == 2 { ferot 2; }
+    jodi ghotona == 3 { ferot 4; }
+    jodi ghotona == 7 { ferot 0; }
+    jodi ghotona == 8 { ferot 1; }
+    ferot 5;
+}
+
+// Majhe (2, bohon ache) theke: tukro newline-e shesh hole khola,
+// angshik thakle majhe, angshik EOF hole shesh_angshik. Porishkar
+// EOF ekhane osombhob (bohon ache), ele bhul.
+onirapod kaj st4sm_rup_majhe(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 1 { ferot 1; }
+    jodi ghotona == 2 { ferot 2; }
+    jodi ghotona == 4 { ferot 3; }
+    jodi ghotona == 7 { ferot 0; }
+    jodi ghotona == 8 { ferot 2; }
+    ferot 5;
+}
+
+// Shesh_angshik (3) theke shudhu flush -> shesh. Reset diye
+// flush eriye gele shesh rekha harabe, tai reset-o bhul.
+onirapod kaj st4sm_rup_angshik(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 5 { ferot 4; }
+    ferot 5;
+}
+
+// Shesh (4) theke: porer file kholo -> khola, reset -> bondho.
+// Tukro, dubar EOF, dubar flush shob bhul.
+onirapod kaj st4sm_rup_shesh(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 0 { ferot 1; }
+    jodi ghotona == 7 { ferot 0; }
+    ferot 5;
+}
+
+// Bhul (5) atke thake: shudhu reset-e bondho, baki shob bhul.
+onirapod kaj st4sm_rup_bhul(ghotona: songkhya) -> songkhya {
+    jodi ghotona == 7 { ferot 0; }
+    ferot 5;
+}
+
+// Rupantor: obostha ar ghotona theke porer obostha. Oboidho code
+// program-er bhul, -1; boidho code-e oboidho jora bhul obostha 5.
+onirapod kaj st4sm_rupantor(obostha: songkhya, ghotona: songkhya) -> songkhya {
+    jodi st4sm_boidho_obostha(obostha) == 0 { ferot 0 - 1; }
+    jodi st4sm_boidho_ghotona(ghotona) == 0 { ferot 0 - 1; }
+    jodi obostha == 0 { ferot st4sm_rup_bondho(ghotona); }
+    jodi obostha == 1 { ferot st4sm_rup_khola(ghotona); }
+    jodi obostha == 2 { ferot st4sm_rup_majhe(ghotona); }
+    jodi obostha == 3 { ferot st4sm_rup_angshik(ghotona); }
+    jodi obostha == 4 { ferot st4sm_rup_shesh(ghotona); }
+    ferot st4sm_rup_bhul(ghotona);
+}
+
+// Read fol theke ghotona: porha_fol > 0 tukro (bohon onujayi 1 ba 2),
+// porha_fol == 0 EOF (bohon onujayi 3 ba 4), porha_fol == -4 EINTR abar (8),
+// onno rinattok bhul_porha (6). Bohon holo tukro kajer por
+// thaka angshik rekha; EOF-e ager bohon-i thake.
+onirapod kaj st4sm_ghotona_porha(porha_fol: songkhya, bohon: songkhya) -> songkhya {
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi porha_fol == 0 - 4 { ferot 8; }
+    jodi porha_fol < 0 { ferot 6; }
+    jodi porha_fol == 0 {
+        jodi bohon > 0 { ferot 4; }
+        ferot 3;
+    }
+    jodi bohon > 0 { ferot 2; }
+    ferot 1;
+}
+
+// EOF kina shudhu porha_fol == 0 holei. Short read ba bhul EOF noy.
+onirapod kaj st4sm_eof_kina(porha_fol: songkhya) -> songkhya {
+    jodi porha_fol == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Short read kina: chaowa-r kom pora holeo porha_fol > 0, eta EOF noy,
+// porer read-e baki ashte pare (pipe ba stdin-e sadharon).
+onirapod kaj st4sm_short_read_kina(porha_fol: songkhya, chaowa: songkhya) -> songkhya {
+    jodi chaowa < 1 { ferot 0 - 1; }
+    jodi porha_fol > 0 {
+        jodi porha_fol < chaowa { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Buffer-e ekhon kototuku jayga lagbe: bohon + notun tukro.
+onirapod kaj st4sm_buffer_dorkar(bohon: songkhya, notun: songkhya) -> songkhya {
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi notun < 0 { ferot 0 - 1; }
+    ferot bohon + notun;
+}
+
+// Capacity banano: dorkar porle dugun kore barano, sima porjonto.
+// Dorkar sima perole -1, mane spill ba lomba-rekha mode lagbe.
+// Age thekei sima-r beshi capacity thakle sima-te namiye ana hoy.
+// Dugun bole notun capacity dorkar-er dugun-er kom thake.
+onirapod kaj st4sm_cap_banano(cap: songkhya, dorkar: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi dorkar > st4sm_buffer_sima() { ferot 0 - 1; }
+    dhoro bodlano fol: songkhya = cap;
+    jodi fol > st4sm_buffer_sima() { fol = st4sm_buffer_sima(); }
+    jotokkhon fol < dorkar {
+        fol = fol * 2;
+        jodi fol > st4sm_buffer_sima() { fol = st4sm_buffer_sima(); }
+    }
+    ferot fol;
+}
+
+// Porar age capacity barano lagbe kina: bohon + tukro capacity
+// perole age barate hobe, nahole tukro boshar jayga hobe na.
+onirapod kaj st4sm_grow_lagbe_kina(cap: songkhya, bohon: songkhya, tukro: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi bohon + tukro > cap { ferot 1; }
+    ferot 0;
+}
+
+// Ebar kototuku porte chaowa jabe: khali jayga ar tukro akarer
+// chhoto-ta. Bohon capacity bhore felle 0, mane age grow ba spill
+// korte hobe; 0 akarer read chaowa jabe na, karon porha_fol 0 ele ta
+// bhul kore EOF mone hobe.
+onirapod kaj st4sm_porha_akar(cap: songkhya, bohon: songkhya, tukro: songkhya) -> songkhya {
+    jodi cap < 1 { ferot 0 - 1; }
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi bohon >= cap { ferot 0; }
+    dhoro khali: songkhya = cap - bohon;
+    jodi khali < tukro { ferot khali; }
+    ferot tukro;
+}
+
+// Spill lagbe kina: dorkar buffer sima perolei.
+onirapod kaj st4sm_spill_lagbe_kina(dorkar: songkhya) -> songkhya {
+    jodi dorkar < 0 { ferot 0 - 1; }
+    jodi dorkar > st4sm_buffer_sima() { ferot 1; }
+    ferot 0;
+}
+
+// Simana perono match dhorar overlap: pattern lomba-r ek kom.
+// Khali ba ek byte pattern-e overlap lage na.
+onirapod kaj st4sm_overlap(patlen: songkhya) -> songkhya {
+    jodi patlen < 0 { ferot 0 - 1; }
+    jodi patlen <= 1 { ferot 0; }
+    ferot patlen - 1;
+}
+
+// Lomba rekha-y kototuku fela jay: mode 0 count ba search-only
+// hole overlap rekhe baki fela jay, karon match simana perole
+// overlap-ei dhora porbe. Mode 1 rekha chhapano hole kichui fela
+// jay na, rekha-r lekha lagbe, spill korte hobe.
+onirapod kaj st4sm_fela_jay(mode: songkhya, bohon: songkhya, patlen: songkhya) -> songkhya {
+    jodi mode < 0 { ferot 0 - 1; }
+    jodi mode > 1 { ferot 0 - 1; }
+    jodi bohon < 0 { ferot 0 - 1; }
+    dhoro overlap: songkhya = st4sm_overlap(patlen);
+    jodi overlap < 0 { ferot 0 - 1; }
+    jodi mode == 1 { ferot 0; }
+    jodi bohon > overlap { ferot bohon - overlap; }
+    ferot 0;
+}
+
+// Felar por bohon kototuku thaklo.
+onirapod kaj st4sm_felar_por_bohon(mode: songkhya, bohon: songkhya, patlen: songkhya) -> songkhya {
+    dhoro fela: songkhya = st4sm_fela_jay(mode, bohon, patlen);
+    jodi fela < 0 { ferot 0 - 1; }
+    ferot bohon - fela;
+}
+
+// Joma buffer-e sompurno rekha kototuku: shesh newline porjonto
+// newline shoho. Newline na thakle (shesh_nl -1) sompurno 0.
+onirapod kaj st4sm_sompurno_lomba(joma: songkhya, shesh_nl: songkhya) -> songkhya {
+    jodi joma < 0 { ferot 0 - 1; }
+    jodi shesh_nl < 0 - 1 { ferot 0 - 1; }
+    jodi joma <= shesh_nl { ferot 0 - 1; }
+    jodi shesh_nl < 0 { ferot 0; }
+    ferot shesh_nl + 1;
+}
+
+// Sompurno ongsho baad diye bohon: angshik rekha porer tukro-r
+// jonno thake, EOF-eo flush-er age porjonto thake.
+onirapod kaj st4sm_bohon_por(joma: songkhya, shesh_nl: songkhya) -> songkhya {
+    dhoro sompurno: songkhya = st4sm_sompurno_lomba(joma, shesh_nl);
+    jodi sompurno < 0 { ferot 0 - 1; }
+    ferot joma - sompurno;
+}
+
+// Ebar kototuku search hobe: EOF na hole shudhu sompurno ongsho,
+// EOF hole puro joma, shesh angshik rekha shoho.
+onirapod kaj st4sm_kaj_lomba(joma: songkhya, shesh_nl: songkhya, shesh_kina: songkhya) -> songkhya {
+    jodi shesh_kina < 0 { ferot 0 - 1; }
+    jodi shesh_kina > 1 { ferot 0 - 1; }
+    dhoro sompurno: songkhya = st4sm_sompurno_lomba(joma, shesh_nl);
+    jodi sompurno < 0 { ferot 0 - 1; }
+    jodi shesh_kina == 1 { ferot joma; }
+    ferot sompurno;
+}
+
+// Bohon file-er kotha theke shuru: porha obosthan theke bohon
+// baad. Match-er byte offset ber korte ei shuru jog hoy.
+onirapod kaj st4sm_bohon_shuru(porha_pos: songkhya, bohon: songkhya) -> songkhya {
+    jodi porha_pos < 0 { ferot 0 - 1; }
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi porha_pos < bohon { ferot 0 - 1; }
+    ferot porha_pos - bohon;
+}
+
+// Bohon rekha-r number: age sompurno howa rekha gona + 1. Match
+// tukro simana peroleo number ei rekha-r-i thake, bare na.
+onirapod kaj st4sm_rekha_number(age_sompurno: songkhya) -> songkhya {
+    jodi age_sompurno < 0 { ferot 0 - 1; }
+    ferot age_sompurno + 1;
+}
+
+// Sompurno ongsho kajer por bohon buffer-er shuru-te sorate
+// kototuku byte memmove lagbe: bohon-er soman-i, beshi noy.
+onirapod kaj st4sm_sorano_byte(bohon: songkhya) -> songkhya {
+    jodi bohon < 0 { ferot 0 - 1; }
+    ferot bohon;
+}
+
+// Overlap janala kotha theke shuru: ager tukro shesh theke
+// overlap pichiye, file shuru-r age noy. Simana perono match-er
+// shuru sorbonimno seema - (patlen - 1), tai janala take dhore.
+onirapod kaj st4sm_janala_shuru(ager_shesh: songkhya, patlen: songkhya) -> songkhya {
+    jodi ager_shesh < 0 { ferot 0 - 1; }
+    dhoro overlap: songkhya = st4sm_overlap(patlen);
+    jodi overlap < 0 { ferot 0 - 1; }
+    jodi ager_shesh < overlap { ferot 0; }
+    ferot ager_shesh - overlap;
+}
+
+// Overlap janala lomba: janala shuru theke ekhonkar porha shesh.
+onirapod kaj st4sm_janala_lomba(ager_shesh: songkhya, ekhon_shesh: songkhya, patlen: songkhya) -> songkhya {
+    jodi ekhon_shesh < ager_shesh { ferot 0 - 1; }
+    dhoro shuru: songkhya = st4sm_janala_shuru(ager_shesh, patlen);
+    jodi shuru < 0 { ferot 0 - 1; }
+    ferot ekhon_shesh - shuru;
+}
+
+// Match tukro seema periyeche kina: shuru seema-r age, shesh
+// seema-r pore. Shesh thik seema-y ba shuru thik seema-y hole
+// peroy ni, match ek tukro-tei ache.
+onirapod kaj st4sm_span_kina(shuru: songkhya, lomba: songkhya, seema: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi lomba < 1 { ferot 0 - 1; }
+    jodi seema < 0 { ferot 0 - 1; }
+    jodi shuru < seema {
+        jodi seema < shuru + lomba { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Overlap janala-y pawa match report hobe kina: shudhu match-er
+// shesh ager shesh periye ekhonkar shesh-er moddhe thakle, mane
+// shesh prothombar dekha gele. Shesh ager shesh-e ba age hole
+// ager tukro-tei report hoyeche, dubar noy. Shesh ekhonkar pore
+// hole match ekhono sompurno ashe ni, opekkha.
+onirapod kaj st4sm_report_kina(shuru: songkhya, lomba: songkhya, ager_shesh: songkhya, ekhon_shesh: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi lomba < 1 { ferot 0 - 1; }
+    jodi ager_shesh < 0 { ferot 0 - 1; }
+    jodi ekhon_shesh < ager_shesh { ferot 0 - 1; }
+    dhoro shesh_pos: songkhya = shuru + lomba;
+    jodi shesh_pos > ager_shesh {
+        jodi shesh_pos <= ekhon_shesh { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Match koy tukro chhuyeche: shuru tukro theke shesh byte-er
+// tukro porjonto. Pattern tukro-r boro hole onek tukro chhoy.
+onirapod kaj st4sm_match_tukro_gona(shuru: songkhya, lomba: songkhya, tukro: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi lomba < 1 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    ferot (shuru + lomba - 1) / tukro - shuru / tukro + 1;
+}
+
+// Match kon tukro-te sompurno pawa jay (0 theke gona): shesh
+// byte je tukro-te ashe. Overlap pothe report ei tukro-tei.
+onirapod kaj st4sm_match_pawa_tukro(shuru: songkhya, lomba: songkhya, tukro: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi lomba < 1 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    ferot (shuru + lomba - 1) / tukro;
+}
+
+// Rekha bohon pothe match kon tukro-te report hoy: match-er
+// rekha shesh (newline shoho, EOF-e mot-e theme) je tukro-te
+// ashe. Eta match pawa tukro-r soman ba pore hote pare, age noy.
+onirapod kaj st4sm_rekha_shesh_tukro(shuru: songkhya, rekha: songkhya, mot: songkhya, tukro: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    jodi mot < 1 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi shuru >= mot { ferot 0 - 1; }
+    dhoro bodlano shesh_pos: songkhya = (shuru / rekha + 1) * rekha;
+    jodi shesh_pos > mot { shesh_pos = mot; }
+    ferot (shesh_pos - 1) / tukro;
+}
+
+// Overlap bohon porer tukro-r jonno: bohon + notun-er shesh
+// overlap byte. Pattern tukro-r boro hole bohon koyek tukro
+// dhore jome overlap porjonto, tar beshi noy.
+onirapod kaj st4sm_overlap_bohon_por(bohon: songkhya, notun: songkhya, patlen: songkhya) -> songkhya {
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi notun < 0 { ferot 0 - 1; }
+    dhoro overlap: songkhya = st4sm_overlap(patlen);
+    jodi overlap < 0 { ferot 0 - 1; }
+    jodi bohon + notun < overlap { ferot bohon + notun; }
+    ferot overlap;
+}
+
+// EOF-e shesh angshik rekha gona: obostha 3 ar bohon thakle 1,
+// obostha 4 hole 0, EOF-er age 0. Obostha ar bohon-er hisab na
+// mille (khola-y bohon, majhe-te bohon khali) oboidho -1.
+onirapod kaj st4sm_eof_rekha_gona(bohon: songkhya, obostha: songkhya) -> songkhya {
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi st4sm_boidho_obostha(obostha) == 0 { ferot 0 - 1; }
+    jodi obostha == 5 { ferot 0 - 1; }
+    jodi obostha == 3 {
+        jodi bohon > 0 { ferot 1; }
+        ferot 0 - 1;
+    }
+    jodi obostha == 2 {
+        jodi bohon > 0 { ferot 0; }
+        ferot 0 - 1;
+    }
+    jodi bohon == 0 { ferot 0; }
+    ferot 0 - 1;
+}
+
+// Flush-e kototuku search hobe: obostha 3-e puro bohon ekbar,
+// obostha 4-e 0 (dubar flush-e kichu noy, rupantor-e bhul).
+// Onno obostha-y flush-er mane nai, -1.
+onirapod kaj st4sm_flush_lomba(bohon: songkhya, obostha: songkhya) -> songkhya {
+    jodi bohon < 0 { ferot 0 - 1; }
+    jodi st4sm_boidho_obostha(obostha) == 0 { ferot 0 - 1; }
+    jodi obostha == 3 {
+        jodi bohon > 0 { ferot bohon; }
+        ferot 0 - 1;
+    }
+    jodi obostha == 4 {
+        jodi bohon == 0 { ferot 0; }
+        ferot 0 - 1;
+    }
+    ferot 0 - 1;
+}
+
+// Mot byte porte koy tukro lagbe. Khali file-e 0 tukro, kintu
+// EOF read ekta lagbei, sheta dhap gona-y alada dhora ache.
+onirapod kaj st4sm_tukro_gona(mot: songkhya, tukro: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi mot == 0 { ferot 0; }
+    ferot (mot - 1) / tukro + 1;
+}
+
+// Chalano model: soman lomba rekha (newline shoho) diye puro
+// file tukro tukro porle mot koy rekha search hobe, EOF angshik
+// rekha shoho. Newline-e shesh hole barti khali rekha nai.
+onirapod kaj st4sm_chalano_rekha_gona(mot: songkhya, tukro: songkhya, rekha: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano bohon: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon pos < mot {
+        dhoro bodlano notun: songkhya = tukro;
+        jodi mot - pos < tukro { notun = mot - pos; }
+        dhoro joma: songkhya = bohon + notun;
+        pos = pos + notun;
+        gona = gona + joma / rekha;
+        bohon = joma % rekha;
+    }
+    jodi bohon > 0 { gona = gona + 1; }
+    ferot gona;
+}
+
+// Chalano model-e sorbochcho bohon: sompurno rekha baad deyar
+// por thaka angshik ongsho, EOF flush-er ager-ta shoho. Bohon
+// shob somoy rekha lomba-r kom, karon rekha purlei search hoy.
+onirapod kaj st4sm_chalano_boro_bohon(mot: songkhya, tukro: songkhya, rekha: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano bohon: songkhya = 0;
+    dhoro bodlano boro: songkhya = 0;
+    jotokkhon pos < mot {
+        dhoro bodlano notun: songkhya = tukro;
+        jodi mot - pos < tukro { notun = mot - pos; }
+        bohon = (bohon + notun) % rekha;
+        pos = pos + notun;
+        jodi boro < bohon { boro = bohon; }
+    }
+    ferot boro;
+}
+
+// Chalano model-e sorbochcho buffer babohar: bohon-er pore notun
+// tukro bosha obostha. Bound tukro + rekha - 1, file joto boroi
+// hok; rekha lomba holei kebol buffer boro hoy.
+onirapod kaj st4sm_chalano_boro_buffer(mot: songkhya, tukro: songkhya, rekha: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano bohon: songkhya = 0;
+    dhoro bodlano boro: songkhya = 0;
+    jotokkhon pos < mot {
+        dhoro bodlano notun: songkhya = tukro;
+        jodi mot - pos < tukro { notun = mot - pos; }
+        dhoro joma: songkhya = bohon + notun;
+        jodi boro < joma { boro = joma; }
+        bohon = joma % rekha;
+        pos = pos + notun;
+    }
+    ferot boro;
+}
+
+// Buffer babohar-er totto bound: tukro + rekha - 1.
+onirapod kaj st4sm_buffer_bound(tukro: songkhya, rekha: songkhya) -> songkhya {
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    ferot tukro + rekha - 1;
+}
+
+// EOF muhurte obostha: angshik rekha thakle 3 (flush lagbe),
+// newline-e shesh ba khali file hole 4 (shesh).
+onirapod kaj st4sm_chalano_eof_obostha(mot: songkhya, tukro: songkhya, rekha: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    jodi mot % rekha == 0 { ferot 4; }
+    ferot 3;
+}
+
+// Mot dhap: kholo 1, prottek tukro 1, EOF 1, angshik thakle
+// flush aro 1. Khali file-e kholo + EOF, mot 2 dhap.
+onirapod kaj st4sm_chalano_dhap_gona(mot: songkhya, tukro: songkhya, rekha: songkhya) -> songkhya {
+    dhoro eof_obostha: songkhya = st4sm_chalano_eof_obostha(mot, tukro, rekha);
+    jodi eof_obostha < 0 { ferot 0 - 1; }
+    dhoro bodlano dhap: songkhya = 2 + st4sm_tukro_gona(mot, tukro);
+    jodi eof_obostha == 3 { dhap = dhap + 1; }
+    ferot dhap;
+}
+
+// Chalano model state machine diye: kholo, prottek tukro-r ghotona,
+// EOF ghotona, lagle flush. Shesh-e obostha 4 hole 1, pothe bhul
+// obostha ele 0. Bohon hisab rekha lomba diye, ghotona bohon diye.
+onirapod kaj st4sm_chalano_boidho(mot: songkhya, tukro: songkhya, rekha: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi rekha < 1 { ferot 0 - 1; }
+    dhoro bodlano obostha: songkhya = st4sm_rupantor(0, 0);
+    dhoro bodlano pos: songkhya = 0;
+    dhoro bodlano bohon: songkhya = 0;
+    jotokkhon pos < mot {
+        dhoro bodlano notun: songkhya = tukro;
+        jodi mot - pos < tukro { notun = mot - pos; }
+        bohon = (bohon + notun) % rekha;
+        pos = pos + notun;
+        obostha = st4sm_rupantor(obostha, st4sm_ghotona_porha(notun, bohon));
+        jodi obostha == 5 { ferot 0; }
+        jodi obostha < 0 { ferot 0; }
+    }
+    obostha = st4sm_rupantor(obostha, st4sm_ghotona_porha(0, bohon));
+    jodi obostha == 3 { obostha = st4sm_rupantor(obostha, 5); }
+    jodi obostha == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Overlap pothe match report gona chalano: prottek tukro-te
+// report niyom lagale file-er moddhe thaka match thik ekbar-i
+// report hoy, simana peroleo. Match file-er baire hole 0.
+onirapod kaj st4sm_chalano_report_gona(mot: songkhya, tukro: songkhya, shuru: songkhya, lomba: songkhya) -> songkhya {
+    jodi mot < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi lomba < 1 { ferot 0 - 1; }
+    jodi shuru + lomba > mot { ferot 0; }
+    dhoro bodlano ager: songkhya = 0;
+    dhoro bodlano gona: songkhya = 0;
+    jotokkhon ager < mot {
+        dhoro bodlano ekhon: songkhya = ager + tukro;
+        jodi ekhon > mot { ekhon = mot; }
+        gona = gona + st4sm_report_kina(shuru, lomba, ager, ekhon);
+        ager = ekhon;
+    }
+    ferot gona;
+}
+
+// Newline chara lomba rekha-y bohon kon tukro-te sima peroy
+// (0 theke gona): shei tukro thekei spill ba fela mode lagbe.
+onirapod kaj st4sm_bohon_sima_tukro(sima: songkhya, tukro: songkhya) -> songkhya {
+    jodi sima < 0 { ferot 0 - 1; }
+    jodi tukro < 1 { ferot 0 - 1; }
+    ferot sima / tukro;
+}
+
+// Check 1: obostha ar ghotona code boidhota, somapto, pora jay,
+// flush lagbe -- prottek obostha-y.
+onirapod kaj st4sm_check_obostha() -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    jodi st4sm_boidho_obostha(0) != 1 { fol = 0; }
+    jodi st4sm_boidho_obostha(5) != 1 { fol = 0; }
+    jodi st4sm_boidho_obostha(6) != 0 { fol = 0; }
+    jodi st4sm_boidho_obostha(0 - 1) != 0 { fol = 0; }
+    jodi st4sm_boidho_ghotona(0) != 1 { fol = 0; }
+    jodi st4sm_boidho_ghotona(8) != 1 { fol = 0; }
+    jodi st4sm_boidho_ghotona(9) != 0 { fol = 0; }
+    jodi st4sm_boidho_ghotona(0 - 1) != 0 { fol = 0; }
+    jodi st4sm_somapto_kina(4) != 1 { fol = 0; }
+    jodi st4sm_somapto_kina(5) != 0 { fol = 0; }
+    jodi st4sm_somapto_kina(3) != 0 { fol = 0; }
+    jodi st4sm_somapto_kina(9) != 0 - 1 { fol = 0; }
+    jodi st4sm_pora_jay_kina(1) != 1 { fol = 0; }
+    jodi st4sm_pora_jay_kina(2) != 1 { fol = 0; }
+    jodi st4sm_pora_jay_kina(0) != 0 { fol = 0; }
+    jodi st4sm_pora_jay_kina(3) != 0 { fol = 0; }
+    jodi st4sm_pora_jay_kina(4) != 0 { fol = 0; }
+    jodi st4sm_pora_jay_kina(5) != 0 { fol = 0; }
+    jodi st4sm_flush_lagbe_kina(3) != 1 { fol = 0; }
+    jodi st4sm_flush_lagbe_kina(2) != 0 { fol = 0; }
+    jodi st4sm_flush_lagbe_kina(4) != 0 { fol = 0; }
+    jodi st4sm_flush_lagbe_kina(0 - 2) != 0 - 1 { fol = 0; }
+    ferot fol;
+}
+
+// Check 2: rupantor table -- sothik poth, oboidho jora, bhul
+// atke thaka, reset shob jayga theke, ar puro table ghure gona:
+// 54 jora-r moddhe bhul noy emon rupantor 16-ti.
+onirapod kaj st4sm_check_rupantor() -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    // Sothik jibonchokro: bondho, khola, majhe, khola, shesh.
+    jodi st4sm_rupantor(0, 0) != 1 { fol = 0; }
+    jodi st4sm_rupantor(1, 2) != 2 { fol = 0; }
+    jodi st4sm_rupantor(2, 2) != 2 { fol = 0; }
+    jodi st4sm_rupantor(2, 1) != 1 { fol = 0; }
+    jodi st4sm_rupantor(1, 1) != 1 { fol = 0; }
+    jodi st4sm_rupantor(1, 3) != 4 { fol = 0; }
+    // Angshik poth: majhe, shesh_angshik, flush, shesh.
+    jodi st4sm_rupantor(2, 4) != 3 { fol = 0; }
+    jodi st4sm_rupantor(3, 5) != 4 { fol = 0; }
+    // Porer file: shesh theke kholo, ba reset-e bondho.
+    jodi st4sm_rupantor(4, 0) != 1 { fol = 0; }
+    jodi st4sm_rupantor(4, 7) != 0 { fol = 0; }
+    jodi st4sm_rupantor(5, 7) != 0 { fol = 0; }
+    // EINTR abar: obostha bodlay na.
+    jodi st4sm_rupantor(1, 8) != 1 { fol = 0; }
+    jodi st4sm_rupantor(2, 8) != 2 { fol = 0; }
+    // Porha bhul: khola ba majhe theke bhul obostha.
+    jodi st4sm_rupantor(1, 6) != 5 { fol = 0; }
+    jodi st4sm_rupantor(2, 6) != 5 { fol = 0; }
+    // Oboidho jora shob bhul: khola-r age tukro ba EOF, bohon
+    // hisab na mila EOF, flush eriye reset, shesh-er por tukro,
+    // dubar EOF, dubar flush, bondho-y flush.
+    jodi st4sm_rupantor(0, 1) != 5 { fol = 0; }
+    jodi st4sm_rupantor(0, 3) != 5 { fol = 0; }
+    jodi st4sm_rupantor(1, 4) != 5 { fol = 0; }
+    jodi st4sm_rupantor(2, 3) != 5 { fol = 0; }
+    jodi st4sm_rupantor(3, 7) != 5 { fol = 0; }
+    jodi st4sm_rupantor(3, 1) != 5 { fol = 0; }
+    jodi st4sm_rupantor(4, 1) != 5 { fol = 0; }
+    jodi st4sm_rupantor(4, 3) != 5 { fol = 0; }
+    jodi st4sm_rupantor(4, 5) != 5 { fol = 0; }
+    jodi st4sm_rupantor(1, 5) != 5 { fol = 0; }
+    jodi st4sm_rupantor(0, 5) != 5 { fol = 0; }
+    jodi st4sm_rupantor(1, 0) != 5 { fol = 0; }
+    // Oboidho code -1, bhul obostha noy.
+    jodi st4sm_rupantor(6, 0) != 0 - 1 { fol = 0; }
+    jodi st4sm_rupantor(1, 9) != 0 - 1 { fol = 0; }
+    jodi st4sm_rupantor(0 - 1, 0) != 0 - 1 { fol = 0; }
+    // Puro table ghure: bhul noy rupantor 16, bhul 38.
+    dhoro bodlano obostha: songkhya = 0;
+    dhoro bodlano bhalo: songkhya = 0;
+    dhoro bodlano kharap: songkhya = 0;
+    jotokkhon obostha <= 5 {
+        dhoro bodlano ghotona: songkhya = 0;
+        jotokkhon ghotona <= 8 {
+            dhoro porer: songkhya = st4sm_rupantor(obostha, ghotona);
+            jodi porer == 5 { kharap = kharap + 1; }
+            jodi porer != 5 { bhalo = bhalo + 1; }
+            ghotona = ghotona + 1;
+        }
+        // Reset shudhu shesh_angshik chara shob jayga theke bondho.
+        jodi obostha != 3 {
+            jodi st4sm_rupantor(obostha, 7) != 0 { fol = 0; }
+        }
+        obostha = obostha + 1;
+    }
+    jodi bhalo != 16 { fol = 0; }
+    jodi kharap != 38 { fol = 0; }
+    ferot fol;
+}
+
+// Check 3: simito buffer -- tukro akar, dugun capacity, sima,
+// spill, porha akar, 0 read guard, lomba rekha fela mode.
+onirapod kaj st4sm_check_buffer() -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    jodi st4sm_tukro_akar(0) != 32768 { fol = 0; }
+    jodi st4sm_tukro_akar(0 - 7) != 32768 { fol = 0; }
+    jodi st4sm_tukro_akar(10) != 1024 { fol = 0; }
+    jodi st4sm_tukro_akar(1024) != 1024 { fol = 0; }
+    jodi st4sm_tukro_akar(8192) != 8192 { fol = 0; }
+    jodi st4sm_tukro_akar(99999999) != 262144 { fol = 0; }
+    jodi st4sm_buffer_sima() != 16777216 { fol = 0; }
+    jodi st4sm_buffer_dorkar(100, 32768) != 32868 { fol = 0; }
+    jodi st4sm_buffer_dorkar(0 - 1, 5) != 0 - 1 { fol = 0; }
+    // Capacity dugun: dorkar mitlei theme, sima perole -1.
+    jodi st4sm_cap_banano(32768, 32768) != 32768 { fol = 0; }
+    jodi st4sm_cap_banano(32768, 32769) != 65536 { fol = 0; }
+    jodi st4sm_cap_banano(1024, 5000) != 8192 { fol = 0; }
+    jodi st4sm_cap_banano(262144, 1000000) != 1048576 { fol = 0; }
+    jodi st4sm_cap_banano(1024, 16777216) != 16777216 { fol = 0; }
+    jodi st4sm_cap_banano(1024, 16777217) != 0 - 1 { fol = 0; }
+    jodi st4sm_cap_banano(0, 10) != 0 - 1 { fol = 0; }
+    jodi st4sm_cap_banano(1024, 0 - 1) != 0 - 1 { fol = 0; }
+    // Grow lagbe kina ar porha akar.
+    jodi st4sm_grow_lagbe_kina(32768, 100, 32768) != 1 { fol = 0; }
+    jodi st4sm_grow_lagbe_kina(65536, 100, 32768) != 0 { fol = 0; }
+    jodi st4sm_grow_lagbe_kina(32768, 0, 32768) != 0 { fol = 0; }
+    jodi st4sm_porha_akar(65536, 100, 32768) != 32768 { fol = 0; }
+    jodi st4sm_porha_akar(40000, 100, 32768) != 32768 { fol = 0; }
+    jodi st4sm_porha_akar(20000, 100, 32768) != 19900 { fol = 0; }
+    // Bohon capacity bhore felle porha akar 0: age grow ba spill,
+    // 0 read diye EOF bhul kora jabe na.
+    jodi st4sm_porha_akar(32768, 32768, 32768) != 0 { fol = 0; }
+    jodi st4sm_grow_lagbe_kina(32768, 32768, 32768) != 1 { fol = 0; }
+    jodi st4sm_porha_akar(32768, 40000, 32768) != 0 { fol = 0; }
+    jodi st4sm_porha_akar(0, 0, 32768) != 0 - 1 { fol = 0; }
+    // Spill sima.
+    jodi st4sm_spill_lagbe_kina(16777216) != 0 { fol = 0; }
+    jodi st4sm_spill_lagbe_kina(16777217) != 1 { fol = 0; }
+    jodi st4sm_spill_lagbe_kina(0 - 1) != 0 - 1 { fol = 0; }
+    // Lomba rekha fela: count mode-e overlap rekhe fela jay,
+    // chhapano mode-e jay na.
+    jodi st4sm_overlap(1) != 0 { fol = 0; }
+    jodi st4sm_overlap(0) != 0 { fol = 0; }
+    jodi st4sm_overlap(6) != 5 { fol = 0; }
+    jodi st4sm_overlap(0 - 1) != 0 - 1 { fol = 0; }
+    jodi st4sm_fela_jay(0, 1000, 6) != 995 { fol = 0; }
+    jodi st4sm_felar_por_bohon(0, 1000, 6) != 5 { fol = 0; }
+    jodi st4sm_fela_jay(1, 1000, 6) != 0 { fol = 0; }
+    jodi st4sm_felar_por_bohon(1, 1000, 6) != 1000 { fol = 0; }
+    jodi st4sm_fela_jay(0, 3, 6) != 0 { fol = 0; }
+    jodi st4sm_fela_jay(2, 1000, 6) != 0 - 1 { fol = 0; }
+    // Bohon sima perono tukro ar buffer bound.
+    jodi st4sm_bohon_sima_tukro(100, 30) != 3 { fol = 0; }
+    jodi st4sm_bohon_sima_tukro(90, 30) != 3 { fol = 0; }
+    jodi st4sm_bohon_sima_tukro(89, 30) != 2 { fol = 0; }
+    jodi st4sm_bohon_sima_tukro(0, 30) != 0 { fol = 0; }
+    jodi st4sm_buffer_bound(32768, 100) != 32867 { fol = 0; }
+    jodi st4sm_buffer_bound(5, 4) != 8 { fol = 0; }
+    ferot fol;
+}
+
+// Check 4: rekha bohon -- sompurno, bohon, kaj lomba, bohon
+// shuru offset, rekha number, sorano byte. Haate drishyo: tukro
+// 5, file 12 byte, rekha 4 kore: bohon 1, tarpor 2, tarpor 0.
+onirapod kaj st4sm_check_bohon() -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    jodi st4sm_sompurno_lomba(10, 9) != 10 { fol = 0; }
+    jodi st4sm_bohon_por(10, 9) != 0 { fol = 0; }
+    jodi st4sm_sompurno_lomba(10, 3) != 4 { fol = 0; }
+    jodi st4sm_bohon_por(10, 3) != 6 { fol = 0; }
+    jodi st4sm_sompurno_lomba(10, 0 - 1) != 0 { fol = 0; }
+    jodi st4sm_bohon_por(10, 0 - 1) != 10 { fol = 0; }
+    jodi st4sm_sompurno_lomba(0, 0 - 1) != 0 { fol = 0; }
+    jodi st4sm_sompurno_lomba(10, 10) != 0 - 1 { fol = 0; }
+    jodi st4sm_bohon_por(10, 0 - 2) != 0 - 1 { fol = 0; }
+    // Kaj lomba: EOF na hole sompurno, EOF hole puro joma.
+    jodi st4sm_kaj_lomba(10, 3, 0) != 4 { fol = 0; }
+    jodi st4sm_kaj_lomba(10, 3, 1) != 10 { fol = 0; }
+    jodi st4sm_kaj_lomba(10, 0 - 1, 0) != 0 { fol = 0; }
+    jodi st4sm_kaj_lomba(10, 0 - 1, 1) != 10 { fol = 0; }
+    jodi st4sm_kaj_lomba(10, 3, 2) != 0 - 1 { fol = 0; }
+    // Drishyo dhap dhap: pos 5 bohon 1 shuru 4, pos 10 bohon 2
+    // shuru 8, pos 12 bohon 0 shuru 12. Rekha number bare shudhu
+    // sompurno rekha hole.
+    jodi st4sm_bohon_shuru(5, 1) != 4 { fol = 0; }
+    jodi st4sm_bohon_shuru(10, 2) != 8 { fol = 0; }
+    jodi st4sm_bohon_shuru(12, 0) != 12 { fol = 0; }
+    jodi st4sm_bohon_shuru(5, 6) != 0 - 1 { fol = 0; }
+    jodi st4sm_rekha_number(0) != 1 { fol = 0; }
+    jodi st4sm_rekha_number(2) != 3 { fol = 0; }
+    jodi st4sm_rekha_number(0 - 1) != 0 - 1 { fol = 0; }
+    jodi st4sm_sorano_byte(6) != 6 { fol = 0; }
+    jodi st4sm_sorano_byte(0) != 0 { fol = 0; }
+    jodi st4sm_sorano_byte(0 - 1) != 0 - 1 { fol = 0; }
+    ferot fol;
+}
+
+// Check 5: match simana perono -- overlap janala, span chinno,
+// report dedup niyom, match koy tukro, rekha pothe deri, ar
+// pattern tukro-r boro hole overlap bohon joma.
+onirapod kaj st4sm_check_span() -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    // Janala: ager shesh 100, patlen 6, overlap 5, shuru 95.
+    jodi st4sm_janala_shuru(100, 6) != 95 { fol = 0; }
+    jodi st4sm_janala_lomba(100, 132, 6) != 37 { fol = 0; }
+    jodi st4sm_janala_shuru(3, 6) != 0 { fol = 0; }
+    jodi st4sm_janala_lomba(3, 10, 6) != 10 { fol = 0; }
+    jodi st4sm_janala_shuru(100, 1) != 100 { fol = 0; }
+    jodi st4sm_janala_lomba(100, 90, 6) != 0 - 1 { fol = 0; }
+    // Span: seema 100, match 98 theke lomba 6 peroy; shesh thik
+    // seema-y ba shuru thik seema-y hole peroy na.
+    jodi st4sm_span_kina(98, 6, 100) != 1 { fol = 0; }
+    jodi st4sm_span_kina(99, 6, 100) != 1 { fol = 0; }
+    jodi st4sm_span_kina(94, 6, 100) != 0 { fol = 0; }
+    jodi st4sm_span_kina(100, 6, 100) != 0 { fol = 0; }
+    jodi st4sm_span_kina(90, 6, 100) != 0 { fol = 0; }
+    jodi st4sm_span_kina(98, 0, 100) != 0 - 1 { fol = 0; }
+    // Report dedup: ager shesh 100, ekhon shesh 132.
+    jodi st4sm_report_kina(98, 6, 100, 132) != 1 { fol = 0; }
+    jodi st4sm_report_kina(94, 6, 100, 132) != 0 { fol = 0; }
+    jodi st4sm_report_kina(90, 6, 100, 132) != 0 { fol = 0; }
+    jodi st4sm_report_kina(126, 6, 100, 132) != 1 { fol = 0; }
+    jodi st4sm_report_kina(127, 6, 100, 132) != 0 { fol = 0; }
+    jodi st4sm_report_kina(100, 6, 100, 132) != 1 { fol = 0; }
+    jodi st4sm_report_kina(98, 6, 132, 100) != 0 - 1 { fol = 0; }
+    // Match koy tukro chhoy, kon tukro-te pawa jay.
+    jodi st4sm_match_tukro_gona(3, 4, 5) != 2 { fol = 0; }
+    jodi st4sm_match_pawa_tukro(3, 4, 5) != 1 { fol = 0; }
+    jodi st4sm_match_tukro_gona(0, 12, 5) != 3 { fol = 0; }
+    jodi st4sm_match_pawa_tukro(0, 12, 5) != 2 { fol = 0; }
+    jodi st4sm_match_tukro_gona(10, 1, 5) != 1 { fol = 0; }
+    jodi st4sm_match_tukro_gona(9, 6, 4) != 2 { fol = 0; }
+    jodi st4sm_match_pawa_tukro(9, 6, 4) != 3 { fol = 0; }
+    // Rekha pothe report deri hote pare: match tukro 0-te pawa
+    // geleo rekha shesh tukro 2-te, report tokhon-i.
+    jodi st4sm_match_pawa_tukro(0, 3, 5) != 0 { fol = 0; }
+    jodi st4sm_rekha_shesh_tukro(0, 12, 24, 5) != 2 { fol = 0; }
+    jodi st4sm_rekha_shesh_tukro(3, 4, 12, 5) != 0 { fol = 0; }
+    // EOF angshik rekha-y match: rekha shesh mot-e theme.
+    jodi st4sm_rekha_shesh_tukro(20, 12, 23, 5) != 4 { fol = 0; }
+    jodi st4sm_rekha_shesh_tukro(23, 12, 23, 5) != 0 - 1 { fol = 0; }
+    // Pattern tukro-r boro: overlap bohon jome, cap overlap-e.
+    jodi st4sm_overlap_bohon_por(2, 3, 10) != 5 { fol = 0; }
+    jodi st4sm_overlap_bohon_por(5, 3, 10) != 8 { fol = 0; }
+    jodi st4sm_overlap_bohon_por(8, 3, 10) != 9 { fol = 0; }
+    jodi st4sm_overlap_bohon_por(9, 3, 10) != 9 { fol = 0; }
+    jodi st4sm_overlap_bohon_por(0, 3, 1) != 0 { fol = 0; }
+    ferot fol;
+}
+
+// Check 6: EOF angshik -- read fol ghotona, short read, EINTR,
+// shesh rekha gona, flush lomba, khali ar newline shesh file.
+onirapod kaj st4sm_check_eof() -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    jodi st4sm_ghotona_porha(32768, 0) != 1 { fol = 0; }
+    jodi st4sm_ghotona_porha(32768, 7) != 2 { fol = 0; }
+    jodi st4sm_ghotona_porha(0, 0) != 3 { fol = 0; }
+    jodi st4sm_ghotona_porha(0, 7) != 4 { fol = 0; }
+    jodi st4sm_ghotona_porha(0 - 4, 7) != 8 { fol = 0; }
+    jodi st4sm_ghotona_porha(0 - 5, 7) != 6 { fol = 0; }
+    jodi st4sm_ghotona_porha(10, 0 - 1) != 0 - 1 { fol = 0; }
+    // Short read EOF noy, EINTR-e obostha thake, bhul-e bhul.
+    jodi st4sm_eof_kina(0) != 1 { fol = 0; }
+    jodi st4sm_eof_kina(100) != 0 { fol = 0; }
+    jodi st4sm_eof_kina(0 - 4) != 0 { fol = 0; }
+    jodi st4sm_short_read_kina(100, 32768) != 1 { fol = 0; }
+    jodi st4sm_short_read_kina(32768, 32768) != 0 { fol = 0; }
+    jodi st4sm_short_read_kina(0, 32768) != 0 { fol = 0; }
+    jodi st4sm_short_read_kina(100, 0) != 0 - 1 { fol = 0; }
+    jodi st4sm_rupantor(2, st4sm_ghotona_porha(0 - 4, 7)) != 2 { fol = 0; }
+    jodi st4sm_rupantor(2, st4sm_ghotona_porha(0 - 5, 7)) != 5 { fol = 0; }
+    // Shesh angshik rekha: obostha 3-e ek rekha, flush puro bohon.
+    jodi st4sm_eof_rekha_gona(7, 3) != 1 { fol = 0; }
+    jodi st4sm_flush_lomba(7, 3) != 7 { fol = 0; }
+    jodi st4sm_eof_rekha_gona(0, 4) != 0 { fol = 0; }
+    jodi st4sm_flush_lomba(0, 4) != 0 { fol = 0; }
+    jodi st4sm_eof_rekha_gona(7, 2) != 0 { fol = 0; }
+    jodi st4sm_eof_rekha_gona(0, 1) != 0 { fol = 0; }
+    // Hisab na mila obostha-bohon oboidho.
+    jodi st4sm_eof_rekha_gona(0, 3) != 0 - 1 { fol = 0; }
+    jodi st4sm_eof_rekha_gona(7, 1) != 0 - 1 { fol = 0; }
+    jodi st4sm_eof_rekha_gona(0, 2) != 0 - 1 { fol = 0; }
+    jodi st4sm_flush_lomba(7, 2) != 0 - 1 { fol = 0; }
+    jodi st4sm_flush_lomba(7, 4) != 0 - 1 { fol = 0; }
+    jodi st4sm_flush_lomba(7, 5) != 0 - 1 { fol = 0; }
+    // Khali file, newline shesh, angshik shesh, ek byte file.
+    jodi st4sm_chalano_eof_obostha(0, 5, 4) != 4 { fol = 0; }
+    jodi st4sm_chalano_rekha_gona(0, 5, 4) != 0 { fol = 0; }
+    jodi st4sm_chalano_eof_obostha(8, 5, 4) != 4 { fol = 0; }
+    jodi st4sm_chalano_rekha_gona(8, 5, 4) != 2 { fol = 0; }
+    jodi st4sm_chalano_eof_obostha(10, 5, 4) != 3 { fol = 0; }
+    jodi st4sm_chalano_rekha_gona(10, 5, 4) != 3 { fol = 0; }
+    jodi st4sm_chalano_eof_obostha(1, 5, 4) != 3 { fol = 0; }
+    jodi st4sm_chalano_rekha_gona(1, 5, 4) != 1 { fol = 0; }
+    ferot fol;
+}
+
+// Check 7: chalano drishyo -- rekha gona, boro bohon, boro
+// buffer, dhap gona, state machine boidhota, report ekbar.
+onirapod kaj st4sm_check_chalano() -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    // Mot 12, tukro 5, rekha 4: rekha 3, bohon sorbochcho 2,
+    // buffer 6, dhap kholo + 3 tukro + EOF = 5.
+    jodi st4sm_chalano_rekha_gona(12, 5, 4) != 3 { fol = 0; }
+    jodi st4sm_chalano_boro_bohon(12, 5, 4) != 2 { fol = 0; }
+    jodi st4sm_chalano_boro_buffer(12, 5, 4) != 6 { fol = 0; }
+    jodi st4sm_chalano_dhap_gona(12, 5, 4) != 5 { fol = 0; }
+    jodi st4sm_chalano_boidho(12, 5, 4) != 1 { fol = 0; }
+    // Mot 10, tukro 3, rekha 4: angshik shesh, flush shoho dhap 7.
+    jodi st4sm_chalano_rekha_gona(10, 3, 4) != 3 { fol = 0; }
+    jodi st4sm_chalano_boro_bohon(10, 3, 4) != 3 { fol = 0; }
+    jodi st4sm_chalano_boro_buffer(10, 3, 4) != 6 { fol = 0; }
+    jodi st4sm_chalano_dhap_gona(10, 3, 4) != 7 { fol = 0; }
+    jodi st4sm_chalano_boidho(10, 3, 4) != 1 { fol = 0; }
+    // Rekha tukro-r boro: mot 25, tukro 10, rekha 25, bohon 20
+    // porjonto jome, buffer 25, newline-e shesh.
+    jodi st4sm_chalano_rekha_gona(25, 10, 25) != 1 { fol = 0; }
+    jodi st4sm_chalano_boro_bohon(25, 10, 25) != 20 { fol = 0; }
+    jodi st4sm_chalano_boro_buffer(25, 10, 25) != 25 { fol = 0; }
+    jodi st4sm_chalano_eof_obostha(25, 10, 25) != 4 { fol = 0; }
+    // Newline chara lomba rekha: bohon 25, EOF angshik, flush.
+    jodi st4sm_chalano_boro_bohon(25, 10, 26) != 25 { fol = 0; }
+    jodi st4sm_chalano_eof_obostha(25, 10, 26) != 3 { fol = 0; }
+    jodi st4sm_chalano_dhap_gona(25, 10, 26) != 6 { fol = 0; }
+    jodi st4sm_chalano_boidho(25, 10, 26) != 1 { fol = 0; }
+    // Khali file: tukro 0, dhap 2, rekha 0, buffer 0.
+    jodi st4sm_tukro_gona(0, 5) != 0 { fol = 0; }
+    jodi st4sm_tukro_gona(12, 5) != 3 { fol = 0; }
+    jodi st4sm_chalano_dhap_gona(0, 5, 4) != 2 { fol = 0; }
+    jodi st4sm_chalano_boro_buffer(0, 5, 4) != 0 { fol = 0; }
+    jodi st4sm_chalano_boidho(0, 5, 4) != 1 { fol = 0; }
+    // Boro file: mot 1000000, tukro 65536, rekha 100. Buffer
+    // 65632, bound 65635-er moddhe, file akarer tulonay chhoto.
+    jodi st4sm_chalano_rekha_gona(1000000, 65536, 100) != 10000 { fol = 0; }
+    jodi st4sm_chalano_boro_bohon(1000000, 65536, 100) != 96 { fol = 0; }
+    jodi st4sm_chalano_boro_buffer(1000000, 65536, 100) != 65632 { fol = 0; }
+    jodi st4sm_chalano_boidho(1000000, 65536, 100) != 1 { fol = 0; }
+    // Report ekbar: simana perono match-o, baire match 0.
+    jodi st4sm_chalano_report_gona(40, 5, 3, 4) != 1 { fol = 0; }
+    jodi st4sm_chalano_report_gona(40, 5, 0, 40) != 1 { fol = 0; }
+    jodi st4sm_chalano_report_gona(40, 5, 36, 4) != 1 { fol = 0; }
+    jodi st4sm_chalano_report_gona(40, 5, 38, 4) != 0 { fol = 0; }
+    jodi st4sm_chalano_report_gona(0, 5, 0, 1) != 0 { fol = 0; }
+    // Oboidho chalano hisab -1.
+    jodi st4sm_chalano_rekha_gona(10, 0, 4) != 0 - 1 { fol = 0; }
+    jodi st4sm_chalano_boidho(10, 5, 0) != 0 - 1 { fol = 0; }
+    jodi st4sm_chalano_report_gona(40, 5, 0, 0) != 0 - 1 { fol = 0; }
+    ferot fol;
+}
+
+// Check 8: ghure dekha -- mot, tukro, rekha-r onek jora-y state
+// machine boidho, rekha gona sutro-r soman, bohon rekha-r kom,
+// buffer bound-er moddhe. Match report ar capacity dugun-o ghure.
+onirapod kaj st4sm_check_ghure() -> songkhya {
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano mot: songkhya = 0;
+    jotokkhon mot <= 56 {
+        dhoro bodlano tukro: songkhya = 1;
+        jotokkhon tukro <= 9 {
+            dhoro bodlano rekha: songkhya = 1;
+            jotokkhon rekha <= 11 {
+                jora = jora + 1;
+                jodi st4sm_chalano_boidho(mot, tukro, rekha) != 1 { fol = 0; }
+                dhoro bodlano asha: songkhya = 0;
+                jodi mot > 0 { asha = (mot - 1) / rekha + 1; }
+                jodi st4sm_chalano_rekha_gona(mot, tukro, rekha) != asha { fol = 0; }
+                dhoro boro_bohon: songkhya = st4sm_chalano_boro_bohon(mot, tukro, rekha);
+                jodi boro_bohon >= rekha { fol = 0; }
+                dhoro boro_buffer: songkhya = st4sm_chalano_boro_buffer(mot, tukro, rekha);
+                jodi boro_buffer > st4sm_buffer_bound(tukro, rekha) { fol = 0; }
+                jodi boro_buffer > mot { fol = 0; }
+                dhoro eof_obostha: songkhya = st4sm_chalano_eof_obostha(mot, tukro, rekha);
+                jodi mot % rekha == 0 {
+                    jodi eof_obostha != 4 { fol = 0; }
+                }
+                jodi mot % rekha != 0 {
+                    jodi eof_obostha != 3 { fol = 0; }
+                }
+                rekha = rekha + 1;
+            }
+            tukro = tukro + 1;
+        }
+        mot = mot + 7;
+    }
+    jodi jora != 891 { fol = 0; }
+    // Match report thik ekbar: shuru, lomba, tukro ghure.
+    dhoro bodlano report_jora: songkhya = 0;
+    dhoro bodlano shuru: songkhya = 0;
+    jotokkhon shuru <= 20 {
+        dhoro bodlano lomba: songkhya = 1;
+        jotokkhon lomba <= 8 {
+            dhoro bodlano tukro2: songkhya = 1;
+            jotokkhon tukro2 <= 7 {
+                report_jora = report_jora + 1;
+                jodi st4sm_chalano_report_gona(64, tukro2, shuru, lomba) != 1 { fol = 0; }
+                tukro2 = tukro2 + 1;
+            }
+            lomba = lomba + 1;
+        }
+        shuru = shuru + 1;
+    }
+    jodi report_jora != 1176 { fol = 0; }
+    // Capacity dugun: dorkar mitle capacity dorkar-er dugun-er kom.
+    dhoro bodlano cap_jora: songkhya = 0;
+    dhoro bodlano dorkar: songkhya = 1025;
+    jotokkhon dorkar <= 131072 {
+        cap_jora = cap_jora + 1;
+        dhoro cap: songkhya = st4sm_cap_banano(1024, dorkar);
+        jodi cap < dorkar { fol = 0; }
+        jodi cap >= dorkar * 2 { fol = 0; }
+        dorkar = dorkar * 2 + 1;
+    }
+    jodi cap_jora != 7 { fol = 0; }
+    ferot fol;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_stream_main() -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    gona = gona + st4sm_check_obostha();
+    gona = gona + st4sm_check_rupantor();
+    gona = gona + st4sm_check_buffer();
+    gona = gona + st4sm_check_bohon();
+    gona = gona + st4sm_check_span();
+    gona = gona + st4sm_check_eof();
+    gona = gona + st4sm_check_chalano();
+    gona = gona + st4sm_check_ghure();
+    jodi gona == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

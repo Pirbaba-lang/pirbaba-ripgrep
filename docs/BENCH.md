@@ -393,3 +393,25 @@ Pirbaba problems R1-R22 are fixed in pirbaba-lang main
 (e59f3c83..3404e801, suite 1405/1405) but are **not** in released
 Pirbaba 0.10.1, so the workarounds in this repo remain until the next
 release (0.11 ordered after the movq fix).
+
+## Step 4
+
+Step 4 adds to the shipped binary: `--engine auto|default|pcre2`,
+`--auto-hybrid-regex`/`--no-auto-hybrid-regex`/`--no-pcre2`,
+`--generate complete-bash|complete-zsh|complete-fish|man`,
+`--hyperlink-format` (OSC 8, named errors for unknown placeholders),
+and a real `--trim`/`--no-trim` (was a no-op in Step 3). Completions
+(bash/zsh/fish) and `man/prg.1` ship in-repo, reconciled against the
+flags the binary actually accepts. 84 `src/st4_*.prr` model/selftest
+modules run per-module in CI (R22 expanded-source limit), plus Step 4
+cases, Step 4 rg-diff cases, and type/flag audit reports.
+
+Honest status: PCRE2 FFI/dlopen, full Unicode tables, true streaming
+chunked search, and SIMD/memchr remain **model-only** — not proven in
+the shipped binary. `-P` lookaround/backreferences still exit 2 with
+an honest unavailable message. No parity claim beyond the rg_diff
+matrix CI actually runs; speed numbers are whatever the Step 4 CI run
+measures on the same fixtures (Step 3: 4.67x slower small, 21.33x
+large). Pirbaba v0.11.0 is released with the R1-R22 fixes; CI installs
+the latest release — workaround removal lands only where CI proves the
+new std APIs, otherwise workarounds stay and are noted as such.

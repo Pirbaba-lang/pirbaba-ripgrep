@@ -1,0 +1,916 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_std_isatty.prr -- Step 4 slice: std isatty API grohon
+// (adoption) ar --color auto siddhanto-r matrix model
+// (Banglish). Ei file ashol syscall dake noy, rong-o chhapay
+// noy; caller probe-er fol songkhya hishebe sajiye dey, ar ei
+// model bole dey kon fol-e rong hobe, kon fol-e hobe na, ar
+// purono raw poth theke std pothe jaoa nirapod kina.
+//
+// Purobhumi: ekhon --color auto-r jonno main raw ioctl syscall
+// dake (syscall number 16, TCGETS man 21505, fd 1 stdout).
+// Std-e isatty ele shei raw poth soriye std predicate bosano
+// hobe. Grohon-er dhap gulo ekhane porjai code diye model
+// kora: porjai 0 raw-only (ekhonkar obostha), porjai 1 shadow
+// (std ar raw duitai probe kore mil jachai), porjai 2
+// std-primary (std na thakle raw fallback), porjai 3 std-only
+// (raw code sorano hoyeche). Raw sorano-r gate: porjai dui-e
+// lokkho poriman mil-jachai sesh, ektao omil nai.
+//
+// Probe fol tin rokom, shudhu haa-na noy:
+//   fol 1: tty nischit (terminal).
+//   fol 0: tty noy nischit (pipe, file, socket, dev-null).
+//   fol 2: ojana (bondho fd, oboidho fd, API nai, ba std ar
+//          raw-er omil). Ojana mane auto-te rong bondho:
+//          bhul kore pipe-e ANSI pathano-r cheye rong na
+//          deoa nirapod, tai ojana kokhono tty dhora hoy na.
+// Oboidho code (mode, fol, porjai, backend) ele ferot rinattok
+// ek, jate program-er bhul chupchap auto hoye na jay.
+//
+// --color mode code ager slice-er shathe mil rekhe: auto 0,
+// always 1, never 2, ansi 3. Siddhanto:
+//   never: kokhono rong noy, tty thakleo noy.
+//   always ar ansi: shobshomoy rong, pipe holeo, NO_COLOR
+//     thakleo, TERM dumb holeo, probe ojana holeo --
+//     byaboharkari nije sposhto kore boleche bole.
+//   auto: rong shudhu tokhoni, jokhon stdout fol tty nischit,
+//     NO_COLOR nai, ar TERM dumb noy. Tin shorto ekshathe.
+// Rong-er siddhanto shudhu stdout (fd 1) dekhe; stdin tty
+// kina ba stderr tty kina ekhane aprasongik. Terminal theke
+// chaliye output pipe-e pathale auto rong bondho, jodio stdin
+// tokhono terminal-i thake. Onno grahok (heading default,
+// stdin theke khujbe kina) eki probe fol byabohar kore, kintu
+// protteke nijer fd-r fol dekhe.
+//
+// Probe ekbar-i kora hoy prottek fd-r jonno, fol cache-e
+// rakha hoy; cholte cholte stdout bodlay na bole barbar
+// jiggasha kore labh nai. Shadow porjai-e duita probe lage,
+// sheta grohon-er khoroch, pore std-only-te ekta-i jothesto.
+//
+// Shob helper-er prefix: st4si_ (st4_std_isatty chara, entry).
+// Shudhu jog-biyog-gun-bhag-bhagshesh; kono bit-er kaj nai,
+// ar tulona-y songkhya kokhono baam dike boshe na.
+
+// Rinattok man banano: shunno theke biyog kore.
+onirapod kaj st4si_kom(man: songkhya) -> songkhya {
+    dhoro shunno: songkhya = 0;
+    ferot shunno - man;
+}
+
+// Bhul-er chinno: rinattok ek.
+onirapod kaj st4si_bhul() -> songkhya {
+    ferot st4si_kom(1);
+}
+
+// Flag sajano: shunno chara jekono man-i ek.
+onirapod kaj st4si_flag(man: songkhya) -> songkhya {
+    jodi man == 0 { ferot 0; }
+    ferot 1;
+}
+
+// Man shunno theke sorbochcho-r modhye kina.
+onirapod kaj st4si_sima_boidho(man: songkhya, sorbochcho: songkhya) -> songkhya {
+    jodi sorbochcho < 0 { ferot 0; }
+    jodi man < 0 { ferot 0; }
+    jodi man > sorbochcho { ferot 0; }
+    ferot 1;
+}
+
+// Manok fd gulo: stdin 0, stdout 1, stderr 2.
+onirapod kaj st4si_fd_stdin() -> songkhya { ferot 0; }
+onirapod kaj st4si_fd_stdout() -> songkhya { ferot 1; }
+onirapod kaj st4si_fd_stderr() -> songkhya { ferot 2; }
+
+// Fd manok tin-tar ekta kina.
+onirapod kaj st4si_fd_manok_kina(fd: songkhya) -> songkhya {
+    ferot st4si_sima_boidho(fd, 2);
+}
+
+// Probe kora jay emon fd kina: rinattok noy emon jekono fd
+// probe kora jay, khola terminal fd 3 ba tar beshi hote pare.
+// Bondho ba bhul fd probe-e ojana fol debe, ekhane noy.
+onirapod kaj st4si_fd_probe_joggo(fd: songkhya) -> songkhya {
+    jodi fd < 0 { ferot 0; }
+    ferot 1;
+}
+
+// Probe fol-er code gulo.
+onirapod kaj st4si_fol_na() -> songkhya { ferot 0; }
+onirapod kaj st4si_fol_tty() -> songkhya { ferot 1; }
+onirapod kaj st4si_fol_ojana() -> songkhya { ferot 2; }
+
+// Fol code boidho kina: shunno theke dui.
+onirapod kaj st4si_fol_boidho(fol: songkhya) -> songkhya {
+    ferot st4si_sima_boidho(fol, 2);
+}
+
+// Raw pother dhrubok: ioctl syscall 16, TCGETS 21505,
+// ENOTTY 25 (tty noy), EBADF 9 (bondho fd), EINVAL 22.
+onirapod kaj st4si_sys_ioctl() -> songkhya { ferot 16; }
+onirapod kaj st4si_tcgets() -> songkhya { ferot 21505; }
+onirapod kaj st4si_enotty() -> songkhya { ferot 25; }
+onirapod kaj st4si_ebadf() -> songkhya { ferot 9; }
+onirapod kaj st4si_einval() -> songkhya { ferot 22; }
+
+// Raw syscall-er ferot theke fol: ferot shunno hole tty,
+// ferot rinattok ENOTTY hole tty noy nischit, onno jekono
+// ferot (rinattok EBADF, rinattok EINVAL, ba oshunno dhonattok
+// ajgubi man) hole ojana. Shudhu ENOTTY-i nischit na-tty bole;
+// bondho fd-ke pipe bole chalano jabe na.
+onirapod kaj st4si_raw_fol(ferot_man: songkhya) -> songkhya {
+    jodi ferot_man == 0 { ferot st4si_fol_tty(); }
+    jodi ferot_man == st4si_kom(st4si_enotty()) { ferot st4si_fol_na(); }
+    ferot st4si_fol_ojana();
+}
+
+// C dhoroner isatty theke fol: ferot ek hole tty (errno tokhon
+// purono man dhore rakhte pare, dekha hoy na). Ferot shunno ar
+// errno ENOTTY hole tty noy nischit. Ferot shunno kintu errno
+// EBADF, EINVAL, shunno, ba onno kichu hole ojana. Ferot ek ba
+// shunno chara onno hole chukti bhongo, shetao ojana.
+onirapod kaj st4si_libc_fol(ferot_man: songkhya, errno_man: songkhya) -> songkhya {
+    jodi ferot_man == 1 { ferot st4si_fol_tty(); }
+    jodi ferot_man == 0 {
+        jodi errno_man == st4si_enotty() { ferot st4si_fol_na(); }
+    }
+    ferot st4si_fol_ojana();
+}
+
+// Std isatty theke fol: std chukti holo ek mane tty, shunno
+// mane tty noy. Rinattok ba ek-er beshi man ele chukti bhongo
+// dhore ojana, jate bhul man-e rong na ashe. Std jodi shudhu
+// haa-na dey, bondho fd ar pipe eki fol pabe; rong-er jonno
+// sheta jothesto, karon duita-tei auto bondho thake.
+onirapod kaj st4si_std_fol(man: songkhya) -> songkhya {
+    jodi man == 1 { ferot st4si_fol_tty(); }
+    jodi man == 0 { ferot st4si_fol_na(); }
+    ferot st4si_fol_ojana();
+}
+
+// --color mode code gulo, default auto.
+onirapod kaj st4si_mode_auto() -> songkhya { ferot 0; }
+onirapod kaj st4si_mode_always() -> songkhya { ferot 1; }
+onirapod kaj st4si_mode_never() -> songkhya { ferot 2; }
+onirapod kaj st4si_mode_ansi() -> songkhya { ferot 3; }
+onirapod kaj st4si_default_mode() -> songkhya {
+    ferot st4si_mode_auto();
+}
+
+// Mode code boidho kina: shunno theke tin.
+onirapod kaj st4si_mode_boidho(mode: songkhya) -> songkhya {
+    ferot st4si_sima_boidho(mode, 3);
+}
+
+// Backend code gulo: raw 0, std 1, nai 2, dual shadow 3.
+onirapod kaj st4si_backend_raw() -> songkhya { ferot 0; }
+onirapod kaj st4si_backend_std() -> songkhya { ferot 1; }
+onirapod kaj st4si_backend_nai() -> songkhya { ferot 2; }
+onirapod kaj st4si_backend_dual() -> songkhya { ferot 3; }
+
+// Grohon porjai boidho kina: shunno theke tin.
+onirapod kaj st4si_porjai_boidho(porjai: songkhya) -> songkhya {
+    ferot st4si_sima_boidho(porjai, 3);
+}
+
+// Porjai onujayi backend bachai. std_ache ar raw_ache flag:
+// oshunno mane ache. Porjai shunno-te std thakleo raw-i chole,
+// grohon ekhono shuru hoy ni. Porjai ek-e duita thakle dual,
+// ekta thakle shetai (mil-jachai tokhon osompurno). Porjai
+// Porjai dui-e std age, na thakle raw fallback. Porjai tin-e raw code
+// sorano, std na thakle backend nai, fol ojana hobe; chupchap
+// raw-te fera jabe na. Kono backend na thakle code nai.
+onirapod kaj st4si_backend_bachai(porjai: songkhya, std_ache: songkhya, raw_ache: songkhya) -> songkhya {
+    jodi st4si_porjai_boidho(porjai) == 0 { ferot st4si_bhul(); }
+    dhoro std_flag: songkhya = st4si_flag(std_ache);
+    dhoro raw_flag: songkhya = st4si_flag(raw_ache);
+    jodi porjai == 0 {
+        jodi raw_flag == 1 { ferot st4si_backend_raw(); }
+        ferot st4si_backend_nai();
+    }
+    jodi porjai == 1 {
+        jodi std_flag == 1 {
+            jodi raw_flag == 1 { ferot st4si_backend_dual(); }
+            ferot st4si_backend_std();
+        }
+        jodi raw_flag == 1 { ferot st4si_backend_raw(); }
+        ferot st4si_backend_nai();
+    }
+    jodi porjai == 2 {
+        jodi std_flag == 1 { ferot st4si_backend_std(); }
+        jodi raw_flag == 1 { ferot st4si_backend_raw(); }
+        ferot st4si_backend_nai();
+    }
+    jodi std_flag == 1 { ferot st4si_backend_std(); }
+    ferot st4si_backend_nai();
+}
+
+// Raw code ekhono rakha lagbe kina: porjai 3 chara shob
+// porjai-e raw code thake, jodio porjai dui-e std thakle raw
+// probe nao cholte pare. Oboidho porjai hole bhul chinno.
+onirapod kaj st4si_raw_dorkar(porjai: songkhya) -> songkhya {
+    jodi st4si_porjai_boidho(porjai) == 0 { ferot st4si_bhul(); }
+    jodi porjai == 3 { ferot 0; }
+    ferot 1;
+}
+
+// Ek round-e koyta probe cholbe: backend nai hole shunno,
+// dual hole prottek fd-te duita, nahole prottek fd-te ekta.
+// Cache thakay round ekbar-i hoy.
+onirapod kaj st4si_probe_gona(backend: songkhya, fd_gona: songkhya) -> songkhya {
+    jodi st4si_sima_boidho(backend, 3) == 0 { ferot st4si_bhul(); }
+    jodi fd_gona < 0 { ferot st4si_bhul(); }
+    jodi backend == st4si_backend_nai() { ferot 0; }
+    jodi backend == st4si_backend_dual() { ferot fd_gona * 2; }
+    ferot fd_gona;
+}
+
+// Cache diye koyta probe bachlo: jiggasha theke ashol probe
+// biyog. Shadow porjai-e bachano rinattok hote pare, sheta
+// grohon-er khoroch hishebe dekha jay.
+onirapod kaj st4si_bachano_probe(jiggasha: songkhya, probe_gona: songkhya) -> songkhya {
+    jodi jiggasha < 0 { ferot st4si_bhul(); }
+    jodi probe_gona < 0 { ferot st4si_bhul(); }
+    ferot jiggasha - probe_gona;
+}
+
+// Shadow mil-er obostha: duita nischit fol mile gele ek,
+// duita nischit fol na mille shunno, jekono ekta ojana hole
+// dui (siddhanto neoa jay ni). Oboidho fol hole bhul chinno.
+onirapod kaj st4si_mil_obostha(std_fol: songkhya, raw_fol: songkhya) -> songkhya {
+    jodi st4si_fol_boidho(std_fol) == 0 { ferot st4si_bhul(); }
+    jodi st4si_fol_boidho(raw_fol) == 0 { ferot st4si_bhul(); }
+    jodi std_fol == st4si_fol_ojana() { ferot 2; }
+    jodi raw_fol == st4si_fol_ojana() { ferot 2; }
+    jodi std_fol == raw_fol { ferot 1; }
+    ferot 0;
+}
+
+// Shadow-e bebohar-er fol: duita nischit fol omil hole ojana,
+// karon konta thik jana nai ar bhul dike rong pathano jabe
+// na. Nahole nischit fol-tai thake, std age; duitai ojana
+// hole ojana-i ferot.
+onirapod kaj st4si_mil_fol(std_fol: songkhya, raw_fol: songkhya) -> songkhya {
+    jodi st4si_fol_boidho(std_fol) == 0 { ferot st4si_bhul(); }
+    jodi st4si_fol_boidho(raw_fol) == 0 { ferot st4si_bhul(); }
+    jodi std_fol != st4si_fol_ojana() {
+        jodi raw_fol != st4si_fol_ojana() {
+            jodi std_fol != raw_fol { ferot st4si_fol_ojana(); }
+        }
+    }
+    jodi std_fol != st4si_fol_ojana() { ferot std_fol; }
+    ferot raw_fol;
+}
+
+// Raw code sorano-r gate: shudhu porjai 2 thekei sorano jay,
+// lokkho poriman mil-jachai sesh hote hobe, ektao omil thaka
+// jabe na. Porjai tin-e raw emnitei nai, gate-er proshno othe
+// na bole ferot shunno. Osongoto hisab (omil jachai-er beshi,
+// lokkho ek-er kom, rinattok gona) hole bhul chinno.
+onirapod kaj st4si_sorano_jabe(porjai: songkhya, jachai_gona: songkhya, omil_gona: songkhya, lokkho: songkhya) -> songkhya {
+    jodi st4si_porjai_boidho(porjai) == 0 { ferot st4si_bhul(); }
+    jodi jachai_gona < 0 { ferot st4si_bhul(); }
+    jodi omil_gona < 0 { ferot st4si_bhul(); }
+    jodi lokkho < 1 { ferot st4si_bhul(); }
+    jodi omil_gona > jachai_gona { ferot st4si_bhul(); }
+    jodi porjai != 2 { ferot 0; }
+    jodi jachai_gona < lokkho { ferot 0; }
+    jodi omil_gona != 0 { ferot 0; }
+    ferot 1;
+}
+
+// Cache theke fol pora: cache khali thakle ojana, rakha fol
+// jai thakuk na keno. Cache bhora thakle rakha fol-tai ferot,
+// sheta ojana holeo; ekbar probe kore ojana pele barbar probe
+// kore rong ashar asha nai, nirapod dik-ei thaka hoy.
+onirapod kaj st4si_cache_fol(bhora: songkhya, rakha_fol: songkhya) -> songkhya {
+    jodi st4si_flag(bhora) == 0 { ferot st4si_fol_ojana(); }
+    jodi st4si_fol_boidho(rakha_fol) == 0 { ferot st4si_bhul(); }
+    ferot rakha_fol;
+}
+
+// Fol cache-e rakha jabe kina: boidho fol holei jabe, ojana
+// fol-o rakha jay jate barbar probe na lage.
+onirapod kaj st4si_cache_rakha_jabe(fol: songkhya) -> songkhya {
+    ferot st4si_fol_boidho(fol);
+}
+
+// Notun probe lagbe kina: cache bhora thakle lagbe na.
+onirapod kaj st4si_notun_probe_lagbe(bhora: songkhya) -> songkhya {
+    jodi st4si_flag(bhora) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Poribesh code: NO_COLOR flag jog TERM-dumb flag-er dwigun,
+// man shunno theke tin. Bhagshesh diye NO_COLOR, bhag diye
+// dumb ber hoy; bit-er kaj lage na.
+onirapod kaj st4si_poribesh_code(no_color: songkhya, term_dumb: songkhya) -> songkhya {
+    dhoro nc: songkhya = st4si_flag(no_color);
+    dhoro dm: songkhya = st4si_flag(term_dumb);
+    ferot nc + (dm * 2);
+}
+
+// Poribesh code theke NO_COLOR flag.
+onirapod kaj st4si_poribesh_no_color(code: songkhya) -> songkhya {
+    jodi st4si_sima_boidho(code, 3) == 0 { ferot st4si_bhul(); }
+    ferot code % 2;
+}
+
+// Poribesh code theke TERM-dumb flag.
+onirapod kaj st4si_poribesh_dumb(code: songkhya) -> songkhya {
+    jodi st4si_sima_boidho(code, 3) == 0 { ferot st4si_bhul(); }
+    ferot code / 2;
+}
+
+// NO_COLOR ache kina: uposthiti-i jothesto, man khali holeo,
+// man shunno lekha holeo. Man-er lomba ekhane dekha hoy na.
+onirapod kaj st4si_no_color_kina(uposthit: songkhya, man_lomba: songkhya) -> songkhya {
+    jodi st4si_flag(uposthit) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// TERM dumb kina: man hubehu dumb (ASCII 100, 117, 109, 98)
+// holei ek. Boro hater lekha ba lomba beshi-kom hole noy.
+// TERM na thakle lomba shunno ashe, tokhon dumb noy.
+onirapod kaj st4si_term_dumb_kina(lomba: songkhya, c0: songkhya, c1: songkhya, c2: songkhya, c3: songkhya) -> songkhya {
+    jodi lomba != 4 { ferot 0; }
+    jodi c0 != 100 { ferot 0; }
+    jodi c1 != 117 { ferot 0; }
+    jodi c2 != 109 { ferot 0; }
+    jodi c3 != 98 { ferot 0; }
+    ferot 1;
+}
+
+// Mul siddhanto: rong hobe kina. stdout_fol holo stdout-er
+// probe fol, no_color ar term_dumb flag. Oboidho mode ba fol
+// hole bhul chinno, sposhto mode holeo, jate program-er bhul
+// dhora pore.
+onirapod kaj st4si_rong_kina(mode: songkhya, stdout_fol: songkhya, no_color: songkhya, term_dumb: songkhya) -> songkhya {
+    jodi st4si_mode_boidho(mode) == 0 { ferot st4si_bhul(); }
+    jodi st4si_fol_boidho(stdout_fol) == 0 { ferot st4si_bhul(); }
+    jodi mode == st4si_mode_never() { ferot 0; }
+    jodi mode == st4si_mode_always() { ferot 1; }
+    jodi mode == st4si_mode_ansi() { ferot 1; }
+    jodi stdout_fol != st4si_fol_tty() { ferot 0; }
+    jodi st4si_flag(no_color) == 1 { ferot 0; }
+    jodi st4si_flag(term_dumb) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Siddhanto-r karon code, byakhya ba debug-er jonno:
+//   karon 0: auto, stdout tty, rong chalu.
+//   karon 1: always ba ansi, sposhto bole rong chalu.
+//   karon 2: never, rong bondho.
+//   karon 3: auto, stdout tty noy nischit, rong bondho.
+//   karon 4: auto, stdout fol ojana, nirapod-e rong bondho.
+//   karon 5: auto, NO_COLOR ache, rong bondho.
+//   karon 6: auto, TERM dumb, rong bondho.
+// Auto-te ekadhik karon thakle agradhikar: age probe fol
+// (tty noy ba ojana), tarpor NO_COLOR, tarpor TERM dumb.
+// Oboidho mode ba fol hole bhul chinno.
+onirapod kaj st4si_karon(mode: songkhya, stdout_fol: songkhya, no_color: songkhya, term_dumb: songkhya) -> songkhya {
+    jodi st4si_mode_boidho(mode) == 0 { ferot st4si_bhul(); }
+    jodi st4si_fol_boidho(stdout_fol) == 0 { ferot st4si_bhul(); }
+    jodi mode == st4si_mode_never() { ferot 2; }
+    jodi mode == st4si_mode_always() { ferot 1; }
+    jodi mode == st4si_mode_ansi() { ferot 1; }
+    jodi stdout_fol == st4si_fol_na() { ferot 3; }
+    jodi stdout_fol == st4si_fol_ojana() { ferot 4; }
+    jodi st4si_flag(no_color) == 1 { ferot 5; }
+    jodi st4si_flag(term_dumb) == 1 { ferot 6; }
+    ferot 0;
+}
+
+// Tin fd-r fol ek code-e sajano: stdin fol jog stdout fol-er
+// tin-gun jog stderr fol-er noy-gun, man shunno theke 26.
+// Tin-bhittik sajano, bit-er kaj nai. Oboidho fol hole bhul.
+onirapod kaj st4si_tin_fd_code(stdin_fol: songkhya, stdout_fol: songkhya, stderr_fol: songkhya) -> songkhya {
+    jodi st4si_fol_boidho(stdin_fol) == 0 { ferot st4si_bhul(); }
+    jodi st4si_fol_boidho(stdout_fol) == 0 { ferot st4si_bhul(); }
+    jodi st4si_fol_boidho(stderr_fol) == 0 { ferot st4si_bhul(); }
+    ferot stdin_fol + (stdout_fol * 3) + (stderr_fol * 9);
+}
+
+// Tin-fd code theke ekta fd-r fol ber kora. Fd shudhu manok
+// tin-ta hote pare; code sima-r baire hole bhul chinno.
+onirapod kaj st4si_tin_fd_fol(code: songkhya, fd: songkhya) -> songkhya {
+    jodi st4si_sima_boidho(code, 26) == 0 { ferot st4si_bhul(); }
+    jodi st4si_fd_manok_kina(fd) == 0 { ferot st4si_bhul(); }
+    jodi fd == st4si_fd_stdin() { ferot code % 3; }
+    jodi fd == st4si_fd_stdout() { ferot (code / 3) % 3; }
+    ferot code / 9;
+}
+
+// Tin fd sajiye rong siddhanto: ekhan thekei sposhto, shudhu
+// stdout fol-tai neoa hoy, stdin ar stderr fol sajano thakleo
+// siddhanto bodlay na. Poribesh code theke flag ber hoy.
+onirapod kaj st4si_rong_tin_fd(mode: songkhya, tin_code: songkhya, poribesh_code: songkhya) -> songkhya {
+    dhoro stdout_fol: songkhya = st4si_tin_fd_fol(tin_code, st4si_fd_stdout());
+    jodi stdout_fol < 0 { ferot st4si_bhul(); }
+    dhoro nc: songkhya = st4si_poribesh_no_color(poribesh_code);
+    jodi nc < 0 { ferot st4si_bhul(); }
+    dhoro dm: songkhya = st4si_poribesh_dumb(poribesh_code);
+    jodi dm < 0 { ferot st4si_bhul(); }
+    ferot st4si_rong_kina(mode, stdout_fol, nc, dm);
+}
+
+// Heading grahok: sposhto code shunno mane default, ek mane
+// shobshomoy heading, dui mane kokhono noy. Default-e heading
+// shudhu stdout tty nischit holei; pipe ba ojana hole noy.
+onirapod kaj st4si_heading_kina(sposto: songkhya, stdout_fol: songkhya) -> songkhya {
+    jodi st4si_sima_boidho(sposto, 2) == 0 { ferot st4si_bhul(); }
+    jodi st4si_fol_boidho(stdout_fol) == 0 { ferot st4si_bhul(); }
+    jodi sposto == 1 { ferot 1; }
+    jodi sposto == 2 { ferot 0; }
+    jodi stdout_fol == st4si_fol_tty() { ferot 1; }
+    ferot 0;
+}
+
+// Stdin grahok: path deoa thakle stdin theke khujbe na. Path
+// na thakle stdin tty noy nischit holei stdin theke khujbe
+// (pipe-e data asche); stdin tty hole terminal-e atke na
+// theke bortoman folder khujbe; fol ojana holeo folder-i
+// khujbe, bondho stdin pore atkano jabe na.
+onirapod kaj st4si_stdin_khujbe(path_ache: songkhya, stdin_fol: songkhya) -> songkhya {
+    jodi st4si_fol_boidho(stdin_fol) == 0 { ferot st4si_bhul(); }
+    jodi st4si_flag(path_ache) == 1 { ferot 0; }
+    jodi stdin_fol == st4si_fol_na() { ferot 1; }
+    ferot 0;
+}
+
+// Check 1: dhrubok, fd, fol, mode, porjai sima.
+onirapod kaj st4si_check_dhrubok() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_fd_stdin() != 0 { ok = 0; }
+    jodi st4si_fd_stdout() != 1 { ok = 0; }
+    jodi st4si_fd_stderr() != 2 { ok = 0; }
+    jodi st4si_fd_manok_kina(0) != 1 { ok = 0; }
+    jodi st4si_fd_manok_kina(2) != 1 { ok = 0; }
+    jodi st4si_fd_manok_kina(3) != 0 { ok = 0; }
+    jodi st4si_fd_manok_kina(st4si_kom(1)) != 0 { ok = 0; }
+    jodi st4si_fd_probe_joggo(0) != 1 { ok = 0; }
+    jodi st4si_fd_probe_joggo(3) != 1 { ok = 0; }
+    jodi st4si_fd_probe_joggo(64) != 1 { ok = 0; }
+    jodi st4si_fd_probe_joggo(st4si_kom(1)) != 0 { ok = 0; }
+    jodi st4si_fol_na() != 0 { ok = 0; }
+    jodi st4si_fol_tty() != 1 { ok = 0; }
+    jodi st4si_fol_ojana() != 2 { ok = 0; }
+    jodi st4si_fol_boidho(2) != 1 { ok = 0; }
+    jodi st4si_fol_boidho(3) != 0 { ok = 0; }
+    jodi st4si_fol_boidho(st4si_kom(1)) != 0 { ok = 0; }
+    jodi st4si_sys_ioctl() != 16 { ok = 0; }
+    jodi st4si_tcgets() != 21505 { ok = 0; }
+    jodi st4si_enotty() != 25 { ok = 0; }
+    jodi st4si_ebadf() != 9 { ok = 0; }
+    jodi st4si_einval() != 22 { ok = 0; }
+    jodi st4si_default_mode() != 0 { ok = 0; }
+    jodi st4si_mode_boidho(3) != 1 { ok = 0; }
+    jodi st4si_mode_boidho(4) != 0 { ok = 0; }
+    jodi st4si_porjai_boidho(3) != 1 { ok = 0; }
+    jodi st4si_porjai_boidho(4) != 0 { ok = 0; }
+    jodi st4si_kom(25) != st4si_kom(st4si_enotty()) { ok = 0; }
+    jodi st4si_bhul() >= 0 { ok = 0; }
+    jodi st4si_flag(0) != 0 { ok = 0; }
+    jodi st4si_flag(7) != 1 { ok = 0; }
+    jodi st4si_flag(st4si_kom(3)) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: raw, libc ar std fol sajano.
+onirapod kaj st4si_check_fol_sajano() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_raw_fol(0) != 1 { ok = 0; }
+    jodi st4si_raw_fol(st4si_kom(25)) != 0 { ok = 0; }
+    jodi st4si_raw_fol(st4si_kom(9)) != 2 { ok = 0; }
+    jodi st4si_raw_fol(st4si_kom(22)) != 2 { ok = 0; }
+    jodi st4si_raw_fol(st4si_kom(1)) != 2 { ok = 0; }
+    jodi st4si_raw_fol(1) != 2 { ok = 0; }
+    jodi st4si_raw_fol(25) != 2 { ok = 0; }
+    jodi st4si_libc_fol(1, 0) != 1 { ok = 0; }
+    jodi st4si_libc_fol(1, 25) != 1 { ok = 0; }
+    jodi st4si_libc_fol(0, 25) != 0 { ok = 0; }
+    jodi st4si_libc_fol(0, 9) != 2 { ok = 0; }
+    jodi st4si_libc_fol(0, 22) != 2 { ok = 0; }
+    jodi st4si_libc_fol(0, 0) != 2 { ok = 0; }
+    jodi st4si_libc_fol(0, st4si_kom(25)) != 2 { ok = 0; }
+    jodi st4si_libc_fol(st4si_kom(1), 9) != 2 { ok = 0; }
+    jodi st4si_libc_fol(2, 0) != 2 { ok = 0; }
+    jodi st4si_std_fol(1) != 1 { ok = 0; }
+    jodi st4si_std_fol(0) != 0 { ok = 0; }
+    jodi st4si_std_fol(st4si_kom(1)) != 2 { ok = 0; }
+    jodi st4si_std_fol(2) != 2 { ok = 0; }
+    jodi st4si_std_fol(99) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: porjai ar backend matrix, shob 16 jora ghure.
+// Mot gona: raw 4, std 5, nai 6, dual 1.
+onirapod kaj st4si_check_backend() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_backend_bachai(0, 1, 1) != 0 { ok = 0; }
+    jodi st4si_backend_bachai(0, 1, 0) != 2 { ok = 0; }
+    jodi st4si_backend_bachai(1, 1, 1) != 3 { ok = 0; }
+    jodi st4si_backend_bachai(1, 1, 0) != 1 { ok = 0; }
+    jodi st4si_backend_bachai(1, 0, 1) != 0 { ok = 0; }
+    jodi st4si_backend_bachai(2, 1, 1) != 1 { ok = 0; }
+    jodi st4si_backend_bachai(2, 0, 1) != 0 { ok = 0; }
+    jodi st4si_backend_bachai(3, 1, 0) != 1 { ok = 0; }
+    jodi st4si_backend_bachai(3, 0, 1) != 2 { ok = 0; }
+    jodi st4si_backend_bachai(3, 0, 0) != 2 { ok = 0; }
+    jodi st4si_backend_bachai(4, 1, 1) != st4si_bhul() { ok = 0; }
+    jodi st4si_backend_bachai(st4si_kom(1), 1, 1) != st4si_bhul() { ok = 0; }
+    jodi st4si_raw_dorkar(0) != 1 { ok = 0; }
+    jodi st4si_raw_dorkar(1) != 1 { ok = 0; }
+    jodi st4si_raw_dorkar(2) != 1 { ok = 0; }
+    jodi st4si_raw_dorkar(3) != 0 { ok = 0; }
+    jodi st4si_raw_dorkar(9) != st4si_bhul() { ok = 0; }
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano raw_gona: songkhya = 0;
+    dhoro bodlano std_gona: songkhya = 0;
+    dhoro bodlano nai_gona: songkhya = 0;
+    dhoro bodlano dual_gona: songkhya = 0;
+    dhoro bodlano porjai: songkhya = 0;
+    jotokkhon porjai <= 3 {
+        dhoro bodlano std_ache: songkhya = 0;
+        jotokkhon std_ache <= 1 {
+            dhoro bodlano raw_ache: songkhya = 0;
+            jotokkhon raw_ache <= 1 {
+                dhoro backend: songkhya = st4si_backend_bachai(porjai, std_ache, raw_ache);
+                jora = jora + 1;
+                jodi backend == 0 { raw_gona = raw_gona + 1; }
+                jodi backend == 1 { std_gona = std_gona + 1; }
+                jodi backend == 2 { nai_gona = nai_gona + 1; }
+                jodi backend == 3 { dual_gona = dual_gona + 1; }
+                jodi porjai == 3 {
+                    jodi backend == 0 { ok = 0; }
+                    jodi backend == 3 { ok = 0; }
+                }
+                jodi std_ache == 0 {
+                    jodi raw_ache == 0 {
+                        jodi backend != 2 { ok = 0; }
+                    }
+                }
+                raw_ache = raw_ache + 1;
+            }
+            std_ache = std_ache + 1;
+        }
+        porjai = porjai + 1;
+    }
+    jodi jora != 16 { ok = 0; }
+    jodi raw_gona != 4 { ok = 0; }
+    jodi std_gona != 5 { ok = 0; }
+    jodi nai_gona != 6 { ok = 0; }
+    jodi dual_gona != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: shadow mil matrix, tin gun tin shob jora.
+onirapod kaj st4si_check_mil() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_mil_fol(0, 0) != 0 { ok = 0; }
+    jodi st4si_mil_fol(0, 1) != 2 { ok = 0; }
+    jodi st4si_mil_fol(0, 2) != 0 { ok = 0; }
+    jodi st4si_mil_fol(1, 0) != 2 { ok = 0; }
+    jodi st4si_mil_fol(1, 1) != 1 { ok = 0; }
+    jodi st4si_mil_fol(1, 2) != 1 { ok = 0; }
+    jodi st4si_mil_fol(2, 0) != 0 { ok = 0; }
+    jodi st4si_mil_fol(2, 1) != 1 { ok = 0; }
+    jodi st4si_mil_fol(2, 2) != 2 { ok = 0; }
+    jodi st4si_mil_fol(3, 1) != st4si_bhul() { ok = 0; }
+    jodi st4si_mil_fol(1, st4si_kom(1)) != st4si_bhul() { ok = 0; }
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano mil_gona: songkhya = 0;
+    dhoro bodlano omil_gona: songkhya = 0;
+    dhoro bodlano osiddhanto_gona: songkhya = 0;
+    dhoro bodlano std_fol: songkhya = 0;
+    jotokkhon std_fol <= 2 {
+        dhoro bodlano raw_fol: songkhya = 0;
+        jotokkhon raw_fol <= 2 {
+            dhoro obostha: songkhya = st4si_mil_obostha(std_fol, raw_fol);
+            dhoro fol: songkhya = st4si_mil_fol(std_fol, raw_fol);
+            jora = jora + 1;
+            jodi obostha == 1 { mil_gona = mil_gona + 1; }
+            jodi obostha == 0 { omil_gona = omil_gona + 1; }
+            jodi obostha == 2 { osiddhanto_gona = osiddhanto_gona + 1; }
+            jodi obostha == 0 {
+                jodi fol != 2 { ok = 0; }
+            }
+            jodi obostha == 1 {
+                jodi fol != std_fol { ok = 0; }
+            }
+            raw_fol = raw_fol + 1;
+        }
+        std_fol = std_fol + 1;
+    }
+    jodi jora != 9 { ok = 0; }
+    jodi mil_gona != 2 { ok = 0; }
+    jodi omil_gona != 2 { ok = 0; }
+    jodi osiddhanto_gona != 5 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: sorano gate, probe gona, cache.
+onirapod kaj st4si_check_gate_cache() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_sorano_jabe(2, 50, 0, 50) != 1 { ok = 0; }
+    jodi st4si_sorano_jabe(2, 500, 0, 50) != 1 { ok = 0; }
+    jodi st4si_sorano_jabe(2, 49, 0, 50) != 0 { ok = 0; }
+    jodi st4si_sorano_jabe(2, 50, 1, 50) != 0 { ok = 0; }
+    jodi st4si_sorano_jabe(1, 500, 0, 50) != 0 { ok = 0; }
+    jodi st4si_sorano_jabe(0, 500, 0, 50) != 0 { ok = 0; }
+    jodi st4si_sorano_jabe(3, 500, 0, 50) != 0 { ok = 0; }
+    jodi st4si_sorano_jabe(2, 10, 11, 5) != st4si_bhul() { ok = 0; }
+    jodi st4si_sorano_jabe(2, 50, 0, 0) != st4si_bhul() { ok = 0; }
+    jodi st4si_sorano_jabe(2, st4si_kom(1), 0, 5) != st4si_bhul() { ok = 0; }
+    jodi st4si_sorano_jabe(4, 50, 0, 5) != st4si_bhul() { ok = 0; }
+    jodi st4si_probe_gona(0, 1) != 1 { ok = 0; }
+    jodi st4si_probe_gona(1, 3) != 3 { ok = 0; }
+    jodi st4si_probe_gona(3, 3) != 6 { ok = 0; }
+    jodi st4si_probe_gona(3, 0) != 0 { ok = 0; }
+    jodi st4si_probe_gona(2, 3) != 0 { ok = 0; }
+    jodi st4si_probe_gona(4, 3) != st4si_bhul() { ok = 0; }
+    jodi st4si_probe_gona(1, st4si_kom(1)) != st4si_bhul() { ok = 0; }
+    jodi st4si_bachano_probe(100, 1) != 99 { ok = 0; }
+    jodi st4si_bachano_probe(3, 6) != st4si_kom(3) { ok = 0; }
+    jodi st4si_bachano_probe(0, 0) != 0 { ok = 0; }
+    jodi st4si_bachano_probe(st4si_kom(1), 0) != st4si_bhul() { ok = 0; }
+    jodi st4si_cache_fol(0, 1) != 2 { ok = 0; }
+    jodi st4si_cache_fol(0, 0) != 2 { ok = 0; }
+    jodi st4si_cache_fol(1, 1) != 1 { ok = 0; }
+    jodi st4si_cache_fol(1, 0) != 0 { ok = 0; }
+    jodi st4si_cache_fol(1, 2) != 2 { ok = 0; }
+    jodi st4si_cache_fol(1, 3) != st4si_bhul() { ok = 0; }
+    jodi st4si_cache_rakha_jabe(2) != 1 { ok = 0; }
+    jodi st4si_cache_rakha_jabe(3) != 0 { ok = 0; }
+    jodi st4si_notun_probe_lagbe(0) != 1 { ok = 0; }
+    jodi st4si_notun_probe_lagbe(1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: poribesh code sajano-ber kora, NO_COLOR, TERM.
+onirapod kaj st4si_check_poribesh() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_poribesh_code(0, 0) != 0 { ok = 0; }
+    jodi st4si_poribesh_code(1, 0) != 1 { ok = 0; }
+    jodi st4si_poribesh_code(0, 1) != 2 { ok = 0; }
+    jodi st4si_poribesh_code(1, 1) != 3 { ok = 0; }
+    jodi st4si_poribesh_code(5, 9) != 3 { ok = 0; }
+    dhoro bodlano code: songkhya = 0;
+    jotokkhon code <= 3 {
+        dhoro nc: songkhya = st4si_poribesh_no_color(code);
+        dhoro dm: songkhya = st4si_poribesh_dumb(code);
+        jodi st4si_poribesh_code(nc, dm) != code { ok = 0; }
+        code = code + 1;
+    }
+    jodi st4si_poribesh_no_color(4) != st4si_bhul() { ok = 0; }
+    jodi st4si_poribesh_dumb(st4si_kom(1)) != st4si_bhul() { ok = 0; }
+    jodi st4si_no_color_kina(1, 0) != 1 { ok = 0; }
+    jodi st4si_no_color_kina(1, 1) != 1 { ok = 0; }
+    jodi st4si_no_color_kina(1, 7) != 1 { ok = 0; }
+    jodi st4si_no_color_kina(0, 0) != 0 { ok = 0; }
+    jodi st4si_term_dumb_kina(4, 100, 117, 109, 98) != 1 { ok = 0; }
+    jodi st4si_term_dumb_kina(4, 68, 85, 77, 66) != 0 { ok = 0; }
+    jodi st4si_term_dumb_kina(5, 100, 117, 109, 98) != 0 { ok = 0; }
+    jodi st4si_term_dumb_kina(3, 100, 117, 109, 0) != 0 { ok = 0; }
+    jodi st4si_term_dumb_kina(0, 0, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4si_term_dumb_kina(5, 120, 116, 101, 114) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: rong matrix shob 48 jora ghure. Mode 4, fol 3,
+// NO_COLOR 2, dumb 2. Rong mot 25: auto 1, always 12,
+// never 0, ansi 12.
+onirapod kaj st4si_check_rong_matrix() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_rong_kina(0, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4si_rong_kina(0, 2, 0, 0) != 0 { ok = 0; }
+    jodi st4si_rong_kina(1, 2, 1, 1) != 1 { ok = 0; }
+    jodi st4si_rong_kina(3, 0, 1, 1) != 1 { ok = 0; }
+    jodi st4si_rong_kina(2, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4si_rong_kina(4, 1, 0, 0) != st4si_bhul() { ok = 0; }
+    jodi st4si_rong_kina(0, 3, 0, 0) != st4si_bhul() { ok = 0; }
+    jodi st4si_rong_kina(1, st4si_kom(1), 0, 0) != st4si_bhul() { ok = 0; }
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano rong_mot: songkhya = 0;
+    dhoro bodlano auto_gona: songkhya = 0;
+    dhoro bodlano always_gona: songkhya = 0;
+    dhoro bodlano never_gona: songkhya = 0;
+    dhoro bodlano ansi_gona: songkhya = 0;
+    dhoro bodlano mode: songkhya = 0;
+    jotokkhon mode <= 3 {
+        dhoro bodlano fol: songkhya = 0;
+        jotokkhon fol <= 2 {
+            dhoro bodlano nc: songkhya = 0;
+            jotokkhon nc <= 1 {
+                dhoro bodlano dm: songkhya = 0;
+                jotokkhon dm <= 1 {
+                    dhoro rong: songkhya = st4si_rong_kina(mode, fol, nc, dm);
+                    jora = jora + 1;
+                    rong_mot = rong_mot + rong;
+                    jodi mode == 0 { auto_gona = auto_gona + rong; }
+                    jodi mode == 1 { always_gona = always_gona + rong; }
+                    jodi mode == 2 { never_gona = never_gona + rong; }
+                    jodi mode == 3 { ansi_gona = ansi_gona + rong; }
+                    jodi mode == 0 {
+                        jodi rong == 1 {
+                            jodi fol != 1 { ok = 0; }
+                            jodi nc != 0 { ok = 0; }
+                            jodi dm != 0 { ok = 0; }
+                        }
+                    }
+                    dm = dm + 1;
+                }
+                nc = nc + 1;
+            }
+            fol = fol + 1;
+        }
+        mode = mode + 1;
+    }
+    jodi jora != 48 { ok = 0; }
+    jodi rong_mot != 25 { ok = 0; }
+    jodi auto_gona != 1 { ok = 0; }
+    jodi always_gona != 12 { ok = 0; }
+    jodi never_gona != 0 { ok = 0; }
+    jodi ansi_gona != 12 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: karon matrix eki 48 jora. Karon mot jogfol 92,
+// rong-chalu karon (0 ba 1) mot 25, never karon 12. Karon ar
+// rong siddhanto prottek jora-y milte hobe.
+onirapod kaj st4si_check_karon() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_karon(0, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4si_karon(1, 0, 1, 1) != 1 { ok = 0; }
+    jodi st4si_karon(3, 2, 0, 0) != 1 { ok = 0; }
+    jodi st4si_karon(2, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4si_karon(0, 0, 1, 1) != 3 { ok = 0; }
+    jodi st4si_karon(0, 2, 1, 1) != 4 { ok = 0; }
+    jodi st4si_karon(0, 1, 1, 1) != 5 { ok = 0; }
+    jodi st4si_karon(0, 1, 0, 1) != 6 { ok = 0; }
+    jodi st4si_karon(9, 1, 0, 0) != st4si_bhul() { ok = 0; }
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano karon_mot: songkhya = 0;
+    dhoro bodlano chalu_gona: songkhya = 0;
+    dhoro bodlano never_gona: songkhya = 0;
+    dhoro bodlano mode: songkhya = 0;
+    jotokkhon mode <= 3 {
+        dhoro bodlano fol: songkhya = 0;
+        jotokkhon fol <= 2 {
+            dhoro bodlano nc: songkhya = 0;
+            jotokkhon nc <= 1 {
+                dhoro bodlano dm: songkhya = 0;
+                jotokkhon dm <= 1 {
+                    dhoro karon: songkhya = st4si_karon(mode, fol, nc, dm);
+                    dhoro rong: songkhya = st4si_rong_kina(mode, fol, nc, dm);
+                    jora = jora + 1;
+                    karon_mot = karon_mot + karon;
+                    jodi karon <= 1 { chalu_gona = chalu_gona + 1; }
+                    jodi karon == 2 { never_gona = never_gona + 1; }
+                    jodi rong == 1 {
+                        jodi karon > 1 { ok = 0; }
+                    }
+                    jodi rong == 0 {
+                        jodi karon < 2 { ok = 0; }
+                    }
+                    dm = dm + 1;
+                }
+                nc = nc + 1;
+            }
+            fol = fol + 1;
+        }
+        mode = mode + 1;
+    }
+    jodi jora != 48 { ok = 0; }
+    jodi karon_mot != 92 { ok = 0; }
+    jodi chalu_gona != 25 { ok = 0; }
+    jodi never_gona != 12 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: tin fd sajano ar ber kora shob 27 jora, ar proman
+// je rong shudhu stdout dekhe. Auto ar poribesh porishkar
+// thakle stdout tty holei rong, stdin-stderr jai hok: mot 9.
+onirapod kaj st4si_check_tin_fd() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_tin_fd_code(0, 0, 0) != 0 { ok = 0; }
+    jodi st4si_tin_fd_code(2, 2, 2) != 26 { ok = 0; }
+    jodi st4si_tin_fd_code(1, 0, 1) != 10 { ok = 0; }
+    jodi st4si_tin_fd_code(3, 0, 0) != st4si_bhul() { ok = 0; }
+    jodi st4si_tin_fd_fol(27, 1) != st4si_bhul() { ok = 0; }
+    jodi st4si_tin_fd_fol(10, 3) != st4si_bhul() { ok = 0; }
+    jodi st4si_rong_tin_fd(0, 27, 0) != st4si_bhul() { ok = 0; }
+    jodi st4si_rong_tin_fd(0, 10, 4) != st4si_bhul() { ok = 0; }
+    // Classic pipe: stdin ar stderr terminal, stdout pipe.
+    jodi st4si_rong_tin_fd(0, st4si_tin_fd_code(1, 0, 1), 0) != 0 { ok = 0; }
+    // Ulto: stdin pipe, stdout terminal, stderr pipe.
+    jodi st4si_rong_tin_fd(0, st4si_tin_fd_code(0, 1, 0), 0) != 1 { ok = 0; }
+    // Stdout ojana hole stdin-stderr tty holeo rong noy.
+    jodi st4si_rong_tin_fd(0, st4si_tin_fd_code(1, 2, 1), 0) != 0 { ok = 0; }
+    dhoro bodlano jora: songkhya = 0;
+    dhoro bodlano rong_gona: songkhya = 0;
+    dhoro bodlano stdin_fol: songkhya = 0;
+    jotokkhon stdin_fol <= 2 {
+        dhoro bodlano stdout_fol: songkhya = 0;
+        jotokkhon stdout_fol <= 2 {
+            dhoro bodlano stderr_fol: songkhya = 0;
+            jotokkhon stderr_fol <= 2 {
+                dhoro code: songkhya = st4si_tin_fd_code(stdin_fol, stdout_fol, stderr_fol);
+                dhoro rong: songkhya = st4si_rong_tin_fd(0, code, 0);
+                jora = jora + 1;
+                rong_gona = rong_gona + rong;
+                jodi st4si_tin_fd_fol(code, 0) != stdin_fol { ok = 0; }
+                jodi st4si_tin_fd_fol(code, 1) != stdout_fol { ok = 0; }
+                jodi st4si_tin_fd_fol(code, 2) != stderr_fol { ok = 0; }
+                jodi stdout_fol == 1 {
+                    jodi rong != 1 { ok = 0; }
+                }
+                jodi stdout_fol != 1 {
+                    jodi rong != 0 { ok = 0; }
+                }
+                stderr_fol = stderr_fol + 1;
+            }
+            stdout_fol = stdout_fol + 1;
+        }
+        stdin_fol = stdin_fol + 1;
+    }
+    jodi jora != 27 { ok = 0; }
+    jodi rong_gona != 9 { ok = 0; }
+    // Stdout tty rekhe poribesh code ghurale shudhu code
+    // shunno-tei rong, baki tin code-e bondho.
+    dhoro bodlano poribesh: songkhya = 0;
+    dhoro bodlano poribesh_rong: songkhya = 0;
+    jotokkhon poribesh <= 3 {
+        dhoro rong: songkhya = st4si_rong_tin_fd(0, st4si_tin_fd_code(0, 1, 0), poribesh);
+        poribesh_rong = poribesh_rong + rong;
+        poribesh = poribesh + 1;
+    }
+    jodi poribesh_rong != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: onno grahok (heading, stdin) ar puro grohon
+// jatra: raw theke shadow, shadow theke std-only.
+onirapod kaj st4si_check_babohar_jatra() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4si_heading_kina(0, 1) != 1 { ok = 0; }
+    jodi st4si_heading_kina(0, 0) != 0 { ok = 0; }
+    jodi st4si_heading_kina(0, 2) != 0 { ok = 0; }
+    jodi st4si_heading_kina(1, 0) != 1 { ok = 0; }
+    jodi st4si_heading_kina(2, 1) != 0 { ok = 0; }
+    jodi st4si_heading_kina(3, 1) != st4si_bhul() { ok = 0; }
+    jodi st4si_stdin_khujbe(0, 0) != 1 { ok = 0; }
+    jodi st4si_stdin_khujbe(0, 1) != 0 { ok = 0; }
+    jodi st4si_stdin_khujbe(0, 2) != 0 { ok = 0; }
+    jodi st4si_stdin_khujbe(1, 0) != 0 { ok = 0; }
+    jodi st4si_stdin_khujbe(0, 3) != st4si_bhul() { ok = 0; }
+    // Porjai 0: raw probe pipe bolle auto bondho.
+    dhoro fol_raw: songkhya = st4si_raw_fol(st4si_kom(st4si_enotty()));
+    jodi st4si_rong_kina(0, fol_raw, 0, 0) != 0 { ok = 0; }
+    // Porjai 1: std tty, raw pipe -- omil, fol ojana, auto
+    // bondho, ar omil thakay raw sorano gate-o bondho.
+    jodi st4si_mil_obostha(1, 0) != 0 { ok = 0; }
+    dhoro fol_omil: songkhya = st4si_mil_fol(1, 0);
+    jodi st4si_rong_kina(0, fol_omil, 0, 0) != 0 { ok = 0; }
+    jodi st4si_sorano_jabe(2, 100, 1, 50) != 0 { ok = 0; }
+    // Porjai 1: duita mile tty bolle auto chalu.
+    dhoro fol_mil: songkhya = st4si_mil_fol(1, 1);
+    jodi st4si_rong_kina(0, fol_mil, 0, 0) != 1 { ok = 0; }
+    // Porjai 2: std nai, raw fallback tty bolle auto chalu.
+    jodi st4si_backend_bachai(2, 0, 1) != 0 { ok = 0; }
+    jodi st4si_rong_kina(0, st4si_raw_fol(0), 0, 0) != 1 { ok = 0; }
+    // Porjai 3: std nai mane backend nai, fol ojana, auto
+    // bondho kintu sposhto always tokhono rong dey.
+    jodi st4si_backend_bachai(3, 0, 1) != 2 { ok = 0; }
+    jodi st4si_rong_kina(0, st4si_fol_ojana(), 0, 0) != 0 { ok = 0; }
+    jodi st4si_rong_kina(1, st4si_fol_ojana(), 0, 0) != 1 { ok = 0; }
+    jodi st4si_rong_kina(2, st4si_fol_ojana(), 0, 0) != 0 { ok = 0; }
+    // Porjai 3: std pipe bolle auto bondho, cache-e rekhe
+    // barbar jiggasha korleo eki fol, notun probe lage na.
+    dhoro fol_std: songkhya = st4si_std_fol(0);
+    jodi st4si_rong_kina(0, fol_std, 0, 0) != 0 { ok = 0; }
+    jodi st4si_cache_fol(1, fol_std) != fol_std { ok = 0; }
+    jodi st4si_notun_probe_lagbe(1) != 0 { ok = 0; }
+    jodi st4si_bachano_probe(100, st4si_probe_gona(1, 1)) != 99 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj st4_std_isatty() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4si_check_dhrubok();
+    passed = passed + st4si_check_fol_sajano();
+    passed = passed + st4si_check_backend();
+    passed = passed + st4si_check_mil();
+    passed = passed + st4si_check_gate_cache();
+    passed = passed + st4si_check_poribesh();
+    passed = passed + st4si_check_rong_matrix();
+    passed = passed + st4si_check_karon();
+    passed = passed + st4si_check_tin_fd();
+    passed = passed + st4si_check_babohar_jatra();
+    jodi passed == 10 {
+        ferot 1;
+    }
+    ferot 0;
+}

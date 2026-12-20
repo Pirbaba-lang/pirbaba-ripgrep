@@ -137,3 +137,14 @@ Still missing / divergent, honestly: PCRE2 lookaround/backrefs
 capture spans for nested/alternating groups, JSON elapsed fields,
 explicit-binary notice wording, shell completions, man page,
 `--engine`, `--pcre2-version`, hyperlink formats.
+
+## Step 4 status
+
+Real in binary: `--engine`, `--auto-hybrid-regex`, `--generate`
+(completions/man), `--hyperlink-format`, real `--trim`.
+Model-only (84 `st4_*` modules, per-module CI selftests): PCRE2
+backreference/lookaround, Unicode tables/folding, streaming chunked
+search, SIMD/memchr/SWAR scan, capture nested/alternation, inline
+flag scoping. Honest exit 2: `-P` lookaround/backreferences (PCRE2
+not linked). Missing: full type registry parity, `--engine` PCRE2
+backend, hyperlink host/wslprefix resolution beyond validation.

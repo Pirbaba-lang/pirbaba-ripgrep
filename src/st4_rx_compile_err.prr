@@ -1,0 +1,808 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_rx_compile_err.prr -- Step 4 selftest: regex compile
+// bhul-er shreni ar obosthan (Banglish). Pattern ekhane token
+// shreni-r shari hishebe ashe, prottek token ekta doshomik
+// onko, shari-ta ekta songkhya-y pakano: baam diker onko prothom
+// token, len alada kore deya jate shurur atom token (onko 0)
+// hariye na jay. Len sorbochcho 18, karon pakano songkhya
+// songkhya-r seema-y thakte hobe. Shob hisheb shudhu jog, biyog,
+// gun, bhag ar bhagshesh diye; kono bit-er kaj nai.
+//
+// Token shreni:
+//   token 0  atom: sadharon okkhor, dot, ba sompurno escape
+//   token 1  group khola, gol bondhoni khola
+//   token 2  group bondho, gol bondhoni bondho
+//   token 3  character class khola, borgakar bondhoni khola
+//   token 4  character class bondho, borgakar bondhoni bondho
+//   token 5  poriman-chinho: tara, jog, proshno, ba {m,n} akriti
+//   token 6  alternation, orthat bikolpo alada kora chinho
+//   token 7  anchor: caret ba dollar
+//   token 8  alshe (lazy) chinho, poriman-chinho-r thik pore
+//   token 9  osompurno escape: sheshe eka backslash
+// Token banano caller-er kaj: group-prefix akriti (proshno diye
+// shuru howa bishesh group) ekta token 1 hishebe ashe, boidho
+// {m,n} ekta token 5 hishebe ashe, ar alshe proshno-chinho
+// token 5 na hoye token 8 hishebe ashe. Tai scanner shudhu
+// kathamo ar poriman-chinho-r obosthan jachai kore.
+//
+// Bhul code:
+//   code 0  bhul nai, pattern compile hoy
+//   code 1  group bondho hoy nai (unclosed group)
+//   code 2  class bondho hoy nai (unclosed class)
+//   code 3  jhulonto poriman-chinho (dangling quantifier):
+//           age quantifiable atom nai
+//   code 4  khola chara group bondho (unmatched close)
+//   code 5  dwaito poriman-chinho (double quantifier)
+//   code 6  bhul jaygay alshe chinho (misplaced lazy marker)
+//   code 7  osompurno escape (trailing backslash)
+//   code 8  {m,n} seema oboidho, jemon m theke n chhoto
+//   code 9  possessive poriman-chinho, somorthito noy
+// Oboidho input-e ferot -3, seta kono bhul code noy.
+//
+// Fol pakano: (code * 100) + (pos + 1), jekhane pos 0 theke shuru
+// obosthan. Bhul na thakle fol 0. Pos-e ek jog kora hoy jate
+// pos 0-o alada kore bojha jay.
+//
+// Obosthan-er niyom:
+//   code 1 ar 2: khola token-er obosthan, shesh obosthan noy.
+//     Nested group-e sobcheye bhetorer khola group-ta age
+//     dhora pore, karon setai prothome bondho howar kotha.
+//     Class group-er bhetore khola thakle class-er bhul age
+//     ashe, karon scanner tokhon class-er bhetorei ache.
+//   baki code: oporadhi token-er nijer obosthan.
+//   Prothom bhul-i jete: baam theke daane scan hoy, tai
+//     jhulonto poriman-chinho pore thaka unclosed group-er
+//     age dhora pore, ar unclosed bhul shudhu sheshe ashe.
+//
+// Class-er bhetore niyom alada: group khola-bondho, poriman-
+// chinho, alternation ar anchor shob-i sadharon sodosso.
+// Class kholar thik pore bondho chinho ele seta sodosso, class
+// bondho noy; negated class-e anchor token prothome ele seta
+// negation, tarpor bondho chinho ele setao sodosso. Class-er
+// baire bondho borgakar chinho sadharon atom, bhul noy.
+// Group ba class bondho hole seta ekta atom hoy, tai tar pore
+// poriman-chinho boidho; anchor-er pore poriman-chinho jhulonto.
+// Shob helper-er prefix: st4ce_ (st4_rx_compile_err entry).
+
+// Dosh-er ghat: n 0 theke 18 porjonto, baire hole -3.
+onirapod kaj st4ce_pow10(n: songkhya) -> songkhya {
+    jodi n < 0 { ferot 0 - 3; }
+    jodi n > 18 { ferot 0 - 3; }
+    dhoro bodlano fol: songkhya = 1;
+    dhoro bodlano krom: songkhya = 0;
+    jotokkhon krom < n {
+        fol = fol * 10;
+        krom = krom + 1;
+    }
+    ferot fol;
+}
+
+// Pakano input boidho kina: len 0 theke 18, packed rinattok
+// noy, ar packed-er onko len-er beshi noy.
+onirapod kaj st4ce_input_boidho(packed: songkhya, len: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0; }
+    jodi len > 18 { ferot 0; }
+    jodi packed < 0 { ferot 0; }
+    jodi packed >= st4ce_pow10(len) { ferot 0; }
+    ferot 1;
+}
+
+// Pos obosthan-er token onko; oboidho input ba pos hole -3.
+onirapod kaj st4ce_token(packed: songkhya, len: songkhya, pos: songkhya) -> songkhya {
+    jodi st4ce_input_boidho(packed, len) == 0 { ferot 0 - 3; }
+    jodi pos < 0 { ferot 0 - 3; }
+    jodi len <= pos { ferot 0 - 3; }
+    dhoro bhajok: songkhya = st4ce_pow10(len - 1 - pos);
+    ferot (packed / bhajok) % 10;
+}
+
+// Bhul code ar pos pakano; code 0 hole fol 0, oboidho hole -3.
+onirapod kaj st4ce_encode(code: songkhya, pos: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 3; }
+    jodi code > 9 { ferot 0 - 3; }
+    jodi code == 0 { ferot 0; }
+    jodi pos < 0 { ferot 0 - 3; }
+    jodi pos > 98 { ferot 0 - 3; }
+    ferot (code * 100) + (pos + 1);
+}
+
+// Pakano fol-er akriti thik kina: 0, ba code 1 theke 9 ar
+// pos ongsho 1 theke 99.
+onirapod kaj st4ce_result_boidho(result: songkhya) -> songkhya {
+    jodi result == 0 { ferot 1; }
+    jodi result < 0 { ferot 0; }
+    dhoro code: songkhya = result / 100;
+    dhoro baki: songkhya = result % 100;
+    jodi code < 1 { ferot 0; }
+    jodi code > 9 { ferot 0; }
+    jodi baki < 1 { ferot 0; }
+    ferot 1;
+}
+
+// Pakano fol theke bhul code; bhul na thakle 0, oboidho -3.
+onirapod kaj st4ce_decode_code(result: songkhya) -> songkhya {
+    jodi st4ce_result_boidho(result) == 0 { ferot 0 - 3; }
+    jodi result == 0 { ferot 0; }
+    ferot result / 100;
+}
+
+// Pakano fol theke pos; bhul na thakle -1, oboidho hole -3.
+onirapod kaj st4ce_decode_pos(result: songkhya) -> songkhya {
+    jodi st4ce_result_boidho(result) == 0 { ferot 0 - 3; }
+    jodi result == 0 { ferot 0 - 1; }
+    ferot result % 100 - 1;
+}
+
+// Fol-e bhul nai kina: 1 bhul nai, 0 bhul ache, -3 oboidho.
+onirapod kaj st4ce_ok_kina(result: songkhya) -> songkhya {
+    jodi st4ce_result_boidho(result) == 0 { ferot 0 - 3; }
+    jodi result == 0 { ferot 1; }
+    ferot 0;
+}
+
+// Bhul code-er boro shreni: 0 bhul nai, 1 unclosed kathamo,
+// 2 unmatched bondho, 3 poriman-chinho, 4 escape, 5 seema ba
+// osomorthito akriti. Oboidho code hole -3.
+onirapod kaj st4ce_category(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 3; }
+    jodi code > 9 { ferot 0 - 3; }
+    jodi code == 0 { ferot 0; }
+    jodi code == 1 { ferot 1; }
+    jodi code == 2 { ferot 1; }
+    jodi code == 4 { ferot 2; }
+    jodi code == 3 { ferot 3; }
+    jodi code == 5 { ferot 3; }
+    jodi code == 6 { ferot 3; }
+    jodi code == 7 { ferot 4; }
+    ferot 5;
+}
+
+// Pos kon token-ke dekhay: 0 bhul nai, 1 khola token,
+// 2 oporadhi token nije. Oboidho code hole -3.
+onirapod kaj st4ce_pos_kind(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 3; }
+    jodi code > 9 { ferot 0 - 3; }
+    jodi code == 0 { ferot 0; }
+    jodi code == 1 { ferot 1; }
+    jodi code == 2 { ferot 1; }
+    ferot 2;
+}
+
+// Thik korar ingit: 0 ingit nai, 1 group bondho jog koro,
+// 2 class bondho jog koro, 3 age atom boshao ba chinho sorao,
+// 4 bondho chinho sorao ba escape koro, 5 barti poriman-chinho
+// sorao, 6 alshe chinho sorao, 7 escape sompurno koro,
+// 8 seema thik koro, 9 possessive chinho sorao.
+onirapod kaj st4ce_hint(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 3; }
+    jodi code > 9 { ferot 0 - 3; }
+    jodi code == 0 { ferot 0; }
+    jodi code == 1 { ferot 1; }
+    jodi code == 2 { ferot 2; }
+    jodi code == 3 { ferot 3; }
+    jodi code == 4 { ferot 4; }
+    jodi code == 5 { ferot 5; }
+    jodi code == 6 { ferot 6; }
+    jodi code == 7 { ferot 7; }
+    jodi code == 8 { ferot 8; }
+    ferot 9;
+}
+
+// Code unclosed kathamo kina: 1 ha, 0 na, -3 oboidho.
+onirapod kaj st4ce_unclosed_kina(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 3; }
+    jodi code > 9 { ferot 0 - 3; }
+    jodi code == 1 { ferot 1; }
+    jodi code == 2 { ferot 1; }
+    ferot 0;
+}
+
+// Code poriman-chinho-r bhul kina: 1 ha, 0 na, -3 oboidho.
+onirapod kaj st4ce_quantifier_kina(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 3; }
+    jodi code > 9 { ferot 0 - 3; }
+    jodi code == 3 { ferot 1; }
+    jodi code == 5 { ferot 1; }
+    jodi code == 6 { ferot 1; }
+    ferot 0;
+}
+
+// Code kathamo-r bhul kina, unclosed ba unmatched: 1 ha,
+// 0 na, -3 oboidho.
+onirapod kaj st4ce_structural_kina(code: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 3; }
+    jodi code > 9 { ferot 0 - 3; }
+    jodi code == 1 { ferot 1; }
+    jodi code == 2 { ferot 1; }
+    jodi code == 4 { ferot 1; }
+    ferot 0;
+}
+
+// Token poriman-chinho kina: 1 ha, 0 na, -3 oboidho token.
+onirapod kaj st4ce_token_quantifier_kina(token: songkhya) -> songkhya {
+    jodi token < 0 { ferot 0 - 3; }
+    jodi token > 9 { ferot 0 - 3; }
+    jodi token == 5 { ferot 1; }
+    ferot 0;
+}
+
+// Token khola kathamo kina, group ba class: 1 ha, 0 na,
+// -3 oboidho token.
+onirapod kaj st4ce_token_open_kina(token: songkhya) -> songkhya {
+    jodi token < 0 { ferot 0 - 3; }
+    jodi token > 9 { ferot 0 - 3; }
+    jodi token == 1 { ferot 1; }
+    jodi token == 3 { ferot 1; }
+    ferot 0;
+}
+
+// Ager obostha quantifiable kina. Ager obostha: 0 shuru ba
+// khola group ba alternation-er pore, 1 atom, 2 anchor,
+// 3 poriman-chinho deya hoyeche, 4 alshe chinho deya hoyeche.
+// Shudhu obostha 1-e poriman-chinho boidho.
+onirapod kaj st4ce_prev_quantifiable(prev: songkhya) -> songkhya {
+    jodi prev < 0 { ferot 0 - 3; }
+    jodi prev > 4 { ferot 0 - 3; }
+    jodi prev == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Manush-er column: pos 0 theke shuru, column 1 theke shuru.
+onirapod kaj st4ce_column(pos: songkhya) -> songkhya {
+    jodi pos < 0 { ferot 0 - 3; }
+    ferot pos + 1;
+}
+
+// Bhul-er obosthan theke shesh porjonto koyta token baki.
+onirapod kaj st4ce_baki(len: songkhya, pos: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 3; }
+    jodi pos < 0 { ferot 0 - 3; }
+    jodi len < pos { ferot 0 - 3; }
+    ferot len - pos;
+}
+
+// Bhul-er token-er pore aro koyta token ache.
+onirapod kaj st4ce_shesh_duratto(len: songkhya, pos: songkhya) -> songkhya {
+    jodi len < 0 { ferot 0 - 3; }
+    jodi pos < 0 { ferot 0 - 3; }
+    jodi len <= pos { ferot 0 - 3; }
+    ferot len - 1 - pos;
+}
+
+// Bhul-er span doirgho: unclosed hole khola theke shesh
+// porjonto, baki bhul-e shudhu oporadhi token, bhul na
+// thakle 0. Oboidho code, pos ba len hole -3.
+onirapod kaj st4ce_span_doirgho(code: songkhya, pos: songkhya, len: songkhya) -> songkhya {
+    jodi code < 0 { ferot 0 - 3; }
+    jodi code > 9 { ferot 0 - 3; }
+    jodi code == 0 { ferot 0; }
+    jodi len < 0 { ferot 0 - 3; }
+    jodi pos < 0 { ferot 0 - 3; }
+    jodi len <= pos { ferot 0 - 3; }
+    jodi st4ce_unclosed_kina(code) == 1 { ferot len - pos; }
+    ferot 1;
+}
+
+// {m,n} seema jachai: n -1 mane oshim. Seema oboidho hole
+// code 8 pos obosthan-e, thik hole 0, pos oboidho hole -3.
+onirapod kaj st4ce_bounds_err(m: songkhya, n: songkhya, pos: songkhya) -> songkhya {
+    jodi pos < 0 { ferot 0 - 3; }
+    jodi m < 0 { ferot st4ce_encode(8, pos); }
+    jodi n < 0 - 1 { ferot st4ce_encode(8, pos); }
+    jodi n != 0 - 1 {
+        jodi n < m { ferot st4ce_encode(8, pos); }
+    }
+    ferot 0;
+}
+
+// Poriman-chinho-r modifier jachai: 0 lobhi, 1 alshe, duitai
+// boidho; 2 possessive hole code 9 pos obosthan-e; onno
+// modifier ba oboidho pos hole -3.
+onirapod kaj st4ce_modifier_err(modifier: songkhya, pos: songkhya) -> songkhya {
+    jodi pos < 0 { ferot 0 - 3; }
+    jodi modifier == 0 { ferot 0; }
+    jodi modifier == 1 { ferot 0; }
+    jodi modifier == 2 { ferot st4ce_encode(9, pos); }
+    ferot 0 - 3;
+}
+
+// Dui pakano fol-er moddhe prothom bhul konta: bhul na thaka
+// fol onno-tar kache hare, age pos jete, pos soman hole
+// chhoto code jete. Oboidho fol ele -3.
+onirapod kaj st4ce_prothom(a: songkhya, b: songkhya) -> songkhya {
+    jodi st4ce_result_boidho(a) == 0 { ferot 0 - 3; }
+    jodi st4ce_result_boidho(b) == 0 { ferot 0 - 3; }
+    jodi a == 0 { ferot b; }
+    jodi b == 0 { ferot a; }
+    dhoro a_pos: songkhya = st4ce_decode_pos(a);
+    dhoro b_pos: songkhya = st4ce_decode_pos(b);
+    jodi a_pos < b_pos { ferot a; }
+    jodi b_pos < a_pos { ferot b; }
+    dhoro a_code: songkhya = st4ce_decode_code(a);
+    dhoro b_code: songkhya = st4ce_decode_code(b);
+    jodi a_code <= b_code { ferot a; }
+    ferot b;
+}
+
+// Mul scanner: baam theke daane token pore prothom bhul-er
+// pakano fol ferot dey, bhul na thakle 0, oboidho input -3.
+// Khola group-er obosthan stack-e thake: (stack * 100) + (pos + 1)
+// diye push, stack % 100 - 1 diye sobcheye bhetorer-ta pora,
+// stack / 100 diye pop. Class-er jonno alada obostha: class
+// khola kina, kholar pos, ar porjay: 0 matro khola, 1 negation
+// deya hoyeche, 2 sodosso pawa geche.
+onirapod kaj st4ce_scan(packed: songkhya, len: songkhya) -> songkhya {
+    jodi st4ce_input_boidho(packed, len) == 0 { ferot 0 - 3; }
+    dhoro bodlano depth: songkhya = 0;
+    dhoro bodlano stack: songkhya = 0;
+    dhoro bodlano in_class: songkhya = 0;
+    dhoro bodlano class_pos: songkhya = 0 - 1;
+    dhoro bodlano class_stage: songkhya = 0;
+    dhoro bodlano prev: songkhya = 0;
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos < len {
+        dhoro token: songkhya = st4ce_token(packed, len, pos);
+        dhoro bodlano err: songkhya = 0;
+        dhoro bodlano done: songkhya = 0;
+        jodi in_class == 1 {
+            done = 1;
+            jodi token == 9 {
+                err = st4ce_encode(7, pos);
+            } nahole {
+                jodi token == 4 {
+                    jodi class_stage == 2 {
+                        in_class = 0;
+                        prev = 1;
+                    } nahole {
+                        class_stage = 2;
+                    }
+                } nahole {
+                    jodi token == 7 {
+                        jodi class_stage == 0 {
+                            class_stage = 1;
+                        } nahole {
+                            class_stage = 2;
+                        }
+                    } nahole {
+                        class_stage = 2;
+                    }
+                }
+            }
+        }
+        jodi done == 0 {
+            jodi token == 0 {
+                prev = 1;
+                done = 1;
+            }
+        }
+        jodi done == 0 {
+            jodi token == 1 {
+                stack = (stack * 100) + (pos + 1);
+                depth = depth + 1;
+                prev = 0;
+                done = 1;
+            }
+        }
+        jodi done == 0 {
+            jodi token == 2 {
+                done = 1;
+                jodi depth == 0 {
+                    err = st4ce_encode(4, pos);
+                } nahole {
+                    stack = stack / 100;
+                    depth = depth - 1;
+                    prev = 1;
+                }
+            }
+        }
+        jodi done == 0 {
+            jodi token == 3 {
+                in_class = 1;
+                class_pos = pos;
+                class_stage = 0;
+                done = 1;
+            }
+        }
+        jodi done == 0 {
+            jodi token == 4 {
+                prev = 1;
+                done = 1;
+            }
+        }
+        jodi done == 0 {
+            jodi token == 5 {
+                done = 1;
+                jodi prev == 1 {
+                    prev = 3;
+                } nahole {
+                    jodi prev == 3 {
+                        err = st4ce_encode(5, pos);
+                    } nahole {
+                        jodi prev == 4 {
+                            err = st4ce_encode(5, pos);
+                        } nahole {
+                            err = st4ce_encode(3, pos);
+                        }
+                    }
+                }
+            }
+        }
+        jodi done == 0 {
+            jodi token == 6 {
+                prev = 0;
+                done = 1;
+            }
+        }
+        jodi done == 0 {
+            jodi token == 7 {
+                prev = 2;
+                done = 1;
+            }
+        }
+        jodi done == 0 {
+            jodi token == 8 {
+                done = 1;
+                jodi prev == 3 {
+                    prev = 4;
+                } nahole {
+                    err = st4ce_encode(6, pos);
+                }
+            }
+        }
+        jodi done == 0 {
+            jodi token == 9 {
+                err = st4ce_encode(7, pos);
+                done = 1;
+            }
+        }
+        jodi err != 0 { ferot err; }
+        pos = pos + 1;
+    }
+    jodi in_class == 1 { ferot st4ce_encode(2, class_pos); }
+    jodi depth > 0 { ferot st4ce_encode(1, stack % 100 - 1); }
+    ferot 0;
+}
+
+// Scan fol theke shudhu bhul code; oboidho input hole -3.
+onirapod kaj st4ce_err_code_of(packed: songkhya, len: songkhya) -> songkhya {
+    dhoro result: songkhya = st4ce_scan(packed, len);
+    jodi result < 0 { ferot result; }
+    ferot st4ce_decode_code(result);
+}
+
+// Scan fol theke shudhu bhul-er pos; bhul na thakle -1,
+// oboidho input hole -3.
+onirapod kaj st4ce_err_pos_of(packed: songkhya, len: songkhya) -> songkhya {
+    dhoro result: songkhya = st4ce_scan(packed, len);
+    jodi result < 0 { ferot result; }
+    ferot st4ce_decode_pos(result);
+}
+
+// Check 1: boidho pattern -- khali, atom, poriman-chinho,
+// alshe, group, class, bondho chinho sodosso hishebe,
+// negated class, alternation, anchor, class-er bhetore
+// bishesh chinho sodosso hishebe.
+onirapod kaj st4ce_check_boidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ce_scan(0, 0) != 0 { ok = 0; }
+    jodi st4ce_scan(0, 1) != 0 { ok = 0; }
+    jodi st4ce_scan(5, 2) != 0 { ok = 0; }
+    jodi st4ce_scan(58, 3) != 0 { ok = 0; }
+    jodi st4ce_scan(1025, 4) != 0 { ok = 0; }
+    jodi st4ce_scan(3045, 4) != 0 { ok = 0; }
+    jodi st4ce_scan(3445, 4) != 0 { ok = 0; }
+    jodi st4ce_scan(3744, 4) != 0 { ok = 0; }
+    jodi st4ce_scan(37445, 5) != 0 { ok = 0; }
+    jodi st4ce_scan(60, 3) != 0 { ok = 0; }
+    jodi st4ce_scan(707, 3) != 0 { ok = 0; }
+    jodi st4ce_scan(45, 2) != 0 { ok = 0; }
+    jodi st4ce_scan(12, 2) != 0 { ok = 0; }
+    jodi st4ce_scan(11022, 5) != 0 { ok = 0; }
+    jodi st4ce_scan(3145, 4) != 0 { ok = 0; }
+    jodi st4ce_scan(354, 3) != 0 { ok = 0; }
+    jodi st4ce_scan(364, 3) != 0 { ok = 0; }
+    jodi st4ce_scan(3704, 4) != 0 { ok = 0; }
+    jodi st4ce_scan(3074, 4) != 0 { ok = 0; }
+    jodi st4ce_scan(10625, 5) != 0 { ok = 0; }
+    jodi st4ce_scan(1725, 4) != 0 { ok = 0; }
+    jodi st4ce_scan(6, 1) != 0 { ok = 0; }
+    jodi st4ce_scan(600, 3) != 0 { ok = 0; }
+    jodi st4ce_err_code_of(1025, 4) != 0 { ok = 0; }
+    jodi st4ce_err_pos_of(1025, 4) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: unclosed group -- pos khola token-e, nested hole
+// sobcheye bhetorer khola, bhetorer bondho hole bairer khola.
+onirapod kaj st4ce_check_unclosed_group() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ce_scan(1, 1) != st4ce_encode(1, 0) { ok = 0; }
+    jodi st4ce_scan(10, 2) != st4ce_encode(1, 0) { ok = 0; }
+    jodi st4ce_scan(110, 3) != st4ce_encode(1, 1) { ok = 0; }
+    jodi st4ce_scan(1102, 4) != st4ce_encode(1, 0) { ok = 0; }
+    jodi st4ce_scan(1010, 5) != st4ce_encode(1, 3) { ok = 0; }
+    jodi st4ce_scan(1060, 4) != st4ce_encode(1, 0) { ok = 0; }
+    jodi st4ce_scan(10, 3) != st4ce_encode(1, 1) { ok = 0; }
+    jodi st4ce_err_code_of(110, 3) != 1 { ok = 0; }
+    jodi st4ce_err_pos_of(110, 3) != 1 { ok = 0; }
+    jodi st4ce_err_pos_of(1102, 4) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: unclosed class -- pos khola token-e, bondho chinho
+// prothom sodosso hole class bondho hoy na, group-er bhetore
+// class khola thakle class-er bhul age, class-er bhetore
+// group khola chinho sodosso matro.
+onirapod kaj st4ce_check_unclosed_class() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ce_scan(3, 1) != st4ce_encode(2, 0) { ok = 0; }
+    jodi st4ce_scan(30, 2) != st4ce_encode(2, 0) { ok = 0; }
+    jodi st4ce_scan(34, 2) != st4ce_encode(2, 0) { ok = 0; }
+    jodi st4ce_scan(374, 3) != st4ce_encode(2, 0) { ok = 0; }
+    jodi st4ce_scan(300, 4) != st4ce_encode(2, 1) { ok = 0; }
+    jodi st4ce_scan(130, 3) != st4ce_encode(2, 1) { ok = 0; }
+    jodi st4ce_scan(31, 2) != st4ce_encode(2, 0) { ok = 0; }
+    jodi st4ce_scan(35, 2) != st4ce_encode(2, 0) { ok = 0; }
+    jodi st4ce_err_code_of(130, 3) != 2 { ok = 0; }
+    jodi st4ce_err_pos_of(300, 4) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: jhulonto poriman-chinho -- shurute, khola group-er
+// pore, alternation-er pore, anchor-er pore. Prothom bhul
+// jete, tai khola group-er bhetorer jhulonto chinho unclosed
+// group-er age dhora pore.
+onirapod kaj st4ce_check_dangling() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ce_scan(5, 1) != st4ce_encode(3, 0) { ok = 0; }
+    jodi st4ce_scan(15, 2) != st4ce_encode(3, 1) { ok = 0; }
+    jodi st4ce_scan(65, 3) != st4ce_encode(3, 2) { ok = 0; }
+    jodi st4ce_scan(65, 2) != st4ce_encode(3, 1) { ok = 0; }
+    jodi st4ce_scan(75, 2) != st4ce_encode(3, 1) { ok = 0; }
+    jodi st4ce_scan(65, 4) != st4ce_encode(3, 3) { ok = 0; }
+    jodi st4ce_scan(75, 3) != st4ce_encode(3, 2) { ok = 0; }
+    jodi st4ce_scan(165, 3) != st4ce_encode(3, 2) { ok = 0; }
+    jodi st4ce_err_code_of(15, 2) != 3 { ok = 0; }
+    jodi st4ce_err_pos_of(65, 3) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: dwaito poriman-chinho ar bhul jaygay alshe chinho.
+// Alshe chinho poriman-chinho-r pore boidho, kintu tar pore
+// abar poriman-chinho ele dwaito bhul, ar eka alshe chinho
+// ba atom-er pore alshe chinho bhul jaygay.
+onirapod kaj st4ce_check_double_lazy() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ce_scan(55, 3) != st4ce_encode(5, 2) { ok = 0; }
+    jodi st4ce_scan(585, 4) != st4ce_encode(5, 3) { ok = 0; }
+    jodi st4ce_scan(10255, 5) != st4ce_encode(5, 4) { ok = 0; }
+    jodi st4ce_scan(30455, 5) != st4ce_encode(5, 4) { ok = 0; }
+    jodi st4ce_scan(58, 3) != 0 { ok = 0; }
+    jodi st4ce_scan(8, 1) != st4ce_encode(6, 0) { ok = 0; }
+    jodi st4ce_scan(8, 2) != st4ce_encode(6, 1) { ok = 0; }
+    jodi st4ce_scan(18, 2) != st4ce_encode(6, 1) { ok = 0; }
+    jodi st4ce_scan(68, 2) != st4ce_encode(6, 1) { ok = 0; }
+    jodi st4ce_scan(588, 4) != st4ce_encode(6, 3) { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: unmatched bondho ar osompurno escape -- pos
+// oporadhi token-e, prothom bhul jete, class-er bhetoreo
+// osompurno escape bhul.
+onirapod kaj st4ce_check_unmatched_escape() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ce_scan(2, 1) != st4ce_encode(4, 0) { ok = 0; }
+    jodi st4ce_scan(2, 2) != st4ce_encode(4, 1) { ok = 0; }
+    jodi st4ce_scan(1022, 4) != st4ce_encode(4, 3) { ok = 0; }
+    jodi st4ce_scan(21, 2) != st4ce_encode(4, 0) { ok = 0; }
+    jodi st4ce_scan(25, 2) != st4ce_encode(4, 0) { ok = 0; }
+    jodi st4ce_scan(9, 1) != st4ce_encode(7, 0) { ok = 0; }
+    jodi st4ce_scan(9, 2) != st4ce_encode(7, 1) { ok = 0; }
+    jodi st4ce_scan(309, 3) != st4ce_encode(7, 2) { ok = 0; }
+    jodi st4ce_scan(19, 2) != st4ce_encode(7, 1) { ok = 0; }
+    jodi st4ce_err_code_of(1022, 4) != 4 { ok = 0; }
+    jodi st4ce_err_pos_of(309, 3) != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: obosthan hisheb -- pakano fol khola, column,
+// baki token, shesh theke duratto, span doirgho. Unclosed
+// span khola theke shesh, baki bhul-er span ek token.
+onirapod kaj st4ce_check_obosthan() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro result: songkhya = st4ce_scan(110, 3);
+    jodi st4ce_decode_code(result) != 1 { ok = 0; }
+    jodi st4ce_decode_pos(result) != 1 { ok = 0; }
+    jodi st4ce_column(st4ce_decode_pos(result)) != 2 { ok = 0; }
+    jodi st4ce_baki(3, st4ce_decode_pos(result)) != 2 { ok = 0; }
+    jodi st4ce_shesh_duratto(3, st4ce_decode_pos(result)) != 1 { ok = 0; }
+    jodi st4ce_span_doirgho(1, 1, 3) != 2 { ok = 0; }
+    jodi st4ce_span_doirgho(2, 0, 4) != 4 { ok = 0; }
+    jodi st4ce_span_doirgho(3, 2, 3) != 1 { ok = 0; }
+    jodi st4ce_span_doirgho(4, 0, 5) != 1 { ok = 0; }
+    jodi st4ce_span_doirgho(0, 0 - 1, 3) != 0 { ok = 0; }
+    jodi st4ce_column(0) != 1 { ok = 0; }
+    jodi st4ce_baki(5, 5) != 0 { ok = 0; }
+    jodi st4ce_shesh_duratto(5, 4) != 0 { ok = 0; }
+    jodi st4ce_encode(3, 0) != 301 { ok = 0; }
+    jodi st4ce_decode_pos(301) != 0 { ok = 0; }
+    jodi st4ce_ok_kina(0) != 1 { ok = 0; }
+    jodi st4ce_ok_kina(301) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: shreni, pos-er dhoron, ingit ar predicate --
+// prottek code-er jonno. Unclosed code khola token dekhay,
+// baki code oporadhi token dekhay.
+onirapod kaj st4ce_check_shreni() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ce_category(0) != 0 { ok = 0; }
+    jodi st4ce_category(1) != 1 { ok = 0; }
+    jodi st4ce_category(2) != 1 { ok = 0; }
+    jodi st4ce_category(4) != 2 { ok = 0; }
+    jodi st4ce_category(3) != 3 { ok = 0; }
+    jodi st4ce_category(5) != 3 { ok = 0; }
+    jodi st4ce_category(6) != 3 { ok = 0; }
+    jodi st4ce_category(7) != 4 { ok = 0; }
+    jodi st4ce_category(8) != 5 { ok = 0; }
+    jodi st4ce_category(9) != 5 { ok = 0; }
+    jodi st4ce_pos_kind(0) != 0 { ok = 0; }
+    jodi st4ce_pos_kind(1) != 1 { ok = 0; }
+    jodi st4ce_pos_kind(2) != 1 { ok = 0; }
+    jodi st4ce_pos_kind(3) != 2 { ok = 0; }
+    jodi st4ce_pos_kind(7) != 2 { ok = 0; }
+    jodi st4ce_hint(0) != 0 { ok = 0; }
+    jodi st4ce_hint(1) != 1 { ok = 0; }
+    jodi st4ce_hint(2) != 2 { ok = 0; }
+    jodi st4ce_hint(3) != 3 { ok = 0; }
+    jodi st4ce_hint(9) != 9 { ok = 0; }
+    jodi st4ce_unclosed_kina(1) != 1 { ok = 0; }
+    jodi st4ce_unclosed_kina(2) != 1 { ok = 0; }
+    jodi st4ce_unclosed_kina(3) != 0 { ok = 0; }
+    jodi st4ce_quantifier_kina(3) != 1 { ok = 0; }
+    jodi st4ce_quantifier_kina(5) != 1 { ok = 0; }
+    jodi st4ce_quantifier_kina(6) != 1 { ok = 0; }
+    jodi st4ce_quantifier_kina(1) != 0 { ok = 0; }
+    jodi st4ce_structural_kina(1) != 1 { ok = 0; }
+    jodi st4ce_structural_kina(2) != 1 { ok = 0; }
+    jodi st4ce_structural_kina(4) != 1 { ok = 0; }
+    jodi st4ce_structural_kina(7) != 0 { ok = 0; }
+    jodi st4ce_token_quantifier_kina(5) != 1 { ok = 0; }
+    jodi st4ce_token_quantifier_kina(0) != 0 { ok = 0; }
+    jodi st4ce_token_open_kina(1) != 1 { ok = 0; }
+    jodi st4ce_token_open_kina(3) != 1 { ok = 0; }
+    jodi st4ce_token_open_kina(2) != 0 { ok = 0; }
+    jodi st4ce_prev_quantifiable(1) != 1 { ok = 0; }
+    jodi st4ce_prev_quantifiable(0) != 0 { ok = 0; }
+    jodi st4ce_prev_quantifiable(2) != 0 { ok = 0; }
+    jodi st4ce_prev_quantifiable(3) != 0 { ok = 0; }
+    jodi st4ce_prev_quantifiable(4) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: seema, modifier ar prothom-bhul bachai. Ulta seema
+// code 8, possessive code 9, age pos-er bhul jete, pos soman
+// hole chhoto code jete, bhul-na-thaka fol hare.
+onirapod kaj st4ce_check_seema_prothom() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ce_bounds_err(2, 5, 4) != 0 { ok = 0; }
+    jodi st4ce_bounds_err(2, 0 - 1, 4) != 0 { ok = 0; }
+    jodi st4ce_bounds_err(0, 0, 0) != 0 { ok = 0; }
+    jodi st4ce_bounds_err(3, 3, 1) != 0 { ok = 0; }
+    jodi st4ce_bounds_err(5, 2, 3) != st4ce_encode(8, 3) { ok = 0; }
+    jodi st4ce_bounds_err(0 - 1, 2, 3) != st4ce_encode(8, 3) { ok = 0; }
+    jodi st4ce_bounds_err(2, 0 - 2, 3) != st4ce_encode(8, 3) { ok = 0; }
+    jodi st4ce_modifier_err(0, 4) != 0 { ok = 0; }
+    jodi st4ce_modifier_err(1, 4) != 0 { ok = 0; }
+    jodi st4ce_modifier_err(2, 4) != st4ce_encode(9, 4) { ok = 0; }
+    jodi st4ce_prothom(st4ce_encode(3, 2), st4ce_encode(1, 0)) != st4ce_encode(1, 0) { ok = 0; }
+    jodi st4ce_prothom(st4ce_encode(1, 0), st4ce_encode(3, 2)) != st4ce_encode(1, 0) { ok = 0; }
+    jodi st4ce_prothom(0, st4ce_encode(3, 2)) != st4ce_encode(3, 2) { ok = 0; }
+    jodi st4ce_prothom(st4ce_encode(3, 2), 0) != st4ce_encode(3, 2) { ok = 0; }
+    jodi st4ce_prothom(0, 0) != 0 { ok = 0; }
+    jodi st4ce_prothom(st4ce_encode(5, 2), st4ce_encode(3, 2)) != st4ce_encode(3, 2) { ok = 0; }
+    jodi st4ce_prothom(st4ce_encode(3, 2), st4ce_encode(5, 2)) != st4ce_encode(3, 2) { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: ghure dekha -- prottek eka token-er shreni, ar
+// nested group-er govirota 1 theke 6: bondho na hole
+// sobcheye bhetorer khola pos, soman bondho dile boidho.
+onirapod kaj st4ce_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano token: songkhya = 0;
+    jotokkhon token <= 9 {
+        dhoro bodlano asha: songkhya = 0;
+        jodi token == 1 { asha = 1; }
+        jodi token == 2 { asha = 4; }
+        jodi token == 3 { asha = 2; }
+        jodi token == 5 { asha = 3; }
+        jodi token == 8 { asha = 6; }
+        jodi token == 9 { asha = 7; }
+        jodi st4ce_err_code_of(token, 1) != asha { ok = 0; }
+        jodi asha == 0 {
+            jodi st4ce_err_pos_of(token, 1) != 0 - 1 { ok = 0; }
+        } nahole {
+            jodi st4ce_err_pos_of(token, 1) != 0 { ok = 0; }
+        }
+        token = token + 1;
+    }
+    dhoro bodlano govirota: songkhya = 1;
+    jotokkhon govirota <= 6 {
+        dhoro bodlano packed: songkhya = 0;
+        dhoro bodlano krom: songkhya = 0;
+        jotokkhon krom < govirota {
+            packed = (packed * 10) + 1;
+            krom = krom + 1;
+        }
+        jodi st4ce_scan(packed, govirota) != st4ce_encode(1, govirota - 1) { ok = 0; }
+        krom = 0;
+        jotokkhon krom < govirota {
+            packed = (packed * 10) + 2;
+            krom = krom + 1;
+        }
+        jodi st4ce_scan(packed, govirota * 2) != 0 { ok = 0; }
+        govirota = govirota + 1;
+    }
+    ferot ok;
+}
+
+// Check 11: oboidho input -- len, packed, pos, code, fol-er
+// akriti, modifier. Shob jaygay -3, kono bhul code noy.
+onirapod kaj st4ce_check_oboidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4ce_scan(0 - 1, 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_scan(0, 0 - 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_scan(0, 19) != 0 - 3 { ok = 0; }
+    jodi st4ce_scan(10, 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_scan(1, 0) != 0 - 3 { ok = 0; }
+    jodi st4ce_token(1025, 4, 4) != 0 - 3 { ok = 0; }
+    jodi st4ce_token(1025, 4, 0 - 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_token(1025, 4, 0) != 1 { ok = 0; }
+    jodi st4ce_token(1025, 4, 3) != 5 { ok = 0; }
+    jodi st4ce_pow10(0) != 1 { ok = 0; }
+    jodi st4ce_pow10(3) != 1000 { ok = 0; }
+    jodi st4ce_pow10(19) != 0 - 3 { ok = 0; }
+    jodi st4ce_pow10(0 - 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_encode(10, 0) != 0 - 3 { ok = 0; }
+    jodi st4ce_encode(1, 0 - 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_decode_code(50) != 0 - 3 { ok = 0; }
+    jodi st4ce_decode_pos(1000) != 0 - 3 { ok = 0; }
+    jodi st4ce_decode_code(0 - 3) != 0 - 3 { ok = 0; }
+    jodi st4ce_category(10) != 0 - 3 { ok = 0; }
+    jodi st4ce_pos_kind(0 - 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_hint(10) != 0 - 3 { ok = 0; }
+    jodi st4ce_column(0 - 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_baki(3, 4) != 0 - 3 { ok = 0; }
+    jodi st4ce_span_doirgho(1, 3, 3) != 0 - 3 { ok = 0; }
+    jodi st4ce_bounds_err(2, 5, 0 - 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_modifier_err(3, 0) != 0 - 3 { ok = 0; }
+    jodi st4ce_modifier_err(2, 0 - 1) != 0 - 3 { ok = 0; }
+    jodi st4ce_prothom(0 - 3, 0) != 0 - 3 { ok = 0; }
+    jodi st4ce_prev_quantifiable(5) != 0 - 3 { ok = 0; }
+    jodi st4ce_token_quantifier_kina(10) != 0 - 3 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_rx_compile_err() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4ce_check_boidho();
+    passed = passed + st4ce_check_unclosed_group();
+    passed = passed + st4ce_check_unclosed_class();
+    passed = passed + st4ce_check_dangling();
+    passed = passed + st4ce_check_double_lazy();
+    passed = passed + st4ce_check_unmatched_escape();
+    passed = passed + st4ce_check_obosthan();
+    passed = passed + st4ce_check_shreni();
+    passed = passed + st4ce_check_seema_prothom();
+    passed = passed + st4ce_check_ghure();
+    passed = passed + st4ce_check_oboidho();
+    jodi passed == 11 {
+        ferot 1;
+    }
+    ferot 0;
+}

@@ -1,0 +1,789 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_flag_suggest.prr -- Step 4 selftest: bhul lekha long
+// flag-er jonno Levenshtein poramorsho (did-you-mean) model.
+// Upstream rg bhul flag pele kachakachhi sothik flag-er naam
+// sajiye dey; ei file shei siddhanto-r gonit-ta alada kore
+// model kore, jate pore mul argparse-e bosano jay.
+//
+// Input duto: bhul (user ja likheche, dash shoho ba chhara,
+// sheshe soman-chinno diye man thakleo cholbe) ar prarthi
+// (talika-r ekta sothik canonical flag naam, dash chhara,
+// chhoto hater okkhor, majhe hyphen, sheshe digit hote pare
+// jemon pcre2). Caller prottek prarthi-r biporite verdict
+// nebe, exact pele theme jabe, nahole score diye sera-ta
+// bachbe (bachai dhap niche ache).
+//
+// Normalization: bhul-er age ekta ba duto dash bad jay,
+// soman-chinno theke shuru kore baki ongsho man hishebe bad
+// jay, boro hater okkhor chhoto hoy, underscore ar dot
+// hyphen hishebe dhora hoy. Tai ignore_case, Ignore-Case ar
+// ignore.case -- tin-tai ignore-case-er shathe duratto shunno,
+// kintu hubohu sothik noy bole poramorsho hishebe ashbe.
+// Ekta matro dash diye lekha -ignore-case-o poramorsho pabe,
+// karon long flag-e duto dash-i niyom. Tin-ta dash, khali
+// naam, digit diye shuru, faka jayga ba slash thakle input
+// oboidho; tokhon kono poramorsho noy.
+//
+// Duratto holo khanti Levenshtein: jog, bad, bodli -- prottek
+// khoroch ek. Pashapashi okkhor ulta-palta (transposition)
+// alada chhar pay na, khoroch duto; threshold-er map emon
+// rakha jate sadharon lomba flag-e ekta transposition tobuo
+// dhora pore. Dui sari-r DP, boraddo kora jaygay, shudhu
+// jog-biyog-gun diye; kono bitwise kaj nai.
+//
+// Threshold prarthi-r doirgho onujayi: doirgho tin ba kom
+// hole sima ek, char theke chhoy hole duto, shat theke
+// egaro hole tinta, baro ba beshi hole char-ta. Er beshi
+// duratto hole poramorsho deya hoy na, karon tokhon naam-ta
+// onno flag-o hote pare (color bonam column duratto tinta,
+// sima duto, tai bhul poramorsho ashe na). Bhul naam tin
+// okkhor-er chhoto holeo poramorsho noy, ekmatro fold-e mile
+// gele chhara. Duratto sima-r thik soman hole poramorsho
+// hobe, sima par holei bondho.
+//
+// Verdict-er man: rinattok ek mane oboidho input, shunno
+// mane poramorsho noy, ek mane poramorsho dao, duto mane
+// naam hubohu sothik (poramorsho lagbe na; soman-chinno diye
+// man thakle sheta alada bhul, caller dekhbe).
+//
+// Score kom hole bhalo: age duratto, tarpor doirgho-r
+// parthokko, tarpor common prefix lomba hole subidha.
+// Score ekta songkhya-y pack kora, tai tulona shohoj.
+// Somam score hole talika-y age thaka prarthi-i jite, jate
+// folafol prottekbar eki hoy. Shob helper-er prefix st4fs_,
+// entry st4_flag_suggest chara.
+
+// Rinattok ek, literal baam dike na rekhe banano.
+onirapod kaj st4fs_rin1() -> songkhya {
+    dhoro bodlano shunno: songkhya = 0;
+    ferot shunno - 1;
+}
+
+// Duto man-er boro-ta.
+onirapod kaj st4fs_boro(a: songkhya, b: songkhya) -> songkhya {
+    jodi a >= b { ferot a; }
+    ferot b;
+}
+
+// Duto man-er chhoto-ta.
+onirapod kaj st4fs_chhoto(a: songkhya, b: songkhya) -> songkhya {
+    jodi a <= b { ferot a; }
+    ferot b;
+}
+
+// Tin-ta man-er chhoto-ta, DP-r tin dik-er khoroch-er jonno.
+onirapod kaj st4fs_chhoto3(a: songkhya, b: songkhya, c: songkhya) -> songkhya {
+    ferot st4fs_chhoto(st4fs_chhoto(a, b), c);
+}
+
+// Dui doirgho-r parthokko, chinho chhara.
+onirapod kaj st4fs_parthokko(a: songkhya, b: songkhya) -> songkhya {
+    jodi a >= b { ferot a - b; }
+    ferot b - a;
+}
+
+// Buffer-er i-tomo byte.
+onirapod kaj st4fs_byte(addr: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro8(addr, i);
+    }
+    ferot v;
+}
+
+// DP sari-r i-tomo ghor poro; prottek ghor at byte.
+onirapod kaj st4fs_row_poro(row: songkhya, i: songkhya) -> songkhya {
+    dhoro bodlano v: songkhya = 0;
+    onirapod {
+        v = poro64(row, i * 8);
+    }
+    ferot v;
+}
+
+// DP sari-r i-tomo ghore man lekho, man-tai ferot dao.
+onirapod kaj st4fs_row_lekho(row: songkhya, i: songkhya, man: songkhya) -> songkhya {
+    onirapod {
+        lekho64(row, i * 8, man);
+    }
+    ferot man;
+}
+
+// Lekha-r thikana.
+onirapod kaj st4fs_addr(s: &lekha) -> songkhya {
+    dhoro bodlano p: songkhya = 0;
+    onirapod {
+        p = lekha_thikana(s);
+    }
+    ferot p;
+}
+
+// Bhul naam-er okkhor canonical rupe nao: boro hater okkhor
+// chhoto hoy, underscore (95) ar dot (46) hyphen (45) hoy.
+onirapod kaj st4fs_fold(code: songkhya) -> songkhya {
+    jodi code >= 65 {
+        jodi code <= 90 { ferot code + 32; }
+    }
+    jodi code == 95 { ferot 45; }
+    jodi code == 46 { ferot 45; }
+    ferot code;
+}
+
+// Okkhor kina, boro ba chhoto hater jekono.
+onirapod kaj st4fs_okkhor_kina(code: songkhya) -> songkhya {
+    jodi code >= 65 {
+        jodi code <= 90 { ferot 1; }
+    }
+    jodi code >= 97 {
+        jodi code <= 122 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Digit kina.
+onirapod kaj st4fs_digit_kina(code: songkhya) -> songkhya {
+    jodi code >= 48 {
+        jodi code <= 57 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Bhul naam-e thakte pare emon okkhor kina: okkhor, digit,
+// hyphen, underscore, dot. Baki shob oboidho.
+onirapod kaj st4fs_bhul_char_kina(code: songkhya) -> songkhya {
+    jodi st4fs_okkhor_kina(code) == 1 { ferot 1; }
+    jodi st4fs_digit_kina(code) == 1 { ferot 1; }
+    jodi code == 45 { ferot 1; }
+    jodi code == 95 { ferot 1; }
+    jodi code == 46 { ferot 1; }
+    ferot 0;
+}
+
+// Canonical prarthi naam-e thakte pare emon okkhor kina:
+// chhoto hater okkhor, digit, hyphen.
+onirapod kaj st4fs_prarthi_char_kina(code: songkhya) -> songkhya {
+    jodi code >= 97 {
+        jodi code <= 122 { ferot 1; }
+    }
+    jodi st4fs_digit_kina(code) == 1 { ferot 1; }
+    jodi code == 45 { ferot 1; }
+    ferot 0;
+}
+
+// Shurute porpor koyta dash ache.
+onirapod kaj st4fs_dash_gona(addr: songkhya, lomba: songkhya) -> songkhya {
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano chol: songkhya = 1;
+    jotokkhon chol == 1 {
+        jodi gona < lomba {
+            jodi st4fs_byte(addr, gona) == 45 {
+                gona = gona + 1;
+            } nahole {
+                chol = 0;
+            }
+        } nahole {
+            chol = 0;
+        }
+    }
+    ferot gona;
+}
+
+// Naam shuru hoy kotha theke: ekta ba duto dash bad, tar
+// beshi dash thakle tritiyo-ta naam-er ongsho hoye oboidho
+// hobe, karon naam hyphen diye shuru hote pare na.
+onirapod kaj st4fs_shuru(addr: songkhya, lomba: songkhya) -> songkhya {
+    ferot st4fs_chhoto(st4fs_dash_gona(addr, lomba), 2);
+}
+
+// Naam shesh hoy kothay: prothom soman-chinno-r jayga, na
+// thakle puro doirgho. Soman-chinno-r porer ongsho man.
+onirapod kaj st4fs_shesh(addr: songkhya, lomba: songkhya, shuru: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = shuru;
+    jotokkhon i < lomba {
+        jodi st4fs_byte(addr, i) == 61 { ferot i; }
+        i = i + 1;
+    }
+    ferot lomba;
+}
+
+// Bhul naam-er karjokor doirgho, dash ar man bad diye.
+// Oboidho hole rinattok ek: khali naam, choushotti-r beshi
+// lomba, okkhor diye shuru na hole, ba oboidho okkhor thakle.
+onirapod kaj st4fs_bhul_len(s: &lekha) -> songkhya {
+    dhoro addr: songkhya = st4fs_addr(s);
+    dhoro shuru: songkhya = st4fs_shuru(addr, s.doirgho());
+    dhoro shesh: songkhya = st4fs_shesh(addr, s.doirgho(), shuru);
+    dhoro lomba: songkhya = shesh - shuru;
+    dhoro bodlano i: songkhya = 0;
+    jodi lomba < 1 { ferot st4fs_rin1(); }
+    jodi lomba > 64 { ferot st4fs_rin1(); }
+    jodi st4fs_okkhor_kina(st4fs_byte(addr, shuru)) == 0 { ferot st4fs_rin1(); }
+    jotokkhon i < lomba {
+        jodi st4fs_bhul_char_kina(st4fs_byte(addr, shuru + i)) == 0 { ferot st4fs_rin1(); }
+        i = i + 1;
+    }
+    ferot lomba;
+}
+
+// Prarthi naam-er doirgho, oboidho hole rinattok ek. Niyom:
+// ek theke choushotti okkhor, chhoto hater okkhor diye shuru,
+// sheshe hyphen noy, porpor duto hyphen noy.
+onirapod kaj st4fs_prarthi_len(s: &lekha) -> songkhya {
+    dhoro addr: songkhya = st4fs_addr(s);
+    dhoro lomba: songkhya = s.doirgho();
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano ager: songkhya = 0;
+    dhoro bodlano code: songkhya = 0;
+    jodi lomba < 1 { ferot st4fs_rin1(); }
+    jodi lomba > 64 { ferot st4fs_rin1(); }
+    code = st4fs_byte(addr, 0);
+    jodi code < 97 { ferot st4fs_rin1(); }
+    jodi code > 122 { ferot st4fs_rin1(); }
+    jotokkhon i < lomba {
+        code = st4fs_byte(addr, i);
+        jodi st4fs_prarthi_char_kina(code) == 0 { ferot st4fs_rin1(); }
+        jodi code == 45 {
+            jodi ager == 45 { ferot st4fs_rin1(); }
+        }
+        ager = code;
+        i = i + 1;
+    }
+    jodi ager == 45 { ferot st4fs_rin1(); }
+    ferot lomba;
+}
+
+// Bhul naam-er i-tomo okkhor, fold kora obosthay.
+onirapod kaj st4fs_bhul_byte_at(addr: songkhya, shuru: songkhya, i: songkhya) -> songkhya {
+    ferot st4fs_fold(st4fs_byte(addr, shuru + i));
+}
+
+// Dui naam-er common prefix koto lomba, fold kora bhul-er
+// biporite. Oboidho input hole rinattok ek.
+onirapod kaj st4fs_common_prefix(bhul: &lekha, prarthi: &lekha) -> songkhya {
+    dhoro bhul_lomba: songkhya = st4fs_bhul_len(bhul);
+    dhoro prarthi_lomba: songkhya = st4fs_prarthi_len(prarthi);
+    dhoro bhul_addr: songkhya = st4fs_addr(bhul);
+    dhoro prarthi_addr: songkhya = st4fs_addr(prarthi);
+    dhoro shuru: songkhya = st4fs_shuru(bhul_addr, bhul.doirgho());
+    dhoro sima: songkhya = st4fs_chhoto(bhul_lomba, prarthi_lomba);
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano chol: songkhya = 1;
+    jodi bhul_lomba < 0 { ferot st4fs_rin1(); }
+    jodi prarthi_lomba < 0 { ferot st4fs_rin1(); }
+    jotokkhon chol == 1 {
+        jodi i < sima {
+            jodi st4fs_bhul_byte_at(bhul_addr, shuru, i) == st4fs_byte(prarthi_addr, i) {
+                i = i + 1;
+            } nahole {
+                chol = 0;
+            }
+        } nahole {
+            chol = 0;
+        }
+    }
+    ferot i;
+}
+
+// Doirgho-r parthokko; duratto er cheye kom hotei pare na,
+// tai eta diye agei bad deya jay. Oboidho hole rinattok ek.
+onirapod kaj st4fs_len_parthokko(bhul: &lekha, prarthi: &lekha) -> songkhya {
+    dhoro bhul_lomba: songkhya = st4fs_bhul_len(bhul);
+    dhoro prarthi_lomba: songkhya = st4fs_prarthi_len(prarthi);
+    jodi bhul_lomba < 0 { ferot st4fs_rin1(); }
+    jodi prarthi_lomba < 0 { ferot st4fs_rin1(); }
+    ferot st4fs_parthokko(bhul_lomba, prarthi_lomba);
+}
+
+// Sima shoho Levenshtein duratto: ashol duratto sima-r moddhe
+// thakle shetai, par hole sima-r ek beshi. Doirgho-r
+// parthokko-i sima par hole DP na chaliyei ferot, ar kono
+// sari-r shob ghor sima par hole majhpothei theme jay, karon
+// porer sari-gulor khoroch komte pare na. Oboidho input ba
+// rinattok sima hole rinattok ek.
+onirapod kaj st4fs_duratto_sima(bhul: &lekha, prarthi: &lekha, sima: songkhya) -> songkhya {
+    dhoro bhul_lomba: songkhya = st4fs_bhul_len(bhul);
+    dhoro prarthi_lomba: songkhya = st4fs_prarthi_len(prarthi);
+    dhoro bhul_addr: songkhya = st4fs_addr(bhul);
+    dhoro prarthi_addr: songkhya = st4fs_addr(prarthi);
+    dhoro shuru: songkhya = st4fs_shuru(bhul_addr, bhul.doirgho());
+    dhoro bodlano cells: songkhya = 0;
+    dhoro bodlano prev: songkhya = 0;
+    dhoro bodlano cur: songkhya = 0;
+    dhoro bodlano tmp: songkhya = 0;
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano j: songkhya = 0;
+    dhoro bodlano khoroch: songkhya = 0;
+    dhoro bodlano sera: songkhya = 0;
+    dhoro bodlano sari_chhoto: songkhya = 0;
+    dhoro bodlano fol: songkhya = 0;
+    jodi sima < 0 { ferot st4fs_rin1(); }
+    jodi bhul_lomba < 0 { ferot st4fs_rin1(); }
+    jodi prarthi_lomba < 0 { ferot st4fs_rin1(); }
+    jodi st4fs_parthokko(bhul_lomba, prarthi_lomba) > sima { ferot sima + 1; }
+    cells = prarthi_lomba + 1;
+    prev = boraddo(cells * 8);
+    cur = boraddo(cells * 8);
+    jodi prev == 0 {
+        jodi cur != 0 { mukto(cur); }
+        ferot st4fs_rin1();
+    }
+    jodi cur == 0 {
+        mukto(prev);
+        ferot st4fs_rin1();
+    }
+    j = 0;
+    jotokkhon j < cells {
+        fol = st4fs_row_lekho(prev, j, j);
+        j = j + 1;
+    }
+    i = 1;
+    jotokkhon i <= bhul_lomba {
+        fol = st4fs_row_lekho(cur, 0, i);
+        sari_chhoto = i;
+        j = 1;
+        jotokkhon j <= prarthi_lomba {
+            khoroch = 1;
+            jodi st4fs_bhul_byte_at(bhul_addr, shuru, i - 1) == st4fs_byte(prarthi_addr, j - 1) {
+                khoroch = 0;
+            }
+            sera = st4fs_chhoto3(st4fs_row_poro(prev, j) + 1, st4fs_row_poro(cur, j - 1) + 1, st4fs_row_poro(prev, j - 1) + khoroch);
+            fol = st4fs_row_lekho(cur, j, sera);
+            sari_chhoto = st4fs_chhoto(sari_chhoto, sera);
+            j = j + 1;
+        }
+        jodi sari_chhoto > sima {
+            mukto(prev);
+            mukto(cur);
+            ferot sima + 1;
+        }
+        tmp = prev;
+        prev = cur;
+        cur = tmp;
+        i = i + 1;
+    }
+    fol = st4fs_row_poro(prev, prarthi_lomba);
+    mukto(prev);
+    mukto(cur);
+    ferot fol;
+}
+
+// Puro Levenshtein duratto, kono sima chhara. Sima hishebe
+// boro doirgho dilei hoy, duratto tar beshi hote pare na.
+onirapod kaj st4fs_duratto(bhul: &lekha, prarthi: &lekha) -> songkhya {
+    dhoro bhul_lomba: songkhya = st4fs_bhul_len(bhul);
+    dhoro prarthi_lomba: songkhya = st4fs_prarthi_len(prarthi);
+    jodi bhul_lomba < 0 { ferot st4fs_rin1(); }
+    jodi prarthi_lomba < 0 { ferot st4fs_rin1(); }
+    ferot st4fs_duratto_sima(bhul, prarthi, st4fs_boro(bhul_lomba, prarthi_lomba));
+}
+
+// Prarthi-r doirgho onujayi threshold sima. Oboidho doirgho
+// hole rinattok ek.
+onirapod kaj st4fs_sima(prarthi_lomba: songkhya) -> songkhya {
+    jodi prarthi_lomba < 1 { ferot st4fs_rin1(); }
+    jodi prarthi_lomba > 64 { ferot st4fs_rin1(); }
+    jodi prarthi_lomba <= 3 { ferot 1; }
+    jodi prarthi_lomba <= 6 { ferot 2; }
+    jodi prarthi_lomba <= 11 { ferot 3; }
+    ferot 4;
+}
+
+// Naam hubohu sothik kina: dash na thakle ba duto thakle,
+// fold chharai okkhor-e okkhor-e mile gele ek. Ekta dash,
+// boro hater okkhor, underscore ba dot thakle shunno, karon
+// tokhon poramorsho diye sothik rup dekhano uchit.
+// Soman-chinno diye man thakleo naam sothik-i dhora hoy.
+// Oboidho input hole rinattok ek.
+onirapod kaj st4fs_hubohu_kina(bhul: &lekha, prarthi: &lekha) -> songkhya {
+    dhoro bhul_lomba: songkhya = st4fs_bhul_len(bhul);
+    dhoro prarthi_lomba: songkhya = st4fs_prarthi_len(prarthi);
+    dhoro bhul_addr: songkhya = st4fs_addr(bhul);
+    dhoro prarthi_addr: songkhya = st4fs_addr(prarthi);
+    dhoro dash: songkhya = st4fs_dash_gona(bhul_addr, bhul.doirgho());
+    dhoro shuru: songkhya = st4fs_shuru(bhul_addr, bhul.doirgho());
+    dhoro bodlano i: songkhya = 0;
+    jodi bhul_lomba < 0 { ferot st4fs_rin1(); }
+    jodi prarthi_lomba < 0 { ferot st4fs_rin1(); }
+    jodi dash == 1 { ferot 0; }
+    jodi dash > 2 { ferot 0; }
+    jodi bhul_lomba != prarthi_lomba { ferot 0; }
+    jotokkhon i < prarthi_lomba {
+        jodi st4fs_byte(bhul_addr, shuru + i) != st4fs_byte(prarthi_addr, i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
+// Mul siddhanto: oboidho hole rinattok ek, hubohu sothik
+// hole duto, poramorsho hole ek, nahole shunno. Fold-e
+// duratto shunno hole doirgho jai hok poramorsho hobe;
+// nahole bhul naam tin okkhor-er chhoto hole ba prarthi tin
+// okkhor-er chhoto hole poramorsho noy, ar duratto sima par
+// holeo noy.
+onirapod kaj st4fs_verdict(bhul: &lekha, prarthi: &lekha) -> songkhya {
+    dhoro bhul_lomba: songkhya = st4fs_bhul_len(bhul);
+    dhoro prarthi_lomba: songkhya = st4fs_prarthi_len(prarthi);
+    dhoro sima: songkhya = st4fs_sima(prarthi_lomba);
+    dhoro duratto: songkhya = 0;
+    jodi bhul_lomba < 0 { ferot st4fs_rin1(); }
+    jodi prarthi_lomba < 0 { ferot st4fs_rin1(); }
+    jodi st4fs_hubohu_kina(bhul, prarthi) == 1 { ferot 2; }
+    duratto = st4fs_duratto_sima(bhul, prarthi, sima);
+    jodi duratto < 0 { ferot st4fs_rin1(); }
+    jodi duratto == 0 { ferot 1; }
+    jodi bhul_lomba < 3 { ferot 0; }
+    jodi prarthi_lomba < 3 { ferot 0; }
+    jodi duratto > sima { ferot 0; }
+    ferot 1;
+}
+
+// Poramorsho deya jabe kina, ha ba na hishebe.
+onirapod kaj st4fs_poramarsho_kina(bhul: &lekha, prarthi: &lekha) -> songkhya {
+    jodi st4fs_verdict(bhul, prarthi) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Ranking score, kom hole bhalo. Age duratto, tarpor
+// doirgho-r parthokko, tarpor common prefix lomba hole
+// subidha. Poramorsho na hole ba hubohu sothik hole
+// rinattok ek, karon exact prarthi score diye noy, agei
+// alada kore dhora hoy.
+onirapod kaj st4fs_score(bhul: &lekha, prarthi: &lekha) -> songkhya {
+    dhoro duratto: songkhya = st4fs_duratto(bhul, prarthi);
+    dhoro parthokko: songkhya = st4fs_len_parthokko(bhul, prarthi);
+    dhoro prefix: songkhya = st4fs_common_prefix(bhul, prarthi);
+    dhoro bodlano ulta: songkhya = 99;
+    jodi st4fs_verdict(bhul, prarthi) != 1 { ferot st4fs_rin1(); }
+    prefix = st4fs_chhoto(prefix, 99);
+    ulta = ulta - prefix;
+    ferot (duratto * 10000) + (parthokko * 100) + ulta;
+}
+
+// Poramorsho-r upor asttha koto: oboidho hole rinattok ek,
+// poramorsho na hole shunno, hubohu ba ek dhap-er bhul hole
+// tinta, duto dhap hole duto, tar beshi hole ekta.
+onirapod kaj st4fs_asttha(bhul: &lekha, prarthi: &lekha) -> songkhya {
+    dhoro verdict: songkhya = st4fs_verdict(bhul, prarthi);
+    dhoro duratto: songkhya = st4fs_duratto(bhul, prarthi);
+    jodi verdict < 0 { ferot st4fs_rin1(); }
+    jodi verdict == 0 { ferot 0; }
+    jodi verdict == 2 { ferot 3; }
+    jodi duratto <= 1 { ferot 3; }
+    jodi duratto == 2 { ferot 2; }
+    ferot 1;
+}
+
+// Notun score ager sera-r cheye bhalo kina. Oboidho notun
+// kokhonoi jite na, sera na thakle notun-i jite, soman hole
+// ager-tai thake jate talika-r krom-i shesh kotha hoy.
+onirapod kaj st4fs_bhalo_kina(notun_score: songkhya, sera_score: songkhya) -> songkhya {
+    jodi notun_score < 0 { ferot 0; }
+    jodi sera_score < 0 { ferot 1; }
+    jodi notun_score < sera_score { ferot 1; }
+    ferot 0;
+}
+
+// Bachai-er ek dhap: ager sera pack, notun prarthi-r index
+// ar score niye notun sera pack ferot dey. Pack mane score
+// gun hajar jog index. Sera na thakle pack rinattok ek.
+// Oboidho index ba score ele dhap-ta bad, ager sera-i thake.
+onirapod kaj st4fs_bachai_dhap(sera_pack: songkhya, index: songkhya, score: songkhya) -> songkhya {
+    jodi sera_pack < st4fs_rin1() { ferot st4fs_rin1(); }
+    jodi index < 0 { ferot sera_pack; }
+    jodi index > 999 { ferot sera_pack; }
+    jodi score < 0 { ferot sera_pack; }
+    jodi score > 999999 { ferot sera_pack; }
+    jodi sera_pack == st4fs_rin1() { ferot (score * 1000) + index; }
+    jodi st4fs_bhalo_kina(score, sera_pack / 1000) == 1 {
+        ferot (score * 1000) + index;
+    }
+    ferot sera_pack;
+}
+
+// Pack theke score ber koro; sera na thakle rinattok ek.
+onirapod kaj st4fs_pack_score(pack: songkhya) -> songkhya {
+    jodi pack < 0 { ferot st4fs_rin1(); }
+    ferot pack / 1000;
+}
+
+// Pack theke index ber koro; sera na thakle rinattok ek.
+onirapod kaj st4fs_pack_index(pack: songkhya) -> songkhya {
+    jodi pack < 0 { ferot st4fs_rin1(); }
+    ferot pack % 1000;
+}
+
+// Check 1: khanti Levenshtein-er jana udahoron, ulto dikeo
+// eki duratto, hubohu mile shunno, ek dhap-er bhul ek.
+onirapod kaj st4fs_check_duratto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4fs_duratto("kitten", "sitting") != 3 { ok = 0; }
+    jodi st4fs_duratto("sitting", "kitten") != 3 { ok = 0; }
+    jodi st4fs_duratto("flaw", "lawn") != 2 { ok = 0; }
+    jodi st4fs_duratto("gumbo", "gambol") != 2 { ok = 0; }
+    jodi st4fs_duratto("book", "back") != 2 { ok = 0; }
+    jodi st4fs_duratto("saturday", "sunday") != 3 { ok = 0; }
+    jodi st4fs_duratto("count", "count") != 0 { ok = 0; }
+    jodi st4fs_duratto("count", "coun") != 1 { ok = 0; }
+    jodi st4fs_duratto("count", "counts") != 1 { ok = 0; }
+    jodi st4fs_duratto("count", "couxnt") != 1 { ok = 0; }
+    jodi st4fs_duratto("count", "cuunt") != 1 { ok = 0; }
+    jodi st4fs_duratto("count", "xount") != 1 { ok = 0; }
+    jodi st4fs_duratto("help", "xhelp") != 1 { ok = 0; }
+    jodi st4fs_duratto("xyz", "help") != 4 { ok = 0; }
+    jodi st4fs_duratto("banana", "count") != 5 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: ashol flag-e sadharon bhul -- okkhor bad, beshi,
+// bodli, ulta-palta, hyphen bad. Transposition-er khoroch
+// duto, sheta lukano hoy na.
+onirapod kaj st4fs_check_flag_bhul() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4fs_duratto("--ignore-cas", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_duratto("--ignore-casee", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_duratto("--ignor-case", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_duratto("--ignorecase", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_duratto("--ignroe-case", "ignore-case") != 2 { ok = 0; }
+    jodi st4fs_duratto("--coutn", "count") != 2 { ok = 0; }
+    jodi st4fs_duratto("--hlep", "help") != 2 { ok = 0; }
+    jodi st4fs_duratto("--hepl", "help") != 2 { ok = 0; }
+    jodi st4fs_duratto("--versoin", "version") != 2 { ok = 0; }
+    jodi st4fs_duratto("--line-numbers", "line-number") != 1 { ok = 0; }
+    jodi st4fs_duratto("--smart-cas", "smart-case") != 1 { ok = 0; }
+    jodi st4fs_duratto("--word-regex", "word-regexp") != 1 { ok = 0; }
+    jodi st4fs_duratto("--fixed-string", "fixed-strings") != 1 { ok = 0; }
+    jodi st4fs_duratto("--files-with-match", "files-with-matches") != 2 { ok = 0; }
+    jodi st4fs_duratto("--files-with-machets", "files-with-matches") != 2 { ok = 0; }
+    jodi st4fs_duratto("--binari", "binary") != 1 { ok = 0; }
+    jodi st4fs_duratto("--color", "column") != 3 { ok = 0; }
+    jodi st4fs_duratto("--colr", "color") != 1 { ok = 0; }
+    jodi st4fs_duratto("--colr", "column") != 3 { ok = 0; }
+    jodi st4fs_duratto("--no-ignore", "ignore-case") != 8 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: normalization ar boidhota -- dash, man, fold,
+// hubohu chinno, ar oboidho input-er talika.
+onirapod kaj st4fs_check_normal() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4fs_bhul_len("--ignore-case") != 11 { ok = 0; }
+    jodi st4fs_bhul_len("ignore-case") != 11 { ok = 0; }
+    jodi st4fs_bhul_len("-ignore-case") != 11 { ok = 0; }
+    jodi st4fs_bhul_len("--max-count=7") != 9 { ok = 0; }
+    jodi st4fs_bhul_len("--max-count=") != 9 { ok = 0; }
+    jodi st4fs_prarthi_len("ignore-case") != 11 { ok = 0; }
+    jodi st4fs_prarthi_len("pcre2") != 5 { ok = 0; }
+    jodi st4fs_prarthi_len("files-with-matches") != 18 { ok = 0; }
+    jodi st4fs_duratto("--ignore_case", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_duratto("--Ignore-Case", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_duratto("--IGNORE-CASE", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_duratto("--ignore.case", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_hubohu_kina("--ignore-case", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_hubohu_kina("ignore-case", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_hubohu_kina("--ignore-case=true", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_hubohu_kina("-ignore-case", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_hubohu_kina("--Ignore-Case", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_hubohu_kina("--ignore_case", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_hubohu_kina("--ignore-cas", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_bhul_len("") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_bhul_len("--") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_bhul_len("-") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_bhul_len("---ignore-case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_bhul_len("--=7") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_bhul_len("--2fa") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_bhul_len("--ignore case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_bhul_len("--ignore/case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_bhul_len("--ignore+case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_prarthi_len("") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_prarthi_len("Ignore-Case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_prarthi_len("-ignore-case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_prarthi_len("ignore-case-") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_prarthi_len("ignore--case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_prarthi_len("ignore_case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_prarthi_len("2fa") != st4fs_rin1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: threshold-er map ar thik pranto -- sima-r soman
+// duratto-te poramorsho hobe, ek beshi holei hobe na,
+// chhoto, majhari, lomba -- tin map-ei.
+onirapod kaj st4fs_check_sima() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4fs_sima(1) != 1 { ok = 0; }
+    jodi st4fs_sima(3) != 1 { ok = 0; }
+    jodi st4fs_sima(4) != 2 { ok = 0; }
+    jodi st4fs_sima(6) != 2 { ok = 0; }
+    jodi st4fs_sima(7) != 3 { ok = 0; }
+    jodi st4fs_sima(11) != 3 { ok = 0; }
+    jodi st4fs_sima(12) != 4 { ok = 0; }
+    jodi st4fs_sima(18) != 4 { ok = 0; }
+    jodi st4fs_sima(64) != 4 { ok = 0; }
+    jodi st4fs_sima(0) != st4fs_rin1() { ok = 0; }
+    jodi st4fs_sima(st4fs_rin1()) != st4fs_rin1() { ok = 0; }
+    jodi st4fs_sima(65) != st4fs_rin1() { ok = 0; }
+    // help, doirgho char, sima duto.
+    jodi st4fs_verdict("--hxxp", "help") != 1 { ok = 0; }
+    jodi st4fs_verdict("--xxxp", "help") != 0 { ok = 0; }
+    // count, doirgho pach, sima duto.
+    jodi st4fs_verdict("--coxxt", "count") != 1 { ok = 0; }
+    jodi st4fs_verdict("--cxxxt", "count") != 0 { ok = 0; }
+    // ignore-case, doirgho egaro, sima tinta.
+    jodi st4fs_verdict("--ignxxx-case", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_verdict("--ignxxxx-case", "ignore-case") != 0 { ok = 0; }
+    // files-with-matches, doirgho atharo, sima char-ta.
+    jodi st4fs_verdict("--files-with-matxxxx", "files-with-matches") != 1 { ok = 0; }
+    jodi st4fs_verdict("--files-with-maxxxxx", "files-with-matches") != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: verdict-er shob dik -- poramorsho, poramorsho
+// noy, hubohu, oboidho, chhoto naam-er niyom.
+onirapod kaj st4fs_check_verdict() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4fs_verdict("--ignore-cas", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_verdict("--ignroe-case", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_verdict("--ignore_case", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_verdict("-ignore-case", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_verdict("--hlep", "help") != 1 { ok = 0; }
+    jodi st4fs_verdict("--hel", "help") != 1 { ok = 0; }
+    jodi st4fs_verdict("--xount", "count") != 1 { ok = 0; }
+    jodi st4fs_verdict("--ignore-case", "ignore-case") != 2 { ok = 0; }
+    jodi st4fs_verdict("count", "count") != 2 { ok = 0; }
+    jodi st4fs_verdict("--color", "column") != 0 { ok = 0; }
+    jodi st4fs_verdict("--banana", "count") != 0 { ok = 0; }
+    jodi st4fs_verdict("--zzzzz", "help") != 0 { ok = 0; }
+    jodi st4fs_verdict("--qwerty", "count") != 0 { ok = 0; }
+    jodi st4fs_verdict("--no-ignore", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_verdict("--ignore-casexxxx", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_verdict("--he", "help") != 0 { ok = 0; }
+    jodi st4fs_verdict("--i", "ignore-case") != 0 { ok = 0; }
+    jodi st4fs_verdict("--io", "io") != 2 { ok = 0; }
+    jodi st4fs_verdict("--IO", "io") != 1 { ok = 0; }
+    jodi st4fs_verdict("--ignore case", "ignore-case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_verdict("--ignore-cas", "Ignore-Case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_verdict("", "help") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_poramarsho_kina("--hlep", "help") != 1 { ok = 0; }
+    jodi st4fs_poramarsho_kina("--help", "help") != 0 { ok = 0; }
+    jodi st4fs_poramarsho_kina("--zzzzz", "help") != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: sima shoho duratto, doirgho parthokko ar common
+// prefix -- majhpothe theme jawa jeno fol bodle na dey.
+onirapod kaj st4fs_check_sima_duratto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4fs_duratto_sima("kitten", "sitting", 3) != 3 { ok = 0; }
+    jodi st4fs_duratto_sima("kitten", "sitting", 2) != 3 { ok = 0; }
+    jodi st4fs_duratto_sima("kitten", "sitting", 1) != 2 { ok = 0; }
+    jodi st4fs_duratto_sima("kitten", "sitting", 0) != 1 { ok = 0; }
+    jodi st4fs_duratto_sima("count", "count", 0) != 0 { ok = 0; }
+    jodi st4fs_duratto_sima("count", "counts", 0) != 1 { ok = 0; }
+    jodi st4fs_duratto_sima("count", "count", st4fs_rin1()) != st4fs_rin1() { ok = 0; }
+    jodi st4fs_duratto_sima("--ignore case", "ignore-case", 3) != st4fs_rin1() { ok = 0; }
+    jodi st4fs_len_parthokko("--ignore-cas", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_len_parthokko("--ignore-casee", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_len_parthokko("--count", "count") != 0 { ok = 0; }
+    jodi st4fs_len_parthokko("--hel", "help") != 1 { ok = 0; }
+    jodi st4fs_common_prefix("--ignore-cas", "ignore-case") != 10 { ok = 0; }
+    jodi st4fs_common_prefix("--ignroe-case", "ignore-case") != 3 { ok = 0; }
+    jodi st4fs_common_prefix("--Ignore-Cas", "ignore-case") != 10 { ok = 0; }
+    jodi st4fs_common_prefix("--xount", "count") != 0 { ok = 0; }
+    jodi st4fs_common_prefix("--count", "count") != 5 { ok = 0; }
+    jodi st4fs_common_prefix("--colr", "color") != 3 { ok = 0; }
+    jodi st4fs_common_prefix("--colr", "column") != 3 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: score, asttha ar tulona -- kachher prarthi age,
+// soman hole ager-ta, oboidho kokhonoi jite na.
+onirapod kaj st4fs_check_score() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4fs_score("--colr", "color") != 10196 { ok = 0; }
+    jodi st4fs_score("--hlep", "help") != 20098 { ok = 0; }
+    jodi st4fs_score("--hlep", "heap") != 20098 { ok = 0; }
+    jodi st4fs_score("--ignore_case", "ignore-case") != 88 { ok = 0; }
+    jodi st4fs_score("--help", "help") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_score("--zzzzz", "help") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_score("--ignore case", "ignore-case") != st4fs_rin1() { ok = 0; }
+    jodi st4fs_bhalo_kina(100, 200) != 1 { ok = 0; }
+    jodi st4fs_bhalo_kina(200, 100) != 0 { ok = 0; }
+    jodi st4fs_bhalo_kina(100, 100) != 0 { ok = 0; }
+    jodi st4fs_bhalo_kina(100, st4fs_rin1()) != 1 { ok = 0; }
+    jodi st4fs_bhalo_kina(st4fs_rin1(), 100) != 0 { ok = 0; }
+    jodi st4fs_bhalo_kina(st4fs_rin1(), st4fs_rin1()) != 0 { ok = 0; }
+    jodi st4fs_asttha("--ignore_case", "ignore-case") != 3 { ok = 0; }
+    jodi st4fs_asttha("--ignore-cas", "ignore-case") != 3 { ok = 0; }
+    jodi st4fs_asttha("--hlep", "help") != 2 { ok = 0; }
+    jodi st4fs_asttha("--ignxxx-case", "ignore-case") != 1 { ok = 0; }
+    jodi st4fs_asttha("--help", "help") != 3 { ok = 0; }
+    jodi st4fs_asttha("--zzzzz", "help") != 0 { ok = 0; }
+    jodi st4fs_asttha("--ignore case", "ignore-case") != st4fs_rin1() { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: talika theke bachai -- dhap-e dhap-e sera pack,
+// soman score-e ager prarthi, keu na thakle khali, lomba
+// naam-er pranto.
+onirapod kaj st4fs_check_bachai() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano pack: songkhya = st4fs_rin1();
+    // colr: color kachhe, column ar count sima-r baire.
+    pack = st4fs_bachai_dhap(pack, 0, st4fs_score("--colr", "color"));
+    pack = st4fs_bachai_dhap(pack, 1, st4fs_score("--colr", "column"));
+    pack = st4fs_bachai_dhap(pack, 2, st4fs_score("--colr", "count"));
+    jodi st4fs_pack_index(pack) != 0 { ok = 0; }
+    jodi st4fs_pack_score(pack) != 10196 { ok = 0; }
+    // Krom ulta dileo color-i jite, index bodlay.
+    pack = st4fs_rin1();
+    pack = st4fs_bachai_dhap(pack, 0, st4fs_score("--colr", "column"));
+    pack = st4fs_bachai_dhap(pack, 1, st4fs_score("--colr", "count"));
+    pack = st4fs_bachai_dhap(pack, 2, st4fs_score("--colr", "color"));
+    jodi st4fs_pack_index(pack) != 2 { ok = 0; }
+    // Soman score: talika-y age thaka prarthi jite, du dik-ei.
+    pack = st4fs_rin1();
+    pack = st4fs_bachai_dhap(pack, 0, st4fs_score("--hlep", "help"));
+    pack = st4fs_bachai_dhap(pack, 1, st4fs_score("--hlep", "heap"));
+    jodi st4fs_pack_index(pack) != 0 { ok = 0; }
+    pack = st4fs_rin1();
+    pack = st4fs_bachai_dhap(pack, 0, st4fs_score("--hlep", "heap"));
+    pack = st4fs_bachai_dhap(pack, 1, st4fs_score("--hlep", "help"));
+    jodi st4fs_pack_index(pack) != 0 { ok = 0; }
+    // Keu sima-r moddhe na thakle pack khali-i thake.
+    pack = st4fs_rin1();
+    pack = st4fs_bachai_dhap(pack, 0, st4fs_score("--zzzzz", "help"));
+    pack = st4fs_bachai_dhap(pack, 1, st4fs_score("--zzzzz", "count"));
+    jodi pack != st4fs_rin1() { ok = 0; }
+    jodi st4fs_pack_index(pack) != st4fs_rin1() { ok = 0; }
+    jodi st4fs_pack_score(pack) != st4fs_rin1() { ok = 0; }
+    // Oboidho index ba score dhap bad dey, sera bodlay na.
+    pack = st4fs_bachai_dhap(st4fs_rin1(), 3, 500);
+    jodi st4fs_bachai_dhap(pack, st4fs_rin1(), 100) != pack { ok = 0; }
+    jodi st4fs_bachai_dhap(pack, 1000, 100) != pack { ok = 0; }
+    jodi st4fs_bachai_dhap(pack, 4, st4fs_rin1()) != pack { ok = 0; }
+    jodi st4fs_pack_index(pack) != 3 { ok = 0; }
+    jodi st4fs_pack_score(pack) != 500 { ok = 0; }
+    // Choushotti okkhor porjonto chole, tar beshi oboidho.
+    jodi st4fs_prarthi_len("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") != 64 { ok = 0; }
+    jodi st4fs_duratto("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") != 1 { ok = 0; }
+    jodi st4fs_bhul_len("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") != st4fs_rin1() { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle ek, ekta fail korlei shunno.
+onirapod kaj st4_flag_suggest() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st4fs_check_duratto();
+    pass_gona = pass_gona + st4fs_check_flag_bhul();
+    pass_gona = pass_gona + st4fs_check_normal();
+    pass_gona = pass_gona + st4fs_check_sima();
+    pass_gona = pass_gona + st4fs_check_verdict();
+    pass_gona = pass_gona + st4fs_check_sima_duratto();
+    pass_gona = pass_gona + st4fs_check_score();
+    pass_gona = pass_gona + st4fs_check_bachai();
+    jodi pass_gona == 8 {
+        ferot 1;
+    }
+    ferot 0;
+}

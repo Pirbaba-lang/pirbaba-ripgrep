@@ -1,0 +1,879 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_unicode_fold.prr -- Step 4 selftest: Unicode case folding-er
+// model (Banglish), st3 subset-er cheye boro. Input codepoint
+// (songkhya). Dui rokom fold ache ekhane:
+//   1. Simple fold: ek codepoint theke ek codepoint,
+//      st4uf_fold(cp). Boro hater akkhor chhoto hater hoy.
+//   2. Full fold: ek codepoint theke ek, dui ba tin codepoint.
+//      Songkhya diye encode kora: st4uf_fold_len(cp) koyta
+//      codepoint hobe bole, st4uf_fold_at(cp, idx) idx-tomo
+//      codepoint-ta dey. Jemon sharp s (223) full fold-e
+//      s s (115, 115), dotted capital I (304) full fold-e
+//      i ar combining dot above (105, 775), ff ligature
+//      (64256) full fold-e f f (102, 102).
+// Fold soman kina: st4uf_soman_kina(a, b) duitar full fold
+// hubehu soman hole 1. Chhoto sequence-er jonno
+// st4uf_seq3_soman_kina ache: prottek dike sorbochcho tin
+// codepoint, khali jaiga bojhate -1 (shudhu sheshe thakbe),
+// tai sharp s ekla ar s s jora soman bole dhora hoy.
+// Shob helper-er prefix: st4uf_ (st4_unicode_fold chara, entry).
+// Shudhu jog, biyog, bhagshesh ar tulona; kono bitwise kaj nai.
+//
+// Jeta model kora hoyeche:
+// - ASCII: A-Z (65-90) fold-e +32, a-z hoy.
+// - Latin-1: 192-214 ar 216-222 fold-e +32. Majhkhane 215 gun
+//   chinno ar 247 bhag chinno akkhor noy, bodlay na. Micro
+//   chinno (181) Greek chhoto mu (956) hoy. Sharp s (223)
+//   simple fold-e nijer kachei thake, full fold-e s s hoy.
+// - Latin Extended-A (256-383): jora jora boro/chhoto. Besir
+//   bhag khetre boro hater jor (even) songkhya, chhoto hater
+//   tar porer-ta, fold-e +1. Byatikrom: dotted capital I
+//   (304) simple fold-e bodlay na, full fold-e 105, 775;
+//   dotless i (305) ar kra (312) chhoto hater, bodlay na;
+//   n preceded by apostrophe (329) full fold-e 700, 110;
+//   313 theke 327 porjonto boro hater bijor (odd) songkhya;
+//   boro Y diaeresis (376) chhoto y diaeresis (255) hoy;
+//   long s (383) s (115) hoy.
+// - Greek: tonos-ola boro hater 902, 904-906, 908, 910, 911
+//   jothakrome 940, 941-943, 972, 973, 974 hoy. Alpha theke
+//   Rho (913-929) ar Sigma theke Iota dialytika (931-939)
+//   fold-e +32; majhkhane 930 khali jaiga, bodlay na. Shesher
+//   sigma (962) sadharon sigma (963) hoy, tai Sigma (931),
+//   sigma (963) ar shesher sigma (962) tinjon-i soman. Boro
+//   theta symbol (1012) theta (952) hoy. Dialytika-tonos
+//   chhoto hater 912 ar 944 full fold-e tin codepoint hoy:
+//   953, 776, 769 ar 965, 776, 769.
+// - Cyrillic: 1024-1039 fold-e +80 (1104-1119 hoy), A theke
+//   Ya (1040-1071) fold-e +32 (1072-1103 hoy). Baki block
+//   (1120-1279) jora jora boro/chhoto, fold-e +1; majhkhane
+//   1154-1161 jog chinno, akkhor noy. Palochka (1216) chhoto
+//   palochka (1231) hoy, +1 noy. 1217 theke 1229 porjonto
+//   boro hater bijor songkhya, onno jaigai jor.
+// - Bishesh chinno: boro sharp s (7838) simple fold-e sharp
+//   s (223), full fold-e s s. Kelvin chinno (8490) k (107),
+//   Angstrom chinno (8491) a ring (229) hoy. J with caron
+//   (496) full fold-e 106, 780. Ligature 64256 theke 64262:
+//   ff, fi, fl, ffi, ffl, st, st hishebe full fold hoy.
+// Baki boidho codepoint identity: simple fold-e nijer kachei
+// ferot ashe, full fold len 1 ar shei codepoint-i.
+//
+// SIMA (limit) -- ja model kora hoy nai:
+// - Uporer subset-er baire case folding nai: Greek purono ba
+//   symbol variant (975-1023, 1012 chara), Greek Extended
+//   (7936 theke), Cyrillic 1280 theke, Armenian, Georgian,
+//   Deseret, Osage, Adlam, Cherokee -- shob identity, tai
+//   ogulor boro/chhoto jora soman bole dhora hoy na.
+// - Turkic bishesh niyom nai: I (73) i (105) hoy, dotless i
+//   (305) hoy na; dotted capital I (304) default full fold
+//   105, 775 pay, Turkic niyome ja hoto ta noy. Locale
+//   onujayi kichu bodlay na.
+// - Normalization nai: fold kora sequence-ke abar sajano ba
+//   jora lagano hoy na. Tai age theke alada kore lekha
+//   codepoint sequence shudhu fold-e soman holei soman.
+// - Sequence tulona sorbochcho tin codepoint kore prottek
+//   dike; lomba lekhar jonno eta model noy.
+// Oboidho codepoint (rinattok, 1114111-er beshi, ba surrogate
+// 55296-57343) simple fold-e -1, full fold len 0 dey, ar
+// karo shathe soman noy, nijer shatheo noy.
+
+// Codepoint range-er bhitore kina: lo theke hi porjonto.
+onirapod kaj st4uf_range_kina(cp: songkhya, lo: songkhya, hi: songkhya) -> songkhya {
+    jodi cp < lo { ferot 0; }
+    jodi cp > hi { ferot 0; }
+    ferot 1;
+}
+
+// Codepoint boidho kina: 0 theke 1114111, surrogate bad diye.
+onirapod kaj st4uf_boidho_kina(cp: songkhya) -> songkhya {
+    jodi cp < 0 { ferot 0; }
+    jodi cp > 1114111 { ferot 0; }
+    jodi st4uf_range_kina(cp, 55296, 57343) == 1 { ferot 0; }
+    ferot 1;
+}
+
+// Songkhya jor (even) kina, bhagshesh diye.
+onirapod kaj st4uf_jor_kina(cp: songkhya) -> songkhya {
+    jodi cp % 2 == 0 { ferot 1; }
+    ferot 0;
+}
+
+// ASCII boro hater kina: A-Z, 65-90.
+onirapod kaj st4uf_ascii_boro_kina(cp: songkhya) -> songkhya {
+    ferot st4uf_range_kina(cp, 65, 90);
+}
+
+// Latin-1 boro hater kina: 192-214 ar 216-222. 215 gun chinno
+// majhkhane pore bole baad.
+onirapod kaj st4uf_latin1_boro_kina(cp: songkhya) -> songkhya {
+    jodi st4uf_range_kina(cp, 192, 214) == 1 { ferot 1; }
+    jodi st4uf_range_kina(cp, 216, 222) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Latin Extended-A boro hater kina: jor jaigai 256-302,
+// 306-310, 330-374; bijor jaigai 313-327, 377-381; ar
+// bishesh 304 (dotted capital I) ar 376 (boro Y diaeresis).
+onirapod kaj st4uf_latin_ext_boro_kina(cp: songkhya) -> songkhya {
+    jodi cp == 304 { ferot 1; }
+    jodi cp == 376 { ferot 1; }
+    jodi st4uf_range_kina(cp, 256, 302) == 1 {
+        jodi st4uf_jor_kina(cp) == 1 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 306, 310) == 1 {
+        jodi st4uf_jor_kina(cp) == 1 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 313, 327) == 1 {
+        jodi st4uf_jor_kina(cp) == 0 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 330, 374) == 1 {
+        jodi st4uf_jor_kina(cp) == 1 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 377, 381) == 1 {
+        jodi st4uf_jor_kina(cp) == 0 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Greek boro hater kina: tonos-ola 902, 904-906, 908, 910,
+// 911; Alpha-Rho 913-929; Sigma theke 931-939; theta symbol
+// 1012. 930 khali jaiga, boro hater noy.
+onirapod kaj st4uf_greek_boro_kina(cp: songkhya) -> songkhya {
+    jodi cp == 902 { ferot 1; }
+    jodi st4uf_range_kina(cp, 904, 906) == 1 { ferot 1; }
+    jodi cp == 908 { ferot 1; }
+    jodi st4uf_range_kina(cp, 910, 911) == 1 { ferot 1; }
+    jodi st4uf_range_kina(cp, 913, 929) == 1 { ferot 1; }
+    jodi st4uf_range_kina(cp, 931, 939) == 1 { ferot 1; }
+    jodi cp == 1012 { ferot 1; }
+    ferot 0;
+}
+
+// Cyrillic boro hater kina: mul block 1024-1071; baki block-e
+// jor jaigai 1120-1152, 1162-1214, 1232-1278; palochka 1216;
+// bijor jaigai 1217-1229. 1154-1161 jog chinno baad.
+onirapod kaj st4uf_cyrillic_boro_kina(cp: songkhya) -> songkhya {
+    jodi st4uf_range_kina(cp, 1024, 1071) == 1 { ferot 1; }
+    jodi cp == 1216 { ferot 1; }
+    jodi st4uf_range_kina(cp, 1120, 1152) == 1 {
+        jodi st4uf_jor_kina(cp) == 1 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 1162, 1214) == 1 {
+        jodi st4uf_jor_kina(cp) == 1 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 1217, 1229) == 1 {
+        jodi st4uf_jor_kina(cp) == 0 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 1232, 1278) == 1 {
+        jodi st4uf_jor_kina(cp) == 1 { ferot 1; }
+    }
+    ferot 0;
+}
+
+// Subset-er moddhe boro hater kina: ASCII, Latin-1, Latin
+// Extended-A, Greek, Cyrillic, ar bishesh 7838, 8490, 8491.
+onirapod kaj st4uf_boro_kina(cp: songkhya) -> songkhya {
+    jodi st4uf_ascii_boro_kina(cp) == 1 { ferot 1; }
+    jodi st4uf_latin1_boro_kina(cp) == 1 { ferot 1; }
+    jodi st4uf_latin_ext_boro_kina(cp) == 1 { ferot 1; }
+    jodi st4uf_greek_boro_kina(cp) == 1 { ferot 1; }
+    jodi st4uf_cyrillic_boro_kina(cp) == 1 { ferot 1; }
+    jodi cp == 7838 { ferot 1; }
+    jodi cp == 8490 { ferot 1; }
+    jodi cp == 8491 { ferot 1; }
+    ferot 0;
+}
+
+// Subset-er moddhe chhoto hater kina. Sharp s (223), ligature
+// (64256-64262) ar shesher sigma (962) chhoto hater, jodio
+// full fold-e tara bodlay.
+onirapod kaj st4uf_chhoto_kina(cp: songkhya) -> songkhya {
+    jodi st4uf_range_kina(cp, 97, 122) == 1 { ferot 1; }
+    jodi cp == 181 { ferot 1; }
+    jodi st4uf_range_kina(cp, 223, 246) == 1 { ferot 1; }
+    jodi st4uf_range_kina(cp, 248, 255) == 1 { ferot 1; }
+    jodi st4uf_range_kina(cp, 257, 303) == 1 {
+        jodi st4uf_jor_kina(cp) == 0 { ferot 1; }
+    }
+    jodi cp == 305 { ferot 1; }
+    jodi st4uf_range_kina(cp, 307, 311) == 1 {
+        jodi st4uf_jor_kina(cp) == 0 { ferot 1; }
+    }
+    jodi cp == 312 { ferot 1; }
+    jodi st4uf_range_kina(cp, 314, 328) == 1 {
+        jodi st4uf_jor_kina(cp) == 1 { ferot 1; }
+    }
+    jodi cp == 329 { ferot 1; }
+    jodi st4uf_range_kina(cp, 331, 375) == 1 {
+        jodi st4uf_jor_kina(cp) == 0 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 378, 382) == 1 {
+        jodi st4uf_jor_kina(cp) == 1 { ferot 1; }
+    }
+    jodi cp == 383 { ferot 1; }
+    jodi cp == 496 { ferot 1; }
+    jodi cp == 912 { ferot 1; }
+    jodi st4uf_range_kina(cp, 940, 974) == 1 { ferot 1; }
+    jodi st4uf_range_kina(cp, 1072, 1119) == 1 { ferot 1; }
+    jodi st4uf_range_kina(cp, 1121, 1153) == 1 {
+        jodi st4uf_jor_kina(cp) == 0 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 1163, 1215) == 1 {
+        jodi st4uf_jor_kina(cp) == 0 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 1218, 1230) == 1 {
+        jodi st4uf_jor_kina(cp) == 1 { ferot 1; }
+    }
+    jodi cp == 1231 { ferot 1; }
+    jodi st4uf_range_kina(cp, 1233, 1279) == 1 {
+        jodi st4uf_jor_kina(cp) == 0 { ferot 1; }
+    }
+    jodi st4uf_range_kina(cp, 64256, 64262) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Simple case fold: ek codepoint theke ek codepoint.
+// Bishesh mapping age, tarpor range onujayi +32, +80 ba +1,
+// baki boidho codepoint identity, oboidho hole -1. Sharp s,
+// dotted capital I ar ligature ekhane bodlay na; ogulor
+// bodol full fold-e, st4uf_fold_len ar st4uf_fold_at diye.
+onirapod kaj st4uf_fold(cp: songkhya) -> songkhya {
+    jodi st4uf_boidho_kina(cp) == 0 { ferot 0 - 1; }
+    jodi cp == 181 { ferot 956; }
+    jodi cp == 376 { ferot 255; }
+    jodi cp == 383 { ferot 115; }
+    jodi cp == 902 { ferot 940; }
+    jodi st4uf_range_kina(cp, 904, 906) == 1 { ferot cp + 37; }
+    jodi cp == 908 { ferot 972; }
+    jodi st4uf_range_kina(cp, 910, 911) == 1 { ferot cp + 63; }
+    jodi cp == 962 { ferot 963; }
+    jodi cp == 1012 { ferot 952; }
+    jodi cp == 1216 { ferot 1231; }
+    jodi cp == 7838 { ferot 223; }
+    jodi cp == 8490 { ferot 107; }
+    jodi cp == 8491 { ferot 229; }
+    jodi st4uf_ascii_boro_kina(cp) == 1 { ferot cp + 32; }
+    jodi st4uf_latin1_boro_kina(cp) == 1 { ferot cp + 32; }
+    jodi st4uf_range_kina(cp, 913, 929) == 1 { ferot cp + 32; }
+    jodi st4uf_range_kina(cp, 931, 939) == 1 { ferot cp + 32; }
+    jodi st4uf_range_kina(cp, 1024, 1039) == 1 { ferot cp + 80; }
+    jodi st4uf_range_kina(cp, 1040, 1071) == 1 { ferot cp + 32; }
+    jodi st4uf_latin_ext_boro_kina(cp) == 1 {
+        jodi cp != 304 { ferot cp + 1; }
+    }
+    jodi st4uf_cyrillic_boro_kina(cp) == 1 { ferot cp + 1; }
+    ferot cp;
+}
+
+// Simple fold-e codepoint bodlay kina. Oboidho hole 0.
+onirapod kaj st4uf_bodlay_kina(cp: songkhya) -> songkhya {
+    jodi st4uf_boidho_kina(cp) == 0 { ferot 0; }
+    jodi st4uf_fold(cp) != cp { ferot 1; }
+    ferot 0;
+}
+
+// Full fold-e koyta codepoint hobe: sadharonoto 1, bishesh
+// khetre 2 ba 3, oboidho hole 0.
+onirapod kaj st4uf_fold_len(cp: songkhya) -> songkhya {
+    jodi st4uf_boidho_kina(cp) == 0 { ferot 0; }
+    jodi cp == 223 { ferot 2; }
+    jodi cp == 304 { ferot 2; }
+    jodi cp == 329 { ferot 2; }
+    jodi cp == 496 { ferot 2; }
+    jodi cp == 7838 { ferot 2; }
+    jodi st4uf_range_kina(cp, 64256, 64258) == 1 { ferot 2; }
+    jodi st4uf_range_kina(cp, 64261, 64262) == 1 { ferot 2; }
+    jodi cp == 912 { ferot 3; }
+    jodi cp == 944 { ferot 3; }
+    jodi st4uf_range_kina(cp, 64259, 64260) == 1 { ferot 3; }
+    ferot 1;
+}
+
+// Full fold-er idx-tomo codepoint, idx 0 theke shuru.
+// Oboidho codepoint ba simar baire idx hole -1. Len 1 hole
+// fol simple fold-er soman.
+onirapod kaj st4uf_fold_at(cp: songkhya, idx: songkhya) -> songkhya {
+    jodi st4uf_boidho_kina(cp) == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    jodi idx > st4uf_fold_len(cp) - 1 { ferot 0 - 1; }
+    jodi cp == 223 { ferot 115; }
+    jodi cp == 7838 { ferot 115; }
+    jodi cp == 304 {
+        jodi idx == 0 { ferot 105; }
+        ferot 775;
+    }
+    jodi cp == 329 {
+        jodi idx == 0 { ferot 700; }
+        ferot 110;
+    }
+    jodi cp == 496 {
+        jodi idx == 0 { ferot 106; }
+        ferot 780;
+    }
+    jodi cp == 912 {
+        jodi idx == 0 { ferot 953; }
+        jodi idx == 1 { ferot 776; }
+        ferot 769;
+    }
+    jodi cp == 944 {
+        jodi idx == 0 { ferot 965; }
+        jodi idx == 1 { ferot 776; }
+        ferot 769;
+    }
+    jodi cp == 64256 { ferot 102; }
+    jodi cp == 64257 {
+        jodi idx == 0 { ferot 102; }
+        ferot 105;
+    }
+    jodi cp == 64258 {
+        jodi idx == 0 { ferot 102; }
+        ferot 108;
+    }
+    jodi cp == 64259 {
+        jodi idx == 2 { ferot 105; }
+        ferot 102;
+    }
+    jodi cp == 64260 {
+        jodi idx == 2 { ferot 108; }
+        ferot 102;
+    }
+    jodi st4uf_range_kina(cp, 64261, 64262) == 1 {
+        jodi idx == 0 { ferot 115; }
+        ferot 116;
+    }
+    ferot st4uf_fold(cp);
+}
+
+// Full fold-e codepoint bodlay kina: len 1-er beshi hole, ba
+// prothom codepoint alada hole. Oboidho hole 0.
+onirapod kaj st4uf_puro_bodlay_kina(cp: songkhya) -> songkhya {
+    jodi st4uf_boidho_kina(cp) == 0 { ferot 0; }
+    jodi st4uf_fold_len(cp) > 1 { ferot 1; }
+    jodi st4uf_fold_at(cp, 0) != cp { ferot 1; }
+    ferot 0;
+}
+
+// Tin codepoint-er sequence boidho kina. -1 mane khali jaiga
+// ar shudhu sheshe thakte parbe; majhkhane -1, onno rinattok
+// ba oboidho codepoint thakle 0. Tin-tai -1 hole khali
+// sequence, shetao boidho.
+onirapod kaj st4uf_seq3_boidho_kina(a1: songkhya, a2: songkhya, a3: songkhya) -> songkhya {
+    jodi a1 + 1 == 0 {
+        jodi a2 + 1 != 0 { ferot 0; }
+        jodi a3 + 1 != 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi st4uf_boidho_kina(a1) == 0 { ferot 0; }
+    jodi a2 + 1 == 0 {
+        jodi a3 + 1 != 0 { ferot 0; }
+        ferot 1;
+    }
+    jodi st4uf_boidho_kina(a2) == 0 { ferot 0; }
+    jodi a3 + 1 == 0 { ferot 1; }
+    ferot st4uf_boidho_kina(a3);
+}
+
+// Sequence full fold korle mot koyta codepoint hobe.
+// Oboidho sequence hole -1, khali sequence hole 0.
+onirapod kaj st4uf_seq3_len(a1: songkhya, a2: songkhya, a3: songkhya) -> songkhya {
+    jodi st4uf_seq3_boidho_kina(a1, a2, a3) == 0 { ferot 0 - 1; }
+    dhoro bodlano mot: songkhya = 0;
+    jodi a1 + 1 != 0 { mot = mot + st4uf_fold_len(a1); }
+    jodi a2 + 1 != 0 { mot = mot + st4uf_fold_len(a2); }
+    jodi a3 + 1 != 0 { mot = mot + st4uf_fold_len(a3); }
+    ferot mot;
+}
+
+// Fold kora sequence-er idx-tomo codepoint, idx 0 theke
+// shuru. Oboidho sequence ba simar baire idx hole -1.
+onirapod kaj st4uf_seq3_at(a1: songkhya, a2: songkhya, a3: songkhya, idx: songkhya) -> songkhya {
+    jodi st4uf_seq3_boidho_kina(a1, a2, a3) == 0 { ferot 0 - 1; }
+    jodi idx < 0 { ferot 0 - 1; }
+    dhoro bodlano baki: songkhya = idx;
+    jodi a1 + 1 != 0 {
+        jodi baki < st4uf_fold_len(a1) { ferot st4uf_fold_at(a1, baki); }
+        baki = baki - st4uf_fold_len(a1);
+    }
+    jodi a2 + 1 != 0 {
+        jodi baki < st4uf_fold_len(a2) { ferot st4uf_fold_at(a2, baki); }
+        baki = baki - st4uf_fold_len(a2);
+    }
+    jodi a3 + 1 != 0 {
+        jodi baki < st4uf_fold_len(a3) { ferot st4uf_fold_at(a3, baki); }
+    }
+    ferot 0 - 1;
+}
+
+// Dui sequence case-insensitive soman kina: duitar full fold
+// lombai ar prottek codepoint-e soman hole 1. Khali sequence
+// shudhu khali sequence-er soman. Oboidho sequence karo
+// shathe soman noy.
+onirapod kaj st4uf_seq3_soman_kina(a1: songkhya, a2: songkhya, a3: songkhya, b1: songkhya, b2: songkhya, b3: songkhya) -> songkhya {
+    jodi st4uf_seq3_boidho_kina(a1, a2, a3) == 0 { ferot 0; }
+    jodi st4uf_seq3_boidho_kina(b1, b2, b3) == 0 { ferot 0; }
+    dhoro bodlano lomba: songkhya = st4uf_seq3_len(a1, a2, a3);
+    jodi lomba != st4uf_seq3_len(b1, b2, b3) { ferot 0; }
+    dhoro bodlano pos: songkhya = 0;
+    jotokkhon pos < lomba {
+        jodi st4uf_seq3_at(a1, a2, a3, pos) != st4uf_seq3_at(b1, b2, b3, pos) { ferot 0; }
+        pos = pos + 1;
+    }
+    ferot 1;
+}
+
+// Dui codepoint case-insensitive soman kina: duitar full
+// fold soman hole 1. Tai sharp s ar s soman noy (s s lagbe),
+// kintu sharp s ar boro sharp s soman.
+onirapod kaj st4uf_soman_kina(a: songkhya, b: songkhya) -> songkhya {
+    ferot st4uf_seq3_soman_kina(a, 0 - 1, 0 - 1, b, 0 - 1, 0 - 1);
+}
+
+// Ekta bondho range-e koyta codepoint simple fold-e bodlay.
+// Oboidho range hole -1.
+onirapod kaj st4uf_bodlano_gona(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi shesh < shuru { ferot 0 - 1; }
+    jodi shesh > 1114111 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano cp: songkhya = shuru;
+    jotokkhon cp <= shesh {
+        jodi st4uf_bodlay_kina(cp) == 1 { gona = gona + 1; }
+        cp = cp + 1;
+    }
+    ferot gona;
+}
+
+// Ekta bondho range-e koyta codepoint full fold-e bodlay.
+// Oboidho range hole -1.
+onirapod kaj st4uf_puro_bodlano_gona(shuru: songkhya, shesh: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi shesh < shuru { ferot 0 - 1; }
+    jodi shesh > 1114111 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano cp: songkhya = shuru;
+    jotokkhon cp <= shesh {
+        jodi st4uf_puro_bodlay_kina(cp) == 1 { gona = gona + 1; }
+        cp = cp + 1;
+    }
+    ferot gona;
+}
+
+// Ekta bondho range-e shreni onujayi gona: dhoron 1 hole
+// boro hater, 2 hole chhoto hater. Oboidho range ba dhoron
+// hole -1.
+onirapod kaj st4uf_shreni_gona(shuru: songkhya, shesh: songkhya, dhoron: songkhya) -> songkhya {
+    jodi shuru < 0 { ferot 0 - 1; }
+    jodi shesh < shuru { ferot 0 - 1; }
+    jodi shesh > 1114111 { ferot 0 - 1; }
+    jodi dhoron < 1 { ferot 0 - 1; }
+    jodi dhoron > 2 { ferot 0 - 1; }
+    dhoro bodlano gona: songkhya = 0;
+    dhoro bodlano cp: songkhya = shuru;
+    jotokkhon cp <= shesh {
+        jodi dhoron == 1 {
+            jodi st4uf_boro_kina(cp) == 1 { gona = gona + 1; }
+        }
+        jodi dhoron == 2 {
+            jodi st4uf_chhoto_kina(cp) == 1 { gona = gona + 1; }
+        }
+        cp = cp + 1;
+    }
+    ferot gona;
+}
+
+// Check 1: codepoint boidhota -- pranto, surrogate, baire,
+// ar oboidho hole fold, len, at shob nirdeshito maan dey.
+onirapod kaj st4uf_check_boidho() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_boidho_kina(0) != 1 { ok = 0; }
+    jodi st4uf_boidho_kina(65) != 1 { ok = 0; }
+    jodi st4uf_boidho_kina(1114111) != 1 { ok = 0; }
+    jodi st4uf_boidho_kina(55295) != 1 { ok = 0; }
+    jodi st4uf_boidho_kina(57344) != 1 { ok = 0; }
+    jodi st4uf_boidho_kina(0 - 1) != 0 { ok = 0; }
+    jodi st4uf_boidho_kina(1114112) != 0 { ok = 0; }
+    jodi st4uf_boidho_kina(55296) != 0 { ok = 0; }
+    jodi st4uf_boidho_kina(57343) != 0 { ok = 0; }
+    jodi st4uf_fold(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4uf_fold(55296) != 0 - 1 { ok = 0; }
+    jodi st4uf_fold_len(0 - 1) != 0 { ok = 0; }
+    jodi st4uf_fold_len(1114112) != 0 { ok = 0; }
+    jodi st4uf_fold_at(65, 0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4uf_fold_at(65, 1) != 0 - 1 { ok = 0; }
+    jodi st4uf_fold(0) != 0 { ok = 0; }
+    jodi st4uf_fold(1114111) != 1114111 { ok = 0; }
+    jodi st4uf_bodlay_kina(55296) != 0 { ok = 0; }
+    jodi st4uf_puro_bodlay_kina(0 - 1) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: ASCII ar Latin-1 -- pranto, gun ar bhag chinno
+// baad, chhoto hater bodlay na.
+onirapod kaj st4uf_check_ascii_latin1() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_fold(65) != 97 { ok = 0; }
+    jodi st4uf_fold(90) != 122 { ok = 0; }
+    jodi st4uf_fold(73) != 105 { ok = 0; }
+    jodi st4uf_fold(64) != 64 { ok = 0; }
+    jodi st4uf_fold(91) != 91 { ok = 0; }
+    jodi st4uf_fold(97) != 97 { ok = 0; }
+    jodi st4uf_fold(48) != 48 { ok = 0; }
+    jodi st4uf_fold(192) != 224 { ok = 0; }
+    jodi st4uf_fold(201) != 233 { ok = 0; }
+    jodi st4uf_fold(214) != 246 { ok = 0; }
+    jodi st4uf_fold(216) != 248 { ok = 0; }
+    jodi st4uf_fold(222) != 254 { ok = 0; }
+    jodi st4uf_fold(191) != 191 { ok = 0; }
+    jodi st4uf_fold(215) != 215 { ok = 0; }
+    jodi st4uf_fold(223) != 223 { ok = 0; }
+    jodi st4uf_fold(224) != 224 { ok = 0; }
+    jodi st4uf_fold(247) != 247 { ok = 0; }
+    jodi st4uf_fold(255) != 255 { ok = 0; }
+    jodi st4uf_boro_kina(215) != 0 { ok = 0; }
+    jodi st4uf_chhoto_kina(223) != 1 { ok = 0; }
+    jodi st4uf_chhoto_kina(247) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: Latin Extended-A -- jor ar bijor jora, dotted
+// capital I simple fold-e sthir, dotless i, kra, boro Y
+// diaeresis, long s.
+onirapod kaj st4uf_check_latin_ext() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_fold(256) != 257 { ok = 0; }
+    jodi st4uf_fold(302) != 303 { ok = 0; }
+    jodi st4uf_fold(257) != 257 { ok = 0; }
+    jodi st4uf_fold(304) != 304 { ok = 0; }
+    jodi st4uf_bodlay_kina(304) != 0 { ok = 0; }
+    jodi st4uf_boro_kina(304) != 1 { ok = 0; }
+    jodi st4uf_fold(305) != 305 { ok = 0; }
+    jodi st4uf_chhoto_kina(305) != 1 { ok = 0; }
+    jodi st4uf_fold(306) != 307 { ok = 0; }
+    jodi st4uf_fold(310) != 311 { ok = 0; }
+    jodi st4uf_fold(312) != 312 { ok = 0; }
+    jodi st4uf_chhoto_kina(312) != 1 { ok = 0; }
+    jodi st4uf_fold(313) != 314 { ok = 0; }
+    jodi st4uf_fold(327) != 328 { ok = 0; }
+    jodi st4uf_fold(329) != 329 { ok = 0; }
+    jodi st4uf_fold(330) != 331 { ok = 0; }
+    jodi st4uf_fold(374) != 375 { ok = 0; }
+    jodi st4uf_fold(376) != 255 { ok = 0; }
+    jodi st4uf_fold(377) != 378 { ok = 0; }
+    jodi st4uf_fold(381) != 382 { ok = 0; }
+    jodi st4uf_fold(383) != 115 { ok = 0; }
+    jodi st4uf_boro_kina(383) != 0 { ok = 0; }
+    jodi st4uf_chhoto_kina(383) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: Greek -- tonos-ola boro hater, Alpha-Omega pranto,
+// 930 khali jaiga, sigma tin rokom, dialytika, theta symbol.
+onirapod kaj st4uf_check_greek() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_fold(902) != 940 { ok = 0; }
+    jodi st4uf_fold(904) != 941 { ok = 0; }
+    jodi st4uf_fold(905) != 942 { ok = 0; }
+    jodi st4uf_fold(906) != 943 { ok = 0; }
+    jodi st4uf_fold(908) != 972 { ok = 0; }
+    jodi st4uf_fold(910) != 973 { ok = 0; }
+    jodi st4uf_fold(911) != 974 { ok = 0; }
+    jodi st4uf_fold(903) != 903 { ok = 0; }
+    jodi st4uf_fold(907) != 907 { ok = 0; }
+    jodi st4uf_fold(912) != 912 { ok = 0; }
+    jodi st4uf_fold(913) != 945 { ok = 0; }
+    jodi st4uf_fold(924) != 956 { ok = 0; }
+    jodi st4uf_fold(929) != 961 { ok = 0; }
+    jodi st4uf_fold(930) != 930 { ok = 0; }
+    jodi st4uf_boro_kina(930) != 0 { ok = 0; }
+    jodi st4uf_fold(931) != 963 { ok = 0; }
+    jodi st4uf_fold(932) != 964 { ok = 0; }
+    jodi st4uf_fold(937) != 969 { ok = 0; }
+    jodi st4uf_fold(938) != 970 { ok = 0; }
+    jodi st4uf_fold(939) != 971 { ok = 0; }
+    jodi st4uf_fold(944) != 944 { ok = 0; }
+    jodi st4uf_fold(945) != 945 { ok = 0; }
+    jodi st4uf_fold(962) != 963 { ok = 0; }
+    jodi st4uf_fold(963) != 963 { ok = 0; }
+    jodi st4uf_fold(1012) != 952 { ok = 0; }
+    jodi st4uf_chhoto_kina(962) != 1 { ok = 0; }
+    jodi st4uf_boro_kina(1012) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: Cyrillic -- +80 ongsho, +32 ongsho, jora jora
+// baki block, palochka, jog chinno baad, simar baire identity.
+onirapod kaj st4uf_check_cyrillic() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_fold(1024) != 1104 { ok = 0; }
+    jodi st4uf_fold(1030) != 1110 { ok = 0; }
+    jodi st4uf_fold(1039) != 1119 { ok = 0; }
+    jodi st4uf_fold(1040) != 1072 { ok = 0; }
+    jodi st4uf_fold(1071) != 1103 { ok = 0; }
+    jodi st4uf_fold(1072) != 1072 { ok = 0; }
+    jodi st4uf_fold(1103) != 1103 { ok = 0; }
+    jodi st4uf_fold(1104) != 1104 { ok = 0; }
+    jodi st4uf_fold(1119) != 1119 { ok = 0; }
+    jodi st4uf_fold(1120) != 1121 { ok = 0; }
+    jodi st4uf_fold(1152) != 1153 { ok = 0; }
+    jodi st4uf_fold(1154) != 1154 { ok = 0; }
+    jodi st4uf_boro_kina(1154) != 0 { ok = 0; }
+    jodi st4uf_chhoto_kina(1154) != 0 { ok = 0; }
+    jodi st4uf_fold(1162) != 1163 { ok = 0; }
+    jodi st4uf_fold(1168) != 1169 { ok = 0; }
+    jodi st4uf_fold(1214) != 1215 { ok = 0; }
+    jodi st4uf_fold(1216) != 1231 { ok = 0; }
+    jodi st4uf_fold(1217) != 1218 { ok = 0; }
+    jodi st4uf_fold(1229) != 1230 { ok = 0; }
+    jodi st4uf_fold(1231) != 1231 { ok = 0; }
+    jodi st4uf_fold(1232) != 1233 { ok = 0; }
+    jodi st4uf_fold(1278) != 1279 { ok = 0; }
+    jodi st4uf_fold(1279) != 1279 { ok = 0; }
+    jodi st4uf_fold(1280) != 1280 { ok = 0; }
+    jodi st4uf_boro_kina(1280) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: bishesh simple mapping -- micro chinno, boro sharp
+// s, Kelvin, Angstrom, ordinal chinno bodlay na.
+onirapod kaj st4uf_check_bishesh() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_fold(181) != 956 { ok = 0; }
+    jodi st4uf_chhoto_kina(181) != 1 { ok = 0; }
+    jodi st4uf_fold(170) != 170 { ok = 0; }
+    jodi st4uf_fold(186) != 186 { ok = 0; }
+    jodi st4uf_fold(496) != 496 { ok = 0; }
+    jodi st4uf_chhoto_kina(496) != 1 { ok = 0; }
+    jodi st4uf_fold(7838) != 223 { ok = 0; }
+    jodi st4uf_boro_kina(7838) != 1 { ok = 0; }
+    jodi st4uf_fold(8490) != 107 { ok = 0; }
+    jodi st4uf_boro_kina(8490) != 1 { ok = 0; }
+    jodi st4uf_fold(8491) != 229 { ok = 0; }
+    jodi st4uf_boro_kina(8491) != 1 { ok = 0; }
+    jodi st4uf_fold(64256) != 64256 { ok = 0; }
+    jodi st4uf_bodlay_kina(64256) != 0 { ok = 0; }
+    jodi st4uf_chhoto_kina(64256) != 1 { ok = 0; }
+    jodi st4uf_chhoto_kina(64262) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: full fold encode -- sharp s, dotted capital I,
+// ligature poribar, Greek dialytika-tonos, boro sharp s,
+// simar baire idx.
+onirapod kaj st4uf_check_full() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_fold_len(65) != 1 { ok = 0; }
+    jodi st4uf_fold_at(65, 0) != 97 { ok = 0; }
+    jodi st4uf_fold_len(223) != 2 { ok = 0; }
+    jodi st4uf_fold_at(223, 0) != 115 { ok = 0; }
+    jodi st4uf_fold_at(223, 1) != 115 { ok = 0; }
+    jodi st4uf_fold_at(223, 2) != 0 - 1 { ok = 0; }
+    jodi st4uf_fold_len(304) != 2 { ok = 0; }
+    jodi st4uf_fold_at(304, 0) != 105 { ok = 0; }
+    jodi st4uf_fold_at(304, 1) != 775 { ok = 0; }
+    jodi st4uf_fold_len(329) != 2 { ok = 0; }
+    jodi st4uf_fold_at(329, 0) != 700 { ok = 0; }
+    jodi st4uf_fold_at(329, 1) != 110 { ok = 0; }
+    jodi st4uf_fold_len(496) != 2 { ok = 0; }
+    jodi st4uf_fold_at(496, 0) != 106 { ok = 0; }
+    jodi st4uf_fold_at(496, 1) != 780 { ok = 0; }
+    jodi st4uf_fold_len(912) != 3 { ok = 0; }
+    jodi st4uf_fold_at(912, 0) != 953 { ok = 0; }
+    jodi st4uf_fold_at(912, 1) != 776 { ok = 0; }
+    jodi st4uf_fold_at(912, 2) != 769 { ok = 0; }
+    jodi st4uf_fold_len(944) != 3 { ok = 0; }
+    jodi st4uf_fold_at(944, 0) != 965 { ok = 0; }
+    jodi st4uf_fold_at(944, 1) != 776 { ok = 0; }
+    jodi st4uf_fold_at(944, 2) != 769 { ok = 0; }
+    jodi st4uf_fold_len(7838) != 2 { ok = 0; }
+    jodi st4uf_fold_at(7838, 0) != 115 { ok = 0; }
+    jodi st4uf_fold_at(7838, 1) != 115 { ok = 0; }
+    jodi st4uf_fold_at(64256, 0) != 102 { ok = 0; }
+    jodi st4uf_fold_at(64256, 1) != 102 { ok = 0; }
+    jodi st4uf_fold_at(64257, 1) != 105 { ok = 0; }
+    jodi st4uf_fold_at(64258, 1) != 108 { ok = 0; }
+    jodi st4uf_fold_len(64259) != 3 { ok = 0; }
+    jodi st4uf_fold_at(64259, 0) != 102 { ok = 0; }
+    jodi st4uf_fold_at(64259, 1) != 102 { ok = 0; }
+    jodi st4uf_fold_at(64259, 2) != 105 { ok = 0; }
+    jodi st4uf_fold_len(64260) != 3 { ok = 0; }
+    jodi st4uf_fold_at(64260, 2) != 108 { ok = 0; }
+    jodi st4uf_fold_at(64261, 0) != 115 { ok = 0; }
+    jodi st4uf_fold_at(64261, 1) != 116 { ok = 0; }
+    jodi st4uf_fold_at(64262, 0) != 115 { ok = 0; }
+    jodi st4uf_fold_at(64262, 1) != 116 { ok = 0; }
+    jodi st4uf_puro_bodlay_kina(223) != 1 { ok = 0; }
+    jodi st4uf_puro_bodlay_kina(304) != 1 { ok = 0; }
+    jodi st4uf_puro_bodlay_kina(97) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: ek codepoint soman kina -- script onujayi jora,
+// sigma tinjon, micro-Mu-mu, bishesh chinno, full fold-er
+// karone sharp s ar s soman noy, Turkic sima, oboidho noy.
+onirapod kaj st4uf_check_soman() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_soman_kina(65, 97) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(192, 224) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(256, 257) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(376, 255) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(913, 945) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(931, 963) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(931, 962) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(962, 963) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(181, 956) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(181, 924) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(1040, 1072) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(1024, 1104) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(1216, 1231) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(223, 7838) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(8490, 107) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(8490, 75) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(8491, 229) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(8491, 197) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(383, 115) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(383, 83) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(65, 98) != 0 { ok = 0; }
+    jodi st4uf_soman_kina(223, 115) != 0 { ok = 0; }
+    jodi st4uf_soman_kina(64256, 102) != 0 { ok = 0; }
+    jodi st4uf_soman_kina(304, 105) != 0 { ok = 0; }
+    jodi st4uf_soman_kina(304, 305) != 0 { ok = 0; }
+    jodi st4uf_soman_kina(73, 105) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(73, 305) != 0 { ok = 0; }
+    jodi st4uf_soman_kina(215, 247) != 0 { ok = 0; }
+    jodi st4uf_soman_kina(0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st4uf_soman_kina(65, 55296) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: sequence soman kina -- full fold khule jora mile,
+// khali sequence, majhkhane khali jaiga oboidho, krom bodlale
+// mile na, lomba na mille mile na.
+onirapod kaj st4uf_check_seq() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_seq3_soman_kina(223, 0 - 1, 0 - 1, 115, 115, 0 - 1) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(7838, 0 - 1, 0 - 1, 83, 83, 0 - 1) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(64256, 0 - 1, 0 - 1, 102, 102, 0 - 1) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(64259, 0 - 1, 0 - 1, 102, 102, 105) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(304, 0 - 1, 0 - 1, 105, 775, 0 - 1) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(912, 0 - 1, 0 - 1, 953, 776, 769) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(329, 0 - 1, 0 - 1, 700, 110, 0 - 1) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(65, 223, 0 - 1, 97, 115, 115) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(931, 1040, 0 - 1, 962, 1072, 0 - 1) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(0 - 1, 0 - 1, 0 - 1, 0 - 1, 0 - 1, 0 - 1) != 1 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(0 - 1, 0 - 1, 0 - 1, 97, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(223, 97, 0 - 1, 97, 115, 115) != 0 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(223, 0 - 1, 0 - 1, 115, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(65, 0 - 1, 66, 65, 0 - 1, 66) != 0 { ok = 0; }
+    jodi st4uf_seq3_soman_kina(0 - 2, 0 - 1, 0 - 1, 0 - 2, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st4uf_seq3_len(223, 65, 0 - 1) != 3 { ok = 0; }
+    jodi st4uf_seq3_len(0 - 1, 0 - 1, 0 - 1) != 0 { ok = 0; }
+    jodi st4uf_seq3_len(65, 0 - 1, 66) != 0 - 1 { ok = 0; }
+    jodi st4uf_seq3_at(223, 65, 0 - 1, 0) != 115 { ok = 0; }
+    jodi st4uf_seq3_at(223, 65, 0 - 1, 1) != 115 { ok = 0; }
+    jodi st4uf_seq3_at(223, 65, 0 - 1, 2) != 97 { ok = 0; }
+    jodi st4uf_seq3_at(223, 65, 0 - 1, 3) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 10: shreni gona -- prottek script-e boro ar chhoto
+// koyta, ar keu ekshathe duitai noy (0 theke 1400 ghure).
+onirapod kaj st4uf_check_shreni() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_shreni_gona(0, 255, 1) != 56 { ok = 0; }
+    jodi st4uf_shreni_gona(0, 255, 2) != 59 { ok = 0; }
+    jodi st4uf_shreni_gona(256, 383, 1) != 63 { ok = 0; }
+    jodi st4uf_shreni_gona(256, 383, 2) != 65 { ok = 0; }
+    jodi st4uf_shreni_gona(900, 1023, 1) != 34 { ok = 0; }
+    jodi st4uf_shreni_gona(900, 1023, 2) != 36 { ok = 0; }
+    jodi st4uf_shreni_gona(1024, 1279, 1) != 124 { ok = 0; }
+    jodi st4uf_shreni_gona(1024, 1279, 2) != 124 { ok = 0; }
+    jodi st4uf_shreni_gona(0, 255, 3) != 0 - 1 { ok = 0; }
+    jodi st4uf_shreni_gona(90, 65, 1) != 0 - 1 { ok = 0; }
+    dhoro bodlano cp: songkhya = 0;
+    jotokkhon cp <= 1400 {
+        jodi st4uf_boro_kina(cp) == 1 {
+            jodi st4uf_chhoto_kina(cp) == 1 { ok = 0; }
+        }
+        cp = cp + 1;
+    }
+    ferot ok;
+}
+
+// Check 11: bodlano gona -- simple ar full alada kore prottek
+// script-e, ligature simple-e bodlay na kintu full-e bodlay,
+// oboidho range-e -1.
+onirapod kaj st4uf_check_gona() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4uf_bodlano_gona(0, 255) != 57 { ok = 0; }
+    jodi st4uf_puro_bodlano_gona(0, 255) != 58 { ok = 0; }
+    jodi st4uf_bodlano_gona(256, 383) != 63 { ok = 0; }
+    jodi st4uf_puro_bodlano_gona(256, 383) != 65 { ok = 0; }
+    jodi st4uf_bodlano_gona(900, 1023) != 35 { ok = 0; }
+    jodi st4uf_puro_bodlano_gona(900, 1023) != 37 { ok = 0; }
+    jodi st4uf_bodlano_gona(1024, 1279) != 124 { ok = 0; }
+    jodi st4uf_puro_bodlano_gona(1024, 1279) != 124 { ok = 0; }
+    jodi st4uf_bodlano_gona(64256, 64262) != 0 { ok = 0; }
+    jodi st4uf_puro_bodlano_gona(64256, 64262) != 7 { ok = 0; }
+    jodi st4uf_puro_bodlano_gona(7838, 7838) != 1 { ok = 0; }
+    jodi st4uf_bodlano_gona(97, 122) != 0 { ok = 0; }
+    jodi st4uf_bodlano_gona(90, 65) != 0 - 1 { ok = 0; }
+    jodi st4uf_puro_bodlano_gona(0 - 1, 90) != 0 - 1 { ok = 0; }
+    jodi st4uf_bodlano_gona(0, 1114112) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 12: 0 theke 1400 ghure fold-er gun -- fold boidho
+// thake, dubar fold korle eki fol, protteke nijer fold ar
+// nijer shathe soman, full fold len 1 theke 3, fold kora
+// prottek codepoint abar fold korle bodlay na, ar 304 chara
+// fold-er fol kokhono boro hater noy.
+onirapod kaj st4uf_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano cp: songkhya = 0;
+    jotokkhon cp <= 1400 {
+        jodi st4uf_boidho_kina(st4uf_fold(cp)) != 1 { ok = 0; }
+        jodi st4uf_fold(st4uf_fold(cp)) != st4uf_fold(cp) { ok = 0; }
+        jodi st4uf_soman_kina(cp, st4uf_fold(cp)) != 1 { ok = 0; }
+        jodi st4uf_soman_kina(cp, cp) != 1 { ok = 0; }
+        jodi st4uf_fold_len(cp) < 1 { ok = 0; }
+        jodi st4uf_fold_len(cp) > 3 { ok = 0; }
+        jodi st4uf_fold_at(cp, st4uf_fold_len(cp)) != 0 - 1 { ok = 0; }
+        dhoro bodlano pos: songkhya = 0;
+        jotokkhon pos < st4uf_fold_len(cp) {
+            jodi st4uf_boidho_kina(st4uf_fold_at(cp, pos)) != 1 { ok = 0; }
+            jodi st4uf_fold(st4uf_fold_at(cp, pos)) != st4uf_fold_at(cp, pos) { ok = 0; }
+            pos = pos + 1;
+        }
+        jodi cp != 304 {
+            jodi st4uf_boro_kina(st4uf_fold(cp)) != 0 { ok = 0; }
+        }
+        cp = cp + 1;
+    }
+    jodi st4uf_fold(st4uf_fold_at(64259, 2)) != st4uf_fold_at(64259, 2) { ok = 0; }
+    jodi st4uf_soman_kina(7838, st4uf_fold(7838)) != 1 { ok = 0; }
+    jodi st4uf_soman_kina(8490, st4uf_fold(8490)) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_unicode_fold() -> songkhya {
+    dhoro bodlano pass_gona: songkhya = 0;
+    pass_gona = pass_gona + st4uf_check_boidho();
+    pass_gona = pass_gona + st4uf_check_ascii_latin1();
+    pass_gona = pass_gona + st4uf_check_latin_ext();
+    pass_gona = pass_gona + st4uf_check_greek();
+    pass_gona = pass_gona + st4uf_check_cyrillic();
+    pass_gona = pass_gona + st4uf_check_bishesh();
+    pass_gona = pass_gona + st4uf_check_full();
+    pass_gona = pass_gona + st4uf_check_soman();
+    pass_gona = pass_gona + st4uf_check_seq();
+    pass_gona = pass_gona + st4uf_check_shreni();
+    pass_gona = pass_gona + st4uf_check_gona();
+    pass_gona = pass_gona + st4uf_check_ghure();
+    jodi pass_gona == 12 {
+        ferot 1;
+    }
+    ferot 0;
+}

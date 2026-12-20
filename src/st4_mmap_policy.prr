@@ -1,0 +1,846 @@
+byabohar alloc;
+byabohar io;
+byabohar string;
+
+// st4_mmap_policy.prr -- Step 4 selftest: mmap, puro read, na
+// stream -- kon pothe file pora hobe tar siddhanto model
+// (Banglish). Eta shudhu gonit model, ashol syscall ekhane
+// daka hoy na.
+//
+// Poth-er code: 0 = puro read (chhoto file ekbare memory-te),
+// 1 = mmap (page sajano map, copy nai), 2 = stream (tukro
+// tukro pora, memory simito), 3 = khali file (kichu korar nai),
+// -1 = oboidho input ba baad (directory, socket, marattok bhul).
+//
+// File-er dhoron code: 1 = sadharon file, 2 = pipe ba stdin,
+// 3 = char device, 4 = proc ba sys pseudo-file (akar 0 dekhay
+// kintu bhitore lekha ache), 5 = songkuchito ba preprocessor
+// probaho, 6 = directory, 7 = socket. Shudhu sadharon file-i
+// mmap joggo; pipe, device, pseudo ar probaho sob somoy stream,
+// jor kore mmap chaileo noy, karon tader sthir akar nai ba map
+// kora jay na. Directory ar socket pora-i hobe na.
+//
+// Poddoti code: 0 = auto (akar dekhe bachai), 1 = jor kore mmap
+// chesta, 2 = mmap kokhonoi noy. Puro lagbe kina: 1 hole
+// elomelo probesh ba puro bishoy ekshathe lagbe (jemon
+// multiline), tai boro file-eo mmap ba puro read pochondo;
+// 0 hole rekha dhore egono jay, tai khub boro file stream-e
+// memory ar page-fault simito rakhe. Budget holo hate thaka
+// memory byte-e; budget 0 ba rinattok mane ajana, tokhon
+// budget-er badha dhora hoy na. Akar -1 mane ajana akar.
+// Model-er sorbochcho akar 1 TiB; tar boro hole nirapod stream.
+//
+// Bhul ele fallback: mmap byartho hole kokhonoi abar mmap noy,
+// akar ar budget bujhe puro read ba stream. Puro read byartho
+// hole stream. Stream byartho hole chhoto file puro read,
+// boro file aro chhoto tukro niye stream-i. Kintu probesh
+// nishedh, file nai, directory -- ei marattok bhul lukano hobe
+// na, fol -1. Majhpothe badha (EINTR, EAGAIN) hole eki poth
+// abar chesta, sorbochcho tinbar. Map korar por file chhoto
+// hoye gele map chhowa bipodjonok (SIGBUS), tai shei map baad
+// diye notun akar onujayi read ba stream; file boro hole purono
+// map-er lomba porjonto pora nirapod, barti ongsho baad.
+//
+// Shob helper-er prefix: st4mp_ (st4_mmap_policy chara, entry).
+// Sudhu jog, biyog, gun, bhag ar bhagshesh gonit.
+
+// ---- sima ar dhrubok ----
+
+// Page-er map: sadharonoto 4096 bait.
+onirapod kaj st4mp_page_default() -> songkhya {
+    ferot 4096;
+}
+
+// Auto poddoti-te mmap lavjonok howar sima: er niche puro read
+// sosta, karon map khola-bondho ar page-fault-er khoroch chhoto
+// file-e poshay na. 64 KiB theke copy bachano jite jay.
+onirapod kaj st4mp_mmap_min() -> songkhya {
+    ferot 65536;
+}
+
+// Puro read-er sima: mmap na hole ba mmap byartho hole ei
+// porjonto (8 MiB) ekbare pora chole, tar boro hole stream.
+onirapod kaj st4mp_read_max() -> songkhya {
+    ferot 8388608;
+}
+
+// Stream sima: auto poddoti-te 256 MiB ba tar boro sadharon
+// file, puro na lagle, stream-e pora hoy jate bashinda page
+// ar fault simito thake.
+onirapod kaj st4mp_stream_sima() -> songkhya {
+    ferot 268435456;
+}
+
+// Model-er sorbochcho akar 1 TiB; er beshi hole gonit upche
+// porar bhoye mmap ba puro read noy, soja stream.
+onirapod kaj st4mp_sorbochcho_akar() -> songkhya {
+    ferot 1099511627776;
+}
+
+// Stream tukro-r sadharon map, sorbonimno ar sorbochcho.
+onirapod kaj st4mp_chunk_default() -> songkhya {
+    ferot 65536;
+}
+
+onirapod kaj st4mp_chunk_min() -> songkhya {
+    ferot 4096;
+}
+
+onirapod kaj st4mp_chunk_max() -> songkhya {
+    ferot 1048576;
+}
+
+// ---- dhoron ar poddoti ----
+
+// Dhoron code boidho kina: 1 theke 7 porjonto.
+onirapod kaj st4mp_dhoron_boidho(dhoron: songkhya) -> songkhya {
+    jodi dhoron < 1 { ferot 0; }
+    jodi dhoron > 7 { ferot 0; }
+    ferot 1;
+}
+
+// mmap joggo dhoron shudhu sadharon file.
+onirapod kaj st4mp_mmap_joggo(dhoron: songkhya) -> songkhya {
+    jodi dhoron == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Badhyo stream dhoron: pipe, char device, pseudo-file,
+// songkuchito probaho. Eder sthir akar nai ba map hoy na.
+onirapod kaj st4mp_stream_badhyo(dhoron: songkhya) -> songkhya {
+    jodi dhoron == 2 { ferot 1; }
+    jodi dhoron == 3 { ferot 1; }
+    jodi dhoron == 4 { ferot 1; }
+    jodi dhoron == 5 { ferot 1; }
+    ferot 0;
+}
+
+// Baad dhoron: directory ar socket pora hobe na.
+onirapod kaj st4mp_baad_dhoron(dhoron: songkhya) -> songkhya {
+    jodi dhoron == 6 { ferot 1; }
+    jodi dhoron == 7 { ferot 1; }
+    ferot 0;
+}
+
+// Poddoti code boidho kina: 0 auto, 1 jor kore mmap,
+// 2 mmap kokhonoi noy.
+onirapod kaj st4mp_poddoti_boidho(poddoti: songkhya) -> songkhya {
+    jodi poddoti < 0 { ferot 0; }
+    jodi poddoti > 2 { ferot 0; }
+    ferot 1;
+}
+
+// Akar-er shreni: -1 ajana ba oboidho, 0 khali, 1 ek page-er
+// kom, 2 chhoto (mmap sima-r niche), 3 majhari (16 MiB-r
+// niche), 4 boro (stream sima-r niche), 5 bishal.
+onirapod kaj st4mp_akar_shreni(akar: songkhya) -> songkhya {
+    jodi akar < 0 { ferot 0 - 1; }
+    jodi akar == 0 { ferot 0; }
+    jodi akar < st4mp_page_default() { ferot 1; }
+    jodi akar < st4mp_mmap_min() { ferot 2; }
+    jodi akar < 16777216 { ferot 3; }
+    jodi akar < st4mp_stream_sima() { ferot 4; }
+    ferot 5;
+}
+
+// Budget-e akar atbe kina. Budget ajana (0 ba rinattok) hole
+// badha nai dhore 1; akar ajana hole 0.
+onirapod kaj st4mp_budget_e_atbe(akar: songkhya, budget: songkhya) -> songkhya {
+    jodi akar < 0 { ferot 0; }
+    jodi budget <= 0 { ferot 1; }
+    jodi akar <= budget { ferot 1; }
+    ferot 0;
+}
+
+// ---- page sajano ----
+
+// Page map boidho kina: porichito map-gulo-i kebol, jate bhul
+// map diye sajano hisab ultapalta na hoy.
+onirapod kaj st4mp_page_boidho(page: songkhya) -> songkhya {
+    jodi page == 4096 { ferot 1; }
+    jodi page == 16384 { ferot 1; }
+    jodi page == 65536 { ferot 1; }
+    jodi page == 2097152 { ferot 1; }
+    ferot 0;
+}
+
+// Lomba-ke porer page-simay tule neya. Khali hole 0, oboidho
+// akar ba page hole -1.
+onirapod kaj st4mp_page_sajano(akar: songkhya, page: songkhya) -> songkhya {
+    jodi st4mp_page_boidho(page) == 0 { ferot 0 - 1; }
+    jodi akar < 0 { ferot 0 - 1; }
+    jodi akar == 0 { ferot 0; }
+    jodi akar > st4mp_sorbochcho_akar() { ferot 0 - 1; }
+    ferot ((akar - 1) / page + 1) * page;
+}
+
+// Koyta page lagbe. Khali hole 0, oboidho hole -1.
+onirapod kaj st4mp_page_gona(akar: songkhya, page: songkhya) -> songkhya {
+    jodi st4mp_page_boidho(page) == 0 { ferot 0 - 1; }
+    jodi akar < 0 { ferot 0 - 1; }
+    jodi akar == 0 { ferot 0; }
+    jodi akar > st4mp_sorbochcho_akar() { ferot 0 - 1; }
+    ferot (akar - 1) / page + 1;
+}
+
+// Shesh page-e kototuku jayga noshto: sajano theke akar baad.
+// Eta sob somoy page map-er kom.
+onirapod kaj st4mp_page_opochoy(akar: songkhya, page: songkhya) -> songkhya {
+    dhoro sajano: songkhya = st4mp_page_sajano(akar, page);
+    jodi sajano < 0 { ferot 0 - 1; }
+    ferot sajano - akar;
+}
+
+// Sajano jayga-r koto shotangsho ashol file, purno songkhya-te
+// kata. Khali file-e 0, oboidho hole -1.
+onirapod kaj st4mp_page_byabohar(akar: songkhya, page: songkhya) -> songkhya {
+    dhoro sajano: songkhya = st4mp_page_sajano(akar, page);
+    jodi sajano < 0 { ferot 0 - 1; }
+    jodi sajano == 0 { ferot 0; }
+    ferot akar * 100 / sajano;
+}
+
+// Offset-ke ager page-simay namano: map-er offset page-sajano
+// hotei hoy, tai angshik map ekhan theke shuru korte hoy.
+onirapod kaj st4mp_offset_sajano(offset: songkhya, page: songkhya) -> songkhya {
+    jodi st4mp_page_boidho(page) == 0 { ferot 0 - 1; }
+    jodi offset < 0 { ferot 0 - 1; }
+    ferot (offset / page) * page;
+}
+
+// Sajano offset theke ashol shuru kotodur bhitore: khonjar
+// pointer hobe map-er thikana jog ei poriman.
+onirapod kaj st4mp_bhitore_offset(offset: songkhya, page: songkhya) -> songkhya {
+    jodi st4mp_page_boidho(page) == 0 { ferot 0 - 1; }
+    jodi offset < 0 { ferot 0 - 1; }
+    ferot offset % page;
+}
+
+// Angshik map-er lomba: sajano shuru theke chaowa shesh
+// porjonto, file-er shesh periye noy, page-simay sajano.
+// Offset file-er baire, lomba shunno, ba oboidho man hole -1.
+onirapod kaj st4mp_window_lomba(offset: songkhya, lomba: songkhya, akar: songkhya, page: songkhya) -> songkhya {
+    jodi st4mp_page_boidho(page) == 0 { ferot 0 - 1; }
+    jodi offset < 0 { ferot 0 - 1; }
+    jodi lomba < 1 { ferot 0 - 1; }
+    jodi akar < 1 { ferot 0 - 1; }
+    jodi offset >= akar { ferot 0 - 1; }
+    jodi offset > st4mp_sorbochcho_akar() { ferot 0 - 1; }
+    jodi lomba > st4mp_sorbochcho_akar() { ferot 0 - 1; }
+    jodi akar > st4mp_sorbochcho_akar() { ferot 0 - 1; }
+    dhoro bodlano shesh: songkhya = offset + lomba;
+    jodi shesh > akar { shesh = akar; }
+    dhoro shuru: songkhya = st4mp_offset_sajano(offset, page);
+    ferot st4mp_page_sajano(shesh - shuru, page);
+}
+
+// ---- tukro map ----
+
+// Stream tukro-r map budget theke: budget-er char bhager ek
+// bhag, page-simay namano, sorbonimno ar sorbochcho-r moddhe.
+// Budget ajana hole sadharon map.
+onirapod kaj st4mp_chunk_akar(budget: songkhya) -> songkhya {
+    jodi budget <= 0 { ferot st4mp_chunk_default(); }
+    dhoro bodlano akar: songkhya = (budget / 4 / st4mp_page_default()) * st4mp_page_default();
+    jodi akar < st4mp_chunk_min() { akar = st4mp_chunk_min(); }
+    jodi akar > st4mp_chunk_max() { akar = st4mp_chunk_max(); }
+    ferot akar;
+}
+
+// ---- poth bachai ----
+
+// mmap chara sera poth: khali hole 3, ajana akar ba budget-e
+// na atle stream, read sima-r moddhe puro read, puro lagle ar
+// budget-e atle puro read, nahole stream. Fallback-eo eta-i
+// byabohar hoy, tai mmap byartho hole abar mmap ashe na.
+onirapod kaj st4mp_mmap_char_poth(akar: songkhya, puro: songkhya, budget: songkhya) -> songkhya {
+    jodi akar == 0 { ferot 3; }
+    jodi akar < 0 { ferot 2; }
+    jodi st4mp_budget_e_atbe(akar, budget) == 0 { ferot 2; }
+    jodi akar <= st4mp_read_max() { ferot 0; }
+    jodi puro == 1 { ferot 0; }
+    ferot 2;
+}
+
+// Prothom siddhanto: akar, dhoron, poddoti, puro lagbe kina
+// ar budget dekhe poth bachai.
+onirapod kaj st4mp_bachai(akar: songkhya, dhoron: songkhya, poddoti: songkhya, puro: songkhya, budget: songkhya) -> songkhya {
+    jodi st4mp_poddoti_boidho(poddoti) == 0 { ferot 0 - 1; }
+    jodi st4mp_dhoron_boidho(dhoron) == 0 { ferot 0 - 1; }
+    jodi puro != 0 {
+        jodi puro != 1 { ferot 0 - 1; }
+    }
+    jodi akar < 0 - 1 { ferot 0 - 1; }
+    jodi st4mp_baad_dhoron(dhoron) == 1 { ferot 0 - 1; }
+    jodi st4mp_stream_badhyo(dhoron) == 1 { ferot 2; }
+    // Ekhan theke kebol sadharon file.
+    jodi akar == 0 { ferot 3; }
+    jodi akar == 0 - 1 { ferot 2; }
+    jodi akar > st4mp_sorbochcho_akar() { ferot 2; }
+    // Jor kore mmap: ek bait holeo chesta, byartho hole
+    // fallback ache bole bhoy nai.
+    jodi poddoti == 1 { ferot 1; }
+    // Budget-e na atle puro read noy: auto hole mmap (bashinda
+    // memory lage na), ek page-er kom hole stream, mmap nishedh
+    // hole stream.
+    jodi st4mp_budget_e_atbe(akar, budget) == 0 {
+        jodi poddoti == 2 { ferot 2; }
+        jodi akar < st4mp_page_default() { ferot 2; }
+        ferot 1;
+    }
+    jodi poddoti == 2 {
+        ferot st4mp_mmap_char_poth(akar, puro, budget);
+    }
+    // Auto: chhoto puro read, majhari-boro mmap, bishal ar
+    // puro na lagle stream, puro lagle mmap.
+    jodi akar < st4mp_mmap_min() { ferot 0; }
+    jodi akar < st4mp_stream_sima() { ferot 1; }
+    jodi puro == 1 { ferot 1; }
+    ferot 2;
+}
+
+// ---- bhul ar fallback ----
+
+// Bhul-er shreni: 0 bhul nai, 1 abar chesta joggo (EINTR 4,
+// EAGAIN 11), 2 sompod-er obhab (ENOMEM 12, ENFILE 23,
+// EMFILE 24, ENOSPC 28), 3 somorthon nai (ENODEV 19,
+// EINVAL 22, ENOSYS 38, EOPNOTSUPP 95), 4 marattok (ENOENT 2,
+// EACCES 13, ENOTDIR 20, EISDIR 21, ENAMETOOLONG 36, ELOOP 40,
+// ar ajana bhul-o, jate ashol somossa lukiye na jay),
+// 5 file chhoto hoye geche (model-er bishesh code 1001).
+// Rinattok bhul code oboidho, fol -1.
+onirapod kaj st4mp_bhul_shreni(bhul: songkhya) -> songkhya {
+    jodi bhul < 0 { ferot 0 - 1; }
+    jodi bhul == 0 { ferot 0; }
+    jodi bhul == 4 { ferot 1; }
+    jodi bhul == 11 { ferot 1; }
+    jodi bhul == 12 { ferot 2; }
+    jodi bhul == 23 { ferot 2; }
+    jodi bhul == 24 { ferot 2; }
+    jodi bhul == 28 { ferot 2; }
+    jodi bhul == 19 { ferot 3; }
+    jodi bhul == 22 { ferot 3; }
+    jodi bhul == 38 { ferot 3; }
+    jodi bhul == 95 { ferot 3; }
+    jodi bhul == 1001 { ferot 5; }
+    ferot 4;
+}
+
+// Abar chesta kora jabe kina: kebol badha-jatiyo bhul-e, ar
+// age theke tinbar chesta hoye gele ar noy.
+onirapod kaj st4mp_abar_chesta(bhul: songkhya, chesta: songkhya) -> songkhya {
+    jodi chesta < 0 { ferot 0; }
+    jodi chesta >= 3 { ferot 0; }
+    jodi st4mp_bhul_shreni(bhul) == 1 { ferot 1; }
+    ferot 0;
+}
+
+// Bhul-er por poroborti poth. Bhul na thakle ager poth-i.
+// Badha-jatiyo bhul-e eki poth (abar chesta-r sima alada
+// hisabe). Marattok bhul-e -1, lukano hobe na. mmap byartho
+// hole mmap chara sera poth, jor kore mmap chaileo abar mmap
+// noy. Puro read byartho hole stream. Stream byartho hole
+// mmap chara sera poth: chhoto file puro read, boro file
+// chhoto tukro niye stream-i. Badhyo stream dhoron-e stream-i
+// thake. Khali file-e kichu korar nai, fol 3.
+onirapod kaj st4mp_fallback(agero: songkhya, bhul: songkhya, akar: songkhya, dhoron: songkhya, poddoti: songkhya, puro: songkhya, budget: songkhya) -> songkhya {
+    jodi agero < 0 { ferot 0 - 1; }
+    jodi agero > 3 { ferot 0 - 1; }
+    jodi st4mp_poddoti_boidho(poddoti) == 0 { ferot 0 - 1; }
+    jodi st4mp_dhoron_boidho(dhoron) == 0 { ferot 0 - 1; }
+    jodi puro != 0 {
+        jodi puro != 1 { ferot 0 - 1; }
+    }
+    jodi akar < 0 - 1 { ferot 0 - 1; }
+    dhoro shreni: songkhya = st4mp_bhul_shreni(bhul);
+    jodi shreni < 0 { ferot 0 - 1; }
+    jodi shreni == 0 { ferot agero; }
+    jodi shreni == 1 { ferot agero; }
+    jodi shreni == 4 { ferot 0 - 1; }
+    jodi st4mp_baad_dhoron(dhoron) == 1 { ferot 0 - 1; }
+    jodi st4mp_stream_badhyo(dhoron) == 1 { ferot 2; }
+    jodi agero == 3 { ferot 3; }
+    jodi agero == 1 {
+        ferot st4mp_mmap_char_poth(akar, puro, budget);
+    }
+    jodi agero == 0 {
+        jodi akar == 0 { ferot 3; }
+        ferot 2;
+    }
+    ferot st4mp_mmap_char_poth(akar, puro, budget);
+}
+
+// Sompod-er bhul-e tukro ardhek kora, sorbonimno-r niche noy.
+// Onno bhul-e tukro oporibortito, kebol sima-r moddhe ana hoy.
+onirapod kaj st4mp_chunk_komano(chunk: songkhya, bhul: songkhya) -> songkhya {
+    dhoro bodlano akar: songkhya = chunk;
+    jodi akar < st4mp_chunk_min() { akar = st4mp_chunk_min(); }
+    jodi akar > st4mp_chunk_max() { akar = st4mp_chunk_max(); }
+    jodi st4mp_bhul_shreni(bhul) != 2 { ferot akar; }
+    akar = akar / 2;
+    jodi akar < st4mp_chunk_min() { akar = st4mp_chunk_min(); }
+    ferot akar;
+}
+
+// ---- map-er por file bodol ----
+
+// Map korar por file-er obostha: 1 eki ache, 2 boro hoyeche
+// (purono lomba porjonto nirapod), 0 chhoto hoyeche (map
+// chhowa bipodjonok), -1 oboidho man.
+onirapod kaj st4mp_snapshot_obostha(map_akar: songkhya, ekhon_akar: songkhya) -> songkhya {
+    jodi map_akar < 0 { ferot 0 - 1; }
+    jodi ekhon_akar < 0 { ferot 0 - 1; }
+    jodi ekhon_akar == map_akar { ferot 1; }
+    jodi ekhon_akar > map_akar { ferot 2; }
+    ferot 0;
+}
+
+// Map theke nirapode kototuku pora jabe: eki ba boro hole
+// purono map-er lomba, chhoto ba oboidho hole 0.
+onirapod kaj st4mp_snapshot_nirapod(map_akar: songkhya, ekhon_akar: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4mp_snapshot_obostha(map_akar, ekhon_akar);
+    jodi obostha == 1 { ferot map_akar; }
+    jodi obostha == 2 { ferot map_akar; }
+    ferot 0;
+}
+
+// Bodol-er por poth: eki ba boro hole mmap-i chole, chhoto
+// hole map baad diye notun akar onujayi mmap chara poth.
+onirapod kaj st4mp_snapshot_poth(map_akar: songkhya, ekhon_akar: songkhya, puro: songkhya, budget: songkhya) -> songkhya {
+    dhoro obostha: songkhya = st4mp_snapshot_obostha(map_akar, ekhon_akar);
+    jodi obostha < 0 { ferot 0 - 1; }
+    jodi obostha == 0 {
+        ferot st4mp_mmap_char_poth(ekhon_akar, puro, budget);
+    }
+    ferot 1;
+}
+
+// ---- poramarsho ar khoroch hishab ----
+
+// Map-er byabohar poramarsho: 0 nai (mmap noy), 1 kromagoto
+// pora, 2 elomelo probesh, 3 kromagoto shoho age theke ana.
+// Puro lagle elomelo, bishal file jor kore map hole age theke
+// ana, nahole kromagoto.
+onirapod kaj st4mp_poramarsho(poth: songkhya, puro: songkhya, akar: songkhya) -> songkhya {
+    jodi poth != 1 { ferot 0; }
+    jodi puro == 1 { ferot 2; }
+    jodi akar >= st4mp_stream_sima() { ferot 3; }
+    ferot 1;
+}
+
+// Bashinda memory-r hishab: puro read-e puro akar, mmap-e
+// sajano lomba (sorbochcho sima), stream-e ek tukro, khali
+// file-e 0. Oboidho poth ba ajana akar-e read/mmap hole -1.
+onirapod kaj st4mp_bashinda(poth: songkhya, akar: songkhya, budget: songkhya) -> songkhya {
+    jodi poth == 3 { ferot 0; }
+    jodi poth == 2 { ferot st4mp_chunk_akar(budget); }
+    jodi akar < 0 { ferot 0 - 1; }
+    jodi poth == 0 {
+        jodi akar > st4mp_sorbochcho_akar() { ferot 0 - 1; }
+        ferot akar;
+    }
+    jodi poth == 1 {
+        ferot st4mp_page_sajano(akar, st4mp_page_default());
+    }
+    ferot 0 - 1;
+}
+
+// Syscall-er hishab: mmap-e khola-bondho 2, khali file-e 0,
+// read ba stream-e tukro proti ekta, sheshe shesh jante aro
+// ekta. Oboidho hole -1.
+onirapod kaj st4mp_syscall(poth: songkhya, akar: songkhya, budget: songkhya) -> songkhya {
+    jodi poth == 3 { ferot 0; }
+    jodi poth == 1 {
+        jodi akar < 1 { ferot 0 - 1; }
+        jodi akar > st4mp_sorbochcho_akar() { ferot 0 - 1; }
+        ferot 2;
+    }
+    jodi akar < 0 { ferot 0 - 1; }
+    jodi akar > st4mp_sorbochcho_akar() { ferot 0 - 1; }
+    jodi poth == 0 {
+        jodi akar == 0 { ferot 1; }
+        ferot (akar - 1) / st4mp_chunk_default() + 2;
+    }
+    jodi poth == 2 {
+        jodi akar == 0 { ferot 1; }
+        ferot (akar - 1) / st4mp_chunk_akar(budget) + 2;
+    }
+    ferot 0 - 1;
+}
+
+// ---- check ----
+
+// Check 1: dhrubok, dhoron, poddoti, akar shreni, budget.
+onirapod kaj st4mp_check_dhrubok() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4mp_page_default() != 4096 { ok = 0; }
+    jodi st4mp_mmap_min() != 65536 { ok = 0; }
+    jodi st4mp_read_max() != 8388608 { ok = 0; }
+    jodi st4mp_stream_sima() != 268435456 { ok = 0; }
+    jodi st4mp_sorbochcho_akar() != 1099511627776 { ok = 0; }
+    jodi st4mp_mmap_min() % st4mp_page_default() != 0 { ok = 0; }
+    jodi st4mp_stream_sima() % st4mp_mmap_min() != 0 { ok = 0; }
+    jodi st4mp_dhoron_boidho(1) != 1 { ok = 0; }
+    jodi st4mp_dhoron_boidho(7) != 1 { ok = 0; }
+    jodi st4mp_dhoron_boidho(0) != 0 { ok = 0; }
+    jodi st4mp_dhoron_boidho(8) != 0 { ok = 0; }
+    jodi st4mp_mmap_joggo(1) != 1 { ok = 0; }
+    jodi st4mp_mmap_joggo(2) != 0 { ok = 0; }
+    jodi st4mp_mmap_joggo(4) != 0 { ok = 0; }
+    jodi st4mp_stream_badhyo(2) != 1 { ok = 0; }
+    jodi st4mp_stream_badhyo(3) != 1 { ok = 0; }
+    jodi st4mp_stream_badhyo(4) != 1 { ok = 0; }
+    jodi st4mp_stream_badhyo(5) != 1 { ok = 0; }
+    jodi st4mp_stream_badhyo(1) != 0 { ok = 0; }
+    jodi st4mp_stream_badhyo(6) != 0 { ok = 0; }
+    jodi st4mp_baad_dhoron(6) != 1 { ok = 0; }
+    jodi st4mp_baad_dhoron(7) != 1 { ok = 0; }
+    jodi st4mp_baad_dhoron(1) != 0 { ok = 0; }
+    jodi st4mp_poddoti_boidho(0) != 1 { ok = 0; }
+    jodi st4mp_poddoti_boidho(1) != 1 { ok = 0; }
+    jodi st4mp_poddoti_boidho(2) != 1 { ok = 0; }
+    jodi st4mp_poddoti_boidho(3) != 0 { ok = 0; }
+    jodi st4mp_poddoti_boidho(0 - 1) != 0 { ok = 0; }
+    jodi st4mp_akar_shreni(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4mp_akar_shreni(0) != 0 { ok = 0; }
+    jodi st4mp_akar_shreni(1) != 1 { ok = 0; }
+    jodi st4mp_akar_shreni(4095) != 1 { ok = 0; }
+    jodi st4mp_akar_shreni(4096) != 2 { ok = 0; }
+    jodi st4mp_akar_shreni(65535) != 2 { ok = 0; }
+    jodi st4mp_akar_shreni(65536) != 3 { ok = 0; }
+    jodi st4mp_akar_shreni(16777215) != 3 { ok = 0; }
+    jodi st4mp_akar_shreni(16777216) != 4 { ok = 0; }
+    jodi st4mp_akar_shreni(268435455) != 4 { ok = 0; }
+    jodi st4mp_akar_shreni(268435456) != 5 { ok = 0; }
+    jodi st4mp_budget_e_atbe(100, 100) != 1 { ok = 0; }
+    jodi st4mp_budget_e_atbe(101, 100) != 0 { ok = 0; }
+    jodi st4mp_budget_e_atbe(100, 0) != 1 { ok = 0; }
+    jodi st4mp_budget_e_atbe(100, 0 - 5) != 1 { ok = 0; }
+    jodi st4mp_budget_e_atbe(0 - 1, 100) != 0 { ok = 0; }
+    ferot ok;
+}
+
+// Check 2: page sajano, gona, opochoy, byabohar, oboidho man.
+onirapod kaj st4mp_check_page() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4mp_page_boidho(4096) != 1 { ok = 0; }
+    jodi st4mp_page_boidho(16384) != 1 { ok = 0; }
+    jodi st4mp_page_boidho(65536) != 1 { ok = 0; }
+    jodi st4mp_page_boidho(2097152) != 1 { ok = 0; }
+    jodi st4mp_page_boidho(8192) != 0 { ok = 0; }
+    jodi st4mp_page_boidho(0) != 0 { ok = 0; }
+    jodi st4mp_page_sajano(0, 4096) != 0 { ok = 0; }
+    jodi st4mp_page_sajano(1, 4096) != 4096 { ok = 0; }
+    jodi st4mp_page_sajano(4096, 4096) != 4096 { ok = 0; }
+    jodi st4mp_page_sajano(4097, 4096) != 8192 { ok = 0; }
+    jodi st4mp_page_sajano(65537, 16384) != 81920 { ok = 0; }
+    jodi st4mp_page_sajano(100000, 65536) != 131072 { ok = 0; }
+    jodi st4mp_page_sajano(2097153, 2097152) != 4194304 { ok = 0; }
+    jodi st4mp_page_sajano(100, 8192) != 0 - 1 { ok = 0; }
+    jodi st4mp_page_sajano(0 - 1, 4096) != 0 - 1 { ok = 0; }
+    jodi st4mp_page_sajano(1099511627777, 4096) != 0 - 1 { ok = 0; }
+    jodi st4mp_page_gona(0, 4096) != 0 { ok = 0; }
+    jodi st4mp_page_gona(4096, 4096) != 1 { ok = 0; }
+    jodi st4mp_page_gona(4097, 4096) != 2 { ok = 0; }
+    jodi st4mp_page_gona(65537, 16384) != 5 { ok = 0; }
+    jodi st4mp_page_gona(100000, 4096) != 25 { ok = 0; }
+    jodi st4mp_page_gona(100, 8192) != 0 - 1 { ok = 0; }
+    jodi st4mp_page_opochoy(4096, 4096) != 0 { ok = 0; }
+    jodi st4mp_page_opochoy(4097, 4096) != 4095 { ok = 0; }
+    jodi st4mp_page_opochoy(1, 4096) != 4095 { ok = 0; }
+    jodi st4mp_page_opochoy(65536, 16384) != 0 { ok = 0; }
+    jodi st4mp_page_opochoy(0, 4096) != 0 { ok = 0; }
+    jodi st4mp_page_opochoy(0 - 1, 4096) != 0 - 1 { ok = 0; }
+    jodi st4mp_page_byabohar(4096, 4096) != 100 { ok = 0; }
+    jodi st4mp_page_byabohar(2048, 4096) != 50 { ok = 0; }
+    jodi st4mp_page_byabohar(4097, 4096) != 50 { ok = 0; }
+    jodi st4mp_page_byabohar(100000, 4096) != 97 { ok = 0; }
+    jodi st4mp_page_byabohar(1, 4096) != 0 { ok = 0; }
+    jodi st4mp_page_byabohar(0, 4096) != 0 { ok = 0; }
+    jodi st4mp_page_byabohar(100, 8192) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 3: offset sajano, bhitore durotto, angshik window.
+onirapod kaj st4mp_check_window() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4mp_offset_sajano(0, 4096) != 0 { ok = 0; }
+    jodi st4mp_offset_sajano(5000, 4096) != 4096 { ok = 0; }
+    jodi st4mp_offset_sajano(8192, 4096) != 8192 { ok = 0; }
+    jodi st4mp_offset_sajano(100000, 16384) != 98304 { ok = 0; }
+    jodi st4mp_offset_sajano(0 - 1, 4096) != 0 - 1 { ok = 0; }
+    jodi st4mp_offset_sajano(5000, 8192) != 0 - 1 { ok = 0; }
+    jodi st4mp_bhitore_offset(5000, 4096) != 904 { ok = 0; }
+    jodi st4mp_bhitore_offset(4096, 4096) != 0 { ok = 0; }
+    jodi st4mp_bhitore_offset(100000, 16384) != 1696 { ok = 0; }
+    jodi st4mp_bhitore_offset(0 - 1, 4096) != 0 - 1 { ok = 0; }
+    jodi st4mp_window_lomba(0, 1, 100000, 4096) != 4096 { ok = 0; }
+    jodi st4mp_window_lomba(4096, 4096, 100000, 4096) != 4096 { ok = 0; }
+    jodi st4mp_window_lomba(4097, 1, 100000, 4096) != 4096 { ok = 0; }
+    jodi st4mp_window_lomba(5000, 10000, 100000, 4096) != 12288 { ok = 0; }
+    jodi st4mp_window_lomba(99000, 10000, 100000, 4096) != 4096 { ok = 0; }
+    jodi st4mp_window_lomba(99999, 1, 100000, 4096) != 4096 { ok = 0; }
+    jodi st4mp_window_lomba(0, 100000, 100000, 4096) != 102400 { ok = 0; }
+    jodi st4mp_window_lomba(100000, 1, 100000, 4096) != 0 - 1 { ok = 0; }
+    jodi st4mp_window_lomba(0, 0, 100000, 4096) != 0 - 1 { ok = 0; }
+    jodi st4mp_window_lomba(0, 10, 0, 4096) != 0 - 1 { ok = 0; }
+    jodi st4mp_window_lomba(0 - 1, 10, 100000, 4096) != 0 - 1 { ok = 0; }
+    jodi st4mp_window_lomba(0, 10, 100000, 8192) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 4: auto poddoti, sadharon file, akar-er pranto.
+onirapod kaj st4mp_check_auto() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4mp_bachai(0, 1, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4mp_bachai(1, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_bachai(4095, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_bachai(4096, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_bachai(65535, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_bachai(65536, 1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_bachai(1048576, 1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_bachai(268435455, 1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_bachai(268435456, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(1073741824, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(268435456, 1, 0, 1, 0) != 1 { ok = 0; }
+    jodi st4mp_bachai(1073741824, 1, 0, 1, 0) != 1 { ok = 0; }
+    jodi st4mp_bachai(0 - 1, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(1099511627777, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(1099511627777, 1, 1, 1, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(0 - 2, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 5: dhoron onujayi poth -- badhyo stream, baad,
+// oboidho dhoron, jor kore mmap chaileo stream.
+onirapod kaj st4mp_check_dhoron() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4mp_bachai(1000000, 2, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(1000000, 2, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(0, 2, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(0 - 1, 2, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(1000000, 3, 1, 1, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(0, 4, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(100000, 4, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(1073741824, 5, 0, 1, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(100, 5, 1, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(100000, 6, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_bachai(0, 6, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_bachai(100000, 7, 1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_bachai(100000, 0, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_bachai(100000, 8, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_bachai(100000, 0 - 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 6: poddoti ar budget -- jor kore mmap, mmap nishedh,
+// budget-e na atle poth bodol, oboidho poddoti ba puro man.
+onirapod kaj st4mp_check_poddoti() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4mp_bachai(1, 1, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_bachai(4095, 1, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_bachai(1073741824, 1, 1, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_bachai(0, 1, 1, 0, 0) != 3 { ok = 0; }
+    jodi st4mp_bachai(65536, 1, 2, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_bachai(8388608, 1, 2, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_bachai(8388609, 1, 2, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_bachai(8388609, 1, 2, 1, 0) != 0 { ok = 0; }
+    jodi st4mp_bachai(268435456, 1, 2, 1, 0) != 0 { ok = 0; }
+    jodi st4mp_bachai(100000, 1, 2, 0, 50000) != 2 { ok = 0; }
+    jodi st4mp_bachai(5000, 1, 0, 0, 1000) != 1 { ok = 0; }
+    jodi st4mp_bachai(3000, 1, 0, 0, 1000) != 2 { ok = 0; }
+    jodi st4mp_bachai(100000, 1, 0, 0, 50000) != 1 { ok = 0; }
+    jodi st4mp_bachai(100000, 1, 0, 0, 200000) != 1 { ok = 0; }
+    jodi st4mp_bachai(10000, 1, 0, 0, 20000) != 0 { ok = 0; }
+    jodi st4mp_bachai(10000, 1, 2, 0, 5000) != 2 { ok = 0; }
+    jodi st4mp_bachai(8388609, 1, 2, 1, 1000000) != 2 { ok = 0; }
+    jodi st4mp_bachai(100000, 1, 3, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_bachai(100000, 1, 0 - 1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_bachai(100000, 1, 0, 2, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_bachai(100000, 1, 0, 0 - 1, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 7: bhul shreni, abar chesta, mmap fallback.
+onirapod kaj st4mp_check_fallback_mmap() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4mp_bhul_shreni(0) != 0 { ok = 0; }
+    jodi st4mp_bhul_shreni(4) != 1 { ok = 0; }
+    jodi st4mp_bhul_shreni(11) != 1 { ok = 0; }
+    jodi st4mp_bhul_shreni(12) != 2 { ok = 0; }
+    jodi st4mp_bhul_shreni(23) != 2 { ok = 0; }
+    jodi st4mp_bhul_shreni(24) != 2 { ok = 0; }
+    jodi st4mp_bhul_shreni(28) != 2 { ok = 0; }
+    jodi st4mp_bhul_shreni(19) != 3 { ok = 0; }
+    jodi st4mp_bhul_shreni(22) != 3 { ok = 0; }
+    jodi st4mp_bhul_shreni(38) != 3 { ok = 0; }
+    jodi st4mp_bhul_shreni(95) != 3 { ok = 0; }
+    jodi st4mp_bhul_shreni(2) != 4 { ok = 0; }
+    jodi st4mp_bhul_shreni(13) != 4 { ok = 0; }
+    jodi st4mp_bhul_shreni(21) != 4 { ok = 0; }
+    jodi st4mp_bhul_shreni(999) != 4 { ok = 0; }
+    jodi st4mp_bhul_shreni(1001) != 5 { ok = 0; }
+    jodi st4mp_bhul_shreni(0 - 1) != 0 - 1 { ok = 0; }
+    jodi st4mp_abar_chesta(4, 0) != 1 { ok = 0; }
+    jodi st4mp_abar_chesta(4, 2) != 1 { ok = 0; }
+    jodi st4mp_abar_chesta(4, 3) != 0 { ok = 0; }
+    jodi st4mp_abar_chesta(11, 1) != 1 { ok = 0; }
+    jodi st4mp_abar_chesta(12, 0) != 0 { ok = 0; }
+    jodi st4mp_abar_chesta(0, 0) != 0 { ok = 0; }
+    jodi st4mp_abar_chesta(4, 0 - 1) != 0 { ok = 0; }
+    // mmap byartho: chhoto-majhari puro read, boro stream,
+    // puro lagle ar budget thakle puro read, budget na thakle
+    // stream. Jor kore mmap chaileo abar mmap noy.
+    jodi st4mp_fallback(1, 12, 100000, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_fallback(1, 12, 100000, 1, 1, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_fallback(1, 22, 8388608, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_fallback(1, 22, 8388609, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(1, 19, 16777216, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(1, 38, 16777216, 1, 0, 1, 0) != 0 { ok = 0; }
+    jodi st4mp_fallback(1, 12, 16777216, 1, 0, 1, 1000000) != 2 { ok = 0; }
+    jodi st4mp_fallback(1, 12, 100000, 1, 0, 0, 50000) != 2 { ok = 0; }
+    jodi st4mp_fallback(1, 12, 0, 1, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4mp_fallback(1, 12, 0 - 1, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(1, 1001, 100000, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_fallback(1, 1001, 16777216, 1, 0, 0, 0) != 2 { ok = 0; }
+    // Marattok bhul lukano noy, badha bhul-e eki poth,
+    // bhul na thakle ager poth.
+    jodi st4mp_fallback(1, 13, 100000, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_fallback(1, 2, 100000, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_fallback(1, 21, 100000, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_fallback(1, 999, 100000, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_fallback(1, 4, 100000, 1, 0, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_fallback(1, 0, 100000, 1, 0, 0, 0) != 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 8: read ba stream fallback, tukro komano, snapshot,
+// poramarsho, bashinda ar syscall hishab.
+onirapod kaj st4mp_check_fallback_onno() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    jodi st4mp_fallback(0, 12, 100000, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(0, 22, 1000, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(0, 1001, 100000, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(0, 0, 100000, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_fallback(0, 11, 100000, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_fallback(0, 13, 100000, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_fallback(2, 12, 1000, 1, 0, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_fallback(2, 12, 16777216, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(2, 1001, 16777216, 1, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(2, 12, 1000, 2, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(2, 12, 1000, 4, 0, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_fallback(3, 12, 0, 1, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4mp_fallback(9, 12, 1000, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_fallback(1, 0 - 1, 1000, 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_chunk_akar(0) != 65536 { ok = 0; }
+    jodi st4mp_chunk_akar(8192) != 4096 { ok = 0; }
+    jodi st4mp_chunk_akar(100000) != 24576 { ok = 0; }
+    jodi st4mp_chunk_akar(262144) != 65536 { ok = 0; }
+    jodi st4mp_chunk_akar(1048576) != 262144 { ok = 0; }
+    jodi st4mp_chunk_akar(8388608) != 1048576 { ok = 0; }
+    jodi st4mp_chunk_komano(65536, 12) != 32768 { ok = 0; }
+    jodi st4mp_chunk_komano(8192, 12) != 4096 { ok = 0; }
+    jodi st4mp_chunk_komano(4096, 12) != 4096 { ok = 0; }
+    jodi st4mp_chunk_komano(65536, 0) != 65536 { ok = 0; }
+    jodi st4mp_chunk_komano(65536, 22) != 65536 { ok = 0; }
+    jodi st4mp_chunk_komano(2097152, 12) != 524288 { ok = 0; }
+    jodi st4mp_chunk_komano(100, 12) != 4096 { ok = 0; }
+    jodi st4mp_snapshot_obostha(100000, 100000) != 1 { ok = 0; }
+    jodi st4mp_snapshot_obostha(100000, 200000) != 2 { ok = 0; }
+    jodi st4mp_snapshot_obostha(100000, 50000) != 0 { ok = 0; }
+    jodi st4mp_snapshot_obostha(0 - 1, 50000) != 0 - 1 { ok = 0; }
+    jodi st4mp_snapshot_nirapod(100000, 100000) != 100000 { ok = 0; }
+    jodi st4mp_snapshot_nirapod(100000, 200000) != 100000 { ok = 0; }
+    jodi st4mp_snapshot_nirapod(100000, 50000) != 0 { ok = 0; }
+    jodi st4mp_snapshot_poth(100000, 100000, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_snapshot_poth(100000, 200000, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_snapshot_poth(200000, 100000, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_snapshot_poth(20000000, 16777216, 0, 0) != 2 { ok = 0; }
+    jodi st4mp_snapshot_poth(100000, 0, 0, 0) != 3 { ok = 0; }
+    jodi st4mp_snapshot_poth(0 - 1, 0, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_poramarsho(1, 0, 100000) != 1 { ok = 0; }
+    jodi st4mp_poramarsho(1, 1, 100000) != 2 { ok = 0; }
+    jodi st4mp_poramarsho(1, 0, 268435456) != 3 { ok = 0; }
+    jodi st4mp_poramarsho(1, 1, 268435456) != 2 { ok = 0; }
+    jodi st4mp_poramarsho(0, 0, 100000) != 0 { ok = 0; }
+    jodi st4mp_poramarsho(2, 0, 100000) != 0 { ok = 0; }
+    jodi st4mp_bashinda(0, 100000, 0) != 100000 { ok = 0; }
+    jodi st4mp_bashinda(1, 100000, 0) != 102400 { ok = 0; }
+    jodi st4mp_bashinda(2, 100000000, 0) != 65536 { ok = 0; }
+    jodi st4mp_bashinda(2, 100000000, 1048576) != 262144 { ok = 0; }
+    jodi st4mp_bashinda(3, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_bashinda(0, 0 - 1, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_bashinda(9, 1000, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_syscall(1, 1000000, 0) != 2 { ok = 0; }
+    jodi st4mp_syscall(3, 0, 0) != 0 { ok = 0; }
+    jodi st4mp_syscall(0, 100, 0) != 2 { ok = 0; }
+    jodi st4mp_syscall(0, 65536, 0) != 2 { ok = 0; }
+    jodi st4mp_syscall(0, 65537, 0) != 3 { ok = 0; }
+    jodi st4mp_syscall(2, 1048576, 1048576) != 5 { ok = 0; }
+    jodi st4mp_syscall(2, 0, 0) != 1 { ok = 0; }
+    jodi st4mp_syscall(1, 0, 0) != 0 - 1 { ok = 0; }
+    jodi st4mp_syscall(9, 1000, 0) != 0 - 1 { ok = 0; }
+    ferot ok;
+}
+
+// Check 9: ghure dekha -- sajano hisab, opochoy sima, auto
+// poth kokhono oboidho noy, mmap fallback-e abar mmap nai,
+// ar akar barle poth read theke mmap, tarpor stream-e jay,
+// kokhono pichiye ashe na.
+onirapod kaj st4mp_check_ghure() -> songkhya {
+    dhoro bodlano ok: songkhya = 1;
+    dhoro bodlano akar: songkhya = 0;
+    dhoro bodlano jora: songkhya = 0;
+    jotokkhon akar <= 300000 {
+        jora = jora + 1;
+        dhoro sajano: songkhya = st4mp_page_sajano(akar, 4096);
+        jodi sajano < akar { ok = 0; }
+        jodi sajano % 4096 != 0 { ok = 0; }
+        jodi st4mp_page_opochoy(akar, 4096) >= 4096 { ok = 0; }
+        jodi st4mp_page_gona(akar, 4096) * 4096 != sajano { ok = 0; }
+        dhoro poth: songkhya = st4mp_bachai(akar, 1, 0, 0, 0);
+        jodi poth < 0 { ok = 0; }
+        jodi poth > 3 { ok = 0; }
+        jodi st4mp_fallback(1, 12, akar, 1, 1, 0, 0) == 1 { ok = 0; }
+        jodi st4mp_offset_sajano(akar, 4096) + st4mp_bhitore_offset(akar, 4096) != akar { ok = 0; }
+        akar = akar + 9973;
+    }
+    jodi jora != 31 { ok = 0; }
+    dhoro bodlano krom: songkhya = 0;
+    dhoro bodlano agero_poth: songkhya = 0;
+    jotokkhon krom <= 40 {
+        dhoro boro_akar: songkhya = krom * 16777216;
+        dhoro ekhon_poth: songkhya = st4mp_bachai(boro_akar, 1, 0, 0, 0);
+        jodi krom == 0 {
+            jodi ekhon_poth != 3 { ok = 0; }
+        }
+        jodi krom > 0 {
+            jodi ekhon_poth < agero_poth { ok = 0; }
+            jodi ekhon_poth > 2 { ok = 0; }
+        }
+        jodi boro_akar > 0 {
+            agero_poth = ekhon_poth;
+        }
+        krom = krom + 1;
+    }
+    jodi agero_poth != 2 { ok = 0; }
+    ferot ok;
+}
+
+// Shob check pass korle 1, ekta fail korlei 0.
+onirapod kaj st4_mmap_policy() -> songkhya {
+    dhoro bodlano passed: songkhya = 0;
+    passed = passed + st4mp_check_dhrubok();
+    passed = passed + st4mp_check_page();
+    passed = passed + st4mp_check_window();
+    passed = passed + st4mp_check_auto();
+    passed = passed + st4mp_check_dhoron();
+    passed = passed + st4mp_check_poddoti();
+    passed = passed + st4mp_check_fallback_mmap();
+    passed = passed + st4mp_check_fallback_onno();
+    passed = passed + st4mp_check_ghure();
+    jodi passed == 9 {
+        ferot 1;
+    }
+    ferot 0;
+}
