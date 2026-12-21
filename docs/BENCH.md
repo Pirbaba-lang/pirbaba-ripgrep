@@ -462,3 +462,10 @@ Step 8 measured (CI 50725975741): small rg 7ms prg 25ms
 3.57x; large 14/218ms 15.57x; regex 14/169ms 12.07x;
 no-match 14/206ms 14.71x slower. Step 7 was
 6.00/25.65/28.12/7.60x: three better, no-match ratio worse.
+
+## Step 9 bench (pending CI)
+Before (Step 8): small 3.57x, large 15.57x, regex 12.07x,
+no-match 14.71x slower than rg (absolute ms in Step 8 section
+above). Step 9 numbers from CI run only; bench script now
+also prints median/min/max and a median ratio beside the
+average ratio.

@@ -89,3 +89,15 @@ Written is not working: nothing below is proven until CI is green on the exact c
   stop-on-nonmatch, UTF-16, multi-pattern fallback; package
   Bangla aliases facade-only (R33); types 49 names vs rg 203;
   unicode preview codepoints not graphemes.
+
+## Step 9 gate (in this push, CI verdict pending — unverified)
+- [ ] candidate-line iteration, verify_candidate gate
+- [ ] prefix-anchored verify + span prefilter gate
+- [ ] long-needle SWAR scan (no-match path)
+- [ ] regex VM leaf fast path + class shift/and
+- [ ] sized read / path_cmp word prefix / 256KiB out buffer
+- [ ] bench median/min/max; speed measured vs Step 8
+      3.57/15.57/12.07/14.71x, absolute ms + ratio
+- [ ] all Step 8 gates still green (rg_diff 122/122, glob
+      80/80, trim 82/82, types 56/56, streaming 50/50,
+      flags-step8 58/58, library 11/11 prlib 0.9.0)

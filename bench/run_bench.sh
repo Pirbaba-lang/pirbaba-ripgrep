@@ -82,6 +82,9 @@ now_ms() {
 # Sets: avg_ms (integer average over $RUNS), last_status.
 # One warmup run first (untimed) so caches are equally warm for both tools.
 avg_ms=0
+med_ms=0
+min_ms=0
+max_ms=0
 last_status=0
 time_tool() {
     _label=$1
@@ -93,6 +96,7 @@ time_tool() {
 
     _total=0
     _i=0
+    _times=""
     while [ "$_i" -lt "$RUNS" ]; do
         _start=$(now_ms)
         "$@" >/dev/null 2>&1
@@ -101,10 +105,17 @@ time_tool() {
         _elapsed=$((_end - _start))
         [ "$_elapsed" -lt 0 ] && _elapsed=0
         _total=$((_total + _elapsed))
+        _times="$_times $_elapsed"
         _i=$((_i + 1))
     done
     avg_ms=$((_total / RUNS))
-    echo "  $_label: ${avg_ms} ms/run  (total ${_total} ms over ${RUNS} runs, last exit ${last_status})"
+    # Step 9: median/min/max-o report -- chhoto ms-e avg ratio
+    # noise hote pare (no-match floor), variance dekha dorkar.
+    _sorted=$(printf '%s\n' $_times | sort -n)
+    min_ms=$(printf '%s\n' "$_sorted" | head -n 1)
+    max_ms=$(printf '%s\n' "$_sorted" | tail -n 1)
+    med_ms=$(printf '%s\n' "$_sorted" | awk -v n="$RUNS" 'NR == int((n + 1) / 2) { print }')
+    echo "  $_label: ${avg_ms} ms/run avg, ${med_ms} ms median, min ${min_ms}, max ${max_ms}  (total ${_total} ms over ${RUNS} runs, last exit ${last_status})"
 }
 
 # --- run both, identically ---------------------------------------------------
@@ -115,10 +126,12 @@ echo "bench: rg=$(command -v rg)  PRG=$PRG"
 # support rg's display flags yet, and identical arguments keep this honest.
 time_tool "rg " rg "$PATTERN" "$CORPUS"
 rg_ms=$avg_ms
+rg_med=$med_ms
 rg_status=$last_status
 
 time_tool "prg" "$PRG" "$PATTERN" "$CORPUS"
 prg_ms=$avg_ms
+prg_med=$med_ms
 prg_status=$last_status
 
 # --- report ------------------------------------------------------------------
@@ -131,8 +144,13 @@ if [ "$rg_ms" -le 0 ] || [ "$prg_ms" -le 0 ]; then
 else
     awk -v prg="$prg_ms" -v rg="$rg_ms" 'BEGIN {
         ratio = prg / rg
-        printf "ratio: %.2fx (prg/rg; >1.00 prg slower, <1.00 prg faster)\n", ratio
+        printf "ratio: %.2fx (prg/rg avg; >1.00 prg slower, <1.00 prg faster)\n", ratio
     }'
+    if [ "$rg_med" -gt 0 ] && [ "$prg_med" -gt 0 ]; then
+        awk -v prg="$prg_med" -v rg="$rg_med" 'BEGIN {
+            printf "ratio-median: %.2fx (prg %d ms / rg %d ms median)\n", prg / rg, prg, rg
+        }'
+    fi
 fi
 
 # Exit statuses above 1 mean a real error in that tool; surface it without
