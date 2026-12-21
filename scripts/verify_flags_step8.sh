@@ -149,6 +149,20 @@ check_refusal() {
     fi
 }
 
+# check_partial <name> <stderr-substring> <expected-stdout-%b> <args...>
+# Exit 2, stderr names substring, stdout byte-exact (search still ran).
+check_partial() {
+    _name=$1; _sub=$2; _exp=$3; shift 3
+    printf '%b' "$_exp" >"$tmp/exp"
+    "$PRG" "$@" >"$tmp/out" 2>"$tmp/err" </dev/null
+    _code=$?
+    if [ "$_code" -eq 2 ] && grep -qaF -- "$_sub" "$tmp/err" && cmp -s "$tmp/exp" "$tmp/out"; then
+        report "$_name" 0
+    else
+        report "$_name" 1
+    fi
+}
+
 # --- --null-data -------------------------------------------------------
 # Records split on NUL; printed record ends with NUL, embedded LF kept.
 check null_data_basic 0 \
@@ -222,12 +236,12 @@ check_lacks ignore_file_under_no_ignore 0 'needle customignored' \
     --no-ignore --ignore-file custom.ignore needle .
 # Missing --ignore-file: message + exit 2; --no-ignore-messages silences
 # both; --ignore-messages restores the message.
-check_refusal ignore_messages_missing 'missing.ignore' \
+check_partial ignore_messages_missing 'missing.ignore' 'a.txt:hello needle\na.txt:second needle here\n' \
     --ignore-file missing.ignore needle a.txt
 check ignore_messages_silenced 0 \
     'a.txt:hello needle\na.txt:second needle here\n' \
     --no-ignore-messages --ignore-file missing.ignore needle a.txt
-check_refusal ignore_messages_restored 'missing.ignore' \
+check_partial ignore_messages_restored 'missing.ignore' 'a.txt:hello needle\na.txt:second needle here\n' \
     --no-ignore-messages --ignore-messages \
     --ignore-file missing.ignore needle a.txt
 # --ignore-file-case-insensitive: CASEFILE.txt rule vs casefile.txt.
@@ -274,7 +288,7 @@ check max_bytes_last_wins 0 \
 check max_bytes_per_file 0 \
     'a.txt:hello needle\nsub/b.txt:needle in sub\n' \
     --max-bytes 14 needle a.txt sub/b.txt
-check_stdin max_bytes_stdin 0 'hello needle\n' 'hello needle\nsecond needle\n' \
+check_stdin max_bytes_stdin 0 'hello needle\nsecond needle\n' 'hello needle\n' \
     --max-bytes 13 needle
 check_refusal max_bytes_bad_value 'usage' --max-bytes xyz needle a.txt
 
