@@ -65,32 +65,32 @@ check() {
     fi
 }
 
-PLAIN='2:beta needle one\n4:delta needle two needle\n5:omega needle\n'
+PLAIN='a.txt:2:beta needle one\na.txt:4:delta needle two needle\na.txt:5:omega needle\n'
 check plain_lineno        0 "$PLAIN" -n needle a.txt
 check regex_prefilter     0 "$PLAIN" -n 'needl.' a.txt
-check regex_anchor        0 '2:beta needle one\n' -n 'one$' a.txt
+check regex_anchor        0 'a.txt:2:beta needle one\n' -n 'one$' a.txt
 check fixed               0 "$PLAIN" -F -n needle a.txt
 check icase               0 "$PLAIN" -i -n NEEDLE a.txt
 check count_lines         0 'a.txt:3\n' -c needle a.txt
 check count_matches       0 'a.txt:4\n' --count-matches needle a.txt
 check files_with          0 'a.txt\n' -l needle a.txt b.txt
 check files_without       0 'b.txt\n' --files-without-match needle a.txt b.txt
-check max_count_1         0 '2:beta needle one\n' -m1 -n needle a.txt
+check max_count_1         0 'a.txt:2:beta needle one\n' -m1 -n needle a.txt
 check max_count_0         1 '' -m0 -n needle a.txt
-check only_matching       0 'needle\nneedle\nneedle\nneedle\n' -o needle a.txt
+check only_matching       0 'a.txt:needle\na.txt:needle\na.txt:needle\na.txt:needle\n' -o needle a.txt
 check quiet_match         0 '' -q needle a.txt
 check quiet_nomatch       1 '' -q zzz_no_such a.txt
-check word                0 '2:needle here\n' -w -n needle w.txt
-check invert_fallback     0 '1:alpha\n3:needl\n' -v -n needle a.txt
-check crlf                0 '2:y needle\n' -n needle c.txt
-check anchored_fallback   0 '1:needleX needleomega\n' -n 'needle[^ ]*omega' s.txt
-check anchored_span       0 'needleomega\n' -o 'needle[^ ]*omega' s.txt
-check byte_offset         0 '2:6:beta needle one\n4:28:delta needle two needle\n5:52:omega needle\n' -b -n needle a.txt
+check word                0 'w.txt:2:needle here\n' -w -n needle w.txt
+check invert_fallback     0 'a.txt:1:alpha\na.txt:3:needl\n' -v -n needle a.txt
+check crlf                0 'c.txt:2:y needle\n' -n needle c.txt
+check anchored_fallback   0 's.txt:1:needleX needleomega\n' -n 'needle[^ ]*omega' s.txt
+check anchored_span       0 's.txt:needleomega\n' -o 'needle[^ ]*omega' s.txt
+check byte_offset         0 'a.txt:2:6:beta needle one\na.txt:4:28:delta needle two needle\na.txt:5:52:omega needle\n' -b -n needle a.txt
 
 # --null-data: terminator NUL; tr diye LF kore milao.
 "$PRG" --null-data -n needle n.dat >out 2>err </dev/null; _c=$?
 tr '\0' '\n' <out >out2
-printf '2:beta needle\n' >want
+printf 'n.dat:2:beta needle\n' >want
 if [ "$_c" -eq 0 ] && cmp -s out2 want && [ ! -s err ]; then
     pass=$((pass + 1)); printf 'ok %d - null_data\n' $((pass + fail))
 else
@@ -100,7 +100,7 @@ fi
 
 # --stats: match line-gulo + 4 number. a.txt byte gona:
 # 6+16+6+24+12 = 64.
-check stats               0 "${PLAIN}4 matches\n3 matched lines\n1 files searched\n64 bytes searched\n" --stats needle a.txt
+check stats               0 "a.txt:beta needle one\na.txt:delta needle two needle\na.txt:omega needle\n4 matches\n3 matched lines\n1 files searched\n64 bytes searched\n" --stats needle a.txt
 
 echo "VERIFY CANDIDATE $pass/$((pass + fail))"
 [ "$fail" -eq 0 ]
