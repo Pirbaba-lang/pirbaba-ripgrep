@@ -441,10 +441,13 @@ awk '
         l3 = pad("streamneedle streamneedle"); l4 = pad("tail streamneedle")
         f = pad("")
         print "defect.txt:1:0:" l1
+        print "--"
         print "defect.txt-16384-1048512-" f
         print "defect.txt:16385:1048576:" l2
+        print "--"
         print "defect.txt-199999-12799872-" f
         print "defect.txt:200000:12799936:" l3
+        print "--"
         print "defect.txt-269999-17279872-" f
         print "defect.txt:270000:17279936:" l4
     }
@@ -662,11 +665,11 @@ else
     bad "PRG --count-matches --include-zero" "exit $prc, got '$(cat dcm.out)'"
 fi
 
-# 38. -c and --count-matches together print both, -c first.
+# 38. -c/--count-matches single mode, last wins (rg).
 "$PRG" -H -c --count-matches 'streamneedle' defect.txt >dcm.out 2>dcm.err </dev/null; prc=$?
-printf 'defect.txt:4\ndefect.txt:5\n' >exp_c_cm.txt
+printf 'defect.txt:5\n' >exp_c_cm.txt
 if [ "$prc" -eq 0 ] && [ ! -s dcm.err ] && cmp -s exp_c_cm.txt dcm.out; then
-    ok "PRG -c + --count-matches 4 then 5"
+    ok "PRG -c + --count-matches last wins 5"
 else
     bad "PRG -c + --count-matches" "exit $prc, got '$(cat dcm.out)'"
 fi
