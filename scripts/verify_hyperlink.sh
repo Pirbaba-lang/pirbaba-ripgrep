@@ -125,9 +125,10 @@ check link_vscode_with_column 0 --hyperlink-format vscode -n --column needle a.t
 # Repeated placeholders; literal text around them is verbatim.
 exp="${O}x/a.txt|a.txt|1|7${T}a.txt${C}:1:7:alpha needle beta needle\n${O}x/a.txt|a.txt|3|4${T}a.txt${C}:3:4:zz needle\n"
 check link_custom_repeated 0 --hyperlink-format 'x/{path}|{path}|{line}|{column}' --column needle a.txt
-# {host}/{wslprefix} validate but expand to nothing.
+# {host} defaults to system hostname (rg); empty via --hostname-bin
+# /bin/true (no output), {wslprefix} expands to nothing on Linux.
 exp="${O}xyza.txt${T}a.txt${C}:alpha needle beta needle\n${O}xyza.txt${T}a.txt${C}:zz needle\n"
-check link_host_wslprefix_empty 0 --hyperlink-format 'x{host}y{wslprefix}z{path}' needle a.txt
+check link_host_wslprefix_empty 0 --hostname-bin /bin/true --hyperlink-format 'x{host}y{wslprefix}z{path}' needle a.txt
 # {path} verbatim: subdir and ./ forms, label identical to URI path.
 exp="${O}file://sub/c.txt${T}sub/c.txt${C}:needle sub\n"
 check link_subdir_path_verbatim 0 --hyperlink-format default needle sub/c.txt
