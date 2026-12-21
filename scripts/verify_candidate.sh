@@ -82,7 +82,7 @@ check quiet_match         0 '' -q needle a.txt
 check quiet_nomatch       1 '' -q zzz_no_such a.txt
 check word                0 'w.txt:2:needle here\n' -w -n needle w.txt
 check invert_fallback     0 'a.txt:1:alpha\na.txt:3:needl\n' -v -n needle a.txt
-check crlf                0 'c.txt:2:y needle\n' -n needle c.txt
+check crlf                0 'c.txt:2:y needle\r\n' -n needle c.txt
 check anchored_fallback   0 's.txt:1:needleX needleomega\n' -n 'needle[^ ]*omega' s.txt
 check anchored_span       0 's.txt:needleomega\n' -o 'needle[^ ]*omega' s.txt
 check byte_offset         0 'a.txt:2:6:beta needle one\na.txt:4:28:delta needle two needle\na.txt:5:52:omega needle\n' -b -n needle a.txt
