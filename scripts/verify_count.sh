@@ -50,7 +50,7 @@
 #   (rg: silent, 0/1 by listing); implicit-stdin
 #   --files-without-match prints nothing and exits 1 even
 #   on no-match, explicit '-' prints "-" (rg: <stdin>);
-#   --no-include-zero does not exist (exit 2).
+#   --no-include-zero wired Step 8 (rg16 negation).
 #
 # Usage:
 #   PRG=/path/to/pirbaba-ripgrep sh scripts/verify_count.sh
@@ -293,7 +293,7 @@ check_stdin stdin_fw_dash       0 '-\n' 'x\n' --files-without-match needle -
 check_stdin stdin_fw_dash_match 1 '' 'needle\n' --files-without-match needle -
 
 # --- errors / partial results ---------------------------------------------
-check_err err_no_include_zero 2 '' --no-include-zero -c needle a.txt
+check no_include_zero_wired 0 'a.txt:2\n' --no-include-zero -c needle a.txt
 check_err err_count_equals    2 '' --count=1 needle a.txt
 check_err cm_partial_missing  2 'a.txt:4\n' --count-matches needle a.txt nope.txt
 check_err fw_partial_missing  2 'b.txt\n' \

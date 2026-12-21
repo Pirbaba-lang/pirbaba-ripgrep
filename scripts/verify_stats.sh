@@ -26,7 +26,7 @@
 #   duplicates and stdin count per search; a missing path
 #   adds nothing but stats still print (exit 2); --files
 #   prints no stats at all. --stats repeats idempotently;
-#   --no-stats and --stats=1 are usage errors (exit 2).
+#   --no-stats wired Step 8; --stats=1 usage error (exit 2).
 #   --json --stats prints the JSON summary first, then the
 #   plain block, with agreeing numbers.
 #
@@ -243,7 +243,7 @@ check_err missing_plus_match 2 "$A_OUT$A" \
     --stats needle tree/a.txt no_such_path_xyz
 check_err missing_only 2 '0 matches\n0 matched lines\n0 files searched\n0 bytes searched\n' \
     --stats needle no_such_path_xyz
-check_err no_stats_flag 2 '' --no-stats needle tree/a.txt
+check no_stats_flag 0 "$A_OUT" --stats --no-stats needle tree/a.txt
 check_err stats_eq_value 2 '' --stats=1 needle tree/a.txt
 
 # --- -q quirks --------------------------------------------------------
