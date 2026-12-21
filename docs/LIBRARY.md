@@ -92,14 +92,16 @@ format bytes including the null-buffer `-1`.
 `pirbaba.toml` publishes `ripgrep_lib` 0.8.0 with entry
 `src/lib.prr`: a compact, self-contained subset (no sibling-module
 imports) with the same names where present — `rg_glob_match` /
-`glob_mile` / `গ্লব_মিলে` (now with `[abc]`/`[^abc]`/`[!abc]`
+`glob_mile` (now with `[abc]`/`[^abc]`/`[!abc]`
 classes, ranges, first-`]` and edge-`-` literals, `\x` escapes and
 unclosed-`[` literal, mirroring `glob.prr`), `rg_ignore_match` /
-`upekkha_mile` / `উপেক্ষা_মিলে`, `rg_literal_search` /
-`khonjo_literal` / `আক্ষরিক_খোঁজো`, `rg_literal_contains` /
-`literal_ache` / `আক্ষরিক_আছে`, `rg_literal_count` /
-`literal_gono`, and `lib_selftest()` / `lib_nijporikkha()` /
-`লিব_নিজপরীক্ষা()`. Regex, byte scan, line helpers and the printer
+`upekkha_mile`, `rg_literal_search` / `khonjo_literal`,
+`rg_literal_contains` / `literal_ache`, `rg_literal_count` /
+`literal_gono`, and `lib_selftest()` / `lib_nijporikkha()`.
+Bangla-script aliases are facade-only for now: released 0.11.0
+prebuilt partition emits invalid asm symbols for Bangla-named
+package functions (R33), so the package entry stays
+English+Banglish until that is fixed and CI-proven. Regex, byte scan, line helpers and the printer
 stay facade-only (source path): the package entry has no verified
 English store/alloc primitive to format into a caller buffer with,
 and every added byte counts against the released-0.11.0 prebuilt

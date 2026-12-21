@@ -365,3 +365,13 @@ popcnt builtins (1 agent), (2) simd_memchr(ptr,len,byte) SSE2
 baseline builtin (2-3 agents), (3) std memchr adopt SWAR mask
 (1 agent). Detail + minimal repro: docs/step8-simd-ask.md.
 Status: to send to Pirbaba creator chat with Step 8 report.
+
+## R33 — Bangla-named package functions break prebuilt partition (0.11.0)
+Step 8 CI run 50725180077: `pirbaba publish --prebuilt` on
+src/lib.prr with Bangla wrappers (কাজ গ্লব_মিলে etc.) fails
+"assembler error (compiler bug: emitted asm rejected)", symbol
+fn___pir_pkg_...__fn__xe0_xa6..._(text: &লেখা, ...) — signature
+leaks into asm symbol. Source build of same Bangla aliases in
+facade works (consumer bangla:1). Workaround: package entry
+English+Banglish only, Bangla facade-only. Suggested: 3-5 agents
+(symbol mangling for non-ASCII idents in partition codegen).
