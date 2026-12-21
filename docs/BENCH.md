@@ -457,3 +457,8 @@ better, small worse — mixed, no blanket improvement claim.
 ## Step 8 bench (pending CI)
 Before (Step 7): small 6.00x, large 25.65x, regex 28.12x,
 no-match 7.60x slower than rg. Step 8 numbers from CI run only.
+
+Step 8 measured (CI 50725975741): small rg 7ms prg 25ms
+3.57x; large 14/218ms 15.57x; regex 14/169ms 12.07x;
+no-match 14/206ms 14.71x slower. Step 7 was
+6.00/25.65/28.12/7.60x: three better, no-match ratio worse.

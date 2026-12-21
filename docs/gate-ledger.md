@@ -72,3 +72,20 @@ Written is not working: nothing below is proven until CI is green on the exact c
 - [ ] trim (was 45/82) + types (was 33/56) verify gates
 - [ ] library depth + prlib consumer proof (0.8.0)
 - [ ] streaming context/JSON/count-matches/-U-fixed verify gate
+
+## Step 8 result (CI green)
+- Code commit `6f5c6d5`, CI run `50725975741` GREEN, Pirbaba
+  released 0.11.0 (0.12 not yet released; no repin), rg 15.1.0.
+- Counts: selftest 49/49, cases 60/60, rg_diff 122/122, wired
+  41/41, streaming 50/50, glob 80/80 (was 32/80), trim 82/82
+  (was 45/82), types 56/56 (was 33/56), flags-step8 58/58,
+  library consumer 11/11, prlib consumer OK (0.8.0).
+- Bench vs rg slower: small 3.57x, large 15.57x, regex 12.07x,
+  no-match 14.71x. Vs Step 7 (6.00/25.65/28.12/7.60): small,
+  large, regex better; no-match ratio worse (rg 14ms floor).
+  Mixed, no blanket claim. No SIMD (R32 ask sent).
+- Flags 190/194 wired + 4 named refusals accounted.
+- Limits: streaming regex/PCRE2 multiline, -o, passthru,
+  stop-on-nonmatch, UTF-16, multi-pattern fallback; package
+  Bangla aliases facade-only (R33); types 49 names vs rg 203;
+  unicode preview codepoints not graphemes.

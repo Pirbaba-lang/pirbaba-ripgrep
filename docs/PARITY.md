@@ -222,3 +222,9 @@ refusals accounted), trim/types depth, library depth (Bangla
 aliases, package glob classes, lib_selftest), streaming context/
 JSON/count-matches/multiline-fixed modes. Written is not working
 until CI green on exact commit; bench claim only from CI numbers.
+
+## Step 8 status (CI green 50725975741, commit 6f5c6d5)
+Glob 80/80, trim 82/82, types 56/56 gated; flags 190/194 +
+4 named refusals; streaming context/JSON/count-matches/-U-fixed
+50/50; library 0.8.0 prlib proof, Bangla facade aliases.
+Bench mixed 3.57/15.57/12.07/14.71x slower. Limits in ledger.
