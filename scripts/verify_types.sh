@@ -277,7 +277,7 @@ printf 'tree/c.py:needle x\n' >"$tmp/exp"
 check_sorted t_explicit_file_bypass 0 -t rust needle tree/c.py
 printf 'tree/a.rs:needle x\ntree/a.rs:needle y\n' >"$tmp/exp"
 check_sorted T_explicit_file_bypass 0 -T rust needle tree/a.rs
-printf 'needle stdin\n' >"$tmp/exp"
+printf -- '-:needle stdin\n' >"$tmp/exp"
 printf 'needle stdin\n' | "$PRG" -t rust needle - \
     >"$tmp/out" 2>"$tmp/err"
 _code=$?

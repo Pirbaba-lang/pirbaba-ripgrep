@@ -429,7 +429,7 @@ check_sorted explicit_file_bypass_files 0 \
     --files -g '*.log' tree/a.txt
 exp_paths tree/sub/d.log tree/sub/deep/f.log
 check_sorted explicit_dir_filtered 0 -g '*.log' -l needle tree/sub
-printf 'needle stdin\n' >"$tmp/exp"
+printf -- '-:needle stdin\n' >"$tmp/exp"
 printf 'needle stdin\n' | "$PRG" -g '*.log' needle - \
     >"$tmp/out" 2>"$tmp/err"
 _code=$?
