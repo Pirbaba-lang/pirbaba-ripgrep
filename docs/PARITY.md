@@ -229,11 +229,13 @@ Glob 80/80, trim 82/82, types 56/56 gated; flags 190/194 +
 50/50; library 0.8.0 prlib proof, Bangla facade aliases.
 Bench mixed 3.57/15.57/12.07/14.71x slower. Limits in ledger.
 
-## Step 9 status (unverified, CI pending)
-Speed depth 2: candidate-line iteration, prefix-anchored regex
-verify + span prefilter gate, long-needle SWAR scan, regex VM
-leaf fast path + class-test shift/and, sized regular-file read,
-word-at-a-time path compare, 256KiB stdout buffer, bench
-median/min/max reporting. Library/binary version 0.9.0.
-Written is not working until CI green on exact commit; speed
-claim only from CI bench numbers (docs/speed-step9.md).
+## Step 9 status (CI green 50729347099, commit 6077b07)
+Speed depth 2: candidate-line iteration (gate 22/22),
+prefix-anchored regex verify + span prefilter gate,
+long-needle SWAR scan, Horspool skip precompute + inline
+verify bytes, regex VM leaf fast path + class-test
+shift/and, sized regular-file read, word-at-a-time path
+compare, 256KiB stdout buffer, bench median/min/max.
+Library/binary version 0.9.0, Pirbaba 0.11.0 in CI.
+Bench all four corpora faster: 2.57/9.33/6.75/4.92x slower
+than rg (was 3.57/15.57/12.07/14.71x). No SIMD (R32).

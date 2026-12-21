@@ -463,9 +463,13 @@ Step 8 measured (CI 50725975741): small rg 7ms prg 25ms
 no-match 14/206ms 14.71x slower. Step 7 was
 6.00/25.65/28.12/7.60x: three better, no-match ratio worse.
 
-## Step 9 bench (pending CI)
-Before (Step 8): small 3.57x, large 15.57x, regex 12.07x,
-no-match 14.71x slower than rg (absolute ms in Step 8 section
-above). Step 9 numbers from CI run only; bench script now
-also prints median/min/max and a median ratio beside the
-average ratio.
+## Step 9 bench (CI green 50729347099, commit 6077b07, Pirbaba 0.11.0)
+Before (Step 8): small 7->25ms 3.57x, large 14->218ms
+15.57x, regex 14->169ms 12.07x, no-match 14->206ms 14.71x.
+Step 9 measured: small rg 7 prg 18ms avg (19 median) 2.57x
+(2.71x median); large 15/140ms 9.33x; regex 16/108ms
+(106 median) 6.75x (6.62x); no-match 13/64ms 4.92x. All
+four faster absolute and ratio; still slower than rg, no
+SIMD in Pirbaba 0.11.0. Bench prints avg/median/min/max.
+Parallel -j4 0.070s vs -j1 0.137s, output identical.
+Detail: docs/speed-step9.md.

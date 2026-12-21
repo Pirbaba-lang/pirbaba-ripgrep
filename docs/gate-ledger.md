@@ -90,14 +90,22 @@ Written is not working: nothing below is proven until CI is green on the exact c
   Bangla aliases facade-only (R33); types 49 names vs rg 203;
   unicode preview codepoints not graphemes.
 
-## Step 9 gate (in this push, CI verdict pending — unverified)
-- [ ] candidate-line iteration, verify_candidate gate
-- [ ] prefix-anchored verify + span prefilter gate
-- [ ] long-needle SWAR scan (no-match path)
-- [ ] regex VM leaf fast path + class shift/and
-- [ ] sized read / path_cmp word prefix / 256KiB out buffer
-- [ ] bench median/min/max; speed measured vs Step 8
-      3.57/15.57/12.07/14.71x, absolute ms + ratio
-- [ ] all Step 8 gates still green (rg_diff 122/122, glob
-      80/80, trim 82/82, types 56/56, streaming 50/50,
-      flags-step8 58/58, library 11/11 prlib 0.9.0)
+## Step 9 gate (CI green 50729347099, commit 6077b07, Pirbaba 0.11.0)
+- [x] candidate-line iteration, verify_candidate 22/22
+- [x] prefix-anchored verify + span prefilter gate
+- [x] long-needle SWAR scan (no-match 206->64ms)
+- [x] Horspool skip precompute + inline verify bytes
+- [x] regex VM leaf fast path + class shift/and
+- [x] sized read / path_cmp word prefix / 256KiB out buffer
+- [x] bench median/min/max; vs Step 8 3.57/15.57/12.07/
+      14.71x now 2.57/9.33/6.75/4.92x, absolute ms in BENCH
+- [x] all gates green (cases 60/60, rg_diff 122/122, wired
+      41/41, mainpath 51/51, streaming 50/50, glob 80/80,
+      trim 82/82, types 56/56, flags-step8 58/58, library
+      11/11, prlib consumer OK 0.9.0, candidate 22/22)
+- Limits: no SIMD in 0.11.0 (R32 queued); candidate path
+  excludes context/invert/passthru/stop/PCRE2/JSON/multi/
+  streaming; no-required-literal patterns still full VM
+  (first-byte-set skip is next regex slice); osongkhya64
+  overflow/underflow traps (R30) bar classic SWAR mask and
+  multiply popcount.

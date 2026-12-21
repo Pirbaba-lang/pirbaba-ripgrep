@@ -6,6 +6,16 @@ speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
 
+## Status (Step 9, CI green 50729347099, commit 6077b07)
+
+Speed depth 2 on Pirbaba 0.11.0, version 0.9.0:
+candidate-line iteration, prefix-anchored regex verify,
+long-needle SWAR scan, Horspool skip precompute. Bench vs
+rg 15.1.0: small 2.57x, large 9.33x, regex 6.75x, no-match
+4.92x slower (Step 8 was 3.57/15.57/12.07/14.71x; absolute
+ms in docs/BENCH.md). Candidate gate 22/22, all Step 8
+gates still green. No SIMD yet (R32 with the creator).
+
 ## Status (Step 8, CI green 50725975741)
 
 Step 5 (CI green run 50604973154, Pirbaba 0.11.0) wired the memchr

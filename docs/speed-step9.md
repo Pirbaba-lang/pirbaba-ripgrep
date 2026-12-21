@@ -71,10 +71,31 @@ all) still took 206ms.
   next regex slice, not this one.
 - Candidate path does not cover JSON/multi/streaming loops
   (their own gates), context/invert/passthru/stop modes.
-- Whole-file prefilter still scans before candidate scan
-  starts from 0; merging them is a later slice.
+- Whole-file prefilter is skipped when the candidate path
+  is likely (fix1); fallback modes still scan per line.
+- Pirbaba `osongkhya64` arithmetic traps on overflow and
+  underflow (R30 family): the classic SWAR subtraction mask
+  and the multiply popcount trick both crash in CI, so the
+  exact mask and lane-extract popcount stay. No new problem
+  sent; R30 already covers this, R32 (SIMD) still queued.
 
-## Measured (CI)
+## Measured (CI green 50729347099, commit 6077b07, Pirbaba 0.11.0)
 
-Pending CI verdict on the Step 9 push. Numbers land here and
-in docs/BENCH.md from the CI run only.
+Bench vs rg 15.1.0, same corpus, 5 runs + warmup. Before =
+Step 8 (CI 50725975741). Ratios are prg/rg, >1 slower.
+
+| corpus | Step 8 rg->prg | Step 9 rg->prg avg (median) | ratio avg (median) |
+|---|---|---|---|
+| small | 7->25 ms, 3.57x | 7->18 ms (19) | 2.57x (2.71x) |
+| large | 14->218 ms, 15.57x | 15->140 ms (140) | 9.33x (9.33x) |
+| regex | 14->169 ms, 12.07x | 16->108 ms (106) | 6.75x (6.62x) |
+| no-match | 14->206 ms, 14.71x | 13->64 ms (64) | 4.92x (4.92x) |
+
+All four corpora faster in absolute ms and ratio. Largest
+single win was precomputing the Horspool skip (`laf`) once
+per search instead of rescanning the needle per false
+candidate, plus inline verify bytes; candidate-line
+iteration and the long-needle SWAR scan carry no-match.
+Parallel: -j4 real 0.070s vs -j1 0.137s, output identical.
+Still 2.6-9.3x slower than rg: no SIMD in released Pirbaba
+0.11.0 (R32 queued), SWAR ceiling stands.
