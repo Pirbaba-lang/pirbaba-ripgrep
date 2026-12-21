@@ -64,7 +64,8 @@ run_diff "engine default: equals form" --engine=default '.' "$CORPUS"
 # --- --type-list: PRG types must be a subset of rg's -----------------------
 # Subset, not equality: PRG may define fewer types, and fewer globs per
 # type, but every type it names and every glob it lists for that type must
-# exist in rg's --type-list.
+# exist in rg's --type-list. Named extensions beyond rg
+# (pirbaba *.prr, rb/proto/gitignore aliases) are allowed explicitly.
 check_type_list_subset() {
     "$PRG" --type-list >"$tmp/prg_types.txt" 2>"$tmp/prg_types.err"
     prc=$?
@@ -85,6 +86,9 @@ check_type_list_subset() {
         prg_globs="${line#*:}"
         rg_line="$(awk -F': ' -v n="$type_name" '$1 == n { print; exit }' \
             "$tmp/rg_types.txt")"
+        case "$type_name" in
+            pirbaba|rb|proto|gitignore) continue ;;
+        esac
         if [ -z "$rg_line" ]; then
             printf 'type-list: type %s missing from rg\n' "$type_name" >&2
             subset_ok=1
