@@ -9,7 +9,7 @@
 #   5 plain line without the word
 #   6 final needle line
 # The trailing \r is part of the line terminator, not the line text:
-# matched lines are printed without it (LF-terminated output only),
+# matched lines are printed with CRLF preserved (rg semantics),
 # and the $ anchor matches right after the last visible character.
 # Output format: path:text without -n, path:line:text with -n,
 # path:count with -c, path only with -l; stdin has no path prefix
@@ -49,58 +49,52 @@ report() {
 # 1. Plain literal search: lines 1, 4, 6, printed without the \r.
 "$PRG" needle tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
-cat >"$tmp/expected" <<'EOF'
-tests/corpus/crlf.txt:first line with needle here
-tests/corpus/crlf.txt:another needle in the middle
-tests/corpus/crlf.txt:final needle line
-EOF
+: >"$tmp/expected"
+printf 'tests/corpus/crlf.txt:first line with needle here\r\n' >>"$tmp/expected"
+printf 'tests/corpus/crlf.txt:another needle in the middle\r\n' >>"$tmp/expected"
+printf 'tests/corpus/crlf.txt:final needle line\r\n' >>"$tmp/expected"
 report literal 0 "$code"
 
 # 2. Same search with -n: path:line:text, still no \r.
 "$PRG" -n needle tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
-cat >"$tmp/expected" <<'EOF'
-tests/corpus/crlf.txt:1:first line with needle here
-tests/corpus/crlf.txt:4:another needle in the middle
-tests/corpus/crlf.txt:6:final needle line
-EOF
+: >"$tmp/expected"
+printf 'tests/corpus/crlf.txt:1:first line with needle here\r\n' >>"$tmp/expected"
+printf 'tests/corpus/crlf.txt:4:another needle in the middle\r\n' >>"$tmp/expected"
+printf 'tests/corpus/crlf.txt:6:final needle line\r\n' >>"$tmp/expected"
 report literal-n 0 "$code"
 
 # 3. Ignore-case also catches the uppercase NEEDLE on line 3.
 "$PRG" -i -n needle tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
-cat >"$tmp/expected" <<'EOF'
-tests/corpus/crlf.txt:1:first line with needle here
-tests/corpus/crlf.txt:3:NEEDLE in upper case
-tests/corpus/crlf.txt:4:another needle in the middle
-tests/corpus/crlf.txt:6:final needle line
-EOF
+: >"$tmp/expected"
+printf 'tests/corpus/crlf.txt:1:first line with needle here\r\n' >>"$tmp/expected"
+printf 'tests/corpus/crlf.txt:3:NEEDLE in upper case\r\n' >>"$tmp/expected"
+printf 'tests/corpus/crlf.txt:4:another needle in the middle\r\n' >>"$tmp/expected"
+printf 'tests/corpus/crlf.txt:6:final needle line\r\n' >>"$tmp/expected"
 report ignore-case-n 0 "$code"
 
 # 4. End anchor: 'here$' matches line 1 even though a \r sits between
 #    "here" and the \n in the file; the \r is not line content.
 "$PRG" 'here$' tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
-cat >"$tmp/expected" <<'EOF'
-tests/corpus/crlf.txt:first line with needle here
-EOF
+: >"$tmp/expected"
+printf 'tests/corpus/crlf.txt:first line with needle here\r\n' >>"$tmp/expected"
 report anchor-end 0 "$code"
 
 # 5. End anchor on the last line: 'line$' matches line 6 only
 #    ("plain line without the word" does not end in "line").
 "$PRG" -n 'line$' tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
-cat >"$tmp/expected" <<'EOF'
-tests/corpus/crlf.txt:6:final needle line
-EOF
+: >"$tmp/expected"
+printf 'tests/corpus/crlf.txt:6:final needle line\r\n' >>"$tmp/expected"
 report anchor-end-last-line 0 "$code"
 
 # 6. Start anchor still anchors at the first character of a CRLF line.
 "$PRG" '^final' tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
-cat >"$tmp/expected" <<'EOF'
-tests/corpus/crlf.txt:final needle line
-EOF
+: >"$tmp/expected"
+printf 'tests/corpus/crlf.txt:final needle line\r\n' >>"$tmp/expected"
 report anchor-start 0 "$code"
 
 # 7. Count mode: path:count, counting matching lines only.
@@ -131,20 +125,18 @@ report files-with-matches 0 "$code"
 printf 'alpha needle\r\nbeta plain\r\ngamma needle\r\n' \
     | "$PRG" needle >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
-cat >"$tmp/expected" <<'EOF'
-alpha needle
-gamma needle
-EOF
+: >"$tmp/expected"
+printf 'alpha needle\r\n' >>"$tmp/expected"
+printf 'gamma needle\r\n' >>"$tmp/expected"
 report stdin 0 "$code"
 
 # 11. CRLF on stdin with -n: line:text, no path prefix, no \r.
 printf 'alpha needle\r\nbeta plain\r\ngamma needle\r\n' \
     | "$PRG" -n needle >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
-cat >"$tmp/expected" <<'EOF'
-1:alpha needle
-3:gamma needle
-EOF
+: >"$tmp/expected"
+printf '1:alpha needle\r\n' >>"$tmp/expected"
+printf '3:gamma needle\r\n' >>"$tmp/expected"
 report stdin-n 0 "$code"
 
 # 12. Mixed LF and CRLF on stdin, final line without any terminator:
@@ -152,11 +144,10 @@ report stdin-n 0 "$code"
 printf 'one needle\ntwo needle\r\nthree needle' \
     | "$PRG" -n needle >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
-cat >"$tmp/expected" <<'EOF'
-1:one needle
-2:two needle
-3:three needle
-EOF
+: >"$tmp/expected"
+printf '1:one needle\n' >>"$tmp/expected"
+printf '2:two needle\r\n' >>"$tmp/expected"
+printf '3:three needle\n' >>"$tmp/expected"
 report stdin-mixed-endings 0 "$code"
 
 # 13. No match in a CRLF file: empty stdout, exit 1.
