@@ -144,7 +144,7 @@ onirapod kaj prlib_consumer_asol() -> songkhya {
     jodi has != 1 { truti = truti + 1; }
 
 
-    dhoro cl: songkhya = rg_glob_match("[a-c]ain.prr", "main.prr");
+    dhoro cl: songkhya = rg_glob_match("[a-m]ain.prr", "main.prr");
     dhoro e1: songkhya = chhapao("class:");
     dhoro e2: songkhya = songkhya_chhapao(cl);
     dhoro e3: songkhya = chhapao_line("");
