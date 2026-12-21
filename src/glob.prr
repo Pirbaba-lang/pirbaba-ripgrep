@@ -6,19 +6,24 @@ byabohar string;
 // Pattern ar name duitai raw buffer: (thikana, doirgho) songkhya jora.
 // Mil hole 1, na mil hole 0. Byte hishebe tulona (UTF-8 byte-wise chole).
 //
-// Niyom:
+// Niyom (rg globset, literal_separator shoho):
 //   *        jekono songkhya byte, kintu '/' (47) par hoy na
-//   **       (ba tar beshi tara ekshathe) jekono byte, '/' shoho par hoy
+//   **       shudhu puro segment holei zero ba beshi segment par hoy:
+//            "**/b" diye "b" o "a/b" mile, "a/**/b" diye "a/b" mile,
+//            "a/**" diye "a"-r bhitore sob mile kintu "a" nije na.
+//            Segment-er bhitore "**" (jemon "a**", "**a") shadharon
+//            tara-r motoi segment-e atke thake.
 //   ?        ekta byte, kintu '/' noy
 //   [abc]    class er jekono ekta byte; [a-z] range chole
-//   [^abc]   / [!abc]  ulta class; '/' kokhono mile na
-//            (positive class e '/' thakle tobei '/' milte pare)
+//   [^abc]   / [!abc]  ulta class; '/' kokhono class diye mile na
 //   ]        class er prothom byte hole literal (jemon []a], [^]a])
 //   -        class er shuru/sheshe hole literal (jemon [-a], [a-])
-//   \x       x literal (pattern eo, class er bhitoreo); sheshe eka \ literal
-//   [        bondho na hole (closing ] na thakle) literal '['
-// ** holo shudhu '/' par howa tara: "a/**/b" diye "a/b" mile NA,
-// karon majher dui '/' alada kore milte hoy.
+//   \x       x literal (pattern eo, class er bhitoreo)
+//   {a,b}    alternation, ek level; alternative-e '/' thakte pare.
+//            Nested ba bondho-na-howa brace matcher-e literal, kintu
+//            glob_valid() CLI-te shegulo bhul bole (exit 2).
+// Bondho-na-howa class ba sheshe eka '\' matcher-e mile na;
+// glob_valid() shegulo-o bhul bole.
 
 // Buffer er i-tomo byte.
 onirapod kaj glob_byte(ptr: songkhya, i: songkhya) -> songkhya {
@@ -26,10 +31,15 @@ onirapod kaj glob_byte(ptr: songkhya, i: songkhya) -> songkhya {
     ferot 0;
 }
 
+// Buffer er i-tomo byte lekho.
+onirapod kaj glob_put(ptr: songkhya, i: songkhya, v: songkhya) -> songkhya {
+    onirapod { ferot lekho8(ptr, i, v); }
+}
+
 // pat[pi] == '[' dhore class parse kore ch milay.
 // Ferot:  > 0  milche, man = class er porer pattern index
 //         < 0  mile ni, man = -(class er porer pattern index)
-//         = 0  class bondho hoy ni (malformed), '[' literal dhorte hobe
+//         = 0  class bondho hoy ni (malformed)
 onirapod kaj glob_class(pat: songkhya, patlen: songkhya, pi: songkhya, ch: songkhya) -> songkhya {
     dhoro bodlano i: songkhya = pi + 1;
     dhoro bodlano neg: songkhya = 0;
@@ -50,15 +60,13 @@ onirapod kaj glob_class(pat: songkhya, patlen: songkhya, pi: songkhya, ch: songk
         dhoro c: songkhya = glob_byte(pat, i);
         jodi c == 93 {
             jodi first == 0 {
-                // class bondho holo
+                // class bondho holo; '/' class diye kokhono mile na
                 dhoro bodlano hit: songkhya = matched;
                 jodi neg == 1 {
                     hit = 1 - matched;
                 }
                 jodi ch == 47 {
-                    jodi neg == 1 {
-                        hit = 0;
-                    }
+                    hit = 0;
                 }
                 jodi hit == 1 {
                     ferot i + 1;
@@ -111,15 +119,211 @@ onirapod kaj glob_class(pat: songkhya, patlen: songkhya, pi: songkhya, ch: songk
     ferot 0;
 }
 
-// pat[pi0..] diye name[ni0..] milay. Tara (*) pele recursion diye
-// backtrack kore: tara kototuku khabe tar prottek sombhabona chesta kore.
+// pat[pi] == '[' dhore class-er porer index ferot dao; bondho
+// na hole -1. Range thik ache kina ekhane dekha hoy na.
+onirapod kaj glob_class_end(pat: songkhya, patlen: songkhya, pi: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pi + 1;
+    dhoro bodlano first: songkhya = 1;
+    jodi i < patlen {
+        dhoro c0: songkhya = glob_byte(pat, i);
+        jodi c0 == 94 {
+            i = i + 1;
+        }
+        jodi c0 == 33 {
+            i = i + 1;
+        }
+    }
+    jotokkhon i < patlen {
+        dhoro c: songkhya = glob_byte(pat, i);
+        jodi c == 93 {
+            jodi first == 0 {
+                ferot i + 1;
+            }
+        }
+        jodi c == 92 {
+            i = i + 1;
+        }
+        i = i + 1;
+        first = 0;
+    }
+    ferot 0 - 1;
+}
+
+// pat[pi] == '[' dhore class thik ache kina dekho: bondho hote
+// hobe, range ulta (z-a) hote parbe na, dangling escape na.
+// Thik hole class-er porer index, na hole -1.
+onirapod kaj glob_class_valid(pat: songkhya, patlen: songkhya, pi: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = pi + 1;
+    dhoro bodlano first: songkhya = 1;
+    jodi i < patlen {
+        dhoro c0: songkhya = glob_byte(pat, i);
+        jodi c0 == 94 {
+            i = i + 1;
+        }
+        jodi c0 == 33 {
+            i = i + 1;
+        }
+    }
+    jotokkhon i < patlen {
+        dhoro c: songkhya = glob_byte(pat, i);
+        jodi c == 93 {
+            jodi first == 0 {
+                ferot i + 1;
+            }
+        }
+        dhoro bodlano lo: songkhya = c;
+        jodi c == 92 {
+            jodi i + 1 >= patlen {
+                ferot 0 - 1;
+            }
+            lo = glob_byte(pat, i + 1);
+            i = i + 1;
+        }
+        i = i + 1;
+        first = 0;
+        // lo '-' hi range hole hi lo-r cheye chhoto hote parbe na
+        dhoro bodlano rng: songkhya = 0;
+        jodi i < patlen {
+            jodi glob_byte(pat, i) == 45 {
+                jodi patlen > i + 1 {
+                    jodi glob_byte(pat, i + 1) != 93 {
+                        rng = 1;
+                    }
+                }
+            }
+        }
+        jodi rng == 1 {
+            dhoro bodlano hi: songkhya = glob_byte(pat, i + 1);
+            dhoro bodlano hadv: songkhya = 2;
+            jodi hi == 92 {
+                jodi i + 2 >= patlen {
+                    ferot 0 - 1;
+                }
+                hi = glob_byte(pat, i + 2);
+                hadv = 3;
+            }
+            jodi lo > hi {
+                ferot 0 - 1;
+            }
+            i = i + hadv;
+        }
+    }
+    ferot 0 - 1;
+}
+
+// Puro pattern thik ache kina: 1 thik, 0 bhul. Bhul holo
+// bondho-na-howa class/brace, nested brace, khola-na brace
+// ('}' eka), ulta range, sheshe eka '\'. '!'/'#' prefix ar
+// khali pattern caller (main glob_push) agei samlay.
+onirapod kaj glob_valid(pat: songkhya, patlen: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    dhoro bodlano in_brace: songkhya = 0;
+    jotokkhon i < patlen {
+        dhoro c: songkhya = glob_byte(pat, i);
+        jodi c == 92 {
+            jodi i + 1 >= patlen {
+                ferot 0;
+            }
+            i = i + 2;
+        } nahole {
+            jodi c == 91 {
+                dhoro e: songkhya = glob_class_valid(pat, patlen, i);
+                jodi e < 0 {
+                    ferot 0;
+                }
+                i = e;
+            } nahole {
+                jodi c == 123 {
+                    jodi in_brace == 1 {
+                        ferot 0;
+                    }
+                    in_brace = 1;
+                    i = i + 1;
+                } nahole {
+                    jodi c == 125 {
+                        jodi in_brace == 0 {
+                            ferot 0;
+                        }
+                        in_brace = 0;
+                        i = i + 1;
+                    } nahole {
+                        i = i + 1;
+                    }
+                }
+            }
+        }
+    }
+    jodi in_brace == 1 {
+        ferot 0;
+    }
+    ferot 1;
+}
+
+// Prothom khola brace ('{') er index, escape/class-er bhitore-r
+// brace baad diye; na thakle -1.
+onirapod kaj glob_brace_open(pat: songkhya, patlen: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i < patlen {
+        dhoro c: songkhya = glob_byte(pat, i);
+        jodi c == 92 {
+            i = i + 2;
+        } nahole {
+            jodi c == 91 {
+                dhoro e: songkhya = glob_class_end(pat, patlen, i);
+                jodi e < 0 {
+                    ferot 0 - 1;
+                }
+                i = e;
+            } nahole {
+                jodi c == 123 {
+                    ferot i;
+                }
+                i = i + 1;
+            }
+        }
+    }
+    ferot 0 - 1;
+}
+
+// pat[open] == '{' dhore bondho brace er index; nested brace
+// ba bondho na hole -1 (matcher tokhon brace literal dhore).
+onirapod kaj glob_brace_close(pat: songkhya, patlen: songkhya, open: songkhya) -> songkhya {
+    dhoro bodlano i: songkhya = open + 1;
+    jotokkhon i < patlen {
+        dhoro c: songkhya = glob_byte(pat, i);
+        jodi c == 92 {
+            i = i + 2;
+        } nahole {
+            jodi c == 91 {
+                dhoro e: songkhya = glob_class_end(pat, patlen, i);
+                jodi e < 0 {
+                    ferot 0 - 1;
+                }
+                i = e;
+            } nahole {
+                jodi c == 123 {
+                    ferot 0 - 1;
+                }
+                jodi c == 125 {
+                    ferot i;
+                }
+                i = i + 1;
+            }
+        }
+    }
+    ferot 0 - 1;
+}
+
+// pat[pi0..] diye name[ni0..] milay (brace chara). Tara (*) pele
+// recursion diye backtrack kore.
 onirapod kaj glob_from(pat: songkhya, patlen: songkhya, pi0: songkhya, name: songkhya, namelen: songkhya, ni0: songkhya) -> songkhya {
     dhoro bodlano pi: songkhya = pi0;
     dhoro bodlano ni: songkhya = ni0;
     jotokkhon pi < patlen {
         dhoro c: songkhya = glob_byte(pat, pi);
         jodi c == 42 {
-            // ekshathe koyta tara ache gono; 2+ hole '/' par hobe
+            // ekshathe koyta tara ache gono
+            dhoro start: songkhya = pi;
             dhoro bodlano stars: songkhya = 0;
             dhoro bodlano chol: songkhya = 1;
             jotokkhon chol == 1 {
@@ -134,38 +338,74 @@ onirapod kaj glob_from(pat: songkhya, patlen: songkhya, pi0: songkhya, name: son
                     chol = 0;
                 }
             }
-            jodi pi >= patlen {
-                // shesher tara: baki name khaite hobe
-                jodi stars >= 2 {
+            // "**" puro segment holei segment par hote pare:
+            // age '/' ba shuru, pore '/' ba shesh thakte hobe.
+            dhoro bodlano whole: songkhya = 0;
+            jodi stars == 2 {
+                dhoro bodlano left_ok: songkhya = 0;
+                dhoro bodlano right_ok: songkhya = 0;
+                jodi start == 0 {
+                    left_ok = 1;
+                } nahole {
+                    jodi glob_byte(pat, start - 1) == 47 {
+                        left_ok = 1;
+                    }
+                }
+                jodi pi >= patlen {
+                    right_ok = 1;
+                } nahole {
+                    jodi glob_byte(pat, pi) == 47 {
+                        right_ok = 1;
+                    }
+                }
+                jodi left_ok == 1 {
+                    jodi right_ok == 1 {
+                        whole = 1;
+                    }
+                }
+            }
+            jodi whole == 1 {
+                jodi pi >= patlen {
+                    // shesher "**": eka hole sob, "/**" hole
+                    // bhitore ontoto kichu thakte hobe ("a" na).
+                    jodi start == 0 {
+                        ferot 1;
+                    }
+                    jodi ni < namelen {
+                        ferot 1;
+                    }
+                    ferot 0;
+                }
+                // "**/rest": zero segment, ba jekono segment
+                // shima theke rest miluk ("a/**/b" ~ "a/b").
+                jodi glob_from(pat, patlen, pi + 1, name, namelen, ni) == 1 {
                     ferot 1;
                 }
                 dhoro bodlano k: songkhya = ni;
                 jotokkhon k < namelen {
                     jodi glob_byte(name, k) == 47 {
-                        ferot 0;
+                        jodi glob_from(pat, patlen, pi + 1, name, namelen, k + 1) == 1 {
+                            ferot 1;
+                        }
                     }
                     k = k + 1;
                 }
-                ferot 1;
+                ferot 0;
             }
-            // tara k - ni ta byte khak, baki pattern miluk
-            dhoro bodlano k: songkhya = ni;
+            // shadharon tara: segment-er bhitore backtrack
+            dhoro bodlano k2: songkhya = ni;
             dhoro bodlano chol2: songkhya = 1;
             jotokkhon chol2 == 1 {
-                jodi glob_from(pat, patlen, pi, name, namelen, k) == 1 {
+                jodi glob_from(pat, patlen, pi, name, namelen, k2) == 1 {
                     ferot 1;
                 }
-                jodi k >= namelen {
+                jodi k2 >= namelen {
                     chol2 = 0;
                 } nahole {
-                    jodi stars >= 2 {
-                        k = k + 1;
+                    jodi glob_byte(name, k2) == 47 {
+                        chol2 = 0;
                     } nahole {
-                        jodi glob_byte(name, k) == 47 {
-                            chol2 = 0;
-                        } nahole {
-                            k = k + 1;
-                        }
+                        k2 = k2 + 1;
                     }
                 }
             }
@@ -185,25 +425,16 @@ onirapod kaj glob_from(pat: songkhya, patlen: songkhya, pi0: songkhya, name: son
             ni = ni + 1;
         } nahole {
             jodi c == 91 {
-                // '[' : character class
+                // '[' : character class; bondho na hole mile na
                 dhoro r: songkhya = glob_class(pat, patlen, pi, ch);
-                jodi r == 0 {
-                    // bondho na howa class: '[' literal
-                    jodi ch != 91 {
-                        ferot 0;
-                    }
-                    pi = pi + 1;
-                    ni = ni + 1;
-                } nahole {
-                    jodi r < 0 {
-                        ferot 0;
-                    }
-                    pi = r;
-                    ni = ni + 1;
+                jodi r <= 0 {
+                    ferot 0;
                 }
+                pi = r;
+                ni = ni + 1;
             } nahole {
                 jodi c == 92 {
-                    // '\' : porer byte literal; sheshe eka hole nijei literal
+                    // '\' : porer byte literal; sheshe eka hole bhul
                     jodi patlen > pi + 1 {
                         jodi glob_byte(pat, pi + 1) != ch {
                             ferot 0;
@@ -211,11 +442,7 @@ onirapod kaj glob_from(pat: songkhya, patlen: songkhya, pi0: songkhya, name: son
                         pi = pi + 2;
                         ni = ni + 1;
                     } nahole {
-                        jodi ch != 92 {
-                            ferot 0;
-                        }
-                        pi = pi + 1;
-                        ni = ni + 1;
+                        ferot 0;
                     }
                 } nahole {
                     jodi c != ch {
@@ -234,6 +461,8 @@ onirapod kaj glob_from(pat: songkhya, patlen: songkhya, pi0: songkhya, name: son
 }
 
 // Public API: puro pattern diye puro name milche kina. 1 = ha, 0 = na.
+// Brace thakle prottek alternative diye prefix+alt+suffix baniye
+// abar milay, tai porpor koyekta brace-o chole.
 onirapod kaj glob_match(pat: songkhya, patlen: songkhya, name: songkhya, namelen: songkhya) -> songkhya {
     jodi patlen < 0 {
         ferot 0;
@@ -241,5 +470,79 @@ onirapod kaj glob_match(pat: songkhya, patlen: songkhya, name: songkhya, namelen
     jodi namelen < 0 {
         ferot 0;
     }
-    ferot glob_from(pat, patlen, 0, name, namelen, 0);
+    dhoro open: songkhya = glob_brace_open(pat, patlen);
+    jodi open < 0 {
+        ferot glob_from(pat, patlen, 0, name, namelen, 0);
+    }
+    dhoro close: songkhya = glob_brace_close(pat, patlen, open);
+    jodi close < 0 {
+        ferot glob_from(pat, patlen, 0, name, namelen, 0);
+    }
+    // alternative-gulo ',' diye alada, class/escape-er bhitore-r
+    // ',' baad diye; shesh alternative close diye shesh hoy.
+    dhoro bodlano alt_start: songkhya = open + 1;
+    dhoro bodlano j: songkhya = open + 1;
+    dhoro bodlano chol: songkhya = 1;
+    jotokkhon chol == 1 {
+        dhoro bodlano boundary: songkhya = 0;
+        jodi j >= close {
+            boundary = 1;
+        } nahole {
+            dhoro c: songkhya = glob_byte(pat, j);
+            jodi c == 92 {
+                j = j + 2;
+            } nahole {
+                jodi c == 91 {
+                    dhoro e: songkhya = glob_class_end(pat, patlen, j);
+                    jodi e < 0 {
+                        ferot 0;
+                    }
+                    j = e;
+                } nahole {
+                    jodi c == 44 {
+                        boundary = 1;
+                    } nahole {
+                        j = j + 1;
+                    }
+                }
+            }
+        }
+        jodi boundary == 1 {
+            dhoro altlen: songkhya = j - alt_start;
+            dhoro suflen: songkhya = patlen - close - 1;
+            dhoro nlen: songkhya = open + altlen + suflen;
+            dhoro buf: songkhya = boraddo(nlen + 1);
+            dhoro bodlano o: songkhya = 0;
+            dhoro bodlano k: songkhya = 0;
+            jotokkhon k < open {
+                dhoro w1: songkhya = glob_put(buf, o, glob_byte(pat, k));
+                o = o + 1;
+                k = k + 1;
+            }
+            k = 0;
+            jotokkhon k < altlen {
+                dhoro w2: songkhya = glob_put(buf, o, glob_byte(pat, alt_start + k));
+                o = o + 1;
+                k = k + 1;
+            }
+            k = 0;
+            jotokkhon k < suflen {
+                dhoro w3: songkhya = glob_put(buf, o, glob_byte(pat, close + 1 + k));
+                o = o + 1;
+                k = k + 1;
+            }
+            dhoro r: songkhya = glob_match(buf, nlen, name, namelen);
+            dhoro m: songkhya = mukto(buf);
+            jodi r == 1 {
+                ferot 1;
+            }
+            jodi j >= close {
+                chol = 0;
+            } nahole {
+                alt_start = j + 1;
+                j = j + 1;
+            }
+        }
+    }
+    ferot 0;
 }

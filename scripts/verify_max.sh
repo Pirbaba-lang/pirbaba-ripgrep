@@ -46,17 +46,17 @@
 #   file escapes the collect check (listed by --files
 #   --follow) yet is excluded when searched. 0 admits
 #   only empty files under --files.
-#   -M: line byte length (newline and CR excluded, tab
-#   =1, UTF-8 counted/cut by bytes, --trim applied first)
-#   > M prints prefix + "[Omitted long matching line]",
-#   even for context/inverted lines (rg says "context").
-#   == M prints whole. Preview prints first M bytes +
-#   " [... omitted end of long line]"; preview alone is
-#   inert; --no-max-columns-preview does not exist.
-#   -M0 omits every non-empty line (rg: disables limit);
-#   an empty matching line still prints. -o and
-#   --vimgrep bypass -M entirely (rg omits); -c/-l are
-#   unaffected; -r is judged on the original line length.
+#   -M (Step 8, rg semantics): printed line byte length
+#   INCLUDING terminator (CRLF = 2), tab =1, UTF-8 counted
+#   by bytes, --trim applied first; > M prints prefix +
+#   "[Omitted long matching line]" (context lines say
+#   "context"; column/vimgrep/replace say "with N
+#   matches"). Preview prints first M graphemes +
+#   " [... omitted end of long line]" (count-known modes:
+#   " [... N more match(es)]"); preview alone is inert.
+#   -M0 disables the limit. -o is judged on the match
+#   text, -r on the replaced text (both terminator-free);
+#   -c/-l are unaffected.
 #
 # Usage:
 #   PRG=/path/to/pirbaba-ripgrep sh scripts/verify_max.sh
@@ -275,48 +275,48 @@ check size_no_follow_link_skipped 0 \
     --max-filesize 100 --files tree
 
 # --- max-columns ---------------------------------------------------
-C10="cols.txt:needle1234\ncols.txt:${OMIT}\n"
+C10="cols.txt:${OMIT}\ncols.txt:${OMIT}\n"
 check col_exact_and_over 0 "$C10" -M10 needle cols.txt
-check col_all_whole   0 'cols.txt:needle1234\ncols.txt:needle12345\n' -M11 needle cols.txt
+check col_all_whole   0 "cols.txt:needle1234\ncols.txt:${OMIT}\n" -M11 needle cols.txt
 check col_both_omitted 0 "cols.txt:${OMIT}\ncols.txt:${OMIT}\n" -M9 needle cols.txt
-check col_preview     0 "cols.txt:needle1234\ncols.txt:needle1234${PREV}\n" \
+check col_preview     0 "cols.txt:needle1234${PREV}\ncols.txt:needle1234${PREV}\n" \
     -M10 --max-columns-preview needle cols.txt
-check col_preview_first 0 "cols.txt:needle1234\ncols.txt:needle1234${PREV}\n" \
+check col_preview_first 0 "cols.txt:needle1234${PREV}\ncols.txt:needle1234${PREV}\n" \
     --max-columns-preview -M10 needle cols.txt
 check col_preview_alone_inert 0 'cols.txt:needle1234\ncols.txt:needle12345\n' \
     --max-columns-preview needle cols.txt
 check col_long_eq     0 "$C10" --max-columns=10 needle cols.txt
 check col_long_space  0 "$C10" --max-columns 10 needle cols.txt
 check col_short_eq    0 "$C10" -M=10 needle cols.txt
-check col_bundled     0 "cols.txt:1:needle1234\ncols.txt:2:${OMIT}\n" -nM10 needle cols.txt
-check col_last_up     0 'cols.txt:needle1234\ncols.txt:needle12345\n' -M9 -M11 needle cols.txt
+check col_bundled     0 "cols.txt:1:${OMIT}\ncols.txt:2:${OMIT}\n" -nM10 needle cols.txt
+check col_last_up     0 "cols.txt:needle1234\ncols.txt:${OMIT}\n" -M9 -M11 needle cols.txt
 check col_last_dn     0 "cols.txt:${OMIT}\ncols.txt:${OMIT}\n" -M11 -M9 needle cols.txt
-check col0_omits_all  0 "cols.txt:${OMIT}\ncols.txt:${OMIT}\n" -M0 needle cols.txt
-check col0_preview    0 "cols.txt:${PREV}\ncols.txt:${PREV}\n" \
+check col0_omits_all  0 'cols.txt:needle1234\ncols.txt:needle12345\n' -M0 needle cols.txt
+check col0_preview    0 'cols.txt:needle1234\ncols.txt:needle12345\n' \
     -M0 --max-columns-preview needle cols.txt
 check col0_empty_line_prints 0 'blank.txt:\n' -M0 '^$' blank.txt
-check col_context_line_omitted 0 "ctx.txt-1-${OMIT}\nctx.txt:2:needle x\n" \
+check col_context_line_omitted 0 'ctx.txt-1-[Omitted long context line]\nctx.txt:2:needle x\n' \
     -n -B1 -M10 needle ctx.txt
 check col_invert_omitted 0 "ctx.txt:${OMIT}\n" -v -M10 needle ctx.txt
-check col_only_matching_bypass 0 'cols.txt:needle\ncols.txt:needle\n' -o -M5 needle cols.txt
-check col_vimgrep_bypass 0 'cols.txt:1:1:needle1234\ncols.txt:2:1:needle12345\n' \
+check col_only_matching_bypass 0 "cols.txt:${OMIT}\ncols.txt:${OMIT}\n" -o -M5 needle cols.txt
+check col_vimgrep_bypass 0 'cols.txt:1:1:[Omitted long line with 1 matches]\ncols.txt:2:1:[Omitted long line with 1 matches]\n' \
     --vimgrep -M5 needle cols.txt
 check col_count_unaffected 0 'cols.txt:2\n' -c -M5 needle cols.txt
 check col_files_with_unaffected 0 'cols.txt\n' -l -M5 needle cols.txt
-check col_replace_original_len 0 "cols.txt:X1234\ncols.txt:${OMIT}\n" \
+check col_replace_original_len 0 'cols.txt:X1234\ncols.txt:X12345\n' \
     -r X -M10 needle cols.txt
-check col_trim_first  0 'trim.txt:needle x\n' --trim -M8 needle trim.txt
+check col_trim_first  0 "trim.txt:${OMIT}\n" --trim -M8 needle trim.txt
 check col_no_trim_omitted 0 "trim.txt:${OMIT}\n" -M8 needle trim.txt
-check col_unicode_bytes_exact 0 'uni.txt:needle\303\251\303\251\303\251\n' -M12 needle uni.txt
+check col_unicode_bytes_exact 0 "uni.txt:${OMIT}\n" -M12 needle uni.txt
 check col_unicode_bytes_over 0 "uni.txt:${OMIT}\n" -M11 needle uni.txt
-check col_unicode_preview_splits 0 "uni.txt:needle\303${PREV}\n" \
+check col_unicode_preview_splits 0 "uni.txt:needle\303\251${PREV}\n" \
     -M7 --max-columns-preview needle uni.txt
-check col_tab_one_byte 0 'tab.txt:\tneedle123\n' -M10 needle tab.txt
+check col_tab_one_byte 0 "tab.txt:${OMIT}\n" -M10 needle tab.txt
 check col_tab_over    0 "tab.txt:${OMIT}\n" -M9 needle tab.txt
-check col_crlf_cr_excluded 0 'crlf.txt:needle1234\n' -M10 needle crlf.txt
-check col_heading     0 "cols.txt\n1:needle1234\n2:${OMIT}\n" \
+check col_crlf_cr_excluded 0 "crlf.txt:${OMIT}\n" -M10 needle crlf.txt
+check col_heading     0 "cols.txt\n1:${OMIT}\n2:${OMIT}\n" \
     --heading -n -M10 needle cols.txt
-check col_column_prefix 0 "cols.txt:1:1:needle1234\ncols.txt:2:1:${OMIT}\n" \
+check col_column_prefix 0 'cols.txt:1:1:[Omitted long line with 1 matches]\ncols.txt:2:1:[Omitted long line with 1 matches]\n' \
     -n --column -M10 needle cols.txt
 check_stdin col_stdin_omitted 0 "-:${OMIT}\n" 'needle12345\n' -M5 needle -
 
@@ -352,7 +352,7 @@ check_err err_size_overflow --max-filesize 100000001 needle sizes
 check_err err_size_overflow_suffix --max-filesize 100000001K needle sizes
 check_err err_col_negative -M-1 needle cols.txt
 check_err err_col_junk     -M5x needle cols.txt
-check col_plus_ok 0 'cols.txt:needle1234\ncols.txt:[Omitted long matching line]\n' -M+10 needle cols.txt
+check col_plus_ok 0 'cols.txt:[Omitted long matching line]\ncols.txt:[Omitted long matching line]\n' -M+10 needle cols.txt
 #check_err err_col_plus     -M+5 needle cols.txt
 check_err err_col_empty    --max-columns= needle cols.txt
 check_err err_col_missing  --max-columns

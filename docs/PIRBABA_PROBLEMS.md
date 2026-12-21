@@ -357,3 +357,11 @@ self-contained subset entry (glob/ignore/literal, staged publish).
 Trilingual/large-library partition fix exists in pirbaba-lang main
 (932bff42) but is unreleased; CI receives 0.11.0. Suggested: 3 triage
 agents to confirm the exact size/surface threshold and release it.
+
+## R32 — No SIMD/vector intrinsic or memchr builtin (Step 8 ask)
+SWAR 8-byte scan is the ceiling vs rg SIMD memchr; bench Step 7
+6.00/25.65/28.12/7.60x slower. Ask smallest-first: (1) tzcnt/
+popcnt builtins (1 agent), (2) simd_memchr(ptr,len,byte) SSE2
+baseline builtin (2-3 agents), (3) std memchr adopt SWAR mask
+(1 agent). Detail + minimal repro: docs/step8-simd-ask.md.
+Status: to send to Pirbaba creator chat with Step 8 report.

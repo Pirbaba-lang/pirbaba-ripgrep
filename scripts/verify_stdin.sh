@@ -177,9 +177,9 @@ cp bin.in exp
 in=bin.in
 check binary_nul_stdin_not_skipped 0 needle
 printf 'needle one\r\nplain\r\nneedle two\r\n' >crlf.in
-printf 'needle one\nneedle two\n' >exp
+printf 'needle one\r\nneedle two\r\n' >exp
 in=crlf.in
-check crlf_stdin_cr_stripped 0 needle
+check crlf_stdin_cr_kept 0 needle
 in=std.in
 
 # --- stats / json counts for stdin ---------------------------

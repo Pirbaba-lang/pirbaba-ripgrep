@@ -215,3 +215,10 @@ consumer proof, walk/stat std API, SIGPIPE ignore, flag surface
 ~172/194 (rg 16 denominator), 20 verify scripts gated. Limits:
 glob 32/80, trim 45/82, types 33/56 not gate-ready; streaming plain
 mode only; package library subset; no SIMD; bench mixed (see BENCH).
+
+## Step 8 status (unverified, CI pending)
+Glob depth, speed depth, flag parity (190/194 wired + 4 named
+refusals accounted), trim/types depth, library depth (Bangla
+aliases, package glob classes, lib_selftest), streaming context/
+JSON/count-matches/multiline-fixed modes. Written is not working
+until CI green on exact commit; bench claim only from CI numbers.

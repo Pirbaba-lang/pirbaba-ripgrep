@@ -6,6 +6,56 @@ unsafe { return load8(str_ptr(s), i); }
 fn rp(p0: i64, p1: i64, n0: i64, n1: i64) -> i64 {
 return ((p0 * 256 + p1) * 256 + n0) * 256 + n1;
 }
+fn rc(pat: &str, pi: i64, p1: i64, ch: i64) -> i64 {
+let mut i: i64 = pi + 1;
+let mut neg: i64 = 0;
+let mut hit: i64 = 0;
+let mut first: i64 = 1;
+if i < p1 {
+let c0: i64 = rb(pat, i);
+if c0 == 94 { neg = 1; i = i + 1; }
+if c0 == 33 { neg = 1; i = i + 1; }
+}
+while i < p1 {
+let c: i64 = rb(pat, i);
+if c == 93 {
+if first == 0 {
+let mut h: i64 = hit;
+if neg == 1 { h = 1 - hit; }
+if ch == 47 { if neg == 1 { h = 0; } }
+if h == 1 { return i + 1; }
+return 0 - (i + 1);
+}
+}
+let mut lo: i64 = c;
+if c == 92 {
+if i + 1 < p1 { i = i + 1; lo = rb(pat, i); }
+}
+i = i + 1;
+first = 0;
+let mut rng: i64 = 0;
+if i < p1 {
+if rb(pat, i) == 45 {
+if i + 1 < p1 {
+if rb(pat, i + 1) != 93 { rng = 1; }
+}
+}
+}
+if rng == 1 {
+i = i + 1;
+let mut hi: i64 = rb(pat, i);
+if hi == 92 {
+if i + 1 < p1 { i = i + 1; hi = rb(pat, i); }
+}
+i = i + 1;
+if lo <= ch { if ch <= hi { hit = 1; } }
+}
+if rng == 0 {
+if ch == lo { hit = 1; }
+}
+}
+return 0;
+}
 fn rgs(pat: &str, name: &str, pack: i64) -> i64 {
 let n1: i64 = pack - (pack / 256) * 256;
 let mut ni: i64 = (pack / 256) - ((pack / 256) / 256) * 256;
@@ -50,11 +100,32 @@ return 0;
 }
 if ni >= n1 { return 0; }
 let ch: i64 = rb(name, ni);
+let mut done: i64 = 0;
 if c == 63 {
 if ch == 47 { return 0; }
+pi = pi + 1; ni = ni + 1; done = 1;
+}
+if c == 92 {
+if pi + 1 < p1 {
+if rb(pat, pi + 1) != ch { return 0; }
+pi = pi + 2; ni = ni + 1; done = 1;
+}
+if done == 0 {
+if ch != 92 { return 0; }
+pi = pi + 1; ni = ni + 1; done = 1;
+}
+}
+if c == 91 {
+let r: i64 = rc(pat, pi, p1, ch);
+if r == 0 {
+if ch != 91 { return 0; }
 pi = pi + 1; ni = ni + 1;
 }
-if c != 63 {
+if r < 0 { return 0; }
+if r > 0 { pi = r; ni = ni + 1; }
+done = 1;
+}
+if done == 0 {
 if c != ch { return 0; }
 pi = pi + 1; ni = ni + 1;
 }
@@ -112,10 +183,10 @@ if c >= 65 { if c <= 90 { return c + 32; } }
 }
 return c;
 }
-fn rg_literal_search(text: &str, pat: &str, icase: i64) -> i64 {
-if pat.len() == 0 { return 0; }
+fn rls(text: &str, pat: &str, icase: i64, from: i64) -> i64 {
+if pat.len() == 0 { return from; }
 if pat.len() > text.len() { return 0 - 1; }
-let mut i: i64 = 0;
+let mut i: i64 = from;
 while i + pat.len() <= text.len() {
 let mut j: i64 = 0;
 let mut ok: i64 = 1;
@@ -128,6 +199,9 @@ i = i + 1;
 }
 return 0 - 1;
 }
+fn rg_literal_search(text: &str, pat: &str, icase: i64) -> i64 {
+return rls(text, pat, icase, 0);
+}
 fn khonjo_literal(text: &str, pat: &str, icase: i64) -> i64 {
 return rg_literal_search(text, pat, icase);
 }
@@ -138,3 +212,61 @@ return 0;
 fn literal_ache(text: &str, pat: &str, icase: i64) -> i64 {
 return rg_literal_contains(text, pat, icase);
 }
+fn rg_literal_count(text: &str, pat: &str, icase: i64) -> i64 {
+if pat.len() == 0 { return 0; }
+let mut n: i64 = 0;
+let mut off: i64 = 0;
+let mut go: i64 = 1;
+while go == 1 {
+let at: i64 = rls(text, pat, icase, off);
+if at < 0 { go = 0; }
+if go == 1 { n = n + 1; off = at + pat.len(); }
+}
+return n;
+}
+fn literal_gono(text: &str, pat: &str, icase: i64) -> i64 {
+return rg_literal_count(text, pat, icase);
+}
+fn ra(pawa: i64, asha: i64) -> i64 {
+if pawa == asha { return 0; }
+return 1;
+}
+fn lib_selftest() -> i64 {
+let mut e: i64 = 0;
+e = e + ra(rg_glob_match("*.prr", "main.prr"), 1);
+e = e + ra(rg_glob_match("*.prr", "src/main.prr"), 0);
+e = e + ra(glob_mile("src/**", "src/a/b.prr"), 1);
+e = e + ra(rg_glob_match("[a-c]x", "bx"), 1);
+e = e + ra(rg_glob_match("[a-c]x", "dx"), 0);
+e = e + ra(rg_glob_match("[^a-c]x", "dx"), 1);
+e = e + ra(rg_glob_match("[]a]x", "]x"), 1);
+e = e + ra(rg_glob_match("[-a]x", "-x"), 1);
+e = e + ra(rg_glob_match("[a", "[a"), 1);
+e = e + ra(rg_glob_match("a\\*b", "a*b"), 1);
+e = e + ra(rg_glob_match("a\\*b", "axb"), 0);
+e = e + ra(rg_glob_match("a\\", "a\\"), 1);
+e = e + ra(rg_glob_match("[\\]]x", "]x"), 1);
+e = e + ra(rg_ignore_match("*.log", "build/app.log", 0), 1);
+e = e + ra(upekkha_mile("target/", "target", 1), 1);
+e = e + ra(rg_ignore_match("target/", "target", 0), 0);
+e = e + ra(rg_literal_search("hello ripgrep world", "ripgrep", 0), 6);
+e = e + ra(khonjo_literal("Hello RipGrep", "ripgrep", 1), 6);
+e = e + ra(rg_literal_contains("hello", "z", 0), 0);
+e = e + ra(rg_literal_count("ripgrep ripgrep ripgrep", "ripgrep", 0), 3);
+e = e + ra(literal_gono("aaaa", "aa", 0), 2);
+e = e + ra(rg_literal_count("abc", "", 0), 0);
+e = e + ra(গ্লব_মিলে("*.prr", "main.prr"), 1);
+e = e + ra(উপেক্ষা_মিলে("*.log", "a/b.log", 0), 1);
+e = e + ra(আক্ষরিক_খোঁজো("hello ripgrep", "ripgrep", 0), 6);
+e = e + ra(আক্ষরিক_আছে("hello", "ell", 0), 1);
+if e == 0 { return 1; }
+return 0;
+}
+fn lib_nijporikkha() -> i64 {
+return lib_selftest();
+}
+কাজ গ্লব_মিলে(pat: &লেখা, name: &লেখা) -> সংখ্যা { ফেরত rg_glob_match(pat, name); }
+কাজ উপেক্ষা_মিলে(pat: &লেখা, path: &লেখা, isdir: সংখ্যা) -> সংখ্যা { ফেরত rg_ignore_match(pat, path, isdir); }
+কাজ আক্ষরিক_খোঁজো(text: &লেখা, pat: &লেখা, icase: সংখ্যা) -> সংখ্যা { ফেরত rg_literal_search(text, pat, icase); }
+কাজ আক্ষরিক_আছে(text: &লেখা, pat: &লেখা, icase: সংখ্যা) -> সংখ্যা { ফেরত rg_literal_contains(text, pat, icase); }
+কাজ লিব_নিজপরীক্ষা() -> সংখ্যা { ফেরত lib_selftest(); }

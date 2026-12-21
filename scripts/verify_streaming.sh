@@ -27,6 +27,14 @@
 # honest CI trigger (see the limit note at the end), so it is
 # documented there instead of faked.
 #
+# Step 8 depth cases (cases 23-49): context -A/-B/-C vs grep,
+# --json events/context/no-match/-m/-q/final-line (python3
+# asserts; skipped with a message if python3 is absent),
+# --count-matches arithmetic, and -U -F fixed-string multiline
+# spans across the 1MiB chunk boundary and into an
+# unterminated final line (multi.txt). Regex -U output is
+# pinned on the mmap fallback; it does not stream.
+#
 # Usage: PRG=./pirbaba-ripgrep bash scripts/verify_streaming.sh
 # Env: PRG (default ./pirbaba-ripgrep); a positional arg overrides it.
 # Missing/non-executable PRG is a FAIL. Prints PASS/FAIL counts;
@@ -394,6 +402,422 @@ if [ "$prc" -eq 1 ] && [ ! -s dprg.err ] && cmp -s exp_stats_no.txt dprg.out; th
 else
     bad "PRG --stats no-match" "exit $prc"
     diff -au exp_stats_no.txt dprg.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# --- Step 8 streaming depth -------------------------------------
+# Context (-A/-B/-C), --json, --count-matches on defect.txt
+# (before-context for line 16385 lives in the previous 1MiB
+# chunk, so the ring copy across compaction is exercised), and
+# -U -F fixed-string multiline on multi.txt below. Regex -U
+# stays on the mmap fallback by design (unbounded span); case
+# 49 pins its output only, not its memory.
+
+# 23. -B2 -A1 context byte-identical to grep (BOF/EOF clipping
+#     at lines 1 and 270000 included).
+LC_ALL=C grep -H -n -B2 -A1 'streamneedle' defect.txt >gctx.out 2>gctx.err; grc=$?
+"$PRG" -H -n -B2 -A1 'streamneedle' defect.txt >pctx.out 2>pctx.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ "$grc" -eq 0 ] && [ ! -s pctx.err ] && cmp -s gctx.out pctx.out; then
+    ok "PRG -B2 -A1 context matches grep"
+else
+    bad "PRG -B2 -A1 context" "exit prg=$prc grep=$grc"
+    diff -au gctx.out pctx.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 24. -C2 context (separators between groups) = grep.
+LC_ALL=C grep -H -n -C2 'streamneedle' defect.txt >gctx.out 2>gctx.err; grc=$?
+"$PRG" -H -n -C2 'streamneedle' defect.txt >pctx.out 2>pctx.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ "$grc" -eq 0 ] && [ ! -s pctx.err ] && cmp -s gctx.out pctx.out; then
+    ok "PRG -C2 context matches grep"
+else
+    bad "PRG -C2 context" "exit prg=$prc grep=$grc"
+    diff -au gctx.out pctx.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 25. -B1 with -b: ring context lines carry absolute offsets.
+awk '
+    function pad(s) { while (length(s) < 63) s = s "x"; return s }
+    BEGIN {
+        l1 = pad("streamneedle head"); l2 = pad("xx streamneedle tail")
+        l3 = pad("streamneedle streamneedle"); l4 = pad("tail streamneedle")
+        f = pad("")
+        print "defect.txt:1:0:" l1
+        print "defect.txt-16384-1048512-" f
+        print "defect.txt:16385:1048576:" l2
+        print "defect.txt-199999-12799872-" f
+        print "defect.txt:200000:12799936:" l3
+        print "defect.txt-269999-17279872-" f
+        print "defect.txt:270000:17279936:" l4
+    }
+' >exp_ctx_b.txt
+"$PRG" -H -n -b -B1 'streamneedle' defect.txt >pctx.out 2>pctx.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s pctx.err ] && cmp -s exp_ctx_b.txt pctx.out; then
+    ok "PRG -B1 -b context absolute offsets"
+else
+    bad "PRG -B1 -b context offsets" "exit $prc"
+    diff -au exp_ctx_b.txt pctx.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 26. -C2 -m1: after-context of the capped match still prints.
+awk '
+    function pad(s) { while (length(s) < 63) s = s "x"; return s }
+    BEGIN {
+        print "defect.txt:1:" pad("streamneedle head")
+        print "defect.txt-2-" pad("")
+        print "defect.txt-3-" pad("")
+    }
+' >exp_ctx_m1.txt
+"$PRG" -H -n -C2 -m 1 'streamneedle' defect.txt >pctx.out 2>pctx.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s pctx.err ] && cmp -s exp_ctx_m1.txt pctx.out; then
+    ok "PRG -C2 -m1 prints match + after-context only"
+else
+    bad "PRG -C2 -m1" "exit $prc"
+    diff -au exp_ctx_m1.txt pctx.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 27. -A2 -m2: two groups, separator, second group crosses the
+#     1MiB chunk boundary (match is chunk 2 first line).
+awk '
+    function pad(s) { while (length(s) < 63) s = s "x"; return s }
+    BEGIN {
+        print "defect.txt:1:" pad("streamneedle head")
+        print "defect.txt-2-" pad("")
+        print "defect.txt-3-" pad("")
+        print "--"
+        print "defect.txt:16385:" pad("xx streamneedle tail")
+        print "defect.txt-16386-" pad("")
+        print "defect.txt-16387-" pad("")
+    }
+' >exp_ctx_m2.txt
+"$PRG" -H -n -A2 -m 2 'streamneedle' defect.txt >pctx.out 2>pctx.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s pctx.err ] && cmp -s exp_ctx_m2.txt pctx.out; then
+    ok "PRG -A2 -m2 groups + separator across chunk"
+else
+    bad "PRG -A2 -m2" "exit $prc"
+    diff -au exp_ctx_m2.txt pctx.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 28. Context no-match: exit 1, no output (no stray separator).
+"$PRG" -H -n -C2 'zzz_no_such_needle' defect.txt >pctx.out 2>pctx.err </dev/null; prc=$?
+if [ "$prc" -eq 1 ] && [ ! -s pctx.out ] && [ ! -s pctx.err ]; then
+    ok "PRG -C2 no-match exits 1 silent"
+else
+    bad "PRG -C2 no-match" "exit $prc"
+fi
+
+# 29. --heading resets per streamed file (same file twice).
+"$PRG" --heading -n -C1 'streamneedle' defect.txt defect.txt >pctx.out 2>pctx.err </dev/null; prc=$?
+heads=$(grep -c '^defect\.txt$' pctx.out)
+if [ "$prc" -eq 0 ] && [ ! -s pctx.err ] && [ "$heads" -eq 2 ]; then
+    ok "PRG --heading printed for both streamed files"
+else
+    bad "PRG --heading two streamed files" "exit $prc headings $heads"
+fi
+
+# 30-33 + final-line case. --json streaming (python3 asserts).
+if command -v python3 >/dev/null 2>&1; then
+    # 30. Basic events: offsets/submatches/end/summary exact.
+    "$PRG" --json 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
+    if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
+import json, sys
+ev = [json.loads(l) for l in open(sys.argv[1])]
+types = [e["type"] for e in ev]
+assert types == ["begin"] + ["match"] * 4 + ["end", "summary"], types
+m = [e["data"] for e in ev if e["type"] == "match"]
+assert [d["line_number"] for d in m] == [1, 16385, 200000, 270000]
+assert [d["absolute_offset"] for d in m] == [0, 1048576, 12799936, 17279936]
+assert [len(d["submatches"]) for d in m] == [1, 1, 2, 1]
+assert m[2]["submatches"][1]["start"] == 13
+end = [e["data"] for e in ev if e["type"] == "end"][0]["stats"]
+assert end["matched_lines"] == 4 and end["matches"] == 5
+assert end["bytes_searched"] == 17280000, end
+summ = ev[-1]["data"]["stats"]
+assert summ["searches"] == 1 and summ["searches_with_match"] == 1
+assert summ["matched_lines"] == 4 and summ["matches"] == 5, summ
+PYEOF
+    then
+        ok "PRG --json match events/offsets/stats streaming"
+    else
+        bad "PRG --json basic streaming" "exit $prc"
+        head -c 2048 djson.out >&2
+    fi
+
+    # 31. --json -C1: context events, offsets = (line-1)*64.
+    "$PRG" --json -C1 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
+    if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
+import json, sys
+ev = [json.loads(l) for l in open(sys.argv[1])]
+seq = [(e["type"], e["data"].get("line_number")) for e in ev]
+want = [("begin", None), ("match", 1), ("context", 2),
+        ("context", 16384), ("match", 16385), ("context", 16386),
+        ("context", 199999), ("match", 200000), ("context", 200001),
+        ("context", 269999), ("match", 270000),
+        ("end", None), ("summary", None)]
+assert seq == want, seq
+for e in ev:
+    if e["type"] in ("match", "context"):
+        d = e["data"]
+        assert d["absolute_offset"] == (d["line_number"] - 1) * 64, d
+PYEOF
+    then
+        ok "PRG --json -C1 context events streaming"
+    else
+        bad "PRG --json -C1 streaming" "exit $prc"
+        head -c 2048 djson.out >&2
+    fi
+
+    # 32. --json no-match: summary only, exit 1, full bytes.
+    "$PRG" --json 'zzz_no_such_needle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
+    if [ "$prc" -eq 1 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
+import json, sys
+ev = [json.loads(l) for l in open(sys.argv[1])]
+assert [e["type"] for e in ev] == ["summary"], ev
+s = ev[0]["data"]["stats"]
+assert s["searches"] == 1 and s["searches_with_match"] == 0
+assert s["matched_lines"] == 0 and s["matches"] == 0
+assert s["bytes_searched"] == 17280000, s
+PYEOF
+    then
+        ok "PRG --json no-match summary only exit 1"
+    else
+        bad "PRG --json no-match streaming" "exit $prc"
+        head -c 2048 djson.out >&2
+    fi
+
+    # 33. --json -m1: one match event, end stats capped
+    #     (bytes_searched is bytes read before early stop,
+    #     deliberately not asserted exact).
+    "$PRG" --json -m 1 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
+    if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
+import json, sys
+ev = [json.loads(l) for l in open(sys.argv[1])]
+assert [e["type"] for e in ev] == ["begin", "match", "end", "summary"]
+end = ev[2]["data"]["stats"]
+assert end["matched_lines"] == 1 and end["matches"] == 1, end
+PYEOF
+    then
+        ok "PRG --json -m1 single match event"
+    else
+        bad "PRG --json -m1 streaming" "exit $prc"
+        head -c 2048 djson.out >&2
+    fi
+
+    # 33b. --json on stream.txt: final unterminated line event
+    #     (offset 17825792, lines text without trailing LF).
+    "$PRG" --json 'streamneedle' stream.txt >djson.out 2>djson.err </dev/null; prc=$?
+    if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
+import json, sys
+ev = [json.loads(l) for l in open(sys.argv[1])]
+m = [e["data"] for e in ev if e["type"] == "match"]
+assert len(m) == 9, len(m)
+assert m[-1]["absolute_offset"] == 17825792, m[-1]
+assert m[-1]["lines"]["text"].endswith("streamneedle"), m[-1]
+end = [e["data"] for e in ev if e["type"] == "end"][0]["stats"]
+assert end["matched_lines"] == 9 and end["matches"] == 9
+assert end["bytes_searched"] == 17825809, end
+PYEOF
+    then
+        ok "PRG --json final unterminated line streaming"
+    else
+        bad "PRG --json stream.txt streaming" "exit $prc"
+        head -c 2048 djson.out >&2
+    fi
+else
+    echo "skip PRG --json streaming cases (python3 unavailable)"
+fi
+
+# 34. --json -q: silent match events, exit 0 (summary allowed).
+"$PRG" --json -q 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s djson.err ] \
+    && ! grep -q '"type":"match"' djson.out \
+    && ! grep -q '"type":"begin"' djson.out; then
+    ok "PRG --json -q no match/begin events exit 0"
+else
+    bad "PRG --json -q streaming" "exit $prc"
+    head -c 1024 djson.out >&2
+fi
+
+# 35. --count-matches counts occurrences (5), not lines (4).
+"$PRG" -H --count-matches 'streamneedle' defect.txt >dcm.out 2>dcm.err </dev/null; prc=$?
+printf 'defect.txt:5\n' >exp_cm.txt
+if [ "$prc" -eq 0 ] && [ ! -s dcm.err ] && cmp -s exp_cm.txt dcm.out; then
+    ok "PRG --count-matches 5 streaming"
+else
+    bad "PRG --count-matches streaming" "exit $prc, got '$(cat dcm.out)'"
+fi
+
+# 36. --count-matches ignores context.
+"$PRG" -H --count-matches -C2 'streamneedle' defect.txt >dcm.out 2>dcm.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s dcm.err ] && cmp -s exp_cm.txt dcm.out; then
+    ok "PRG --count-matches -C2 still 5"
+else
+    bad "PRG --count-matches -C2" "exit $prc, got '$(cat dcm.out)'"
+fi
+
+# 37. --count-matches --include-zero no-match prints 0, exit 1.
+"$PRG" -H --count-matches --include-zero 'zzz_no_such_needle' defect.txt >dcm.out 2>dcm.err </dev/null; prc=$?
+printf 'defect.txt:0\n' >exp_cm0.txt
+if [ "$prc" -eq 1 ] && [ ! -s dcm.err ] && cmp -s exp_cm0.txt dcm.out; then
+    ok "PRG --count-matches --include-zero 0 exit 1"
+else
+    bad "PRG --count-matches --include-zero" "exit $prc, got '$(cat dcm.out)'"
+fi
+
+# 38. -c and --count-matches together print both, -c first.
+"$PRG" -H -c --count-matches 'streamneedle' defect.txt >dcm.out 2>dcm.err </dev/null; prc=$?
+printf 'defect.txt:4\ndefect.txt:5\n' >exp_c_cm.txt
+if [ "$prc" -eq 0 ] && [ ! -s dcm.err ] && cmp -s exp_c_cm.txt dcm.out; then
+    ok "PRG -c + --count-matches 4 then 5"
+else
+    bad "PRG -c + --count-matches" "exit $prc, got '$(cat dcm.out)'"
+fi
+
+# 39. --count-matches -m1 caps occurrences at the cap.
+"$PRG" -H --count-matches -m 1 'streamneedle' defect.txt >dcm.out 2>dcm.err </dev/null; prc=$?
+printf 'defect.txt:1\n' >exp_cm1.txt
+if [ "$prc" -eq 0 ] && [ ! -s dcm.err ] && cmp -s exp_cm1.txt dcm.out; then
+    ok "PRG --count-matches -m1 caps at 1"
+else
+    bad "PRG --count-matches -m1" "exit $prc, got '$(cat dcm.out)'"
+fi
+
+# 40. --count-matches on chunk-straddling needles (stream.txt).
+"$PRG" -H --count-matches 'streamneedle' stream.txt >dcm.out 2>dcm.err </dev/null; prc=$?
+printf 'stream.txt:9\n' >exp_cm9.txt
+if [ "$prc" -eq 0 ] && [ ! -s dcm.err ] && cmp -s exp_cm9.txt dcm.out; then
+    ok "PRG --count-matches 9 chunk-straddling"
+else
+    bad "PRG --count-matches stream.txt" "exit $prc, got '$(cat dcm.out)'"
+fi
+
+# --- -U -F multiline fixture ------------------------------------
+# multi.txt: 269999 lines x 64 + 63-byte unterminated last line
+# = 17279999 bytes. Fixed pattern "alpha\nbeta" spans:
+#   lines 16384-16385 (alpha ends at 1048574, LF is the last
+#     byte of chunk 1, beta starts chunk 2 at 1048576)
+#   lines 200000-200001 (plain span)
+#   lines 269999-270000 (span into unterminated final line)
+awk '
+    function pad(s) { while (length(s) < 63) s = s "x"; return s }
+    function padend(s,    t) {
+        t = ""
+        while (length(t) + length(s) < 63) t = t "x"
+        return t s
+    }
+    BEGIN {
+        a = padend("alpha"); b = pad("beta"); f = pad("")
+        for (i = 1; i <= 269999; i++) {
+            if (i == 16384 || i == 200000 || i == 269999) print a
+            else if (i == 16385 || i == 200001) print b
+            else print f
+        }
+        printf "%s", pad("beta tail")
+    }
+' >multi.txt || { echo "FAIL verify_streaming: multi fixture generation" >&2; echo "verify_streaming: PASS $pass FAIL $((fail + 1))"; exit 1; }
+
+awk '
+    function pad(s) { while (length(s) < 63) s = s "x"; return s }
+    function padend(s,    t) {
+        t = ""
+        while (length(t) + length(s) < 63) t = t "x"
+        return t s
+    }
+    BEGIN {
+        a = padend("alpha"); b = pad("beta")
+        print "multi.txt:16384:" a
+        print "multi.txt:16385:" b
+        print "multi.txt:200000:" a
+        print "multi.txt:200001:" b
+        print "multi.txt:269999:" a
+        print "multi.txt:270000:" pad("beta tail")
+    }
+' >exp_multi.txt
+
+# 41. Multi fixture size over the gate, exact.
+bytes=$(wc -c <multi.txt | tr -d '[:space:]')
+if [ "$bytes" -eq 17279999 ] && [ "$bytes" -gt 16777216 ]; then
+    ok "multi fixture size $bytes bytes (>16MiB)"
+else
+    bad "multi fixture size" "got $bytes, want 17279999"
+fi
+
+# 42. -U -F span print incl. chunk-boundary + EOF spans.
+"$PRG" -H -n -U -F 'alpha
+beta' multi.txt >pmulti.out 2>pmulti.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s pmulti.err ] && cmp -s exp_multi.txt pmulti.out; then
+    ok "PRG -U -F spans chunk-boundary/plain/EOF"
+else
+    bad "PRG -U -F span print" "exit $prc"
+    diff -au exp_multi.txt pmulti.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 43. -U -F -c: touched lines (3 spans x 2), buffered-path
+#     semantics pinned as-is.
+"$PRG" -H -U -F -c 'alpha
+beta' multi.txt >pmulti.out 2>pmulti.err </dev/null; prc=$?
+printf 'multi.txt:6\n' >exp_multi_c.txt
+if [ "$prc" -eq 0 ] && [ ! -s pmulti.err ] && cmp -s exp_multi_c.txt pmulti.out; then
+    ok "PRG -U -F -c touched lines 6"
+else
+    bad "PRG -U -F -c" "exit $prc, got '$(cat pmulti.out)'"
+fi
+
+# 44. -U -F --count-matches: spans (3).
+"$PRG" -H -U -F --count-matches 'alpha
+beta' multi.txt >pmulti.out 2>pmulti.err </dev/null; prc=$?
+printf 'multi.txt:3\n' >exp_multi_cm.txt
+if [ "$prc" -eq 0 ] && [ ! -s pmulti.err ] && cmp -s exp_multi_cm.txt pmulti.out; then
+    ok "PRG -U -F --count-matches spans 3"
+else
+    bad "PRG -U -F --count-matches" "exit $prc, got '$(cat pmulti.out)'"
+fi
+
+# 45. -U -F -m1: first span only.
+head -n 2 exp_multi.txt >exp_multi_m1.txt
+"$PRG" -H -n -U -F -m 1 'alpha
+beta' multi.txt >pmulti.out 2>pmulti.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s pmulti.err ] && cmp -s exp_multi_m1.txt pmulti.out; then
+    ok "PRG -U -F -m1 first span only"
+else
+    bad "PRG -U -F -m1" "exit $prc"
+    diff -au exp_multi_m1.txt pmulti.out 2>/dev/null | head -c 2048 >&2
+fi
+
+# 46. -U -F -q silent exit 0.
+"$PRG" -U -F -q 'alpha
+beta' multi.txt >pmulti.out 2>pmulti.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s pmulti.out ] && [ ! -s pmulti.err ]; then
+    ok "PRG -U -F -q silent exit 0"
+else
+    bad "PRG -U -F -q" "exit $prc"
+fi
+
+# 47. -U -F -l lists file once.
+"$PRG" -U -F -l 'alpha
+beta' multi.txt >pmulti.out 2>pmulti.err </dev/null; prc=$?
+printf 'multi.txt\n' >exp_multi_l.txt
+if [ "$prc" -eq 0 ] && [ ! -s pmulti.err ] && cmp -s exp_multi_l.txt pmulti.out; then
+    ok "PRG -U -F -l lists file once"
+else
+    bad "PRG -U -F -l" "exit $prc, got '$(cat pmulti.out)'"
+fi
+
+# 48. -U -F no-match span exit 1 silent.
+"$PRG" -H -n -U -F 'alpha
+gamma' multi.txt >pmulti.out 2>pmulti.err </dev/null; prc=$?
+if [ "$prc" -eq 1 ] && [ ! -s pmulti.out ] && [ ! -s pmulti.err ]; then
+    ok "PRG -U -F no-match exits 1 silent"
+else
+    bad "PRG -U -F no-match" "exit $prc"
+fi
+
+# 49. Regex -U (mmap fallback, documented non-streaming):
+#     output still exact on the same fixture.
+"$PRG" -H -n -U 'alpha\nbeta' multi.txt >pmulti.out 2>pmulti.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s pmulti.err ] && cmp -s exp_multi.txt pmulti.out; then
+    ok "PRG -U regex fallback output exact"
+else
+    bad "PRG -U regex fallback" "exit $prc"
+    diff -au exp_multi.txt pmulti.out 2>/dev/null | head -c 2048 >&2
 fi
 
 # Defect 4 (read error treated as EOF) is NOT covered here, on

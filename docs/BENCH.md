@@ -453,3 +453,7 @@ timing, ratio, or speed claim exists until CI measures it.
 small 6.00x, large 25.65x, regex 28.12x, no-match 7.60x slower than
 rg 15.1.0. Vs Step 6 (5.71/28.62/29.14/8.91): large/regex/no-match
 better, small worse — mixed, no blanket improvement claim.
+
+## Step 8 bench (pending CI)
+Before (Step 7): small 6.00x, large 25.65x, regex 28.12x,
+no-match 7.60x slower than rg. Step 8 numbers from CI run only.

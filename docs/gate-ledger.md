@@ -64,3 +64,11 @@ Written is not working: nothing below is proven until CI is green on the exact c
   partition rejects larger/sibling-importing entries (R31); Bangla
   script aliases absent; SIMD absent (SWAR unroll only); raw stat
   remains for atime/ctime.
+
+## Step 8 gate (in this push, CI verdict pending — unverified)
+- [ ] glob verify gate (was 32/80)
+- [ ] speed measured vs Step 7 6.00/25.65/28.12/7.60x
+- [ ] flag parity 190/194 + 4 named refusals, verify_flags_step8 gate
+- [ ] trim (was 45/82) + types (was 33/56) verify gates
+- [ ] library depth + prlib consumer proof (0.8.0)
+- [ ] streaming context/JSON/count-matches/-U-fixed verify gate

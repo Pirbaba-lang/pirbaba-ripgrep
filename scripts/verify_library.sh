@@ -12,8 +12,8 @@
 # file being built (the check_modules.sh pattern), so the consumer is
 # copied into src/ for the build and the copy is removed afterwards,
 # pass or fail. That copy step is the current honest state of module
-# resolution; there is no verified prebuilt .prlib packaging yet
-# (docs/LIBRARY.md).
+# resolution. The prebuilt .prlib package path is proven separately
+# by scripts/verify_prlib.sh (docs/LIBRARY.md).
 #
 # Exit status: 0 = all assertions passed, 1 = any failure.
 # Last line is always:  LIBRARY CONSUMER OK <passed>/<total>
@@ -23,7 +23,7 @@ set -u
 BIN=${1:-${PIRBABA_BIN:-pirbaba}}
 cd "$(dirname "$0")/.." || exit 1
 
-total=8
+total=11
 passed=0
 copy=src/zz_consumer.prr
 out_bin=/tmp/zz_consumer_bin
@@ -68,10 +68,13 @@ check_line "ignore:1"
 check_line "literal:6"
 check_line "regex:1"
 check_line "byte:2"
+check_line "class:1"
+check_line "count:3"
+check_line "bangla:1"
 check_line "selftest:1"
 check_line "src/main.prr:42:hello ripgrep world"
 
-# Assertions: 1 build + 7 output lines = 8. The exit code is checked
+# Assertions: 1 build + 10 output lines = 11. The exit code is checked
 # separately below; it is 0 only when every printed value matched.
 if [ "$rc" -ne 0 ]; then
     echo "FAIL consumer exit code $rc (expected 0)"

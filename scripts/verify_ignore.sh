@@ -23,9 +23,9 @@
 # (src/ignore.prr) and deliberately not pinned. Shipped
 # divergences from rg, pinned as-is: .git needs --hidden AND
 # --no-ignore (rg: --hidden alone); the global gitignore and
-# --ignore-file apply outside a repo and --no-ignore disables
-# --ignore-file (rg: repo-gated global, --ignore-file survives
-# --no-ignore); an explicit file prints "path:text" (rg: bare
+# --ignore-file apply outside a repo (rg: repo-gated global;
+# --ignore-file surviving --no-ignore was fixed in Step 8);
+# an explicit file prints "path:text" (rg: bare
 # text for a lone file); a relative subdir root loads no
 # parent rules (rg finds the parent repo). Glob-whitelist
 # override of ignore rules is the glob slice's contract,
@@ -496,9 +496,11 @@ check_sorted ignore_file_local_negation_wins 0 \
 exp_paths plain/glob.txt plain/local.txt
 check_sorted ignore_file_survives_no_global 0 \
     --no-ignore-global --ignore-file custom.ignore -l needle plain
-# --no-ignore disables it too.
-exp_paths plain/glob.txt plain/local.txt plain/plain.txt
-check_sorted ignore_file_off_with_no_ignore 0 \
+# Step 8: --ignore-file survives --no-ignore (rg semantics;
+# --no-ignore-files is the switch that disables it). The .ignore
+# negation is off under --no-ignore, so only local.txt remains.
+exp_paths plain/local.txt
+check_sorted ignore_file_survives_no_ignore 0 \
     --no-ignore --ignore-file custom.ignore -l needle plain
 
 total=$((pass + fail))
