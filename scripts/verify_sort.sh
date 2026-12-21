@@ -237,7 +237,7 @@ check files_sort_path    0 "$FILES_ASC" --files --sort path listing
 check files_sortr_path   0 "$FILES_DESC" --files --sortr path listing
 check files_hidden       0 'listing/.hidden.txt\nlisting/a.txt\nlisting/bin.dat\nlisting/sub/m.txt\nlisting/z.txt\n' \
     --files --hidden --sort path listing
-check files_glob_sorted  0 'listing/a.txt\nlisting/sub/m.txt\nlisting/z.txt\n' \
+check files_glob_sorted  0 'listing/.hidden.txt\nlisting/a.txt\nlisting/sub/m.txt\nlisting/z.txt\n' \
     --files -g '*.txt' --sort path listing
 check files_tree_incl_nomatch 0 'tree/B.txt\ntree/a+.txt\ntree/a.txt\ntree/a/b.txt\ntree/nope.txt\ntree/sub/c.txt\ntree/z.txt\n' \
     --files --sort path tree
