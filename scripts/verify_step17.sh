@@ -63,7 +63,7 @@ check hybrid_newline 0 'hybrid.txt:6\n' --count-matches '^x' hybrid.txt
 
 # --- tentative-match Pike queue (streaming >=16MiB) ---
 awk 'BEGIN { s=""; for (i=0;i<63;i++) s=s "a";
-    for (i=0;i<235000;i++) print s }' >biga.txt
+    for (i=0;i<270000;i++) print s }' >biga.txt
 # a+b|a successive: proti line-e 63-ta a match, mot 17010000.
 # Age proti successive match suffix rescan korto (quadratic);
 # timeout 30 discriminator: sothik count, 124 noy.
@@ -95,15 +95,15 @@ fi
 # tarpor a*de [2,5) "ade"; queue entry [2,4) "ad" bhul hoto
 # shadow promotion/taint rescan chara. Padding streaming.
 awk 'BEGIN { print "aaade"; s=""; for (i=0;i<63;i++) s=s "x";
-    for (i=0;i<235000;i++) print s }' >bigtaint.txt
+    for (i=0;i<270000;i++) print s }' >bigtaint.txt
 check tentative_taint 0 'aa\nade\n' -U --no-filename -o -m 2 '^aa|a*de|ad|a' bigtaint.txt
 # Leftmost successive streaming-eo thik thake.
 awk 'BEGIN { print "aaab"; s=""; for (i=0;i<63;i++) s=s "x";
-    for (i=0;i<235000;i++) print s }' >bigleft.txt
+    for (i=0;i<270000;i++) print s }' >bigleft.txt
 check tentative_leftmost_longest 0 'aaab\n' -U --no-filename -o 'a+b|a' bigleft.txt
 check tentative_leftmost_first 0 'a\na\na\n' -U --no-filename -o 'a|a+b' bigleft.txt
 awk 'BEGIN { print "aaa"; s=""; for (i=0;i<63;i++) s=s "x";
-    for (i=0;i<235000;i++) print s }' >bigaaa.txt
+    for (i=0;i<270000;i++) print s }' >bigaaa.txt
 check tentative_aa_tail 0 'aa\na\n' -U --no-filename -o 'a+b|aa|a' bigaaa.txt
 
 total=$((pass + fail))
