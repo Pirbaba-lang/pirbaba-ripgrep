@@ -486,3 +486,13 @@ fast path (proti char boraddo nai). Dyn reserve
 Dyn chain generic continuation class (key op25+clen,
 proti op25 max 6 state, shrink cap exact 6*op25_count
 ceiling 24576); distinct codepoint-e state khay na.
+Step 19 final CI green 51138881064 commit 72a9aad,
+version 0.19.0, verify_step19 16/16, step18 11/11,
+step17 11/11, PRLIB OK, Python zero. Worker self
+clone+setup parallel (template snapshot), capture adopt
+zero-copy, out_char capture fast path, dyn generic
+continuation chain + exact shrink. Limit: PCRE2 active
+hole sequential (R35 concurrent exec segfault, creator
+chat-e pathano), bench ratio Step 18-er cheye kharap
+(variance), queue/drop overflow old-mode rescan,
+post-15 word non-word, rg theke ekhono slower.

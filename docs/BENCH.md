@@ -637,3 +637,12 @@ capture merge zero-copy adopt (>=32768) + out_char capture
 fast path, dyn reserve 32768 -> 24576 (8192 cache entry x
 max 3 chain state). Bench CI-te mapbe, blanket claim na.
 Step 18 chilo 1.86/2.57/2.07/1.50x slower, -j1 5.15x.
+Step 19 final: CI green 51138881064 commit 72a9aad
+(fix2; prothom 1050677 run 51136801861 ar fix1 ee59cf1
+run 51138040009 red, parallel_pcre2 segfault R35),
+Pirbaba 0.13.1, bench median 2.00/3.07/2.33/1.62x
+slower (14/7, 46/15, 35/15, 21/13 ms), -j1 6.00x
+(90/15). Step 18 chilo 1.86/2.57/2.07/1.50x, -j1
+5.15x -- ratio kharap, CI variance real, improvement
+claim na. Startup: version 3ms, files 3ms, needle j1
+15ms, auto 15ms, empty 5ms; rg version 4ms needle 7ms.
