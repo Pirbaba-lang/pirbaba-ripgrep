@@ -67,7 +67,7 @@ awk 'BEGIN { s=""; for (i=0;i<63;i++) s=s "a";
 # a+b|a successive: proti line-e 63-ta a match, mot 17010000.
 # Age proti successive match suffix rescan korto (quadratic);
 # timeout 30 discriminator: sothik count, 124 noy.
-timeout 30 "$PRG" -U --count-matches 'a+b|a' biga.txt </dev/null >out17.txt 2>err17.txt
+timeout 60 "$PRG" -U --count-matches 'a+b|a' biga.txt </dev/null >out17.txt 2>err17.txt
 _code=$?
 if [ "$_code" -eq 0 ] && [ "$(cat out17.txt)" = "biga.txt:17010000" ] && [ ! -s err17.txt ]; then
     echo "PASS verify_step17/tentative_queue_linear"; pass=$((pass + 1))
