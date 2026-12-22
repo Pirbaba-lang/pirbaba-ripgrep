@@ -84,12 +84,12 @@ else
     echo "FAIL verify_step17/tentative_queue_aa: exit $_code out=$(cat out17.txt) err=$(cat err17.txt)"
     fail=$((fail + 1))
 fi
-# Dedup taint: ..|a+de|a on aaade -- prothom .. [0,2), tarpor
-# a+de [2,5) "ade"; queue entry [2,4) ".." bhul hoto taint
-# rescan chara. Padding diye streaming path-e neya hoy.
+# Dedup taint: ^aa|a*de|ad|a on aaade -- prothom ^aa [0,2),
+# tarpor a*de [2,5) "ade"; queue entry [2,4) "ad" bhul hoto
+# shadow promotion/taint rescan chara. Padding streaming.
 awk 'BEGIN { print "aaade"; s=""; for (i=0;i<63;i++) s=s "x";
     for (i=0;i<270000;i++) print s }' >bigtaint.txt
-check tentative_taint 0 'aa\nade\n' -U --no-filename -o -m 2 '..|a+de|a' bigtaint.txt
+check tentative_taint 0 'aa\nade\n' -U --no-filename -o -m 2 '^aa|a*de|ad|a' bigtaint.txt
 # Leftmost successive streaming-eo thik thake.
 awk 'BEGIN { print "aaab"; s=""; for (i=0;i<63;i++) s=s "x";
     for (i=0;i<270000;i++) print s }' >bigleft.txt
