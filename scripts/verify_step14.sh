@@ -106,7 +106,7 @@ check pcre2_frontier_dead_then_live 0 'bigdead.txt:270002:needle9\n' -H -n -U -P
 
 # Streaming discriminator: -q match early in a >16MiB file
 # must not read the whole file (mmap fallback reads all).
-"$PRG" -U -P -q --stats '(?s)start.*end' bigspan.txt >"$tmp/out" 2>"$tmp/err" </dev/null
+"$PRG" -U -P -q --stats '(?s)start.*?end' bigspan.txt >"$tmp/out" 2>"$tmp/err" </dev/null
 _code=$?
 _searched=$(awk '/bytes searched/ {print $1}' "$tmp/out")
 if [ "$_code" -eq 0 ] && [ ! -s "$tmp/err" ] && [ -n "$_searched" ] && [ "$_searched" -lt "$bigsize" ]; then
