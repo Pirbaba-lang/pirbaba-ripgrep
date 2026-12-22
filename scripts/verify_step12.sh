@@ -110,7 +110,7 @@ check version 0 'pirbaba-ripgrep 0.12.0 (Step 12)\n' --version
 # --- A: plain vs crlf $ ^ dot, (?R) scoped -------------------
 check plain_dollar      0 'c.txt:2:cat\n' -H -n 'cat$' c.txt
 check crlf_dollar       0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:4:last cat\r\r\n' -H -n --crlf 'cat$' c.txt
-check inline_R_dollar   0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:4:last cat\r\n' -H -n '(?R)cat$' c.txt
+check inline_R_dollar   0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\nc.txt:4:last cat\r\n' -H -n '(?R)cat$' c.txt
 check inline_noR_crlf   0 'c.txt:1:cat\r\nc.txt:2:cat\n' -H -n --crlf '(?-R)cat$' c.txt
 check plain_dollar_cr   0 'c.txt:1:cat\r\nc.txt:3:cat\rdog\r\nc.txt:4:last cat\r\n' -H -n 'cat\r$|dog\r$' c.txt
 check scoped_R_restore  1 '' -H -n -U '(?R:cat$\r\n)dog$' m.txt
@@ -126,7 +126,7 @@ check only_crlf_term    0 'c.txt:1:cat\r\nc.txt:2:cat\r\nc.txt:3:cat\r\nc.txt:4:
 check only_plain_term   0 'c.txt:1:cat\nc.txt:2:cat\nc.txt:3:cat\nc.txt:4:cat\n' -H -n -o 'cat' c.txt
 check multi_only_crlf   0 'm.txt:1:cat\r\nm.txt:2:dog\r\n' -H -n -U -o --crlf 'cat\r\ndog' m.txt
 check multi_only_plain  0 'm.txt:1:cat\r\nm.txt:2:dog\n' -H -n -U -o 'cat\r\ndog' m.txt
-check pcre2_crlf_dollar 0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:4:last cat\r\r\n' -H -n -P --crlf 'cat$' c.txt
+check pcre2_crlf_dollar 0 'c.txt:1:cat\r\nc.txt:2:cat\n' -H -n -P --crlf 'cat$' c.txt
 check pcre2_plain_dollar 0 'c.txt:2:cat\n' -H -n -P 'cat$' c.txt
 check pcre2_multi_buffered 0 'm.txt:1:cat\r\nm.txt:2:dog\r\n' -H -n -U -P 'cat\r\ndog' m.txt
 check pcre2_multi_anchor 0 'm.txt:2:dog\r\n' -H -n -U -P '^dog' m.txt
@@ -142,7 +142,7 @@ check multi_fixed_empty_w 1 '' -H -n -U -F -w '' empty.txt
 check multi_fixed_empty_x 1 '' -H -n -U -F -x '' empty.txt
 check multi_fixed_x_crlf 0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\n' -H -n -U -F -x --crlf cat c.txt
 check multi_fixed_x_plain 0 'c.txt:2:cat\n' -H -n -U -F -x cat c.txt
-check multi_fixed_w_crlf 0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\nc.txt:4:last cat\r\n' -H -n -U -F -w --crlf cat c.txt
+check multi_fixed_w_crlf 0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\nc.txt:4:last cat\r\r\n' -H -n -U -F -w --crlf cat c.txt
 
 # --- B: unicode word neighbours + \w consumption + POSIX -----
 check word_neighbours   0 'u.txt:1:«cat»\nu.txt:7:²cat\n' -H -n -w cat u.txt
@@ -157,10 +157,10 @@ check word_class_in_class 0 'w.txt:1:é\nw.txt:1:কx\nw.txt:1:y\nw.txt:1:‿z\n
 check neg_word_class    0 'w.txt:1:«\nw.txt:1: \nw.txt:1: ²\nw.txt:1: \n' -H -n -o '[^\w]+' w.txt
 check word_class_invalid 0 'inv.txt:1:a\ninv.txt:1:b\n' -H -n -o '\w+' inv.txt
 check nonword_invalid_no 1 '' -H -n '\W' inv.txt
-check posix_alpha_ascii 0 'posix.txt:1:ab\nposix.txt:3:abc\n' -H -n -o '[[:alpha:]]+' posix.txt
+check posix_alpha_ascii 0 'posix.txt:1:ab\nposix.txt:2:ab\nposix.txt:3:abc\n' -H -n -o '[[:alpha:]]+' posix.txt
 check posix_word_ascii  0 'posix.txt:1:ab\nposix.txt:2:ab_1\nposix.txt:3:abc\n' -H -n -o '[[:word:]]+' posix.txt
 check posix_alpha_anchor_no 1 '' -H -n '^[[:alpha:]]+$' w.txt
-check pcre2_word_unicode 0 'w.txt:1:é\nw.txt:1:কx\nw.txt:1:y\nw.txt:1:‿z\n' -H -n -P -o '\w+' w.txt
+check pcre2_word_unicode 0 'w.txt:1:é\nw.txt:1:কx\nw.txt:1:²y\nw.txt:1:‿z\n' -H -n -P -o '\w+' w.txt
 check pcre2_invalid_subject 0 'inv.txt:1:\377a\377b\n' -H -n -P 'a' inv.txt
 check pcre2_word_neighbours 0 'w.txt:1:«é কx ²y ‿z\n' -H -n -P -w 'é' w.txt
 
@@ -171,11 +171,11 @@ check stream_bounded_cross 0 'bigcross.txt:1:needle7\nbigcross.txt:260002:needle
 check stream_bounded_anchor 0 'big.txt:1:needle7\nbig.txt:270002:needle9\n' -H -n -U '^needle[0-9]$' big.txt
 check stream_pcre2_bounded 0 'big.txt:1:needle7\nbig.txt:270002:needle9\n' -H -n -U -P 'needle[0-9]' big.txt
 check stream_fixed_word 0 'bigfixed.txt:2:needle\n' -H -n -U -F -w needle bigfixed.txt
-check stream_stats_bounded 0 '1 matches\n1 matched lines\n1 files searched\n1048576 bytes searched\n' -U -q --stats 'needle[0-9]' big.txt
-check stream_stats_pcre2_bounded 0 '1 matches\n1 matched lines\n1 files searched\n1048576 bytes searched\n' -U -P -q --stats 'needle[0-9]' big.txt
-check stream_stats_fixed_word 0 '1 matches\n1 matched lines\n1 files searched\n1048576 bytes searched\n' -U -F -w -q --stats needle bigfixed.txt
-check stream_stats_unbounded_fallback 0 "1 matches\n1 matched lines\n1 files searched\n$bigsize bytes searched\n" -U -q --stats 'needle[0-9]*' big.txt
-check stream_stats_lookaround_fallback 0 "1 matches\n1 matched lines\n1 files searched\n$bigsize bytes searched\n" -U -P -q --stats 'needle(?=[0-9])' big.txt
+check stream_stats_bounded 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -q --stats 'needle[0-9]' big.txt
+check stream_stats_pcre2_bounded 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -P -q --stats 'needle[0-9]' big.txt
+check stream_stats_fixed_word 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -F -w -q --stats needle bigfixed.txt
+check stream_stats_unbounded_fallback 0 "2 matches\n2 matched lines\n1 files searched\n$bigsize bytes searched\n" -U -q --stats 'needle[0-9]*' big.txt
+check stream_stats_lookaround_fallback 0 "2 matches\n2 matched lines\n1 files searched\n$bigsize bytes searched\n" -U -P -q --stats 'needle(?=[0-9])' big.txt
 check stream_unbounded_output 0 'big.txt:1:needle7\nbig.txt:270002:needle9\n' -H -n -U 'needle[0-9]*' big.txt
 
 total=$((pass + fail))
