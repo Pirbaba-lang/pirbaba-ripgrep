@@ -50,23 +50,30 @@ jobs:
           echo "--- libpcre2 availability probe (honest, not faked) ---"
           ldconfig -p | grep -i pcre2 || echo "libpcre2 not found in CI image"
           if ldconfig -p | grep -qi pcre2; then ./pirbaba-ripgrep -P 'hell(?=o)' tests/corpus/hello.txt; else code=0; ./pirbaba-ripgrep -P 'foo(?=bar)' tests/corpus/hello.txt || code=$?; echo "pcre2 lookahead exit: $code"; test "$code" -eq 2; fi
-      - name: Benchmark vs reference rg (measured ratio, honest)
+      - name: Benchmark vs reference rg (default-vs-rg, measured ratio, honest)
         run: |
+          echo "CI cores: $(nproc)"
           sh bench/gen_corpus.sh /tmp/bench-corpus
+          echo "--- small corpus: prg default (auto) vs rg default ---"
           PRG=./pirbaba-ripgrep sh bench/run_bench.sh /tmp/bench-corpus needle || true
-          echo "--- larger corpus 1000x1000 ---"
+          echo "--- larger corpus 1000x1000: prg default (auto) vs rg default ---"
           sh bench/gen_corpus.sh /tmp/bench-large 1000 1000 100
           PRG=./pirbaba-ripgrep sh bench/run_bench.sh /tmp/bench-large needle || true
-          echo "--- regex pattern on larger corpus ---"
+          echo "--- regex pattern on larger corpus: default vs default ---"
           PRG=./pirbaba-ripgrep sh bench/run_bench.sh /tmp/bench-large 'needl.' || true
-          echo "--- no-match on larger corpus ---"
+          echo "--- no-match on larger corpus: default vs default ---"
           PRG=./pirbaba-ripgrep sh bench/run_bench.sh /tmp/bench-large zzz_no_such_needle_zzz || true
+          echo "--- larger corpus: prg -j1 baseline vs rg default ---"
+          PRG=./pirbaba-ripgrep PRG_ARGS="-j 1" sh bench/run_bench.sh /tmp/bench-large needle || true
           echo "--- parallel -j4 larger corpus ---"
           time ./pirbaba-ripgrep -j 4 needle /tmp/bench-large > /tmp/prg-j4.out || true
           wc -l /tmp/prg-j4.out
           echo "--- parallel -j1 larger corpus ---"
           time ./pirbaba-ripgrep -j 1 needle /tmp/bench-large > /tmp/prg-j1.out || true
           cmp /tmp/prg-j1.out /tmp/prg-j4.out && echo "parallel output identical to -j1 (sorted merge)"
+          echo "--- default (auto) larger corpus ---"
+          time ./pirbaba-ripgrep needle /tmp/bench-large > /tmp/prg-auto.out || true
+          cmp /tmp/prg-j1.out /tmp/prg-auto.out && echo "auto output identical to -j1 (sorted merge)"
       - name: Step 4 selftests (84 modules, per-module binaries)
         run: |
           PIRBABA_DEST=$(dirname "$PIRBABA_BIN")

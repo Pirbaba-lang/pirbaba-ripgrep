@@ -11,6 +11,9 @@
 #                                          else corpus if present, else .)
 #   PATTERN  search pattern              (default: TODO)
 #   RUNS     timed repetitions per tool  (default: 5; plus 1 warmup each)
+#   PRG_ARGS extra args for $PRG, word-split (default: empty = prg default,
+#            Step 10 auto-parallel; set PRG_ARGS="-j 1" for single baseline)
+#   RG_ARGS  extra args for rg, word-split  (default: empty = rg default)
 #
 # Output: average wall-clock ms per run for each tool and the ratio
 #   ratio = prg_ms / rg_ms   (> 1.00 means $PRG is slower, < 1.00 faster)
@@ -24,6 +27,8 @@ set -u
 PRG=${PRG:-./pirbaba-ripgrep}
 PATTERN=${2:-${PATTERN:-TODO}}
 RUNS=${RUNS:-5}
+PRG_ARGS=${PRG_ARGS:-}
+RG_ARGS=${RG_ARGS:-}
 
 if [ $# -ge 1 ] && [ -n "$1" ]; then
     CORPUS=$1
@@ -121,15 +126,20 @@ time_tool() {
 # --- run both, identically ---------------------------------------------------
 echo "bench: pattern='$PATTERN' corpus='$CORPUS' runs=$RUNS (+1 warmup each)"
 echo "bench: rg=$(command -v rg)  PRG=$PRG"
+echo "bench: cores=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo unknown) RG_ARGS='$RG_ARGS' PRG_ARGS='$PRG_ARGS'"
 
-# Plain "pattern corpus" invocation for both: the Step 1 $PRG subset may not
-# support rg's display flags yet, and identical arguments keep this honest.
-time_tool "rg " rg "$PATTERN" "$CORPUS"
+# Plain "pattern corpus" invocation for both, plus optional per-tool args
+# (Step 10: empty args = each tool's default, i.e. auto-parallel both sides;
+# PRG_ARGS="-j 1" gives the single-thread baseline). Args are word-split
+# on purpose -- they are simple flags, never quoted strings.
+# shellcheck disable=SC2086
+time_tool "rg " rg $RG_ARGS "$PATTERN" "$CORPUS"
 rg_ms=$avg_ms
 rg_med=$med_ms
 rg_status=$last_status
 
-time_tool "prg" "$PRG" "$PATTERN" "$CORPUS"
+# shellcheck disable=SC2086
+time_tool "prg" "$PRG" $PRG_ARGS "$PATTERN" "$CORPUS"
 prg_ms=$avg_ms
 prg_med=$med_ms
 prg_status=$last_status

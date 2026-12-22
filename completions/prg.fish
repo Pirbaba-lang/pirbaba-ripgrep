@@ -102,7 +102,7 @@ complete -c prg -l colors -r -d 'Colour spec, e.g. match:fg:red path:style:bold'
 complete -c prg -l sort -r -f -a 'none path modified accessed created' -d 'Sort results ascending'
 complete -c prg -l sortr -r -f -a 'none path modified accessed created' -d 'Sort results descending'
 complete -c prg -l sort-files -d 'Sort file list (deprecated alias, Step 4)'
-complete -c prg -s j -l threads -r -d 'Number of search threads (0 = auto)'
+complete -c prg -s j -l threads -r -d 'Number of search threads (default: auto; 0 = auto, 1 = single)'
 complete -c prg -l mmap -d 'Use memory-mapped file IO (Step 4)'
 complete -c prg -l no-mmap -d 'Do not use memory-mapped file IO (Step 4)'
 

@@ -1,5 +1,22 @@
 #!/bin/sh
-# verify_parallel.sh -- Step 6 parallel (-j/--threads) verification.
+# verify_parallel.sh -- Step 6 parallel (-j/--threads) verification,
+# Step 10 default auto-parallel identity.
+#
+# Step 10 contract: no -j flag is AUTO (slot 312 init 0), same
+# as explicit -j0/--threads=0 and config threads=0; -j1 (or
+# config threads=1) is single-threaded, argv overrides config.
+# The auto heuristic applies ONLY to auto: collected count < 8
+# stays sequential; otherwise effective workers =
+# min(cpu_count(), count / 4) with integer division, and
+# effective < 2 stays sequential. Explicit N > 1 keeps the old
+# dispatch (count > 1, not -q, no heuristic, empty chunks
+# allowed, cap 256). --files/stdin/single/-q never spawn, as
+# before. Output identity cannot observe how many workers
+# actually spawned, so the cases below pin determinism under
+# the default (byte-identical to -j1 on the big tree, three-way
+# -j1/default/-j0, small-tree default, config threads=1); the
+# heuristic itself is pinned by the dispatch code in
+# src/main.prr run_search, not by timing here.
 #
 # Unlike upstream rg (per-file blocks in nondeterministic order
 # under -jN), pirbaba-ripgrep collects + sorts paths, splits them
@@ -21,7 +38,8 @@
 # empty file and a no-trailing-LF needle file; separate binary
 # and unreadable fixtures are identity-only (their exact output
 # is another slice's contract). Also pinned: -j forms (-jN,
-# -j N, --threads N, --threads=N, -j0, last-wins, no flag),
+# -j N, --threads N, --threads=N, -j0, last-wins, no flag =
+# default auto, config threads=1),
 # -j64 (more workers than files: empty chunks), repeated -j8
 # runs (race stress), --sortr with -j, explicit-file and
 # single-file paths, missing-path exit 2, -q, and invalid values
@@ -349,6 +367,75 @@ while [ "$i" -le 3 ]; do
     check_form "repeat_j64_$i" '-j64' 'needle' tree
     i=$((i + 1))
 done
+
+# --- Step 10 default auto: identity vs -j1 / -j0 / config 1 -----------------
+# Big tree (39 collected paths, over the count < 8 sequential
+# threshold): no flag must be byte-identical to -j1.
+check_form step10_default_big_identity '' 'needle' tree
+# Three-way: -j1, default (no flag) and explicit -j0 auto all
+# byte-identical on stdout/stderr with the same exit code.
+"$PRG" -j1 'needle' tree >"$tmp/base.out" 2>"$tmp/base.err" </dev/null
+_base=$?
+"$PRG" 'needle' tree >"$tmp/out" 2>"$tmp/err" </dev/null
+_code=$?
+"$PRG" -j0 'needle' tree >"$tmp/out2" 2>"$tmp/err2" </dev/null
+_code2=$?
+if [ "$_base" -eq 0 ] && [ "$_code" -eq 0 ] && [ "$_code2" -eq 0 ] \
+    && cmp -s "$tmp/base.out" "$tmp/out" \
+    && cmp -s "$tmp/base.out" "$tmp/out2" \
+    && cmp -s "$tmp/base.err" "$tmp/err" \
+    && cmp -s "$tmp/base.err" "$tmp/err2" \
+    && [ "$(lines "$tmp/out")" -eq $match_lines ]; then
+    echo "PASS verify_parallel/step10_j1_default_j0_identity"
+    pass=$((pass + 1))
+else
+    report_fail step10_j1_default_j0_identity \
+        "exits -j1=$_base default=$_code -j0=$_code2, lines $(lines "$tmp/out") vs $match_lines"
+fi
+# Small tree: 7 files is under the auto threshold (sequential
+# branch); default and -j0 still byte-identical to -j1.
+mkdir -p "$tmp/small"
+i=1
+while [ "$i" -le 7 ]; do
+    printf 'needle small%d\nfiller\n' "$i" >"$tmp/small/s$i.txt"
+    i=$((i + 1))
+done
+"$PRG" -j1 'needle' small >"$tmp/base.out" 2>"$tmp/base.err" </dev/null
+_base=$?
+"$PRG" 'needle' small >"$tmp/out" 2>"$tmp/err" </dev/null
+_code=$?
+"$PRG" -j0 'needle' small >"$tmp/out2" 2>"$tmp/err2" </dev/null
+_code2=$?
+if [ "$_base" -eq 0 ] && [ "$_code" -eq 0 ] && [ "$_code2" -eq 0 ] \
+    && cmp -s "$tmp/base.out" "$tmp/out" \
+    && cmp -s "$tmp/base.out" "$tmp/out2" \
+    && cmp -s "$tmp/base.err" "$tmp/err" \
+    && cmp -s "$tmp/base.err" "$tmp/err2" \
+    && [ "$(lines "$tmp/out")" -eq 7 ]; then
+    echo "PASS verify_parallel/step10_default_small_identity"
+    pass=$((pass + 1))
+else
+    report_fail step10_default_small_identity \
+        "exits -j1=$_base default=$_code -j0=$_code2, lines $(lines "$tmp/out") vs 7"
+fi
+# Config threads=1 forces single even with no argv -j: output
+# byte-identical to explicit -j1 on the big tree.
+printf -- '--threads=1\n' >"$tmp/cfg_one"
+"$PRG" -j1 'needle' tree >"$tmp/base.out" 2>"$tmp/base.err" </dev/null
+_base=$?
+RIPGREP_CONFIG_PATH="$tmp/cfg_one" "$PRG" 'needle' tree \
+    >"$tmp/out" 2>"$tmp/err" </dev/null
+_code=$?
+if [ "$_base" -eq 0 ] && [ "$_code" -eq 0 ] \
+    && cmp -s "$tmp/base.out" "$tmp/out" \
+    && cmp -s "$tmp/base.err" "$tmp/err" \
+    && [ "$(lines "$tmp/out")" -eq $match_lines ]; then
+    echo "PASS verify_parallel/step10_config_threads1_identity"
+    pass=$((pass + 1))
+else
+    report_fail step10_config_threads1_identity \
+        "exits -j1=$_base config1=$_code, lines $(lines "$tmp/out") vs $match_lines"
+fi
 
 # --- invalid values -----------------------------------------------------------
 check_err invalid_alpha   -j abc 'needle' tree

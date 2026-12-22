@@ -6,6 +6,20 @@ speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
 
+## Status (Step 10, pending CI — unverified)
+
+Default threads are now auto (version 0.10.0, binary +
+library): no `-j` (or `-j0`) means automatic parallelism —
+fewer than 8 files stays sequential, otherwise workers =
+min(cpu_count, file_count/4), and fewer than 2 workers stays
+sequential. Explicit `-j1` forces single-threaded, `-jN`
+forces N workers. `--files`, stdin, single-file and `-q`
+searches never spawn workers. Output merge stays
+deterministic sorted order, so parallelism changes speed
+only. Bench numbers pending CI — unverified until CI is
+green on the exact commit (Step 9 measured 2.57/9.33/6.75/
+4.92x slower than rg; see docs/BENCH.md).
+
 ## Status (Step 9, CI green 50729347099, commit 6077b07)
 
 Speed depth 2 on Pirbaba 0.11.0, version 0.9.0:

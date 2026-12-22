@@ -109,3 +109,18 @@ Written is not working: nothing below is proven until CI is green on the exact c
   (first-byte-set skip is next regex slice); osongkhya64
   overflow/underflow traps (R30) bar classic SWAR mask and
   multiply popcount.
+
+## Step 10 gate (pending CI — unverified)
+- [ ] default threads auto (0 sentinel; `-j1` single,
+      `-jN` explicit, `-j0`/no `-j` auto)
+- [ ] auto heuristic: count<8 sequential,
+      workers=min(cpu_count, count/4), <2 sequential
+- [ ] `--files`/stdin/single-file/`-q` never spawn workers
+- [ ] deterministic sorted merge; output identical
+      auto vs `-j1` vs `-jN`
+- [ ] version 0.10.0 (binary + library), prlib consumer OK
+- [ ] all prior gates still green (cases, rg_diff, wired,
+      mainpath, streaming, glob, trim, types, flags,
+      library, candidate)
+- [ ] bench measured vs Step 9 2.57/9.33/6.75/4.92x
+      (numbers from CI only; none claimed yet)

@@ -257,7 +257,8 @@ onirapod kaj help_chhapao() -> songkhya {
   dhoro d: songkhya = chhapao_line("  -c count  -l files-with-matches  -w word  -x line  -v invert  -o only-matching");
   dhoro e: songkhya = chhapao_line("  -A/-B/-C NUM context  -m/--max-count NUM  -g/--glob GLOB");
   dhoro f: songkhya = chhapao_line("  --hidden  --no-ignore  --follow  --help  --selftest");
-  dhoro f2: songkhya = chhapao_line("  -j/--threads N  -t/-T TYPE  --type-list  --type-add NAME:GLOB");
+  dhoro f2: songkhya = chhapao_line("  -j/--threads N (default auto, 0=auto, 1=single)");
+  dhoro f2b: songkhya = chhapao_line("  -t/-T TYPE  --type-list  --type-add NAME:GLOB");
   dhoro f3: songkhya = chhapao_line("  -r/--replace TEXT  --json  --sort/--sortr KIND  -e PAT  -f FILE");
   dhoro f4: songkhya = chhapao_line("  --column  -b/--byte-offset  --count-matches  --files-without-match");
   dhoro f5: songkhya = chhapao_line("  --files  --color WHEN  --colors SPEC  -U/--multiline  -P/--pcre2");
@@ -878,7 +879,8 @@ onirapod kaj ign_decision(g: songkhya, p: songkhya, len: songkhya, isdir: songkh
   ferot decision;
 }
 // ---- Step 3 helpers ----
-// G offsets 312+: 312 threads, 320 sort_kind, 328 sort_rev,
+// G offsets 312+: 312 threads (0=auto default, 1=single,
+// >1 explicit), 320 sort_kind, 328 sort_rev,
 // 336 replace_ptr, 344 replace_len, 352 json, 360 column, 368 byteoff,
 // 376 count_matches, 384 files_without, 392 color_mode, 400 multiline,
 // 408 files_mode, 416 type_count, 424 types, 432 type_cap,
@@ -6710,7 +6712,24 @@ onirapod kaj run_search(g: songkhya, pat_idx: songkhya) -> songkhya {
     ferot 1;
   }
   dhoro bodlano nthreads: songkhya = g_get(g, 312);
-  jodi nthreads == 0 { nthreads = cpu_count(); }
+  // Step 10 auto-parallel: slot 0 mane auto (default, -j0 ba
+  // config 0); 1 mane single, >1 explicit. Heuristic SUDHU
+  // auto-r jonno: file count < 8 hole spawn-er khoroch labh-er
+  // cheye beshi, tai sequential. Na hole effective workers =
+  // min(cpu_count(), count / 4) (integer division, proti
+  // worker-e ontoto ~4 file); effective < 2 holeo sequential
+  // (nicher > 1 gate). Explicit N > 1-e heuristic nai: ager
+  // moto count > 1 ar -q na holei parallel, empty chunk shoho.
+  jodi nthreads == 0 {
+    jodi count < 8 {
+      nthreads = 1;
+    } nahole {
+      nthreads = cpu_count();
+      dhoro cap_by_files: songkhya = count / 4;
+      jodi nthreads > cap_by_files { nthreads = cap_by_files; }
+      jodi nthreads < 2 { nthreads = 1; }
+    }
+  }
   jodi nthreads > 1 {
     jodi count > 1 {
       jodi g_get(g, 624) == 0 {
@@ -6913,7 +6932,9 @@ onirapod kaj mul_asol() -> songkhya {
   dhoro bodlano k: songkhya = 0;
   jotokkhon k < 2048 { dhoro s: songkhya = g_set(g, k, 0); k = k + 8; }
   dhoro s9: songkhya = g_set(g, 96, 0 - 1);
-  dhoro d1: songkhya = g_set(g, 312, 1);
+  // Step 10: threads default 0 = auto sentinel; -j1/config 1
+  // single, -j0/config 0 auto, argv config-ke override kore.
+  dhoro d1: songkhya = g_set(g, 312, 0);
   dhoro d2: songkhya = g_set(g, 344, 0 - 1);
   dhoro d3: songkhya = g_set(g, 464, 0 - 1);
   dhoro d4: songkhya = g_set(g, 472, 0 - 1);
@@ -6928,7 +6949,7 @@ onirapod kaj mul_asol() -> songkhya {
   jodi pat_idx == 0 - 3 { ferot selftest_chalao(); }
   jodi pat_idx == 0 - 4 { ferot type_list_print(g); }
   jodi pat_idx == 0 - 6 {
-    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.9.0 (Step 9)");
+    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.10.0 (Step 10)");
     ferot 0;
   }
   jodi pat_idx == 0 - 7 { ferot pcre2_version_chhapao(); }

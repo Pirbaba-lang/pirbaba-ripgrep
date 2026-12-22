@@ -1,5 +1,6 @@
 #!/bin/sh
-# verify_threads.sh -- Step 6 -j/--threads value + dispatch.
+# verify_threads.sh -- Step 6 -j/--threads value + dispatch,
+# Step 10 default auto-parallel.
 #
 # Distinct from verify_parallel.sh, which pins byte-identity
 # of -jN vs -j1 across output modes on a 37-file corpus:
@@ -11,9 +12,12 @@
 # OFF the parallel path entirely.
 #
 # Pinned contract (src/main.prr):
-#   Default is 1 (slot 312 init), NOT auto; only an explicit
-#   0 means auto: cpu_count() = sched_getaffinity popcount,
-#   clamped to 64, fallback 4, minimum 1. Values are
+#   Step 10: default is AUTO (slot 312 init 0, the auto
+#   sentinel); no flag, explicit -j0/--threads=0 and config
+#   threads=0 are the same auto, -j1/config threads=1 is
+#   single, argv overrides config. cpu_count() =
+#   sched_getaffinity popcount, clamped to 64, fallback 4,
+#   minimum 1. Values are
 #   parse_num (digits only, <=100000000) then capped at 256
 #   in apply_value kind 106: 256 is legal, 257 is exit 2,
 #   leading zeros are fine (0002, 00 = auto), while +2, -1,
@@ -29,14 +33,23 @@
 #   after the pattern are paths: `needle -j2 tree` searches
 #   tree, reports -j2 missing, exits 2. With -e/-f the flag
 #   may follow the pattern source. `--` ends flag parsing.
-#   Dispatch (run_search): parallel runs only when
+#   Dispatch (run_search): the Step 10 heuristic applies
+#   ONLY to auto (slot was 0): collected count < 8 stays
+#   sequential; otherwise effective workers =
+#   min(cpu_count(), count / 4) with integer division, and
+#   effective < 2 stays sequential. Explicit N > 1 keeps
+#   the old dispatch with no heuristic: parallel runs when
 #   nthreads > 1 AND collected paths > 1 AND not -q.
 #   --files returns before the parallel branch, stdin is
 #   searched inline during collection (so its output
 #   precedes the sorted files even under -j4), and a
 #   single path / empty dir / -q never spawn workers --
 #   which is what makes -j256 testable here without
-#   spawning 256 threads. Chunking is contiguous
+#   spawning 256 threads. Hardcoded stdout cannot observe
+#   the worker count, so the default/-j0/-j1 cases below
+#   pin the same exact output on small (5, sequential
+#   branch) and many (12, auto branch) trees; the heuristic
+#   arithmetic itself lives in run_search. Chunking is contiguous
 #   ceil(count/nthreads) per worker, so -j4/-j6/-j9 over
 #   5 files exercise ragged and empty trailing chunks.
 #   Worker capture buffers start at 64 KiB and double
@@ -44,7 +57,8 @@
 #   through one worker to cross two reallocations.
 #   Config: RIPGREP_CONFIG_PATH lines are tokens applied
 #   before argv (a value may sit on the next line), argv
-#   -j overrides config, an invalid config value errors
+#   -j overrides config (config threads=1 is single,
+#   config threads=0 is auto), an invalid config value errors
 #   before argv is read, and --no-config anywhere in argv
 #   skips the config entirely.
 #
@@ -100,12 +114,21 @@ trap 'exit 143' TERM
 
 # Corpus: 5 small files (2 needle lines each, filler between
 # so -n shows lines 1 and 3), one single file, one dash-
-# pattern file, an empty dir, a pattern file, and 4 big
-# files of 3000 needle lines (per-file output >64 KiB).
-mkdir -p "$tmp/tree" "$tmp/big" "$tmp/empty" || exit 1
+# pattern file, an empty dir, a pattern file, 4 big
+# files of 3000 needle lines (per-file output >64 KiB), and
+# 12 many/ files (Step 10: over the auto count < 8 threshold,
+# so default/-j0 take the auto branch there; tree's 5 stay
+# on the sequential branch).
+mkdir -p "$tmp/tree" "$tmp/big" "$tmp/empty" "$tmp/many" || exit 1
 for f in a b c d e; do
     printf 'needle %s1\nfiller %s\nneedle %s2\n' "$f" "$f" "$f" \
         >"$tmp/tree/$f.txt"
+done
+i=1
+while [ "$i" -le 12 ]; do
+    printf 'needle m%02d\nfiller\n' "$i" \
+        >"$tmp/many/f$(printf '%02d' "$i").txt"
+    i=$((i + 1))
 done
 printf 'needle single\n' >"$tmp/single.txt"
 printf -- '-needle dash\n' >"$tmp/dash.txt"
@@ -115,7 +138,8 @@ for n in 1 2 3 4; do
         printf "needle b%d line%d\n", f, i }' >"$tmp/big/b$n.txt"
 done
 cd "$tmp" || exit 1
-[ "$(wc -l <big/b1.txt)" -eq 3000 ] && [ -s tree/e.txt ] || {
+[ "$(wc -l <big/b1.txt)" -eq 3000 ] && [ -s tree/e.txt ] \
+    && [ -s many/f12.txt ] || {
     echo "FAIL verify_threads: fixture wrong" >&2
     echo "VERIFY THREADS 0/1"; exit 1; }
 
@@ -187,6 +211,25 @@ PLAIN='tree/a.txt:needle a1\ntree/a.txt:needle a2\ntree/b.txt:needle b1\ntree/b.
 NUMBERED='tree/a.txt:1:needle a1\ntree/a.txt:3:needle a2\ntree/b.txt:1:needle b1\ntree/b.txt:3:needle b2\ntree/c.txt:1:needle c1\ntree/c.txt:3:needle c2\ntree/d.txt:1:needle d1\ntree/d.txt:3:needle d2\ntree/e.txt:1:needle e1\ntree/e.txt:3:needle e2\n'
 LIST='tree/a.txt\ntree/b.txt\ntree/c.txt\ntree/d.txt\ntree/e.txt\n'
 SINGLE='single.txt:needle single\n'
+MANY='many/f01.txt:needle m01\nmany/f02.txt:needle m02\nmany/f03.txt:needle m03\nmany/f04.txt:needle m04\nmany/f05.txt:needle m05\nmany/f06.txt:needle m06\nmany/f07.txt:needle m07\nmany/f08.txt:needle m08\nmany/f09.txt:needle m09\nmany/f10.txt:needle m10\nmany/f11.txt:needle m11\nmany/f12.txt:needle m12\n'
+
+# --- Step 10 default auto -------------------------------------
+# many/ has 12 paths (>= 8: auto branch, effective workers =
+# min(cpu, 12 / 4)); tree has 5 (< 8: sequential branch).
+# Default, explicit -j0 and explicit -j1 must all produce the
+# same hardcoded output in both branches.
+check default_auto_many 0 "$MANY" needle many
+check auto_j0_many 0 "$MANY" -j0 needle many
+check auto_long0_many 0 "$MANY" --threads=0 needle many
+check single_j1_many 0 "$MANY" -j1 needle many
+check default_auto_small 0 "$PLAIN" needle tree
+check auto_j0_small 0 "$PLAIN" -j0 needle tree
+check single_j1_small 0 "$PLAIN" -j1 needle tree
+# Default never spawns for --files / -q / single path either.
+check default_files 0 "$LIST" --files tree
+check default_quiet_hit 0 '' -q needle many
+check default_quiet_miss 1 '' -q zzz_no_such_needle many
+check default_single 0 "$SINGLE" needle single.txt
 
 # --- chunk shapes over 5 files (ragged + empty chunks) ------
 check chunk_j2 0 "$PLAIN" -j2 needle tree
@@ -269,7 +312,14 @@ check_cfg cfg_long_eq 0 "$PLAIN" '--threads=4\n' needle tree
 check_cfg cfg_value_next_line 0 "$PLAIN" '--threads\n4\n' needle tree
 check_cfg cfg_short 0 "$PLAIN" '-j4\n' needle tree
 check_cfg cfg_auto 0 "$PLAIN" '-j0\n' needle tree
+check_cfg cfg_long_zero_auto 0 "$MANY" '--threads=0\n' needle many
+check_cfg cfg_one_single 0 "$MANY" '--threads=1\n' needle many
+check_cfg cfg_short_one_single 0 "$PLAIN" '-j1\n' needle tree
 check_cfg cfg_argv_overrides 0 "$PLAIN" '-j4\n' -j1 needle tree
+check_cfg cfg_one_argv_auto_overrides 0 "$MANY" '-j1\n' \
+    -j0 needle many
+check_cfg cfg_auto_argv_one_overrides 0 "$MANY" '-j0\n' \
+    -j1 needle many
 check_cfg cfg_comment_skipped 0 "$PLAIN" \
     '#--threads=999\n--threads=2\n' needle tree
 check_cfg cfg_no_config_skips_bad 0 "$PLAIN" '-j999\n' \

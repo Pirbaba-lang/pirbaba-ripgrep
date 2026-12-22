@@ -51,7 +51,7 @@ project only.
 | Context `-A` / `-B` / `-C` | Yes | `subset` | Step 2: before/after/both, `--` separators, overlap merge. Context with `-o` not combined. |
 | File types `-t` / `-T` | Yes, large built-in type registry, `--type-list`, custom `--type-add` | `missing` | No type registry, no `-t`/`-T`, no `--type-list`. |
 | Glob filter `-g` / `--glob` | Yes, include/exclude globs, `--iglob` | `subset` | Step 2: include + `!` exclude, basename/path-component match. No `--iglob`. |
-| Parallel search | Yes, multithreaded walk + search (`-j`/`--threads`) | `missing` | Single-threaded only. No `-j` flag, no work-stealing walker, no output-ordering guarantees under parallelism to match. |
+| Parallel search | Yes, multithreaded walk + search (`-j`/`--threads`) | `missing` | Single-threaded only. No `-j` flag, no work-stealing walker, no output-ordering guarantees under parallelism to match. (Superseded: `-j` landed Step 3; Step 10 makes auto the default — see Step 10 status below.) |
 | mmap | Yes, memory-mapped files when beneficial | `missing` | Pirbaba std has no `mmap`. Files are read through ordinary file reads into memory; large-file behaviour will differ from ripgrep. |
 | PCRE2 (`-P`) | Optional build feature: lookaround, backreferences, etc. | `missing` | No PCRE2, no lookaround, no backreferences. (Upstream default engine also lacks lookaround/backreferences; only `-P` adds them.) |
 | Replace (`-r` / `--replace`) | Yes, replacement with capture-group expansion | `missing` | Search-and-print only. No `-r`, no in-place editing (ripgrep itself never edits in place). |
@@ -239,3 +239,14 @@ compare, 256KiB stdout buffer, bench median/min/max.
 Library/binary version 0.9.0, Pirbaba 0.11.0 in CI.
 Bench all four corpora faster: 2.57/9.33/6.75/4.92x slower
 than rg (was 3.57/15.57/12.07/14.71x). No SIMD (R32).
+
+## Step 10 status (pending CI — unverified)
+Default threads auto (0 sentinel): no `-j` or `-j0` =
+automatic, `-j1` = single-threaded, `-jN` = N workers.
+Auto heuristic: file count < 8 stays sequential; workers =
+min(cpu_count, count/4); workers < 2 stays sequential.
+`--files`, stdin, single-file and `-q` never spawn.
+Deterministic sorted merge unchanged. Library/binary
+version 0.10.0. Written is not working: no Step 10 parity
+or speed claim until CI is green on the exact commit;
+bench numbers pending CI (Step 9: 2.57/9.33/6.75/4.92x).

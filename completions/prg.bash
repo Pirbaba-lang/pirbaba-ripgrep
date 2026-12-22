@@ -5,6 +5,7 @@
 #                   or ~/.local/share/bash-completion/completions/prg
 #
 # Standalone: does not require the bash-completion package.
+# Note: -j/--threads defaults to auto (0 = auto, 1 = single-threaded).
 
 _prg() {
     local cur prev words cword

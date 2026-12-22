@@ -473,3 +473,15 @@ four faster absolute and ratio; still slower than rg, no
 SIMD in Pirbaba 0.11.0. Bench prints avg/median/min/max.
 Parallel -j4 0.070s vs -j1 0.137s, output identical.
 Detail: docs/speed-step9.md.
+
+## Step 10 bench (pending CI — unverified)
+Before (Step 9, CI green 50729347099): small 2.57x, large
+9.33x, regex 6.75x, no-match 4.92x slower than rg 15.1.0.
+Step 10 makes default threads auto (no `-j`/`-j0` =
+automatic; `-j1` single, `-jN` explicit; auto: count<8
+sequential, workers=min(cpu_count, count/4), <2 sequential;
+`--files`/stdin/single-file/`-q` never spawn; deterministic
+sorted merge). Step 10 numbers come from the CI run only —
+none are recorded here yet, and no speed claim exists until
+CI measures them. Coordinator: fill in small/large/regex/
+no-match ms + ratios and the `-j4` vs `-j1` line from CI.
