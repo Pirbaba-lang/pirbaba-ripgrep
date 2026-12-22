@@ -602,3 +602,6 @@ hybrid REJECTED by measurement, SIMD-whole fire gelo.
 Litfast hybrid microbench siddhanto baki. AST alloc
 dyn-reserve theke alada (patlen*32+4096), le_cache,
 taint ring-scan shortcut.
+Fix4 note: litfast hybrid-o bench kharap (4.14/7.93/
+5.19/3.14x, -j1 12.33x) -- sob hybrid site REJECTED,
+SIMD-whole-i thake; microbench report-only thakbe.

@@ -69,7 +69,7 @@ awk 'BEGIN { s=""; for (i=0;i<63;i++) s=s "a";
 # timeout 30 discriminator: sothik count, 124 noy.
 timeout 30 "$PRG" -U --count-matches 'a+b|a' biga.txt </dev/null >out17.txt 2>err17.txt
 _code=$?
-if [ "$_code" -eq 0 ] && [ "$(cat out17.txt)" = "17010000" ] && [ ! -s err17.txt ]; then
+if [ "$_code" -eq 0 ] && [ "$(cat out17.txt)" = "biga.txt:17010000" ] && [ ! -s err17.txt ]; then
     echo "PASS verify_step17/tentative_queue_linear"; pass=$((pass + 1))
 else
     echo "FAIL verify_step17/tentative_queue_linear: exit $_code out=$(cat out17.txt) err=$(cat err17.txt)"
@@ -78,7 +78,7 @@ fi
 # a+b|aa|a successive: proti line-e 31 jora + 1 = 32, mot 8640000.
 timeout 30 "$PRG" -U --count-matches 'a+b|aa|a' biga.txt </dev/null >out17.txt 2>err17.txt
 _code=$?
-if [ "$_code" -eq 0 ] && [ "$(cat out17.txt)" = "8640000" ] && [ ! -s err17.txt ]; then
+if [ "$_code" -eq 0 ] && [ "$(cat out17.txt)" = "biga.txt:8640000" ] && [ ! -s err17.txt ]; then
     echo "PASS verify_step17/tentative_queue_aa"; pass=$((pass + 1))
 else
     echo "FAIL verify_step17/tentative_queue_aa: exit $_code out=$(cat out17.txt) err=$(cat err17.txt)"
