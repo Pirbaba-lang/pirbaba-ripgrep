@@ -549,3 +549,10 @@ litfast candidate scan (single-byte, len>=16), and
 swar_khonja_bait/newline. Bench numbers land here after
 the CI run; no speed claim before that. Step 14 final
 green was 1.60/5.08/3.54/2.27x slower, -j1 large 9.45x.
+Step 15 final (CI green 51048724823, commit cb700b8,
+Pirbaba 0.13.0 exact, 4-core): small 3.75x (30/8ms),
+large 4.19x (67/16), regex 3.24x (55/17), no-match
+2.60x (39/15) slower; -j1 large 5.41x (92/17).
+Step 14 final green was 1.60/5.08/3.54/2.27x, -j1
+9.45x. Mixed: large/regex/-j1 better, small/no-match
+worse; CI variance real, no blanket SIMD speed claim.

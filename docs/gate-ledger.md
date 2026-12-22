@@ -216,3 +216,7 @@ Written is not working: nothing below is proven until CI is green on the exact c
 - [ ] R34 701-branch rx_word_cp parallel proof
 - [ ] bench default-vs-rg + -j1 recorded
 - [x] version 0.15.0 binary + library
+Step 15 final: CI green 51048724823 commit cb700b8.
+- [x] exact 0.13.0 pin/assert, SIMD memchr wired
+- [x] R33 Bangla prebuilt + R34 701-branch proof
+- [x] bench 3.75/4.19/3.24/2.60x, -j1 5.41x (mixed)

@@ -376,3 +376,8 @@ asserts; R34 compact SMP table string replaced by the
 701-branch rx_in if-chain; R31 compact entry kept (only
 Bangla surface added); R30 exact SWAR mask kept in the
 fallback path. Version 0.15.0 binary + library.
+Step 15 final: CI green 51048724823 commit cb700b8,
+Pirbaba 0.13.0 exact asserted. SIMD memchr wired;
+R33 Bangla prebuilt consumer and R34 701-branch
+parallel gates green. Bench 3.75/4.19/3.24/2.60x
+slower, -j1 large 5.41x; mixed vs Step 14.
