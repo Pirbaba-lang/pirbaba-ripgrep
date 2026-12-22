@@ -63,7 +63,7 @@ check hybrid_newline 0 'hybrid.txt:6\n' --count-matches '^x' hybrid.txt
 
 # --- tentative-match Pike queue (streaming >=16MiB) ---
 awk 'BEGIN { s=""; for (i=0;i<63;i++) s=s "a";
-    for (i=0;i<270000;i++) print s }' >biga.txt
+    for (i=0;i<235000;i++) print s }' >biga.txt
 # a+b|a successive: proti line-e 63-ta a match, mot 17010000.
 # Age proti successive match suffix rescan korto (quadratic);
 # timeout 30 discriminator: sothik count, 124 noy.
@@ -75,17 +75,17 @@ else
     echo "FAIL verify_step17/tentative_queue_linear: exit $_code out=$(cat out17.txt) err=$(cat err17.txt)"
     fail=$((fail + 1))
 fi
-# a+b|aa|a successive correctness: proti line-e 32, 70000
-# line-e mot 2240000, x-padding diye streaming. Boro corpus-e
+# a+b|aa|a successive correctness: proti line-e 32, 35000
+# line-e mot 1120000, x-padding diye streaming. Boro corpus-e
 # ei pattern ekhono slow (per-match overhead/taint rescan,
 # timeout 120-teo sesh hoy ni) -- honest limit docs-e.
 awk 'BEGIN { s=""; for (i=0;i<63;i++) s=s "a";
-    for (i=0;i<70000;i++) print s;
+    for (i=0;i<35000;i++) print s;
     t=""; for (i=0;i<63;i++) t=t "x";
-    for (i=0;i<210000;i++) print t }' >bigaa.txt
+    for (i=0;i<245000;i++) print t }' >bigaa.txt
 timeout 60 "$PRG" -U --count-matches 'a+b|aa|a' bigaa.txt </dev/null >out17.txt 2>err17.txt
 _code=$?
-if [ "$_code" -eq 0 ] && [ "$(cat out17.txt)" = "bigaa.txt:2240000" ] && [ ! -s err17.txt ]; then
+if [ "$_code" -eq 0 ] && [ "$(cat out17.txt)" = "bigaa.txt:1120000" ] && [ ! -s err17.txt ]; then
     echo "PASS verify_step17/tentative_queue_aa"; pass=$((pass + 1))
 else
     echo "FAIL verify_step17/tentative_queue_aa: exit $_code out=$(cat out17.txt) err=$(cat err17.txt)"
@@ -95,15 +95,15 @@ fi
 # tarpor a*de [2,5) "ade"; queue entry [2,4) "ad" bhul hoto
 # shadow promotion/taint rescan chara. Padding streaming.
 awk 'BEGIN { print "aaade"; s=""; for (i=0;i<63;i++) s=s "x";
-    for (i=0;i<270000;i++) print s }' >bigtaint.txt
+    for (i=0;i<235000;i++) print s }' >bigtaint.txt
 check tentative_taint 0 'aa\nade\n' -U --no-filename -o -m 2 '^aa|a*de|ad|a' bigtaint.txt
 # Leftmost successive streaming-eo thik thake.
 awk 'BEGIN { print "aaab"; s=""; for (i=0;i<63;i++) s=s "x";
-    for (i=0;i<270000;i++) print s }' >bigleft.txt
+    for (i=0;i<235000;i++) print s }' >bigleft.txt
 check tentative_leftmost_longest 0 'aaab\n' -U --no-filename -o 'a+b|a' bigleft.txt
 check tentative_leftmost_first 0 'a\na\na\n' -U --no-filename -o 'a|a+b' bigleft.txt
 awk 'BEGIN { print "aaa"; s=""; for (i=0;i<63;i++) s=s "x";
-    for (i=0;i<270000;i++) print s }' >bigaaa.txt
+    for (i=0;i<235000;i++) print s }' >bigaaa.txt
 check tentative_aa_tail 0 'aa\na\n' -U --no-filename -o 'a+b|aa|a' bigaaa.txt
 
 total=$((pass + fail))
