@@ -794,7 +794,9 @@ onirapod kaj rx_emit(p: songkhya, node: songkhya, next: songkhya) -> songkhya {
 }
 
 // ---- compile ----
-onirapod kaj rx_compile2(pat: songkhya, patlen: songkhya, no_uni: songkhya) -> songkhya {
+// word=1 hole prog-er duipase half-boundary assertion (op 23
+// baam (?<!\w), op 24 daan (?!\w)) splice hoy: rg -w ortho.
+onirapod kaj rx_compile3(pat: songkhya, patlen: songkhya, no_uni: songkhya, word: songkhya) -> songkhya {
   jodi patlen < 0 { ferot 0; }
   jodi patlen > 8192 { ferot 0; }
   jodi patlen > 0 {
@@ -839,9 +841,22 @@ onirapod kaj rx_compile2(pat: songkhya, patlen: songkhya, no_uni: songkhya) -> s
   jodi bad == 0 {
     dhoro m: songkhya = rx_new_state(p, 22, 0 - 1, 0 - 1, 0);
     jodi m < 0 { bad = 1; }
+    dhoro bodlano next: songkhya = m;
     jodi bad == 0 {
-      start = rx_emit(p, root, m);
+      jodi word == 1 {
+        next = rx_new_state(p, 24, m, 0 - 1, no_uni);
+        jodi next < 0 { bad = 1; }
+      }
+    }
+    jodi bad == 0 {
+      start = rx_emit(p, root, next);
       jodi start < 0 { bad = 1; }
+    }
+    jodi bad == 0 {
+      jodi word == 1 {
+        start = rx_new_state(p, 23, start, 0 - 1, no_uni);
+        jodi start < 0 { bad = 1; }
+      }
     }
   }
   dhoro fa: songkhya = mukto(ast);
@@ -854,6 +869,9 @@ onirapod kaj rx_compile2(pat: songkhya, patlen: songkhya, no_uni: songkhya) -> s
   ferot p;
 }
 
+onirapod kaj rx_compile2(pat: songkhya, patlen: songkhya, no_uni: songkhya) -> songkhya {
+  ferot rx_compile3(pat, patlen, no_uni, 0);
+}
 onirapod kaj rx_compile(pat: songkhya, patlen: songkhya) -> songkhya {
   ferot rx_compile2(pat, patlen, 0);
 }
@@ -886,6 +904,17 @@ onirapod kaj rx_at_wb(p: songkhya, pos: songkhya) -> songkhya {
   }
   jodi lw != rw { ferot 1; }
   ferot 0;
+}
+// Half-boundary: protibeshi byte word na holei pass, match-er
+// nijer edge byte jai hok. no_uni state argm-e snapshot, tai
+// pattern-er bhitore (?-u) outer niyom bodlay na.
+onirapod kaj rx_at_nwb_left(p: songkhya, pos: songkhya, no_uni: songkhya) -> songkhya {
+  jodi pos == 0 { ferot 1; }
+  ferot 1 - rx_is_word_mode(rx_byte(rx_ld(p, 13), pos - 1), no_uni);
+}
+onirapod kaj rx_at_nwb_right(p: songkhya, pos: songkhya, no_uni: songkhya) -> songkhya {
+  jodi pos >= rx_ld(p, 14) { ferot 1; }
+  ferot 1 - rx_is_word_mode(rx_byte(rx_ld(p, 13), pos), no_uni);
 }
 onirapod kaj rx_next_gen(p: songkhya) -> songkhya {
   dhoro bodlano g: songkhya = rx_ld(p, 9) + 1;
@@ -948,6 +977,12 @@ onirapod kaj rx_add(p: songkhya, list_off: songkhya, count: songkhya, state: son
         jodi op == 15 {
           jodi pos >= rx_ld(p, 14) { follow = rx_sget(p, s, 1); }
         }
+        jodi op == 23 {
+          jodi rx_at_nwb_left(p, pos, rx_sget(p, s, 3)) == 1 { follow = rx_sget(p, s, 1); }
+        }
+        jodi op == 24 {
+          jodi rx_at_nwb_right(p, pos, rx_sget(p, s, 3)) == 1 { follow = rx_sget(p, s, 1); }
+        }
         jodi op == 20 {
           // priority: follow (out) age pop hobe, tai follow2 age push
           dhoro q2: songkhya = rx_st(p, stack_off + sp, follow2);
@@ -958,7 +993,11 @@ onirapod kaj rx_add(p: songkhya, list_off: songkhya, count: songkhya, state: son
           dhoro q1: songkhya = rx_st(p, stack_off + sp, follow);
           sp = sp + 1;
         } nahole jodi op >= 4 {
-          jodi op <= 15 {
+          dhoro bodlano push_ok: songkhya = 0;
+          jodi op <= 15 { push_ok = 1; }
+          jodi op == 23 { push_ok = 1; }
+          jodi op == 24 { push_ok = 1; }
+          jodi push_ok == 1 {
             jodi follow >= 0 {
               dhoro q1: songkhya = rx_st(p, stack_off + sp, follow);
               sp = sp + 1;
@@ -1102,6 +1141,12 @@ onirapod kaj rx_first_ensure(p: songkhya, eff_in: songkhya) -> songkhya {
           sp = rx_first_push(p, stack_off, sp, rx_sget(p, s, 1), gen);
           jodi sp < 0 { fallback = 1; }
         } nahole jodi op == 15 {
+          sp = rx_first_push(p, stack_off, sp, rx_sget(p, s, 1), gen);
+          jodi sp < 0 { fallback = 1; }
+        } nahole jodi op == 23 {
+          sp = rx_first_push(p, stack_off, sp, rx_sget(p, s, 1), gen);
+          jodi sp < 0 { fallback = 1; }
+        } nahole jodi op == 24 {
           sp = rx_first_push(p, stack_off, sp, rx_sget(p, s, 1), gen);
           jodi sp < 0 { fallback = 1; }
         } nahole { fallback = 1; }
