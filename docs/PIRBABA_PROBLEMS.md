@@ -391,3 +391,10 @@ if-chain function + thread workers (suta_chalu) searching
 >=8 files recursively. Suggested: 3-5 agents (codegen
 branch-offset / function-table / thread-stack triage).
 Status: to send to Pirbaba creator chat with Step 14 report.
+
+Step 15 update (pending CI proof): R32 SIMD memchr is in
+released 0.13.0 and wired here; R33 Bangla package
+wrappers restored; R34 root cause was the 0.12
+frame-placeholder flush bug, fixed in 0.13.0, compact
+table replaced by the 701-branch chain. R30 exact mask
+and R31 compact entry stay until separately proven.

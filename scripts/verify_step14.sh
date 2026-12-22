@@ -82,7 +82,7 @@ check() {
     fi
 }
 
-check version 0 'pirbaba-ripgrep 0.14.0 (Step 14)\n' --version
+check version 0 'pirbaba-ripgrep 0.15.0 (Step 15)\n' --version
 
 # --- A: SMP word table ---------------------------------------
 check smp_word 0 'smp.txt:1:𐀀𐀁\nsmp.txt:2:𒀀𒀁\nsmp.txt:3:𓀀𓀁\nsmp.txt:4:𐤀𐤁\nsmp.txt:5:𐰀𐰁\nsmp.txt:6:𑀀𑀁\nsmp.txt:7:𰀀𰀁\n' -H -n -o '\w+' smp.txt

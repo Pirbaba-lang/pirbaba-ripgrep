@@ -540,3 +540,12 @@ commit b3a1fbb): small 1.60x (8/5ms), large 5.08x
 (61/12), regex 3.54x (46/13), no-match 2.27x (25/11),
 `-j1` large 9.45x (104/11). Same variance band as
 above; no improvement claim.
+
+## Step 15 re-pin bench (pending CI)
+CI pins released Pirbaba 0.13.0 exact. SIMD memchr
+(simd_memchr, SSE2 32B/iter) wired in memchr_find
+(main/prefilter/line scan, len>=16; SWAR fallback below),
+litfast candidate scan (single-byte, len>=16), and
+swar_khonja_bait/newline. Bench numbers land here after
+the CI run; no speed claim before that. Step 14 final
+green was 1.60/5.08/3.54/2.27x slower, -j1 large 9.45x.

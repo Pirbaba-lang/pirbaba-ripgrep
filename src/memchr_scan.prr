@@ -7,16 +7,20 @@ byabohar fs;
 // Helper naam-er prefix msc_; mul API memchr_find ar
 // memchr_selftest.
 //
-// Dui poth ache:
+// Poth-gulo:
 // 1. memchr_find(addr, len, byte): kacha thikana ar doirgho niye
-//    SWAR (SIMD Within A Register) diye ekbare 8 bait porikkha
-//    kore. Prothom mil-er index ferot, na pele 0-1.
+//    prothom mil-er index ferot, na pele 0-1. Len 16 ba beshi
+//    hole 0.13 SIMD builtin simd_memchr (memchr_simd) chole --
+//    ekbare 16 bait-er SSE2 block porikkha kore, len-er baire
+//    pore na. Len 16-er kom hole SWAR fallback
+//    (memchr_find_swar): chhoto scan-e builtin dakar setup
+//    khoroch SWAR 8-bait word/tail-er cheye beshi, fol eki.
 // 2. msc_std_khonjo(text, byte): lekha-r jonno std fs-er
 //    memchr_lekha-kei dake. Std signature (pirba/std/fs.prr):
 //      memchr_lekha(text: &lekha, byte: songkhya) -> songkhya
 //    Kacha thikana theke &lekha banano jay na bole raw poth-e
-//    SWAR-i ashol kaj kore; selftest-e dui poth-er fol miliye
-//    dekha hoy jate acharon ek thake.
+//    SIMD/SWAR-i ashol kaj kore; selftest-e poth-gulor fol
+//    miliye dekha hoy jate acharon ek thake.
 //
 // SWAR hisheb: lokkho bait-ta 8 lane-e chhoriye (broadcast)
 // word-er shathe xor korle jekhane bait mile shekhane lane
@@ -26,7 +30,7 @@ byabohar fs;
 // shob mane shob bit 1 (~x). Ei mask-e mithya flag aste pare,
 // kintu shudhu shotti shunno lane-er PORER lane-e: dhar
 // (borrow) shunno lane thekei shuru hoy, tai prothom flag
-// sobsomoy shotti mil. memchr_find shudhu prothom mil khonje
+// sobsomoy shotti mil. memchr_find_swar shudhu prothom mil khonje
 // bole eta nirapod; gona-r jonno exact mask-i lagbe
 // (swar_scan-e shetai ache). Ager exact mask-er cheye ek
 // dhap kom kaj ar chhoto nirbhor-shringkhol. Hisheb
@@ -74,9 +78,9 @@ onirapod kaj msc_prothom_lane(mask: songkhya) -> songkhya {
     ferot lane;
 }
 
-// Kacha thikana theke SWAR diye bait khonja.
+// Kacha thikana theke SWAR diye bait khonja (fallback poth).
 // Prothom mil-er index, na pele ba oboidho input-e 0-1.
-onirapod kaj memchr_find(addr: songkhya, len: songkhya, byte: songkhya) -> songkhya {
+onirapod kaj memchr_find_swar(addr: songkhya, len: songkhya, byte: songkhya) -> songkhya {
     jodi addr <= 0 { ferot 0 - 1; }
     jodi len <= 0 { ferot 0 - 1; }
     // Buffer songkhya sima perole boidho hote pare na; na
@@ -144,6 +148,28 @@ onirapod kaj memchr_find(addr: songkhya, len: songkhya, byte: songkhya) -> songk
     ferot 0 - 1;
 }
 
+// Mul API: validation age, tarpor len onujayi SIMD ba SWAR.
+// Acharon ager motoi hubuhu: addr <= 0, len <= 0, ba addr+len
+// songkhya sima perole 0-1; byte 255 diye mask; prothom mil-er
+// index, na pele 0-1. Builtin-er chukti-o eki (prothom index
+// >= from, ekhane from 0; byte&255; na pele -1; len-er baire
+// pore na), tobu fol sima-r baire ele 0-1 dhora hoy jate
+// caller kokhono oboidho index na pay.
+onirapod kaj memchr_find(addr: songkhya, len: songkhya, byte: songkhya) -> songkhya {
+    jodi addr <= 0 { ferot 0 - 1; }
+    jodi len <= 0 { ferot 0 - 1; }
+    jodi len - 1 > 9223372036854775807 - addr { ferot 0 - 1; }
+    dhoro b: songkhya = byte & 255;
+    // 16 mane ek SSE2 block: er kom len-e block-i puron hoy
+    // na, SWAR word/tail setup kom bole shetai chole.
+    jodi len < 16 { ferot memchr_find_swar(addr, len, b); }
+    dhoro bodlano hit: songkhya = 0 - 1;
+    onirapod { hit = simd_memchr(addr, len, b, 0); }
+    jodi hit < 0 { ferot 0 - 1; }
+    jodi hit >= len { ferot 0 - 1; }
+    ferot hit;
+}
+
 // Buffer-er idx ghore bait bosao (selftest-er jonno).
 // Oboidho thikana/suchoke kichu lekha hoy na, fol 0;
 // age shunno thikanay crash korto.
@@ -175,11 +201,12 @@ onirapod kaj msc_asha(pawa: songkhya, asha: songkhya) -> songkhya {
 }
 
 // Shob check pass korle 1, ekta fail korlei 0.
-// Mot 25 check: faka, oboidho, ek bait, word pranto, tail,
+// Mot 26 check: faka, oboidho, ek bait, word pranto, tail,
 // sima-r baire, mithya flag, uchu bait, NUL, byte mask,
 // prothom mil, lomba scan, unaligned thikana, std mil,
 // tail-e uchu bait, helper oboidho, rinattok lokkho,
-// 32-bait unroll pranto, classic mask-er mithya flag.
+// 32-bait unroll pranto, classic mask-er mithya flag,
+// SIMD pranto 15/16/17/31/32/33 hit/miss.
 onirapod kaj memchr_selftest() -> songkhya {
     dhoro buf: songkhya = boraddo(64);
     jodi buf == 0 { ferot 0; }
@@ -326,6 +353,34 @@ onirapod kaj memchr_selftest() -> songkhya {
     dhoro s25d: songkhya = msc_bosao(buf, 2, 10);
     truti = truti + msc_asha(memchr_find(buf, 64, 11), 1);
     truti = truti + msc_asha(memchr_find(buf, 64, 10), 0);
+    // 26: SIMD pranto 15/16/17/31/32/33 -- 15 SWAR fallback,
+    // 16 theke SIMD poth. Proti len-e shesh ghore hit, len ek
+    // komale shei hit sima-r baire bole miss, prothom ghoreo
+    // hit thakle prothom-tai ferot, ar puro miss-e 0-1.
+    dhoro bodlano bi26: songkhya = 0;
+    jotokkhon bi26 < 6 {
+        dhoro bodlano blen26: songkhya = 15;
+        jodi bi26 == 1 { blen26 = 16; }
+        jodi bi26 == 2 { blen26 = 17; }
+        jodi bi26 == 3 { blen26 = 31; }
+        jodi bi26 == 4 { blen26 = 32; }
+        jodi bi26 == 5 { blen26 = 33; }
+        dhoro bb26: songkhya = msc_bhor(buf, 64, 97);
+        dhoro bs26: songkhya = msc_bosao(buf, blen26 - 1, 10);
+        truti = truti + msc_asha(memchr_find(buf, blen26, 10), blen26 - 1);
+        truti = truti + msc_asha(memchr_find(buf, blen26 - 1, 10), 0 - 1);
+        dhoro bf26: songkhya = msc_bosao(buf, 0, 10);
+        truti = truti + msc_asha(memchr_find(buf, blen26, 10), 0);
+        dhoro bm26: songkhya = msc_bhor(buf, 64, 97);
+        truti = truti + msc_asha(memchr_find(buf, blen26, 10), 0 - 1);
+        bi26 = bi26 + 1;
+    }
+    // Unaligned SIMD shuru: buf+1 theke len 32, hit shesh
+    // ghore (31); byte mask SIMD potheo (256+10 mane 10).
+    dhoro bu26: songkhya = msc_bhor(buf, 64, 97);
+    dhoro su26: songkhya = msc_bosao(buf, 32, 10);
+    truti = truti + msc_asha(memchr_find(buf + 1, 32, 10), 31);
+    truti = truti + msc_asha(memchr_find(buf + 1, 32, 266), 31);
     dhoro muk: songkhya = mukto(buf);
     jodi truti == 0 { ferot 1; }
     ferot 0;

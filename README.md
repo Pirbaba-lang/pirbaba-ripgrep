@@ -15,8 +15,9 @@ test cases 60/60, PRLIB consumer OK, Python zero.
 Bench default-vs-rg 1.60/5.08/3.54/2.27x slower
 (-j1 large 9.45x; earlier Step 14 runs 2.14/5.53/
 3.94/2.71x and 1.71/4.73/3.60/2.62x, variance
-real, no improvement claim). SIMD still blocked (released Pirbaba
-0.12.0; 0.13 unreleased). Version 0.14.0.
+real, no improvement claim). Step 15 re-pin: CI pins released
+Pirbaba 0.13.0 exact (SIMD memchr now in the pinned compiler;
+Step 15 bench unverified until CI runs). Version 0.15.0.
 
 ## Status (Step 13, CI green 51030002142, commit d7803a2)
 Word table expansion (~380 ranges, Unicode 15.0 subset),

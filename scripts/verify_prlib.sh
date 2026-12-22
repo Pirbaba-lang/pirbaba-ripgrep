@@ -13,14 +13,15 @@
 # Flow (commands verified against Pirbaba LANGUAGE.md package section
 # + tests/run.sh prebuilt block):
 #   1. pirbaba publish --prebuilt --registry <tmp>/registry   (repo root)
-#   2. assert <tmp>/registry/ripgrep_lib/0.14.0/prebuilt/
+#   2. assert <tmp>/registry/ripgrep_lib/0.15.0/prebuilt/
 #      x86_64-linux-elf-abi1.prlib exists; pirbaba inspect it
 #   3. scaffold a temp consumer (pirbaba.toml + src/main.prr) that
 #      really calls the library API (glob class/escape, ignore,
-#      literal count, Bangla alias, lib_selftest)
-#   4. pirbaba add 'ripgrep_lib@^0.14.0' --registry <tmp>/registry
+#      literal count, Banglish + Bangla wrappers, lib_selftest and
+#      its Bangla wrapper -- the R33 prebuilt-symbol proof)
+#   4. pirbaba add 'ripgrep_lib@^0.15.0' --registry <tmp>/registry
 #   5. pirbaba build; assert the build took the prebuilt path
-#      ("prebuilt ripgrep_lib 0.14.0" line), not a silent source
+#      ("prebuilt ripgrep_lib 0.15.0" line), not a silent source
 #      fallback -- a fallback here is a failure of this proof
 #   6. run the consumer; assert output lines and exit code 42
 # Prints "PRLIB CONSUMER OK" on success. Any step failing prints the
@@ -52,7 +53,7 @@ fi
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PKG=ripgrep_lib
-VER=0.14.0
+VER=0.15.0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 REG=$TMP/registry
@@ -76,7 +77,7 @@ fail() {
 # pirbaba.toml + src/lib.prr (+ LICENSE), staged verbatim.
 STAGE=$TMP/stage
 mkdir -p "$STAGE/src"
-printf '[package]\nname = "ripgrep_lib"\nversion = "0.14.0"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
+printf '[package]\nname = "ripgrep_lib"\nversion = "0.15.0"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
 cp "$ROOT/src/lib.prr" "$STAGE/src/lib.prr"
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && timeout 60 "$BIN" publish --prebuilt --registry "$REG") \
@@ -168,11 +169,47 @@ onirapod kaj prlib_consumer_asol() -> songkhya {
     dhoro h3: songkhya = chhapao_line("");
     jodi bn != 1 { truti = truti + 1; }
 
+    dhoro bg: songkhya = গ্লব_মিলে("*.prr", "main.prr");
+    dhoro j1: songkhya = chhapao("bangla:");
+    dhoro j2: songkhya = songkhya_chhapao(bg);
+    dhoro j3: songkhya = chhapao_line("");
+    jodi bg != 1 { truti = truti + 1; }
+
+    dhoro bi: songkhya = উপেক্ষা_মিলে("*.log", "build/app.log", 0);
+    dhoro k1: songkhya = chhapao("bangla_ignore:");
+    dhoro k2: songkhya = songkhya_chhapao(bi);
+    dhoro k3: songkhya = chhapao_line("");
+    jodi bi != 1 { truti = truti + 1; }
+
+    dhoro bl: songkhya = আক্ষরিক_খোঁজো("hello ripgrep world", "ripgrep", 0);
+    dhoro l1: songkhya = chhapao("bangla_literal:");
+    dhoro l2: songkhya = songkhya_chhapao(bl);
+    dhoro l3: songkhya = chhapao_line("");
+    jodi bl != 6 { truti = truti + 1; }
+
+    dhoro bh: songkhya = আক্ষরিক_আছে("hello ripgrep world", "ripgrep", 0);
+    dhoro m1: songkhya = chhapao("bangla_contains:");
+    dhoro m2: songkhya = songkhya_chhapao(bh);
+    dhoro m3: songkhya = chhapao_line("");
+    jodi bh != 1 { truti = truti + 1; }
+
+    dhoro bc: songkhya = আক্ষরিক_গোনো("ripgrep ripgrep ripgrep", "ripgrep", 0);
+    dhoro n1: songkhya = chhapao("bangla_count:");
+    dhoro n2: songkhya = songkhya_chhapao(bc);
+    dhoro n3: songkhya = chhapao_line("");
+    jodi bc != 3 { truti = truti + 1; }
+
     dhoro st: songkhya = lib_selftest();
     dhoro i1: songkhya = chhapao("selftest:");
     dhoro i2: songkhya = songkhya_chhapao(st);
     dhoro i3: songkhya = chhapao_line("");
     jodi st != 1 { truti = truti + 1; }
+
+    dhoro bs: songkhya = লিব_নিজপরীক্ষা();
+    dhoro o1: songkhya = chhapao("bangla_selftest:");
+    dhoro o2: songkhya = songkhya_chhapao(bs);
+    dhoro o3: songkhya = chhapao_line("");
+    jodi bs != 1 { truti = truti + 1; }
 
     jodi truti == 0 { ferot 42; }
     ferot 1;
@@ -207,7 +244,7 @@ cat "$TMP/run.out"
 if [ "$rc" != 42 ]; then
     fail "consumer exit code $rc, expected 42" "$TMP/run.out"
 fi
-for want in 'glob:1' 'ignore:1' 'literal:6' 'contains:1' 'class:1' 'escape:1' 'count:3' 'banglish:1' 'selftest:1'; do
+for want in 'glob:1' 'ignore:1' 'literal:6' 'contains:1' 'class:1' 'escape:1' 'count:3' 'banglish:1' 'bangla:1' 'bangla_ignore:1' 'bangla_literal:6' 'bangla_contains:1' 'bangla_count:3' 'selftest:1' 'bangla_selftest:1'; do
     grep -qx "$want" "$TMP/run.out" \
         || fail "consumer output missing line: $want" "$TMP/run.out"
 done

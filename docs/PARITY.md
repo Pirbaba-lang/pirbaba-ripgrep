@@ -364,3 +364,15 @@ be quadratic for a+b on a^L (anchored resume only). SIMD still blocked: released
 0.13 unreleased (R32). Version 0.14.0 binary + library.
 Gates: verify_step14 19/19, step13 34/34, step12
 64/64, cases 60/60, PRLIB consumer OK, Python zero.
+
+## Step 15 status (pending CI)
+Re-pin to released Pirbaba 0.13.0 exact (CI asserts the
+version). SIMD memchr wired (R32): memchr_find,
+litfast candidate scan, swar newline/bait use
+simd_memchr at len>=16 with SWAR fallback below.
+Workaround removal under CI proof: R33 Bangla package
+wrappers restored in src/lib.prr with prebuilt consumer
+asserts; R34 compact SMP table string replaced by the
+701-branch rx_in if-chain; R31 compact entry kept (only
+Bangla surface added); R30 exact SWAR mask kept in the
+fallback path. Version 0.15.0 binary + library.

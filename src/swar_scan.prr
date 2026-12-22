@@ -31,7 +31,12 @@
 // literal prefilter mane pattern-er prothom byte khonja, ar
 // duto ekshathe khunjle (swar_newline_ba_prothom) ek pass-ei
 // jana jay porer line kothay shesh ar sombhabbo mil kothay
-// shuru hote pare. Na pele -1, khali ba oboidho input-eo -1
+// shuru hote pare. Ek lokkho-r khonja (swar_khonja_bait,
+// tai newline-o) len 16 ba beshi hole 0.13 SIMD builtin
+// simd_memchr (memchr_simd) diye chole; len kom hole ba dui
+// lokkho hole SWAR-i thake (builtin ek byte-i khonje, dui
+// bar dakle scan dobol hoto). Fol eki: prothom mil ba -1.
+// Na pele -1, khali ba oboidho input-eo -1
 // (gona-r khetre 0). Kacha primitive (swar_bait, swar_bosao,
 // swar_poro_shobdo) oboidho thikana/suchoke crash na kore 0
 // ferot dey (bosao kichu lekhe na); 0 bait theke alada kora
@@ -268,9 +273,20 @@ onirapod kaj swar_khonja_duto(addr: songkhya, len: songkhya, a: songkhya, b: son
 }
 
 // Ek lokkho byte-er prothom obosthan (memchr dhoroner);
-// na pele -1.
+// na pele -1. Len >= 16 hole SIMD builtin, nahole SWAR
+// fallback. Validation hubuhu ager moto: addr <= 0, len <= 0,
+// ba addr+len sima perole -1; lokkho 255 diye mask.
 onirapod kaj swar_khonja_bait(addr: songkhya, len: songkhya, lokkho: songkhya) -> songkhya {
-    ferot swar_khonja_duto(addr, len, lokkho, lokkho);
+    jodi addr <= 0 { ferot 0 - 1; }
+    jodi len <= 0 { ferot 0 - 1; }
+    jodi swar_thikana_oboidho(addr, len - 1) == 1 { ferot 0 - 1; }
+    dhoro b: songkhya = lokkho & 255;
+    jodi len < 16 { ferot swar_khonja_duto(addr, len, b, b); }
+    dhoro bodlano hit: songkhya = 0 - 1;
+    onirapod { hit = simd_memchr(addr, len, b, 0); }
+    jodi hit < 0 { ferot 0 - 1; }
+    jodi hit >= len { ferot 0 - 1; }
+    ferot hit;
 }
 
 // Prothom newline (byte 10) er obosthan; na pele -1.
@@ -282,8 +298,9 @@ onirapod kaj swar_khonja_newline(addr: songkhya, len: songkhya) -> songkhya {
 
 // Newline ba literal-er prothom byte, jeta age ashe: ek
 // pass-e line-shesh ar sombhabbo mil-shuru duitai dhora pore.
-// Fol-e byte-ta newline kina alada kore dekhe nite hoy
-// (swar_bait diye). Na pele -1.
+// Dui lokkho bole eta SWAR pothei thake, SIMD noy. Fol-e
+// byte-ta newline kina alada kore dekhe nite hoy (swar_bait
+// diye). Na pele -1.
 onirapod kaj swar_newline_ba_prothom(addr: songkhya, len: songkhya, prothom: songkhya) -> songkhya {
     ferot swar_khonja_duto(addr, len, 10, prothom);
 }
@@ -554,6 +571,44 @@ onirapod kaj swar_selftest() -> songkhya {
     }
     jodi swar_gona_newline(buf, 8) != 8 { ok = 0; }
     jodi swar_khonja_newline(buf, 8) != 0 { ok = 0; }
+
+    // Check 24: SIMD pranto 15/16/17/31/32/33 line scan-e --
+    // 15 SWAR fallback, 16 theke SIMD. Proti len-e shesh ghore
+    // newline hit, len ek komale miss, prothom ghoreo newline
+    // thakle prothom-tai, ar puro miss-e -1. Dui lokkho-r
+    // poth (SWAR) SIMD len-eo thik krom dey.
+    dhoro bodlano bi24: songkhya = 0;
+    jotokkhon bi24 < 6 {
+        dhoro bodlano blen24: songkhya = 15;
+        jodi bi24 == 1 { blen24 = 16; }
+        jodi bi24 == 2 { blen24 = 17; }
+        jodi bi24 == 3 { blen24 = 31; }
+        jodi bi24 == 4 { blen24 = 32; }
+        jodi bi24 == 5 { blen24 = 33; }
+        dhoro bodlano fi24: songkhya = 0;
+        jotokkhon fi24 < 64 {
+            swar_bosao(buf, fi24, 97);
+            fi24 = fi24 + 1;
+        }
+        swar_bosao(buf, blen24 - 1, 10);
+        jodi swar_khonja_newline(buf, blen24) != blen24 - 1 { ok = 0; }
+        jodi swar_khonja_newline(buf, blen24 - 1) != 0 - 1 { ok = 0; }
+        swar_bosao(buf, 0, 10);
+        jodi swar_khonja_newline(buf, blen24) != 0 { ok = 0; }
+        swar_bosao(buf, 0, 97);
+        swar_bosao(buf, blen24 - 1, 97);
+        jodi swar_khonja_newline(buf, blen24) != 0 - 1 { ok = 0; }
+        bi24 = bi24 + 1;
+    }
+    dhoro bodlano fi24b: songkhya = 0;
+    jotokkhon fi24b < 64 {
+        swar_bosao(buf, fi24b, 97);
+        fi24b = fi24b + 1;
+    }
+    swar_bosao(buf, 20, 90);
+    swar_bosao(buf, 32, 10);
+    jodi swar_newline_ba_prothom(buf, 33, 90) != 20 { ok = 0; }
+    jodi swar_khonja_bait(buf, 33, 256 + 10) != 32 { ok = 0; }
 
     mukto(buf);
     ferot ok;

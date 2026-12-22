@@ -208,3 +208,11 @@ Written is not working: nothing below is proven until CI is green on the exact c
       Pike EOF final; verify_step14 19/19, CI green
       51039513591 commit b3a1fbb (fix8 red 51039297259
       extra brace)
+
+## Step 15 gate (pending CI)
+- [ ] CI exact Pirbaba 0.13.0 pin + version assert
+- [ ] SIMD memchr wired main/prefilter/line/candidate
+- [ ] R33 Bangla prebuilt consumer proof
+- [ ] R34 701-branch rx_word_cp parallel proof
+- [ ] bench default-vs-rg + -j1 recorded
+- [x] version 0.15.0 binary + library
