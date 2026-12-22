@@ -231,3 +231,11 @@ Step 15 final: CI green 51048724823 commit cb700b8.
 - [x] exact 0.13.1 pin/assert, all gates, PRLIB OK
 - [x] bench 3.83/4.25/3.15/2.42x, -j1 5.38x (mixed)
 - [x] PROBE R30 PASS, PROBE R31 PASS (removal Step 16)
+
+## Step 16 gate (pending CI)
+- [ ] BMP word close verify_step16
+- [ ] R30 classic mask/multiply gates green
+- [ ] R31 full-facade prebuilt consumer (regex/lines)
+- [ ] tagged Pike frontier linear discriminator
+- [ ] SIMD threshold 64 bench recorded
+- [x] version 0.16.0 binary + library

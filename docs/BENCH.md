@@ -567,3 +567,9 @@ large 4.25x (51/12), regex 3.15x (41/13), no-match 2.42x
 (29/12) slower; -j1 large 5.38x (70/13). Step 15 (0.13.0)
 3.75/4.19/3.24/2.60x, -j1 5.41x. Mixed/flat, CI variance
 real, no blanket SIMD speed claim.
+
+## Step 16 bench (pending CI)
+SIMD threshold 16 -> 64 all three memchr sites; R30 classic
+mask/multiply count; tagged Pike frontier. Numbers land
+after CI. 0.13.1 re-pin was 3.83/4.25/3.15/2.42x slower,
+-j1 5.38x.

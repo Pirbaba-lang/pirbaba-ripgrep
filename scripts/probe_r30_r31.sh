@@ -54,7 +54,7 @@ fi
 # memchr_scan/iobuf), not the compact subset. PASS = partition
 # accepts larger sibling-importing entries on this compiler.
 STAGE=$TMP/stage; mkdir -p "$STAGE/src"
-printf '[package]\nname = "ripgrep_lib"\nversion = "0.15.1"\nentry = "src/lib.prr"\n' >"$STAGE/pirbaba.toml"
+printf '[package]\nname = "ripgrep_lib"\nversion = "0.16.0"\nentry = "src/lib.prr"\n' >"$STAGE/pirbaba.toml"
 cat >"$STAGE/src/lib.prr" <<'EOF'
 byabohar alloc;
 byabohar io;
@@ -69,7 +69,7 @@ for m in ripgrep_lib glob ignore literal line rx_engine memchr_scan iobuf; do
 done
 if (cd "$STAGE" && timeout 120 "$BIN" publish --prebuilt --registry "$TMP/registry") \
         >"$TMP/r31.out" 2>&1; then
-    if [ -f "$TMP/registry/ripgrep_lib/0.15.1/prebuilt/x86_64-linux-elf-abi1.prlib" ]; then
+    if [ -f "$TMP/registry/ripgrep_lib/0.16.0/prebuilt/x86_64-linux-elf-abi1.prlib" ]; then
         echo "PROBE R31 PASS facade sibling-import prebuilt published"
     else
         echo "PROBE R31 FAIL publish ok but artifact missing (workaround stays)"

@@ -153,14 +153,10 @@ onirapod kaj swar_prothom_lane(mask: songkhya) -> songkhya {
 // swar_mask_*-er fol, mane flag shudhu uchu bit-gulo-te.
 onirapod kaj swar_gona_mask(mask: songkhya) -> songkhya {
     dhoro mask_u: osongkhya64 = rupantor::<osongkhya64>(mask);
-    // Gun-trick noy: osongkhya64 gun overflow-e trap kore
-    // (CI Step 7, exit 101). Lane jog-i nirapod.
+    // Step 16 R30 removal: 0.13.1-e osongkhya64 gun wrap
+    // kore (CI probe exit 42), tai gun-trick-i chole.
     dhoro namano: osongkhya64 = (mask_u >> 7) & swar_ones_u();
-    dhoro jog: osongkhya64 = (namano & 1) + ((namano >> 8) & 1)
-        + ((namano >> 16) & 1) + ((namano >> 24) & 1)
-        + ((namano >> 32) & 1) + ((namano >> 40) & 1)
-        + ((namano >> 48) & 1) + ((namano >> 56) & 1);
-    ferot rupantor::<songkhya>(jog);
+    ferot rupantor::<songkhya>((namano * swar_ones_u()) >> 56);
 }
 
 // ---- Raw thikana theke pora-bosano ----
@@ -273,7 +269,7 @@ onirapod kaj swar_khonja_duto(addr: songkhya, len: songkhya, a: songkhya, b: son
 }
 
 // Ek lokkho byte-er prothom obosthan (memchr dhoroner);
-// na pele -1. Len >= 16 hole SIMD builtin, nahole SWAR
+// na pele -1. Len >= 64 hole SIMD builtin (Step 16), nahole SWAR
 // fallback. Validation hubuhu ager moto: addr <= 0, len <= 0,
 // ba addr+len sima perole -1; lokkho 255 diye mask.
 onirapod kaj swar_khonja_bait(addr: songkhya, len: songkhya, lokkho: songkhya) -> songkhya {
@@ -281,7 +277,7 @@ onirapod kaj swar_khonja_bait(addr: songkhya, len: songkhya, lokkho: songkhya) -
     jodi len <= 0 { ferot 0 - 1; }
     jodi swar_thikana_oboidho(addr, len - 1) == 1 { ferot 0 - 1; }
     dhoro b: songkhya = lokkho & 255;
-    jodi len < 16 { ferot swar_khonja_duto(addr, len, b, b); }
+    jodi len < 64 { ferot swar_khonja_duto(addr, len, b, b); }
     dhoro bodlano hit: songkhya = 0 - 1;
     onirapod { hit = simd_memchr(addr, len, b, 0); }
     jodi hit < 0 { ferot 0 - 1; }
@@ -332,9 +328,9 @@ onirapod kaj swar_gona_bait(addr: songkhya, len: songkhya, lokkho: songkhya) -> 
     // Step 9: 32-bait unroll. namano-r prottek lane 0/1
     // (4 word jog korle lane-e sorbochcho 4), tai lane-gulo
     // ekbar-i ber korlei 32 bait-er gona mile -- age proti
-    // word-e 8-ta shift/and/add lagto. Gun-trick (namano *
-    // ekok) ekhane chole na: osongkhya64 gun overflow-e
-    // trap kore (R30).
+    // word-e 8-ta shift/and/add lagto. Step 16: lane man
+    // 0..4 bole gun-trick (namano32 * ekok) >> 56 = mot gona
+    // (byte jogfol <= 32, carry nai); 0.13.1 wrap proof R30.
     jotokkhon pos <= len - 32 {
         dhoro bodlano namano32: osongkhya64 = 0;
         dhoro bodlano wi: songkhya = 0;
@@ -346,11 +342,7 @@ onirapod kaj swar_gona_bait(addr: songkhya, len: songkhya, lokkho: songkhya) -> 
             namano32 = namano32 + ((mask32 >> 7) & ekok);
             wi = wi + 8;
         }
-        dhoro jog32: osongkhya64 = (namano32 & 255) + ((namano32 >> 8) & 255)
-            + ((namano32 >> 16) & 255) + ((namano32 >> 24) & 255)
-            + ((namano32 >> 32) & 255) + ((namano32 >> 40) & 255)
-            + ((namano32 >> 48) & 255) + ((namano32 >> 56) & 255);
-        gona = gona + rupantor::<songkhya>(jog32);
+        gona = gona + rupantor::<songkhya>((namano32 * ekok) >> 56);
         pos = pos + 32;
     }
     jotokkhon pos <= len - 8 {
@@ -359,11 +351,7 @@ onirapod kaj swar_gona_bait(addr: songkhya, len: songkhya, lokkho: songkhya) -> 
         dhoro x: osongkhya64 = rupantor::<osongkhya64>(shobdo) ^ chhorano;
         dhoro mask_u: osongkhya64 = ((((x & low7) + low7) | x) ^ rupantor::<osongkhya64>(0 - 1)) & highs;
         dhoro namano: osongkhya64 = (mask_u >> 7) & ekok;
-        dhoro jog: osongkhya64 = (namano & 1) + ((namano >> 8) & 1)
-            + ((namano >> 16) & 1) + ((namano >> 24) & 1)
-            + ((namano >> 32) & 1) + ((namano >> 40) & 1)
-            + ((namano >> 48) & 1) + ((namano >> 56) & 1);
-        gona = gona + rupantor::<songkhya>(jog);
+        gona = gona + rupantor::<songkhya>((namano * ekok) >> 56);
         pos = pos + 8;
     }
     jotokkhon pos < len {

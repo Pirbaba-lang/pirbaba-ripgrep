@@ -397,3 +397,19 @@ slower, -j1 large 5.38x; Step 15 (0.13.0) was
 SIMD claim. PROBE R30 PASS (classic mask + multiply wrap,
 exit 42); PROBE R31 PASS (full-facade sibling-import
 prebuilt published). Actual workaround removal is Step 16.
+
+## Step 16 status (pending CI)
+BMP word table close: 7 ranges / 662 cps added
+(U+18B0-18F5, U+2E2F, Arabic Presentation Forms-A
+FB50-FBB1/FBD3-FD3D/FD50-FD8F/FD92-FDC7/FDF0-FDFB);
+BMP now exact Unicode 15.0 Word (50,802/50,802, analysis
+vs Perl 5.38 Unicode 15.0.0, 0 over-included). R30 removal:
+classic SWAR mask in literal_fast first-lane scan, multiply
+count trick in swar count (0.13.1 wrap probe PASS). R31
+removal: package entry src/lib.prr is the full facade
+(ripgrep_lib + siblings staged), rg_literal_contains/
+literal_ache/Bangla added to facade 1:1:1, consumer asserts
+regex/lines from prebuilt. Tagged multi-start Pike frontier
+replaces anchored-attempt frontier (a+b on a^L linear).
+SIMD threshold 16 -> 64 (bench line ~55B, per-line builtin
+overhead profile). Version 0.16.0 binary + library.

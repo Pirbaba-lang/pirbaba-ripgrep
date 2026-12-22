@@ -13,15 +13,15 @@
 # Flow (commands verified against Pirbaba LANGUAGE.md package section
 # + tests/run.sh prebuilt block):
 #   1. pirbaba publish --prebuilt --registry <tmp>/registry   (repo root)
-#   2. assert <tmp>/registry/ripgrep_lib/0.15.1/prebuilt/
+#   2. assert <tmp>/registry/ripgrep_lib/0.16.0/prebuilt/
 #      x86_64-linux-elf-abi1.prlib exists; pirbaba inspect it
 #   3. scaffold a temp consumer (pirbaba.toml + src/main.prr) that
 #      really calls the library API (glob class/escape, ignore,
 #      literal count, Banglish + Bangla wrappers, lib_selftest and
 #      its Bangla wrapper -- the R33 prebuilt-symbol proof)
-#   4. pirbaba add 'ripgrep_lib@^0.15.1' --registry <tmp>/registry
+#   4. pirbaba add 'ripgrep_lib@^0.16.0' --registry <tmp>/registry
 #   5. pirbaba build; assert the build took the prebuilt path
-#      ("prebuilt ripgrep_lib 0.15.1" line), not a silent source
+#      ("prebuilt ripgrep_lib 0.16.0" line), not a silent source
 #      fallback -- a fallback here is a failure of this proof
 #   6. run the consumer; assert output lines and exit code 42
 # Prints "PRLIB CONSUMER OK" on success. Any step failing prints the
@@ -53,7 +53,7 @@ fi
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PKG=ripgrep_lib
-VER=0.15.1
+VER=0.16.0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 REG=$TMP/registry
@@ -73,12 +73,16 @@ fail() {
 
 # Stage the package: publish copies the whole tree, and the repo
 # tree carries decl/extern probe modules that make the surface
-# prebuilt-ineligible on released Pirbaba. The published package is
-# pirbaba.toml + src/lib.prr (+ LICENSE), staged verbatim.
+# prebuilt-ineligible on released Pirbaba. Step 16 (R31 removal):
+# the staged package is the full facade -- pirbaba.toml +
+# src/lib.prr + ripgrep_lib and its sibling modules, verbatim.
 STAGE=$TMP/stage
 mkdir -p "$STAGE/src"
-printf '[package]\nname = "ripgrep_lib"\nversion = "0.15.1"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
+printf '[package]\nname = "ripgrep_lib"\nversion = "0.16.0"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
 cp "$ROOT/src/lib.prr" "$STAGE/src/lib.prr"
+for m in ripgrep_lib glob ignore literal line rx_engine memchr_scan iobuf; do
+    cp "$ROOT/src/$m.prr" "$STAGE/src/$m.prr"
+done
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && timeout 60 "$BIN" publish --prebuilt --registry "$REG") \
         >"$TMP/publish.out" 2>&1; then
@@ -199,6 +203,18 @@ onirapod kaj prlib_consumer_asol() -> songkhya {
     dhoro n3: songkhya = chhapao_line("");
     jodi bc != 3 { truti = truti + 1; }
 
+    dhoro rx: songkhya = rg_regex_search("hello123", "[0-9]+", 0);
+    dhoro p1: songkhya = chhapao("regex:");
+    dhoro p2: songkhya = songkhya_chhapao(rx);
+    dhoro p3: songkhya = chhapao_line("");
+    jodi rx != 1 { truti = truti + 1; }
+
+    dhoro ln: songkhya = rg_line_count("a\nb\nc");
+    dhoro q1: songkhya = chhapao("lines:");
+    dhoro q2: songkhya = songkhya_chhapao(ln);
+    dhoro q3: songkhya = chhapao_line("");
+    jodi ln != 3 { truti = truti + 1; }
+
     dhoro st: songkhya = lib_selftest();
     dhoro i1: songkhya = chhapao("selftest:");
     dhoro i2: songkhya = songkhya_chhapao(st);
@@ -244,7 +260,7 @@ cat "$TMP/run.out"
 if [ "$rc" != 42 ]; then
     fail "consumer exit code $rc, expected 42" "$TMP/run.out"
 fi
-for want in 'glob:1' 'ignore:1' 'literal:6' 'contains:1' 'class:1' 'escape:1' 'count:3' 'banglish:1' 'bangla:1' 'bangla_ignore:1' 'bangla_literal:6' 'bangla_contains:1' 'bangla_count:3' 'selftest:1' 'bangla_selftest:1'; do
+for want in 'glob:1' 'ignore:1' 'literal:6' 'contains:1' 'class:1' 'escape:1' 'count:3' 'banglish:1' 'bangla:1' 'bangla_ignore:1' 'bangla_literal:6' 'bangla_contains:1' 'bangla_count:3' 'selftest:1' 'bangla_selftest:1' 'regex:1' 'lines:3'; do
     grep -qx "$want" "$TMP/run.out" \
         || fail "consumer output missing line: $want" "$TMP/run.out"
 done

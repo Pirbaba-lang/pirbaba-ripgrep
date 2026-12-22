@@ -400,6 +400,7 @@ onirapod kaj rx_word_cp(cp: songkhya) -> songkhya {
   jodi rx_in(cp, 6159, 6169) == 1 { ferot 1; }
   jodi rx_in(cp, 6176, 6264) == 1 { ferot 1; }
   jodi rx_in(cp, 6272, 6314) == 1 { ferot 1; }
+  jodi rx_in(cp, 6320, 6389) == 1 { ferot 1; }
   jodi rx_in(cp, 6400, 6430) == 1 { ferot 1; }
   jodi rx_in(cp, 6432, 6443) == 1 { ferot 1; }
   jodi rx_in(cp, 6448, 6459) == 1 { ferot 1; }
@@ -486,6 +487,7 @@ onirapod kaj rx_word_cp(cp: songkhya) -> songkhya {
   jodi rx_in(cp, 11728, 11734) == 1 { ferot 1; }
   jodi rx_in(cp, 11736, 11742) == 1 { ferot 1; }
   jodi rx_in(cp, 11744, 11775) == 1 { ferot 1; }
+  jodi rx_in(cp, 11823, 11823) == 1 { ferot 1; }
   jodi rx_in(cp, 12293, 12295) == 1 { ferot 1; }
   jodi rx_in(cp, 12321, 12335) == 1 { ferot 1; }
   jodi rx_in(cp, 12337, 12341) == 1 { ferot 1; }
@@ -559,6 +561,11 @@ onirapod kaj rx_word_cp(cp: songkhya) -> songkhya {
   jodi rx_in(cp, 64320, 64321) == 1 { ferot 1; }
   jodi rx_in(cp, 64323, 64324) == 1 { ferot 1; }
   jodi rx_in(cp, 64326, 64335) == 1 { ferot 1; }
+  jodi rx_in(cp, 64336, 64433) == 1 { ferot 1; }
+  jodi rx_in(cp, 64467, 64829) == 1 { ferot 1; }
+  jodi rx_in(cp, 64848, 64911) == 1 { ferot 1; }
+  jodi rx_in(cp, 64914, 64967) == 1 { ferot 1; }
+  jodi rx_in(cp, 65008, 65019) == 1 { ferot 1; }
   jodi rx_in(cp, 65024, 65039) == 1 { ferot 1; }
   jodi rx_in(cp, 65056, 65071) == 1 { ferot 1; }
   jodi rx_in(cp, 65075, 65076) == 1 { ferot 1; }
@@ -1814,7 +1821,7 @@ onirapod kaj rx_compile4(pat: songkhya, patlen: songkhya, no_uni: songkhya, word
   // +32768: Step 12 dynamic \w chain state-er jayga.
   dhoro max: songkhya = patlen * 32 + 4096 + 32768;
   dhoro scratch: songkhya = 48 + max * 12;
-  dhoro total: songkhya = scratch + max * 5 + 16;
+  dhoro total: songkhya = scratch + max * 7 + 16;
   dhoro p: songkhya = boraddo(total * 8);
   jodi p == 0 { ferot 0; }
   dhoro ast: songkhya = boraddo(max * 96);
@@ -2769,137 +2776,262 @@ onirapod kaj rx_find_span_frontier(prog: songkhya, text: songkhya, textlen: song
   }
   ferot 0;
 }
-// Step 14 incremental Pike frontier: live candidate-er clist,
-// pos ar last-match state buffer-e thake, refill-e candidate
-// shuru theke rescan hoy na (age O(candidate^2/chunk) chilo,
-// ekhon proti byte ekbar step hoy). State layout word-e:
-// 0 valid, 1 start_abs, 2 pos_abs, 3 last_abs, 4 clist_n,
-// 5 base_abs, 6 spanbuf, 7 from_abs, 8.. clist state.
-// Ek anchored attempt, state shoho: ferot >=0 final end
-// (relative), -1 dead, -2 live (state save hoyeche).
-onirapod kaj rx_frontier_run(prog: songkhya, text: songkhya, textlen: songkhya, icase: songkhya, state: songkhya, start: songkhya, final: songkhya) -> songkhya {
-  jodi prog == 0 { ferot 0 - 1; }
-  jodi state == 0 { ferot 0 - 1; }
-  dhoro setup: songkhya = rx_vm_setup(prog, text, textlen, icase);
-  dhoro max: songkhya = rx_ld(prog, 3);
-  dhoro scratch: songkhya = rx_ld(prog, 8);
-  dhoro base_abs: songkhya = rx_ld(state, 5);
-  dhoro bodlano limit: songkhya = textlen - 4;
-  jodi final == 1 { limit = textlen; }
-  dhoro bodlano clist_off: songkhya = scratch + max;
-  dhoro bodlano nlist_off: songkhya = scratch + max * 2;
-  dhoro bodlano clist_n: songkhya = 0;
-  dhoro bodlano nlist_n: songkhya = 0;
-  dhoro bodlano last: songkhya = 0 - 1;
-  dhoro bodlano pos: songkhya = start;
-  dhoro bodlano resume: songkhya = 0;
-  jodi rx_ld(state, 0) == 1 {
-    jodi rx_ld(state, 1) == base_abs + start { resume = 1; }
+// Step 16 tagged multi-start Pike frontier: ek pass-e proti
+// pos-e notun start thread tag (start pos) shoho inject hoy,
+// clist krom (start, priority) onujayi sajano thake, dedup-e
+// age-r tag-i jete. Match pele nicher priority cut hoy, uporer
+// thread (age-r start / lomba path) cholte thake; tara morlei
+// record kora best-i final (leftmost-first). Age anchored
+// attempt proti start-e rescan korto bole a+b on a^L quadratic
+// chilo; ekhon proti byte ekbar step hoy, refill-e clist+tag+
+// pos+best state theke resume hoy.
+// State layout word-e: 0 valid, 1 frontier start_abs,
+// 2 pos_abs, 3 best_start_abs, 4 clist_n, 5 base_abs,
+// 6 spanbuf, 7 from_abs, 8 best_end_abs, 9..15 reserved,
+// 16..16+max-1 clist state, 16+max.. tag (absolute start).
+// Ferot 1 match (spanbuf relative), 2 live (spanbuf[0] =
+// prothom undecidable start relative), 0 sob dead.
+onirapod kaj rx_add_tagged(p: songkhya, list_off: songkhya, tag_off: songkhya, count: songkhya, state: songkhya, pos: songkhya, gen: songkhya, tag: songkhya) -> songkhya {
+  dhoro scratch: songkhya = rx_ld(p, 8);
+  dhoro stack_off: songkhya = scratch + rx_ld(p, 3) * 3;
+  dhoro bodlano sp: songkhya = 0;
+  dhoro bodlano n: songkhya = count;
+  dhoro push0: songkhya = rx_st(p, stack_off, state);
+  sp = 1;
+  jotokkhon sp > 0 {
+    sp = sp - 1;
+    dhoro s: songkhya = rx_ld(p, stack_off + sp);
+    jodi s >= 0 {
+      jodi rx_ld(p, scratch + s) != gen {
+        dhoro mark: songkhya = rx_st(p, scratch + s, gen);
+        dhoro op: songkhya = rx_sget(p, s, 0);
+        dhoro bodlano leaf: songkhya = 0;
+        jodi op <= 3 { leaf = 1; }
+        jodi op == 22 { leaf = 1; }
+        jodi op == 25 { leaf = 1; }
+        jodi leaf == 1 {
+          dhoro put0: songkhya = rx_st(p, list_off + n, s);
+          dhoro put1: songkhya = rx_st(p, tag_off + n, tag);
+          n = n + 1;
+        }
+        jodi leaf == 0 {
+          dhoro bodlano follow: songkhya = 0 - 1;
+          dhoro bodlano follow2: songkhya = 0 - 1;
+          jodi op == 20 {
+            follow = rx_sget(p, s, 1);
+            follow2 = rx_sget(p, s, 2);
+          }
+          jodi op == 21 { follow = rx_sget(p, s, 1); }
+          jodi op == 4 {
+            jodi rx_at_bol(p, pos, rx_sget(p, s, 3)) == 1 { follow = rx_sget(p, s, 1); }
+          }
+          jodi op == 5 {
+            jodi rx_at_eol(p, pos, rx_sget(p, s, 3)) == 1 { follow = rx_sget(p, s, 1); }
+          }
+          jodi op == 6 {
+            jodi rx_at_wb(p, pos, rx_sget(p, s, 3)) == 1 { follow = rx_sget(p, s, 1); }
+          }
+          jodi op == 7 {
+            jodi rx_at_wb(p, pos, rx_sget(p, s, 3)) == 0 { follow = rx_sget(p, s, 1); }
+          }
+          jodi op == 14 {
+            jodi pos == 0 { follow = rx_sget(p, s, 1); }
+          }
+          jodi op == 15 {
+            jodi pos >= rx_ld(p, 14) { follow = rx_sget(p, s, 1); }
+          }
+          jodi op == 23 {
+            jodi rx_at_nwb_left(p, pos, rx_sget(p, s, 3)) == 1 { follow = rx_sget(p, s, 1); }
+          }
+          jodi op == 24 {
+            jodi rx_at_nwb_right(p, pos, rx_sget(p, s, 3)) == 1 { follow = rx_sget(p, s, 1); }
+          }
+          jodi op == 20 {
+            dhoro q2: songkhya = rx_st(p, stack_off + sp, follow2);
+            sp = sp + 1;
+            dhoro q1: songkhya = rx_st(p, stack_off + sp, follow);
+            sp = sp + 1;
+          } nahole jodi op == 21 {
+            dhoro q1: songkhya = rx_st(p, stack_off + sp, follow);
+            sp = sp + 1;
+          } nahole jodi op >= 4 {
+            dhoro bodlano push_ok: songkhya = 0;
+            jodi op <= 15 { push_ok = 1; }
+            jodi op == 23 { push_ok = 1; }
+            jodi op == 24 { push_ok = 1; }
+            jodi push_ok == 1 {
+              jodi follow >= 0 {
+                dhoro q1: songkhya = rx_st(p, stack_off + sp, follow);
+                sp = sp + 1;
+              }
+            }
+          }
+        }
+      }
+    }
   }
-  jodi resume == 1 {
-    pos = rx_ld(state, 2) - base_abs;
-    jodi rx_ld(state, 3) >= 0 { last = rx_ld(state, 3) - base_abs; }
-    clist_n = rx_ld(state, 4);
-    dhoro bodlano ri: songkhya = 0;
-    jotokkhon ri < clist_n {
-      dhoro put: songkhya = rx_st(prog, clist_off + ri, rx_ld(state, 8 + ri));
-      ri = ri + 1;
-    }
-  } nahole {
-    dhoro gen0: songkhya = rx_next_gen(prog);
-    clist_n = rx_add(prog, clist_off, 0, rx_ld(prog, 2), pos, gen0);
-  }
-  dhoro bodlano done: songkhya = 0;
-  jotokkhon done == 0 {
-    dhoro bodlano mi: songkhya = 0;
-    dhoro bodlano mfound: songkhya = 0 - 1;
-    jotokkhon mi < clist_n {
-      jodi mfound < 0 {
-        jodi rx_sget(prog, rx_ld(prog, clist_off + mi), 0) == 22 { mfound = mi; }
-      }
-      mi = mi + 1;
-    }
-    jodi mfound >= 0 {
-      last = pos;
-      clist_n = mfound;
-    }
-    jodi clist_n == 0 {
-      dhoro inv: songkhya = rx_st(state, 0, 0);
-      ferot last;
-    }
-    jodi pos >= limit {
-      jodi final == 1 {
-        dhoro inv2: songkhya = rx_st(state, 0, 0);
-        ferot last;
-      }
-      dhoro sv0: songkhya = rx_st(state, 0, 1);
-      dhoro sv1: songkhya = rx_st(state, 1, base_abs + start);
-      dhoro sv2: songkhya = rx_st(state, 2, base_abs + pos);
-      dhoro bodlano last_abs: songkhya = 0 - 1;
-      jodi last >= 0 { last_abs = base_abs + last; }
-      dhoro sv3: songkhya = rx_st(state, 3, last_abs);
-      dhoro sv4: songkhya = rx_st(state, 4, clist_n);
-      dhoro bodlano si: songkhya = 0;
-      jotokkhon si < clist_n {
-        dhoro put2: songkhya = rx_st(state, 8 + si, rx_ld(prog, clist_off + si));
-        si = si + 1;
-      }
-      ferot 0 - 2;
-    }
-    nlist_n = 0;
-    dhoro nlist_gen: songkhya = rx_next_gen(prog);
-    dhoro bodlano i: songkhya = 0;
-    jotokkhon i < clist_n {
-      dhoro s: songkhya = rx_ld(prog, clist_off + i);
-      dhoro tgt: songkhya = rx_step_leaf(prog, s, pos);
-      jodi tgt >= 0 {
-        nlist_n = rx_add(prog, nlist_off, nlist_n, tgt, pos + 1, nlist_gen);
-      }
-      i = i + 1;
-    }
-    dhoro tmp_off: songkhya = clist_off;
-    clist_off = nlist_off;
-    nlist_off = tmp_off;
-    clist_n = nlist_n;
-    pos = pos + 1;
-  }
-  ferot last;
+  ferot n;
 }
-// State shoho frontier search: bind age base/from/spanbuf
-// dite hoy. Ferot 1 match, 2 live, 0 sob dead (spanbuf
-// relative start/end, ager rx_find_span_frontier-er motoi).
 onirapod kaj rx_find_span_frontier_state(prog: songkhya, text: songkhya, textlen: songkhya, icase: songkhya, state: songkhya, final: songkhya) -> songkhya {
+  jodi prog == 0 { ferot 0; }
   jodi state == 0 { ferot 0; }
   dhoro setup: songkhya = rx_vm_setup(prog, text, textlen, icase);
   dhoro first_n: songkhya = rx_first_ensure(prog, rx_ld(prog, 16));
+  dhoro max: songkhya = rx_ld(prog, 3);
+  dhoro scratch: songkhya = rx_ld(prog, 8);
   dhoro bodlano limit: songkhya = textlen - 4;
   jodi final == 1 { limit = textlen; }
   dhoro base_abs: songkhya = rx_ld(state, 5);
   dhoro spanbuf: songkhya = rx_ld(state, 6);
-  dhoro bodlano start: songkhya = rx_ld(state, 7) - base_abs;
-  jotokkhon start <= limit {
-    dhoro bodlano cand_ok: songkhya = 1;
-    jodi rx_ld(state, 0) == 1 {
-      jodi rx_ld(state, 1) == base_abs + start { cand_ok = 0; }
+  dhoro bodlano pos: songkhya = rx_ld(state, 7) - base_abs;
+  dhoro bodlano clist_off: songkhya = scratch + max;
+  dhoro bodlano nlist_off: songkhya = scratch + max * 2;
+  dhoro bodlano ctag_off: songkhya = scratch + max * 5;
+  dhoro bodlano ntag_off: songkhya = scratch + max * 6;
+  dhoro bodlano clist_n: songkhya = 0;
+  dhoro bodlano nlist_n: songkhya = 0;
+  dhoro bodlano clist_gen: songkhya = rx_next_gen(prog);
+  dhoro bodlano best_start: songkhya = 0 - 1;
+  dhoro bodlano best_end: songkhya = 0 - 1;
+  dhoro bodlano resume: songkhya = 0;
+  jodi rx_ld(state, 0) == 1 {
+    jodi rx_ld(state, 9) == rx_ld(state, 7) { resume = 1; }
+  }
+  jodi resume == 1 {
+    pos = rx_ld(state, 2) - base_abs;
+    jodi rx_ld(state, 3) >= 0 {
+      best_start = rx_ld(state, 3) - base_abs;
+      best_end = rx_ld(state, 8) - base_abs;
     }
-    jodi cand_ok == 1 {
-      jodi first_n >= 0 {
-        dhoro cand: songkhya = rx_first_find(prog, text, start, limit + 1 - final);
-        jodi cand < 0 { ferot 0; }
-        start = cand;
+    clist_n = rx_ld(state, 4);
+    dhoro bodlano ri: songkhya = 0;
+    jotokkhon ri < clist_n {
+      dhoro s0: songkhya = rx_ld(state, 16 + ri);
+      dhoro put: songkhya = rx_st(prog, clist_off + ri, s0);
+      dhoro putt: songkhya = rx_st(prog, ctag_off + ri, rx_ld(state, 16 + max + ri) - base_abs);
+      dhoro mark: songkhya = rx_st(prog, scratch + s0, clist_gen);
+      ri = ri + 1;
+    }
+  }
+  dhoro bodlano done: songkhya = 0;
+  jotokkhon done == 0 {
+    jodi pos > limit {
+      done = 1;
+    }
+    jodi done == 0 {
+      jodi resume == 1 {
+        resume = 2;
+      } nahole {
+        jodi clist_n == 0 {
+          jodi best_start < 0 {
+            jodi first_n >= 0 {
+              dhoro cand: songkhya = rx_first_find(prog, text, pos, limit + 1 - final);
+              jodi cand < 0 {
+                dhoro inv0: songkhya = rx_st(state, 0, 0);
+                ferot 0;
+              }
+              jodi cand != pos { clist_gen = rx_next_gen(prog); }
+              pos = cand;
+            }
+          }
+        }
+        jodi best_start < 0 {
+          clist_n = rx_add_tagged(prog, clist_off, ctag_off, clist_n, rx_ld(prog, 2), pos, clist_gen, pos);
+        }
       }
+      dhoro bodlano mi: songkhya = 0;
+      dhoro bodlano mfound: songkhya = 0 - 1;
+      jotokkhon mi < clist_n {
+        jodi mfound < 0 {
+          jodi rx_sget(prog, rx_ld(prog, clist_off + mi), 0) == 22 { mfound = mi; }
+        }
+        mi = mi + 1;
+      }
+      jodi mfound >= 0 {
+        dhoro mtag: songkhya = rx_ld(prog, ctag_off + mfound);
+        jodi best_start < 0 {
+          best_start = mtag;
+          best_end = pos;
+        }
+        jodi mtag == best_start { best_end = pos; }
+        clist_n = mfound;
+      }
+      jodi clist_n == 0 {
+        jodi best_start >= 0 {
+          dhoro inv1: songkhya = rx_st(state, 0, 0);
+          dhoro a1: songkhya = rx_st(spanbuf, 0, best_start);
+          dhoro b1: songkhya = rx_st(spanbuf, 1, best_end);
+          ferot 1;
+        }
+        jodi pos >= limit {
+          dhoro inv2: songkhya = rx_st(state, 0, 0);
+          ferot 0;
+        }
+      }
+      jodi pos >= limit {
+        jodi final == 1 {
+          dhoro inv3: songkhya = rx_st(state, 0, 0);
+          jodi best_start >= 0 {
+            dhoro a3: songkhya = rx_st(spanbuf, 0, best_start);
+            dhoro b3: songkhya = rx_st(spanbuf, 1, best_end);
+            ferot 1;
+          }
+          ferot 0;
+        }
+        dhoro bodlano frontier_start: songkhya = pos;
+        jodi clist_n > 0 { frontier_start = rx_ld(prog, ctag_off); }
+        jodi best_start >= 0 {
+          jodi best_start < frontier_start { frontier_start = best_start; }
+        }
+        dhoro sv0: songkhya = rx_st(state, 0, 1);
+        dhoro sv1: songkhya = rx_st(state, 1, base_abs + frontier_start);
+        dhoro sv2: songkhya = rx_st(state, 2, base_abs + pos);
+        dhoro bodlano bs_abs: songkhya = 0 - 1;
+        dhoro bodlano be_abs: songkhya = 0 - 1;
+        jodi best_start >= 0 {
+          bs_abs = base_abs + best_start;
+          be_abs = base_abs + best_end;
+        }
+        dhoro sv3: songkhya = rx_st(state, 3, bs_abs);
+        dhoro sv4: songkhya = rx_st(state, 4, clist_n);
+        dhoro sv8: songkhya = rx_st(state, 8, be_abs);
+        dhoro sv9: songkhya = rx_st(state, 9, rx_ld(state, 7));
+        dhoro bodlano si: songkhya = 0;
+        jotokkhon si < clist_n {
+          dhoro put2: songkhya = rx_st(state, 16 + si, rx_ld(prog, clist_off + si));
+          dhoro put3: songkhya = rx_st(state, 16 + max + si, base_abs + rx_ld(prog, ctag_off + si));
+          si = si + 1;
+        }
+        dhoro a2: songkhya = rx_st(spanbuf, 0, frontier_start);
+        ferot 2;
+      }
+      nlist_n = 0;
+      dhoro nlist_gen: songkhya = rx_next_gen(prog);
+      dhoro bodlano i: songkhya = 0;
+      jotokkhon i < clist_n {
+        dhoro s: songkhya = rx_ld(prog, clist_off + i);
+        dhoro tgt: songkhya = rx_step_leaf(prog, s, pos);
+        jodi tgt >= 0 {
+          nlist_n = rx_add_tagged(prog, nlist_off, ntag_off, nlist_n, tgt, pos + 1, nlist_gen, rx_ld(prog, ctag_off + i));
+        }
+        i = i + 1;
+      }
+      dhoro tmp_off: songkhya = clist_off;
+      clist_off = nlist_off;
+      nlist_off = tmp_off;
+      dhoro tmp_tag: songkhya = ctag_off;
+      ctag_off = ntag_off;
+      ntag_off = tmp_tag;
+      clist_n = nlist_n;
+      clist_gen = nlist_gen;
+      pos = pos + 1;
     }
-    dhoro endpos: songkhya = rx_frontier_run(prog, text, textlen, icase, state, start, final);
-    jodi endpos >= 0 {
-      dhoro a: songkhya = rx_st(spanbuf, 0, start);
-      dhoro b: songkhya = rx_st(spanbuf, 1, endpos);
-      ferot 1;
-    }
-    jodi endpos == 0 - 2 {
-      dhoro a2: songkhya = rx_st(spanbuf, 0, start);
-      ferot 2;
-    }
-    start = start + 1;
+  }
+  dhoro inv4: songkhya = rx_st(state, 0, 0);
+  jodi best_start >= 0 {
+    dhoro a4: songkhya = rx_st(spanbuf, 0, best_start);
+    dhoro b4: songkhya = rx_st(spanbuf, 1, best_end);
+    ferot 1;
   }
   ferot 0;
 }
