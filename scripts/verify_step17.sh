@@ -56,10 +56,10 @@ awk 'BEGIN {
     }
     s=""; for (i=0;i<100;i++) s=s "x"; print s;
 }' >hybrid.txt
-check hybrid_fixed 0 'hybrid.txt:1:needle\nhybrid.txt:2:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle\nhybrid.txt:3:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle\nhybrid.txt:4:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle\nhybrid.txt:5:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle\nhybrid.txt:6:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxneedle\n' -H -n -F -o needle hybrid.txt
-check hybrid_regex 0 '6\n' --count-matches 'needl.' hybrid.txt
+check hybrid_fixed 0 'hybrid.txt:1:needle\nhybrid.txt:2:needle\nhybrid.txt:3:needle\nhybrid.txt:4:needle\nhybrid.txt:5:needle\nhybrid.txt:6:needle\n' -H -n -F -o needle hybrid.txt
+check hybrid_regex 0 'hybrid.txt:6\n' --count-matches 'needl.' hybrid.txt
 check hybrid_nomatch 1 '' -F zzz_no_such_needle_zzz hybrid.txt
-check hybrid_newline 0 '7\n' --count-matches '^x' hybrid.txt
+check hybrid_newline 0 'hybrid.txt:6\n' --count-matches '^x' hybrid.txt
 
 # --- tentative-match Pike queue (streaming >=16MiB) ---
 awk 'BEGIN { s=""; for (i=0;i<63;i++) s=s "a";

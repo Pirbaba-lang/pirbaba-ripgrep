@@ -1824,7 +1824,8 @@ onirapod kaj rx_compile4(pat: songkhya, patlen: songkhya, no_uni: songkhya, word
   dhoro total: songkhya = scratch + max * 7 + 16;
   dhoro p: songkhya = boraddo(total * 8);
   jodi p == 0 { ferot 0; }
-  dhoro ast: songkhya = boraddo(max * 96);
+  dhoro ast_max: songkhya = patlen * 32 + 4096;
+  dhoro ast: songkhya = boraddo(ast_max * 96);
   jodi ast == 0 {
     dhoro f: songkhya = mukto(p);
     ferot 0;
@@ -1837,7 +1838,7 @@ onirapod kaj rx_compile4(pat: songkhya, patlen: songkhya, no_uni: songkhya, word
   dhoro h5: songkhya = rx_st(p, 5, patlen);
   dhoro h8: songkhya = rx_st(p, 8, scratch);
   dhoro h10: songkhya = rx_st(p, 10, ast);
-  dhoro h12: songkhya = rx_st(p, 12, max);
+  dhoro h12: songkhya = rx_st(p, 12, ast_max);
   // parse-er agei: class bitmap (\w/\W/[[:word:]]) ei mode-ei bane.
   dhoro h23: songkhya = rx_st(p, 23, no_uni);
   dhoro h44: songkhya = rx_st(p, 44, crlf);
@@ -2829,7 +2830,7 @@ onirapod kaj rx_find_span_frontier(prog: songkhya, text: songkhya, textlen: song
 // (0 inject, 1 step-ready, 2 eof-drain),
 // 16..16+max-1 clist state, 16+max.. tag (absolute),
 // tarpor queue run 8192x5, drop run 4096x5, ring 1024x2.
-// Caller alloc: (16 + 2*max + 63488) word.
+// Caller alloc: (16 + 2*max + 63489) word.
 // Ferot 1 match (spanbuf relative), 2 live (spanbuf[0] =
 // prothom undecidable start relative), 0 sob dead.
 onirapod kaj rx_q_base(max: songkhya) -> songkhya {
@@ -3030,6 +3031,9 @@ onirapod kaj rx_q_pop(state: songkhya, max: songkhya) -> songkhya {
   dhoro w0: songkhya = rx_st(state, rb + rn * 2, hs);
   dhoro w1: songkhya = rx_st(state, rb + rn * 2 + 1, he);
   dhoro w2: songkhya = rx_st(state, 3, (rn + 1) % 1024);
+  jodi he > rx_ld(state, rb + 2048) {
+    dhoro w4: songkhya = rx_st(state, rb + 2048, he);
+  }
   jodi rx_ld(state, 8) < 1024 {
     dhoro w3: songkhya = rx_st(state, 8, rx_ld(state, 8) + 1);
   }
@@ -3069,6 +3073,7 @@ onirapod kaj rx_drop_record(state: songkhya, max: songkhya, tag: songkhya, owner
   jodi tail > rx_ld(state, 12) {
     dhoro last: songkhya = db + (tail - 1) * 5;
     dhoro cnt: songkhya = rx_ld(state, last + 4);
+    jodi rx_ld(state, last + 2) == 0 - 999 { cnt = 0 - 1; }
     jodi cnt == 1 {
       jodi tag > rx_ld(state, last) {
         dhoro a2: songkhya = rx_st(state, last + 2, tag - rx_ld(state, last));
@@ -3110,7 +3115,8 @@ onirapod kaj rx_drop_prune(state: songkhya, max: songkhya, from_abs: songkhya) -
       dhoro t0: songkhya = rx_ld(state, run);
       dhoro cnt: songkhya = rx_ld(state, run + 4);
       dhoro st: songkhya = rx_ld(state, run + 2);
-      dhoro last_tag: songkhya = t0 + st * (cnt - 1);
+      dhoro bodlano last_tag: songkhya = t0 + st * (cnt - 1);
+      jodi st == 0 - 999 { last_tag = rx_ld(state, run + 1); }
       jodi last_tag < from_abs {
         dhoro h1: songkhya = rx_st(state, 12, rx_ld(state, 12) + 1);
       } nahole jodi t0 < from_abs {
@@ -3133,6 +3139,25 @@ onirapod kaj rx_drop_prune(state: songkhya, max: songkhya, from_abs: songkhya) -
   }
   ferot 0;
 }
+// Taint interval [lo, hi] drop-run jaygay stride -999 marker-e.
+onirapod kaj rx_taint_interval(state: songkhya, max: songkhya, lo: songkhya, hi: songkhya) -> songkhya {
+  jodi lo > hi { ferot 1; }
+  dhoro db: songkhya = rx_d_base(max);
+  dhoro bodlano tail: songkhya = rx_ld(state, 13);
+  jodi tail >= 4096 {
+    dhoro cc: songkhya = rx_d_compact(state, max);
+    tail = rx_ld(state, 13);
+    jodi tail >= 4096 { ferot 0; }
+  }
+  dhoro nr: songkhya = db + tail * 5;
+  dhoro b0: songkhya = rx_st(state, nr, lo);
+  dhoro b1: songkhya = rx_st(state, nr + 1, hi);
+  dhoro b2: songkhya = rx_st(state, nr + 2, 0 - 999);
+  dhoro b3: songkhya = rx_st(state, nr + 3, 0);
+  dhoro b4: songkhya = rx_st(state, nr + 4, 1);
+  dhoro b5: songkhya = rx_st(state, 13, tail + 1);
+  ferot 1;
+}
 // Entry t tainted kina: drop (t, owner) ache ar owner-er
 // match end t periye geche (ring-e), ba ring ghure giye
 // owner match ajana. Tainted hole fresh rescan lagbe.
@@ -3144,6 +3169,11 @@ onirapod kaj rx_taint(state: songkhya, max: songkhya, t: songkhya) -> songkhya {
     dhoro t0: songkhya = rx_ld(state, run);
     dhoro cnt: songkhya = rx_ld(state, run + 4);
     dhoro st: songkhya = rx_ld(state, run + 2);
+    jodi st == 0 - 999 {
+      jodi t >= t0 {
+        jodi t <= rx_ld(state, run + 1) { ferot 1; }
+      }
+    }
     dhoro bodlano idx: songkhya = 0 - 1;
     jodi cnt == 1 {
       jodi t == t0 { idx = 0; }
@@ -3162,6 +3192,10 @@ onirapod kaj rx_taint(state: songkhya, max: songkhya, t: songkhya) -> songkhya {
       dhoro owner: songkhya = rx_ld(state, run + 1) + rx_ld(state, run + 3) * idx;
       jodi owner < t {
         dhoro rb: songkhya = rx_r_base(max);
+        // Sob popped end <= max_end <= t hole owner end t
+        // peroy ni, ring scan lagbe na (proti match-e 1024
+        // scan-i quadratic chilo).
+        jodi rx_ld(state, rb + 2048) > t {
         dhoro bodlano found: songkhya = 0;
         dhoro bodlano i: songkhya = 0;
         jotokkhon i < rx_ld(state, 8) {
@@ -3173,6 +3207,7 @@ onirapod kaj rx_taint(state: songkhya, max: songkhya, t: songkhya) -> songkhya {
         }
         jodi found == 0 {
           jodi rx_ld(state, 8) >= 1024 { ferot 1; }
+        }
         }
       }
     }
@@ -3196,7 +3231,7 @@ onirapod kaj rx_state_clear(state: songkhya) -> songkhya {
   dhoro b5: songkhya = rx_st(state, 15, 0);
   ferot 0;
 }
-onirapod kaj rx_add_tagged(p: songkhya, list_off: songkhya, tag_off: songkhya, count: songkhya, state_id: songkhya, pos: songkhya, gen: songkhya, tag: songkhya, fstate: songkhya, max: songkhya) -> songkhya {
+onirapod kaj rx_add_tagged(p: songkhya, list_off: songkhya, tag_off: songkhya, count: songkhya, state_id: songkhya, pos: songkhya, gen: songkhya, tag: songkhya, fstate: songkhya, max: songkhya, inherit: songkhya) -> songkhya {
   dhoro scratch: songkhya = rx_ld(p, 8);
   dhoro stack_off: songkhya = scratch + rx_ld(p, 3) * 3;
   dhoro owner_off: songkhya = scratch + rx_ld(p, 3) * 4;
@@ -3212,16 +3247,27 @@ onirapod kaj rx_add_tagged(p: songkhya, list_off: songkhya, tag_off: songkhya, c
         // Dedup: age-r tag-er thread-i thake, eta hariye jay.
         // Owner onno tag hole drop record (taint jachai).
         jodi fstate != 0 {
-          dhoro owner: songkhya = rx_ld(p, owner_off + s);
+          dhoro owner_raw: songkhya = rx_ld(p, owner_off + s);
+          dhoro bodlano owner: songkhya = owner_raw;
+          jodi owner_raw < 0 { owner = 0 - owner_raw - 1; }
           jodi owner != tag {
             jodi rx_drop_record(fstate, max, tag, owner) == 0 {
               dhoro ov: songkhya = rx_st(fstate, 14, 1);
             }
+            // Shadow flag: owner thread cut hole (owner, pos]
+            // taint hobe. Owner encoding -owner-1.
+            dhoro fl: songkhya = rx_st(p, owner_off + s, 0 - owner - 1);
+          } nahole jodi inherit == 1 {
+            dhoro fl2: songkhya = rx_st(p, owner_off + s, 0 - owner - 1);
           }
         }
       } nahole {
         dhoro mark: songkhya = rx_st(p, scratch + s, gen);
-        dhoro omark: songkhya = rx_st(p, owner_off + s, tag);
+        dhoro bodlano omark_v: songkhya = tag;
+        jodi inherit == 1 {
+          jodi fstate != 0 { omark_v = 0 - tag - 1; }
+        }
+        dhoro omark: songkhya = rx_st(p, owner_off + s, omark_v);
         dhoro op: songkhya = rx_sget(p, s, 0);
         dhoro bodlano leaf: songkhya = 0;
         jodi op <= 3 { leaf = 1; }
@@ -3300,8 +3346,14 @@ onirapod kaj rx_frontier_save(prog: songkhya, state: songkhya, max: songkhya, cl
   dhoro s15: songkhya = rx_st(state, 15, phase);
   dhoro bodlano i: songkhya = 0;
   jotokkhon i < clist_n {
-    dhoro p0: songkhya = rx_st(state, 16 + i, rx_ld(prog, clist_off + i));
-    dhoro p1: songkhya = rx_st(state, 16 + max + i, rx_ld(prog, ctag_off + i));
+    dhoro sid: songkhya = rx_ld(prog, clist_off + i);
+    dhoro bodlano tg_save: songkhya = rx_ld(prog, ctag_off + i);
+    dhoro ow: songkhya = rx_ld(prog, scratch + max * 4 + sid);
+    jodi ow < 0 {
+      jodi 0 - ow - 1 == tg_save { tg_save = 0 - tg_save - 1; }
+    }
+    dhoro p0: songkhya = rx_st(state, 16 + i, sid);
+    dhoro p1: songkhya = rx_st(state, 16 + max + i, tg_save);
     i = i + 1;
   }
   ferot 0;
@@ -3346,7 +3398,9 @@ onirapod kaj rx_find_span_frontier_state(prog: songkhya, text: songkhya, textlen
     dhoro bodlano wi: songkhya = 0;
     jotokkhon ri < clist_n {
       dhoro s0: songkhya = rx_ld(state, 16 + ri);
-      dhoro tg: songkhya = rx_ld(state, 16 + max + ri);
+      dhoro tg_raw: songkhya = rx_ld(state, 16 + max + ri);
+      dhoro bodlano tg: songkhya = tg_raw;
+      jodi tg_raw < 0 { tg = 0 - tg_raw - 1; }
       // Tag from_abs-er age holeo thread thake: queue entry
       // tentative end update hote pare, taint jachai-te shei
       // final end-i lagbe (..|a+de|a). Entry final hole
@@ -3354,7 +3408,7 @@ onirapod kaj rx_find_span_frontier_state(prog: songkhya, text: songkhya, textlen
       dhoro put: songkhya = rx_st(prog, clist_off + wi, s0);
       dhoro putt: songkhya = rx_st(prog, ctag_off + wi, tg);
       dhoro mark: songkhya = rx_st(prog, scratch + s0, clist_gen);
-      dhoro omark: songkhya = rx_st(prog, owner_off + s0, tg);
+      dhoro omark: songkhya = rx_st(prog, owner_off + s0, tg_raw);
       wi = wi + 1;
       ri = ri + 1;
     }
@@ -3436,7 +3490,7 @@ onirapod kaj rx_find_span_frontier_state(prog: songkhya, text: songkhya, textlen
           jodi best_start >= 0 { inject = 0; }
         }
         jodi inject == 1 {
-          clist_n = rx_add_tagged(prog, clist_off, ctag_off, clist_n, rx_ld(prog, 2), pos, clist_gen, base_abs + pos, state, max);
+          clist_n = rx_add_tagged(prog, clist_off, ctag_off, clist_n, rx_ld(prog, 2), pos, clist_gen, base_abs + pos, state, max, 0);
         }
         phase = 1;
       }
@@ -3498,6 +3552,17 @@ onirapod kaj rx_find_span_frontier_state(prog: songkhya, text: songkhya, textlen
             dhoro kp0: songkhya = rx_st(prog, clist_off + wr, st_id);
             dhoro kp1: songkhya = rx_st(prog, ctag_off + wr, tg2);
             wr = wr + 1;
+          } nahole {
+            // Flagged thread cut: shadow start (tg2, pos]
+            // hariye gelo, taint interval record.
+            dhoro ow2: songkhya = rx_ld(prog, owner_off + st_id);
+            jodi ow2 < 0 {
+              jodi 0 - ow2 - 1 == tg2 {
+                jodi rx_taint_interval(state, max, tg2 + 1, base_abs + pos) == 0 {
+                  dhoro ov2: songkhya = rx_st(state, 14, 1);
+                }
+              }
+            }
           }
           rd = rd + 1;
         }
@@ -3638,7 +3703,12 @@ onirapod kaj rx_find_span_frontier_state(prog: songkhya, text: songkhya, textlen
           dhoro s: songkhya = rx_ld(prog, clist_off + i);
           dhoro tgt: songkhya = rx_step_leaf(prog, s, pos);
           jodi tgt >= 0 {
-            nlist_n = rx_add_tagged(prog, nlist_off, ntag_off, nlist_n, tgt, pos + 1, nlist_gen, rx_ld(prog, ctag_off + i), state, max);
+            dhoro bodlano inherit: songkhya = 0;
+            dhoro src_owner: songkhya = rx_ld(prog, owner_off + s);
+            jodi src_owner < 0 {
+              jodi 0 - src_owner - 1 == rx_ld(prog, ctag_off + i) { inherit = 1; }
+            }
+            nlist_n = rx_add_tagged(prog, nlist_off, ntag_off, nlist_n, tgt, pos + 1, nlist_gen, rx_ld(prog, ctag_off + i), state, max, inherit);
           }
           i = i + 1;
         }

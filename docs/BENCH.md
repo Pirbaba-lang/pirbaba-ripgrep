@@ -594,3 +594,11 @@ cpu_count popcount; bench/profile_startup.sh report.
 Tentative-match Pike queue successive rescan linear kore.
 Numbers land after CI; Step 16 was 3.62/3.92/3.07/2.69x
 slower, -j1 large 5.14x, mixed, no blanket claim.
+Fix2 note: prothom hybrid sob site-e bench kharap
+(4.17/6.57/4.53/3.17x, -j1 10.93x vs Step 16
+3.62/3.92/3.07/2.69x, -j1 5.14x; newline hit ~63B,
+32B prefix miss proti line-e) -- memchr_find ar swar
+hybrid REJECTED by measurement, SIMD-whole fire gelo.
+Litfast hybrid microbench siddhanto baki. AST alloc
+dyn-reserve theke alada (patlen*32+4096), le_cache,
+taint ring-scan shortcut.

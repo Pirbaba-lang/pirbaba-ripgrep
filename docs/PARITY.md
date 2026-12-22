@@ -443,3 +443,8 @@ linear instead of quadratic rescan. Queue/drop run cap
 overflow falls back to old Pike cut + successive rescan
 (correct, quadratic possible). Version 0.17.0 binary +
 library. Bench/gate numbers land after CI.
+Fix2: memchr_find/swar hybrid rejected by bench (upore
+BENCH.md), litfast hybrid baki microbench-e. Shadow-flag
+taint interval (flagged thread cut hole (owner,pos]
+taint, ..|a+de|a sothik ade), max-end ring shortcut,
+caller le_cache, AST alloc shrink.
