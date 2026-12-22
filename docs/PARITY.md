@@ -475,3 +475,14 @@ drop duitotei, batch drain, linked queue, bytes-aware
 auto, AST lazy-grow, prog shrink. Limit: queue/drop
 overflow old-mode rescan, PCRE2 lookbehind fallback,
 post-15 word non-word, rg theke ekhono slower.
+
+## Step 19 status (pending CI)
+Spawn setup serial clone parallelize: template snapshot
+ekbar, worker nijer G clone + setup_clone nije kore,
+spawn boraddo-r sathe sathei. Capture merge: boro capture
+(>=32768) copy na kore buffer adopt, out_char capture-eo
+fast path (proti char boraddo nai). Dyn reserve
+32768 -> 24576. Version 0.19.0. Gate/bench CI-r pore.
+Dyn chain generic continuation class (key op25+clen,
+proti op25 max 6 state, shrink cap exact 6*op25_count
+ceiling 24576); distinct codepoint-e state khay na.

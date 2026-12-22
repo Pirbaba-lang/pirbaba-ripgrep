@@ -84,6 +84,7 @@ byabohar st2_argparse;
 
 ghoshona kaj dup_bytes(p: songkhya, len: songkhya) -> songkhya;
 ghoshona kaj copy_bytes(dst: songkhya, src: songkhya, len: songkhya) -> songkhya;
+ghoshona kaj setup_clone(g: songkhya, clone: songkhya) -> songkhya;
 ghoshona kaj fold_byte(c: songkhya) -> songkhya;
 ghoshona kaj pat_has_nonascii(pat: songkhya, patlen: songkhya) -> songkhya;
 ghoshona kaj main_env_get(name: &lekha, buf: songkhya, cap: songkhya) -> songkhya;
@@ -219,16 +220,16 @@ onirapod kaj out_write(g: songkhya, p: songkhya, len: songkhya) -> songkhya {
 onirapod kaj out_char(g: songkhya, c: songkhya) -> songkhya {
   // Step 8 speed: age prottek char-e boraddo+mukto hoto (line
   // number-er prottek digit-eo). Buffer thakle ar jayga thakle
-  // soja bosao; capture/full/faka hole purono pothei jao --
+  // soja bosao; full/faka hole purono pothei jao --
   // out_write-er flush/grow niyom-i tokhon chole, fol ek-i.
+  // Step 19: capture (616) path-eo ek-i fast path; age worker
+  // proti char-e boraddo+mukto korto.
   jodi g_get(g, 280) == 1 { ferot 0; }
-  jodi g_get(g, 616) == 0 {
-    jodi g_get(g, 168) != 0 {
-      jodi g_get(g, 176) < g_get(g, 184) {
-        dhoro w: songkhya = byte_put(g_get(g, 168), g_get(g, 176), c);
-        dhoro s: songkhya = g_set(g, 176, g_get(g, 176) + 1);
-        ferot 1;
-      }
+  jodi g_get(g, 168) != 0 {
+    jodi g_get(g, 176) < g_get(g, 184) {
+      dhoro w: songkhya = byte_put(g_get(g, 168), g_get(g, 176), c);
+      dhoro s: songkhya = g_set(g, 176, g_get(g, 176) + 1);
+      ferot 1;
     }
   }
   dhoro buf: songkhya = boraddo(8);
@@ -7920,10 +7921,47 @@ onirapod kaj json_summary(g: songkhya) -> songkhya {
   dhoro j: songkhya = out_write(g, lekha_ptr("}}}\n"), 4);
   ferot 0;
 }
+// Step 19: worker nijer clone+setup nije kore (parallel).
+// Main shudhu clone boraddo kore meta bosay: 2048 template
+// (immutable snapshot, main merge-e bodlay na), 2056 start,
+// 2064 end. G-r asol ongsho 0..2048, tai copy meta chhoy na.
 kaj prg_worker(gg: songkhya) -> songkhya {
   onirapod {
-    dhoro bodlano j: songkhya = g_get(gg, 600);
-    jotokkhon j < g_get(gg, 608) {
+    dhoro tmpl: songkhya = g_get(gg, 2048);
+    dhoro start: songkhya = g_get(gg, 2056);
+    dhoro endpos: songkhya = g_get(gg, 2064);
+    dhoro cp: songkhya = copy_bytes(gg, tmpl, 2048);
+    dhoro a1: songkhya = g_set(gg, 168, 0);
+    dhoro a2: songkhya = g_set(gg, 176, 0);
+    dhoro a3: songkhya = g_set(gg, 184, 0);
+    dhoro a4: songkhya = g_set(gg, 616, 1);
+    dhoro a5: songkhya = g_set(gg, 72, 0);
+    dhoro a6: songkhya = g_set(gg, 80, 0);
+    dhoro a7: songkhya = g_set(gg, 600, start);
+    dhoro a8: songkhya = g_set(gg, 608, endpos);
+    dhoro a9: songkhya = g_set(gg, 32, 0);
+    dhoro a10: songkhya = g_set(gg, 40, 0);
+    dhoro a11: songkhya = g_set(gg, 712, 0);
+    dhoro a15: songkhya = g_set(gg, 920, 0);
+    dhoro a12: songkhya = g_set(gg, 720, 0);
+    dhoro a13: songkhya = g_set(gg, 728, 0);
+    dhoro a14: songkhya = g_set(gg, 736, 0);
+    // printed_any/file_changed/last_printed/heading/maxcol
+    // per-worker notun; merge prev_out main-er 264 theke shuru
+    // (stdin age print hole prothom chunk-eo separator).
+    dhoro a16: songkhya = g_set(gg, 256, 0);
+    dhoro a17: songkhya = g_set(gg, 264, 0);
+    dhoro a18: songkhya = g_set(gg, 272, 0);
+    dhoro a19: songkhya = g_set(gg, 880, 0);
+    dhoro a20: songkhya = g_set(gg, 1600, 0);
+    dhoro a21: songkhya = g_set(gg, 1608, 0);
+    dhoro setup: songkhya = setup_clone(tmpl, gg);
+    jodi setup != 0 {
+      dhoro se: songkhya = g_set(gg, 40, 1);
+      ferot 0;
+    }
+    dhoro bodlano j: songkhya = start;
+    jotokkhon j < endpos {
       dhoro e: songkhya = g_get(gg, 56) + j * 40;
       dhoro c: songkhya = search_file(gg, g_get(e, 0), g_get(e, 8), g_get(e, 16));
       j = j + 1;
@@ -7936,90 +7974,127 @@ kaj prg_worker(gg: songkhya) -> songkhya {
 // rx_prog_clone (scratch alada), PCRE2 code share + notun
 // match_data, span notun, lit table/prefilter read-only share.
 // Clone fail hole setup_search fallback, fol ek-i.
+onirapod kaj setup_fallback(clone: songkhya) -> songkhya {
+  // Template-er prog/span/PCRE2 pointer clone-e bosano ache;
+  // fallback compile fail hole segulo diye search korle
+  // onno worker-er sathe race. Age zero, tarpor setup.
+  dhoro z1: songkhya = g_set(clone, 24, 0);
+  dhoro z2: songkhya = g_set(clone, 288, 0);
+  dhoro z3: songkhya = g_set(clone, 992, 0);
+  dhoro z4: songkhya = g_set(clone, 1000, 0);
+  dhoro z5: songkhya = g_set(clone, 1008, 0);
+  ferot setup_search(clone);
+}
 onirapod kaj setup_clone(g: songkhya, clone: songkhya) -> songkhya {
   dhoro span: songkhya = boraddo(64);
-  jodi span == 0 { ferot setup_search(clone); }
+  jodi span == 0 { ferot setup_fallback(clone); }
   dhoro ss: songkhya = g_set(clone, 288, span);
   jodi g_get(g, 1008) == 1 {
     dhoro md: songkhya = pcre2exec_match_data_banao(g_get(g, 992));
-    jodi md == 0 { ferot setup_search(clone); }
+    jodi md == 0 { ferot setup_fallback(clone); }
     dhoro pm: songkhya = g_set(clone, 1000, md);
     ferot 0;
   }
   jodi g_get(g, 24) != 0 {
     dhoro np: songkhya = rx_prog_clone(g_get(g, 24));
-    jodi np == 0 { ferot setup_search(clone); }
+    jodi np == 0 { ferot setup_fallback(clone); }
     dhoro pp: songkhya = g_set(clone, 24, np);
   }
   ferot 0;
 }
+// Step 19 capture merge: boro capture copy na kore buffer
+// adopt (pointer swap). Main buffer-e ja ache age flush,
+// tarpor worker buffer-i main-er hoy, purono main buffer
+// worker-er ghore jay (mukto hoy na, ageo hoto na).
+// Chhoto capture-e copy-i sosta (swap+flush syscall na).
+onirapod kaj merge_capture(g: songkhya, clone: songkhya) -> songkhya {
+  dhoro len: songkhya = g_get(clone, 176);
+  jodi len <= 0 { ferot 0; }
+  jodi g_get(g, 280) == 1 { ferot 0; }
+  jodi len < 32768 {
+    ferot out_write(g, g_get(clone, 168), len);
+  }
+  jodi g_get(g, 176) > 0 {
+    dhoro f: songkhya = out_flush(g);
+    jodi g_get(g, 280) == 1 { ferot 0; }
+  }
+  dhoro old_buf: songkhya = g_get(g, 168);
+  dhoro old_cap: songkhya = g_get(g, 184);
+  dhoro s1: songkhya = g_set(g, 168, g_get(clone, 168));
+  dhoro s2: songkhya = g_set(g, 184, g_get(clone, 184));
+  dhoro s3: songkhya = g_set(g, 176, len);
+  dhoro s4: songkhya = g_set(clone, 168, old_buf);
+  dhoro s5: songkhya = g_set(clone, 184, old_cap);
+  dhoro s6: songkhya = g_set(clone, 176, 0);
+  ferot len;
+}
 onirapod kaj run_parallel(g: songkhya, count: songkhya, nthreads: songkhya) -> songkhya {
   // contiguous chunk, per-worker G clone + capture, sorted merge
+  // Step 19: template snapshot ekbar, worker clone+setup
+  // parallel-e, spawn boraddo-r sathe sathei (serial setup nai).
   dhoro clones: songkhya = boraddo(nthreads * 8);
   dhoro handles: songkhya = boraddo(nthreads * 8);
+  dhoro tmpl: songkhya = boraddo(8192);
+  dhoro bodlano tmpl_src: songkhya = g;
+  jodi tmpl != 0 {
+    dhoro tc: songkhya = copy_bytes(tmpl, g, 2048);
+    tmpl_src = tmpl;
+  }
   dhoro bodlano per: songkhya = count / nthreads;
   jodi count % nthreads != 0 { per = per + 1; }
   jodi per < 1 { per = 1; }
   dhoro bodlano t: songkhya = 0;
   jotokkhon t < nthreads {
     dhoro clone: songkhya = boraddo(8192);
-    dhoro bodlano k: songkhya = 0;
-    jotokkhon k < 2048 {
-      dhoro s: songkhya = g_set(clone, k, g_get(g, k));
-      k = k + 8;
-    }
-    dhoro a1: songkhya = g_set(clone, 168, 0);
-    dhoro a2: songkhya = g_set(clone, 176, 0);
-    dhoro a3: songkhya = g_set(clone, 184, 0);
-    dhoro a4: songkhya = g_set(clone, 616, 1);
-    dhoro a5: songkhya = g_set(clone, 72, 0);
-    dhoro a6: songkhya = g_set(clone, 80, 0);
-    dhoro a7: songkhya = g_set(clone, 600, t * per);
     dhoro bodlano endpos: songkhya = t * per + per;
     jodi endpos > count { endpos = count; }
-    dhoro a8: songkhya = g_set(clone, 608, endpos);
-    dhoro a9: songkhya = g_set(clone, 32, 0);
-    dhoro a10: songkhya = g_set(clone, 40, 0);
-    dhoro a11: songkhya = g_set(clone, 712, 0);
-    dhoro a15: songkhya = g_set(clone, 920, 0);
-    dhoro a12: songkhya = g_set(clone, 720, 0);
-    dhoro a13: songkhya = g_set(clone, 728, 0);
-    dhoro a14: songkhya = g_set(clone, 736, 0);
-    dhoro setup: songkhya = setup_clone(g, clone);
+    dhoro m1: songkhya = g_set(clone, 2048, tmpl_src);
+    dhoro m2: songkhya = g_set(clone, 2056, t * per);
+    dhoro m3: songkhya = g_set(clone, 2064, endpos);
     dhoro sc: songkhya = g_set(clones, t * 8, clone);
+    dhoro bodlano raw: songkhya = suta_chalu(prg_worker, clone);
+    dhoro sh: songkhya = g_set(handles, t * 8, raw);
     t = t + 1;
   }
-  dhoro bodlano t2: songkhya = 0;
-  jotokkhon t2 < nthreads {
-    dhoro clone2: songkhya = g_get(clones, t2 * 8);
-    dhoro bodlano raw: songkhya = suta_chalu(prg_worker, clone2);
-    dhoro sh: songkhya = g_set(handles, t2 * 8, raw);
-    t2 = t2 + 1;
+  // Template boraddo fail hole worker g thekei copy kore;
+  // tokhon merge-er age sob join (main g bodlale copy noshto).
+  dhoro bodlano joined_all: songkhya = 0;
+  jodi tmpl == 0 {
+    dhoro bodlano tj: songkhya = 0;
+    jotokkhon tj < nthreads {
+      dhoro bodlano thj: suta = suta_moro(g_get(handles, tj * 8));
+      dhoro joinedj: bikolpo<songkhya> = suta_jogdan(&bodlano thj);
+      tj = tj + 1;
+    }
+    joined_all = 1;
   }
   dhoro bodlano t3: songkhya = 0;
-  dhoro bodlano prev_out: songkhya = 0;
+  dhoro bodlano prev_out: songkhya = g_get(g, 264);
   jotokkhon t3 < nthreads {
-    dhoro bodlano th: suta = suta_moro(g_get(handles, t3 * 8));
-    dhoro joined: bikolpo<songkhya> = suta_jogdan(&bodlano th);
+    jodi joined_all == 0 {
+      dhoro bodlano th: suta = suta_moro(g_get(handles, t3 * 8));
+      dhoro joined: bikolpo<songkhya> = suta_jogdan(&bodlano th);
+    }
     dhoro clone3: songkhya = g_get(clones, t3 * 8);
     jodi g_get(clone3, 176) > 0 {
       // Chunk simanay heading faka line / context separator:
       // sequential-e thakto, clone-er bhitore nai.
       jodi prev_out > 0 {
         jodi g_get(g, 480) == 1 {
-          dhoro hb: songkhya = out_char(g, 10);
+          dhoro hb: songkhya = out_char(g, line_term(g));
         } nahole jodi g_get(g, 104) + g_get(g, 112) > 0 {
           jodi g_get(g, 1088) == 0 {
             jodi g_get(g, 1032) != 0 {
               dhoro cs1: songkhya = out_write(g, g_get(g, 1032), g_get(g, 1040));
-              dhoro cs2: songkhya = out_char(g, 10);
+              dhoro cs2: songkhya = out_char(g, line_term(g));
             } nahole {
-              dhoro cs3: songkhya = out_write(g, lekha_ptr("--\n"), 3);
+              dhoro cs3: songkhya = out_write(g, lekha_ptr("--"), 2);
+              dhoro cs4: songkhya = out_char(g, line_term(g));
             }
           }
         }
       }
-      dhoro w: songkhya = out_write(g, g_get(clone3, 168), g_get(clone3, 176));
+      dhoro w: songkhya = merge_capture(g, clone3);
       prev_out = 1;
     }
     jodi g_get(clone3, 32) == 1 { dhoro sm: songkhya = g_set(g, 32, 1); }
@@ -8478,7 +8553,7 @@ onirapod kaj mul_asol() -> songkhya {
   jodi pat_idx == 0 - 3 { ferot selftest_chalao(); }
   jodi pat_idx == 0 - 4 { ferot type_list_print(g); }
   jodi pat_idx == 0 - 6 {
-    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.18.0 (Step 18)");
+    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.19.0 (Step 19)");
     ferot 0;
   }
   jodi pat_idx == 0 - 7 { ferot pcre2_version_chhapao(); }

@@ -45,7 +45,7 @@ check() {
     fi
 }
 
-check version 0 'pirbaba-ripgrep 0.18.0 (Step 18)\n' --version
+check version 0 'pirbaba-ripgrep 0.19.0 (Step 19)\n' --version
 
 # --- hybrid boundaries: hit at 0/31/32/47/48/63, miss, len edges ---
 awk 'BEGIN {

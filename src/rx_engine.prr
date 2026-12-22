@@ -1839,8 +1839,8 @@ onirapod kaj rx_compile4(pat: songkhya, patlen: songkhya, no_uni: songkhya, word
   jodi patlen > 0 {
     jodi pat == 0 { ferot 0; }
   }
-  // +32768: Step 12 dynamic \w chain state-er jayga.
-  dhoro max: songkhya = patlen * 32 + 4096 + 32768;
+  // +24576: Step 19 dynamic \w chain state-er jayga.
+  dhoro max: songkhya = patlen * 32 + 4096 + 24576;
   dhoro scratch: songkhya = 48 + max * 12;
   dhoro total: songkhya = scratch + max * 7 + 16;
   dhoro p: songkhya = boraddo(total * 8);
@@ -1913,19 +1913,22 @@ onirapod kaj rx_compile4(pat: songkhya, patlen: songkhya, no_uni: songkhya, word
   dhoro h9: songkhya = rx_st(p, 9, 0);
   dhoro h45: songkhya = rx_st(p, 45, rx_ld(p, 1));
   // Step 18: prog shrink-copy. Compile-er max chilo acceptance
-  // cap (patlen*32+4096+32768); asol static state dyn_start,
+  // cap (patlen*32+4096+24576); asol static state dyn_start,
   // dyn reserve shudhu op25 (\w\W\d\D\s\S unicode) thaklei
   // lage. Chhoto prog-e clone/frontier/visited-zero sob
   // chhoto hoy. Alloc fail hole purono p-i ferot.
   dhoro dyn_start: songkhya = rx_ld(p, 1);
-  dhoro bodlano has_op25: songkhya = 0;
+  dhoro bodlano op25_count: songkhya = 0;
   dhoro bodlano si: songkhya = 0;
   jotokkhon si < dyn_start {
-    jodi rx_sget(p, si, 0) == 25 { has_op25 = 1; }
+    jodi rx_sget(p, si, 0) == 25 { op25_count = op25_count + 1; }
     si = si + 1;
   }
-  dhoro bodlano cap: songkhya = dyn_start;
-  jodi has_op25 == 1 { cap = cap + 32768; }
+  // Step 19 exact dyn: proti op25 max 6 chain state
+  // (clen 2/3/4 -> 1/2/3), reserve 24576 ceiling.
+  dhoro bodlano dyn_need: songkhya = op25_count * 6;
+  jodi dyn_need > 24576 { dyn_need = 24576; }
+  dhoro bodlano cap: songkhya = dyn_start + dyn_need;
   jodi cap < max {
     dhoro nscratch: songkhya = 48 + cap * 12;
     dhoro ntotal: songkhya = nscratch + cap * 7 + 16;
@@ -2217,14 +2220,17 @@ onirapod kaj rx_op25_len(p: songkhya, s: songkhya, pos: songkhya) -> songkhya {
   jodi base == 1 { ferot clen; }
   ferot 0;
 }
-// Multi-byte op25 match: baki byte-gulor jonno cached CHAR
-// chain state (header 45 theke dynamic state, header 46 hash
-// table 8192 entry). Chain head-er out2 = op25 state, porer
-// chain state-er out2 = -2. Cache na mille notun chain bane;
-// state shesh hole -1 (match haray, max barano ache bole
-// bastobe 8192 cache entry-r agei thambe).
+// Multi-byte op25 match: baki byte-gulor jonno cached
+// continuation chain (header 45 theke dynamic state, header
+// 46 hash table 8192 entry). Step 19: chain byte-specific
+// na, generic continuation class (128..191) -- subject fixed,
+// op25 pos-e clen validate hoyeche, porer byte-gulo sei
+// codepoint-er-i continuation, tai generic class exact.
+// Cache key (op25 state, clen): distinct codepoint-e notun
+// state khay na, proti op25 sorbochcho 1+2+3=6 dyn state.
+// Chain head-er out2 = op25 state, argm = clen; porer
+// chain state-er out2 = -2.
 onirapod kaj rx_op25_chain(p: songkhya, s: songkhya, pos: songkhya, clen: songkhya) -> songkhya {
-  dhoro text: songkhya = rx_ld(p, 13);
   dhoro target: songkhya = rx_sget(p, s, 1);
   dhoro bodlano tbl: songkhya = rx_ld(p, 46);
   jodi tbl == 0 {
@@ -2233,12 +2239,7 @@ onirapod kaj rx_op25_chain(p: songkhya, s: songkhya, pos: songkhya, clen: songkh
     dhoro zt: songkhya = rx_zero(tbl, 0, 8192);
     dhoro ht: songkhya = rx_st(p, 46, tbl);
   }
-  dhoro bodlano h: songkhya = s * 131 + clen;
-  dhoro bodlano k: songkhya = 1;
-  jotokkhon k < clen {
-    h = h * 131 + rx_byte(text, pos + k);
-    k = k + 1;
-  }
+  dhoro h: songkhya = s * 131 + clen;
   dhoro bodlano slot: songkhya = h & 8191;
   dhoro bodlano probe: songkhya = 0;
   dhoro bodlano empty_slot: songkhya = 0 - 1;
@@ -2249,38 +2250,25 @@ onirapod kaj rx_op25_chain(p: songkhya, s: songkhya, pos: songkhya, clen: songkh
       probe = 64;
     } nahole {
       dhoro head: songkhya = entry - 1;
-      dhoro bodlano same: songkhya = 1;
-      jodi rx_sget(p, head, 2) != s { same = 0; }
-      dhoro bodlano cur: songkhya = head;
-      dhoro bodlano j: songkhya = 1;
-      jotokkhon j < clen {
-        jodi same == 1 {
-          jodi cur < 0 { same = 0; }
-          jodi same == 1 {
-            jodi rx_sget(p, cur, 0) != 1 { same = 0; }
-            jodi rx_sget(p, cur, 3) != rx_byte(text, pos + j) { same = 0; }
-            cur = rx_sget(p, cur, 1);
-          }
-        }
-        j = j + 1;
+      jodi rx_sget(p, head, 2) == s {
+        jodi rx_sget(p, head, 3) == clen { ferot head; }
       }
-      jodi same == 1 {
-        jodi cur != target { same = 0; }
-      }
-      jodi same == 1 { ferot head; }
       slot = (slot + 1) & 8191;
       probe = probe + 1;
     }
   }
-  // notun chain: shesh byte theke ulto kore banao
+  // notun chain: shesh theke ulto, generic continuation class
   dhoro bodlano next: songkhya = target;
   dhoro bodlano head2: songkhya = 0 - 1;
   dhoro bodlano j2: songkhya = clen - 1;
   jotokkhon j2 >= 1 {
     dhoro bodlano marker: songkhya = 0 - 2;
-    jodi j2 == 1 { marker = s; }
-    head2 = rx_new_state(p, 1, next, marker, rx_byte(text, pos + j2));
+    dhoro bodlano carg: songkhya = 0;
+    jodi j2 == 1 { marker = s; carg = clen; }
+    head2 = rx_new_state(p, 3, next, marker, carg);
     jodi head2 < 0 { ferot 0 - 1; }
+    dhoro bw1: songkhya = rx_sset(p, head2, 8, 4294967295);
+    dhoro bw2: songkhya = rx_sset(p, head2, 9, 4294967295);
     next = head2;
     j2 = j2 - 1;
   }

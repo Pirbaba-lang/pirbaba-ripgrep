@@ -630,3 +630,10 @@ auto 22 vs j1 15), kintu CI variance real, blanket
 claim na. aa profile 35k line: a+b|aa|a 1481ms (age
 20726-32494ms, drop-taint false-positive rescan chilo
 root cause), aa255 1452ms (age 75368ms).
+
+## Step 19 bench (pending CI)
+Worker self clone+setup (template snapshot, spawn-as-you-go),
+capture merge zero-copy adopt (>=32768) + out_char capture
+fast path, dyn reserve 32768 -> 24576 (8192 cache entry x
+max 3 chain state). Bench CI-te mapbe, blanket claim na.
+Step 18 chilo 1.86/2.57/2.07/1.50x slower, -j1 5.15x.
