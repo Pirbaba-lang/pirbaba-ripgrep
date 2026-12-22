@@ -321,3 +321,23 @@ and backreference patterns fall back to mmap with identical
 output. Gate: scripts/verify_step12.sh (64 cases). SIMD
 still blocked: released Pirbaba 0.12.0, 0.13 unreleased.
 Version 0.12.0 binary + library.
+
+## Step 13 status (pending CI)
+Word table expanded by ~380 ranges (Unicode 15.0
+L+M+Nd+Pc+Nl + circled Other_Alphabetic; SMP historic
+scripts and post-15.0 additions still non-word, honest
+subset). `\d`/`\D`/`\s`/`\S` are unicode Nd/White_Space in
+the builtin engine (op25 bits 8/16/32/64, class algebra,
+invalid byte never matches a complement); `--no-unicode`
+and `(?-u)` keep byte mode, `(?-u:...)` now scoped-restore.
+POSIX classes stay ASCII-only (rg default). PCRE2 uses
+`(*ANYCRLF)` under `--crlf` and MULTILINE unconditionally
+(rg builder semantics), `(*LF)` pinned otherwise; the
+final lone-CR `$` divergence is fixed. Builtin unbounded
+`-U` patterns stream exact via decidable-frontier
+(dead/final/live anchored attempts, SAFE = avail-4);
+memory O(live candidate + longest line), not bounded;
+PCRE2 unbounded/lookaround/backreference stays mmap
+fallback with identical output. SIMD still blocked:
+released Pirbaba 0.12.0, 0.13 unreleased (R32).
+Version 0.13.0 binary + library.

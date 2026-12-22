@@ -197,3 +197,17 @@ report non-word whatever their real category. `\d`/`\s`
 remain ASCII-only in the builtin engine; PCRE2 mode is
 UTF+UCP whenever unicode mode is on (MATCH_INVALID_UTF for
 invalid subjects), so PCRE2 `\w` is full UCP, not UTS#18.
+
+## Step 13 update (pending CI)
+Word table expanded (~380 ranges, Unicode 15.0
+L+M+Nd+Pc+Nl + circled Other_Alphabetic): Armenian,
+Georgian, Ethiopic, Mongolian, Tibetan, Myanmar, Khmer,
+Lao, Sinhala, Malayalam and the rest of Indic, Latin
+Extended Additional, Greek Extended, Syriac, Hangul Jamo,
+CJK Ext-A/compat, Yi, math alphanumeric, Adlam, CJK
+Ext-B+ now word. Still subset: most SMP historic scripts,
+Arabic Ext-B/C, Kana Ext, Tangut/Nushu, post-15.0.
+`\d` = Nd (Unicode 15.0 pin), `\s` = White_Space (25 cp)
+in builtin unicode mode, standalone and in classes;
+complements never match an invalid byte. `--no-unicode` /
+`(?-u)` byte mode unchanged; `(?-u:...)` scoped restore.

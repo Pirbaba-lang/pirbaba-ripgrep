@@ -105,7 +105,7 @@ check() {
     fi
 }
 
-check version 0 'pirbaba-ripgrep 0.12.0 (Step 12)\n' --version
+check version 0 'pirbaba-ripgrep 0.13.0 (Step 13)\n' --version
 
 # --- A: plain vs crlf $ ^ dot, (?R) scoped -------------------
 check plain_dollar      0 'c.txt:2:cat\n' -H -n 'cat$' c.txt
@@ -126,7 +126,7 @@ check only_crlf_term    0 'c.txt:1:cat\r\nc.txt:2:cat\r\nc.txt:3:cat\r\nc.txt:4:
 check only_plain_term   0 'c.txt:1:cat\nc.txt:2:cat\nc.txt:3:cat\nc.txt:4:cat\n' -H -n -o 'cat' c.txt
 check multi_only_crlf   0 'm.txt:1:cat\r\nm.txt:2:dog\r\n' -H -n -U -o --crlf 'cat\r\ndog' m.txt
 check multi_only_plain  0 'm.txt:1:cat\r\nm.txt:2:dog\n' -H -n -U -o 'cat\r\ndog' m.txt
-check pcre2_crlf_dollar 0 'c.txt:1:cat\r\nc.txt:2:cat\n' -H -n -P --crlf 'cat$' c.txt
+check pcre2_crlf_dollar 0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\nc.txt:4:last cat\r\r\n' -H -n -P --crlf 'cat$' c.txt
 check pcre2_plain_dollar 0 'c.txt:2:cat\n' -H -n -P 'cat$' c.txt
 check pcre2_multi_buffered 0 'm.txt:1:cat\r\nm.txt:2:dog\r\n' -H -n -U -P 'cat\r\ndog' m.txt
 check pcre2_multi_anchor 0 'm.txt:2:dog\r\n' -H -n -U -P '^dog' m.txt
@@ -174,7 +174,7 @@ check stream_fixed_word 0 'bigfixed.txt:2:needle\n' -H -n -U -F -w needle bigfix
 check stream_stats_bounded 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -q --stats 'needle[0-9]' big.txt
 check stream_stats_pcre2_bounded 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -P -q --stats 'needle[0-9]' big.txt
 check stream_stats_fixed_word 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -F -w -q --stats needle bigfixed.txt
-check stream_stats_unbounded_fallback 0 "2 matches\n2 matched lines\n1 files searched\n$bigsize bytes searched\n" -U -q --stats 'needle[0-9]*' big.txt
+check stream_stats_unbounded_frontier 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -q --stats 'needle[0-9]*' big.txt
 check stream_stats_lookaround_fallback 0 "2 matches\n2 matched lines\n1 files searched\n$bigsize bytes searched\n" -U -P -q --stats 'needle(?=[0-9])' big.txt
 check stream_unbounded_output 0 'big.txt:1:needle7\nbig.txt:270002:needle9\n' -H -n -U 'needle[0-9]*' big.txt
 

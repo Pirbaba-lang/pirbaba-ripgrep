@@ -168,3 +168,18 @@ Written is not working: nothing below is proven until CI is green on the exact c
       fix2/fix3 verify_step12 expected values — all on record
 - [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
 - [x] version 0.12.0 binary + library, PRLIB CONSUMER OK
+
+## Step 13 gate (pending CI)
+- [ ] word table expansion: ~380 ranges (Unicode 15.0
+      L+M+Nd+Pc+Nl + circled Other_Alphabetic), still subset
+      (SMP historic scripts, post-15.0 non-word)
+- [ ] \d\D\s\S unicode Nd/White_Space op25 bits 8/16/32/64,
+      --no-unicode byte mode, (?-u) scoped restore
+- [ ] PCRE2 (*ANYCRLF) + always MULTILINE, (*LF) pin;
+      lone-CR divergence fixed
+- [ ] builtin unbounded -U frontier streaming exact,
+      O(live candidate + longest line); PCRE2 unbounded
+      mmap fallback
+- [ ] verify_step13 gate wired in CI
+- [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
+- [ ] version 0.13.0 binary + library

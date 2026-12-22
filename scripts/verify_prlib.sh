@@ -52,7 +52,7 @@ fi
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PKG=ripgrep_lib
-VER=0.12.0
+VER=0.13.0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 REG=$TMP/registry
@@ -76,7 +76,7 @@ fail() {
 # pirbaba.toml + src/lib.prr (+ LICENSE), staged verbatim.
 STAGE=$TMP/stage
 mkdir -p "$STAGE/src"
-printf '[package]\nname = "ripgrep_lib"\nversion = "0.12.0"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
+printf '[package]\nname = "ripgrep_lib"\nversion = "0.13.0"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
 cp "$ROOT/src/lib.prr" "$STAGE/src/lib.prr"
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && timeout 60 "$BIN" publish --prebuilt --registry "$REG") \
