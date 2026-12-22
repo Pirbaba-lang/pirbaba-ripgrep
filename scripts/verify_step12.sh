@@ -109,7 +109,7 @@ check version 0 'pirbaba-ripgrep 0.12.0 (Step 12)\n' --version
 
 # --- A: plain vs crlf $ ^ dot, (?R) scoped -------------------
 check plain_dollar      0 'c.txt:2:cat\n' -H -n 'cat$' c.txt
-check crlf_dollar       0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:4:last cat\r\r\n' -H -n --crlf 'cat$' c.txt
+check crlf_dollar       0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\nc.txt:4:last cat\r\r\n' -H -n --crlf 'cat$' c.txt
 check inline_R_dollar   0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\nc.txt:4:last cat\r\n' -H -n '(?R)cat$' c.txt
 check inline_noR_crlf   0 'c.txt:1:cat\r\nc.txt:2:cat\n' -H -n --crlf '(?-R)cat$' c.txt
 check plain_dollar_cr   0 'c.txt:1:cat\r\nc.txt:3:cat\rdog\r\nc.txt:4:last cat\r\n' -H -n 'cat\r$|dog\r$' c.txt
