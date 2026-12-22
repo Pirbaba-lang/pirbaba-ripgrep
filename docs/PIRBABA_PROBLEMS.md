@@ -410,3 +410,20 @@ R30 workaround removed (classic mask + multiply count in
 shipped code, gates green). R31 workaround removed
 (package entry is full facade, prebuilt consumer asserts
 regex/lines). Both closed on released 0.13.1.
+
+## R35 — Concurrent PCRE2 dl_dak exec segfaults in worker threads (0.13.1)
+Step 19 gate parallel_pcre2: -j4 -P 'needl(?=e)' over
+40 files x 2000 lines segfaults (exit 139, empty stdout),
+-j1 correct. CI 51136801861 red 15/16; fix1 serial
+match_data precreate (ee59cf1) CI 51138040009-o eki
+segfault, tai match_data creation na, concurrent
+pcre2exec_match-i doshi: per-worker match_data + per-match
+context, shared compiled code, dl_dak3 trampoline stub
+shared. PCRE2 C API ei shape-e thread-safe howar kotha;
+sandeho Pirbaba dl_dak/thread stack (worker 1MiB) ba
+trampoline reentrancy. Workaround Step 19: PCRE2 active
+hole sequential dispatch (output ek-i, speed limit).
+Minimal repro: pirbaba-ripgrep -j4 -P 'needl(?=e)' many/
+(40 file, proti 2000 needle line) vs -j1. Suggested:
+3-5 agents (dl_dak codegen/thread-stack/FFI triage).
+Status: creator chat-e pathano Step 19 report-e.
