@@ -25,6 +25,7 @@ BUILD_TIMEOUT=120
 RUN_TIMEOUT=30
 # MODS entries: <src module>:<selftest function>:<expected value>
 # MODS-BEGIN
+MODS="
 capture_replace:caprep_selftest:18
 inline_flags:inflag_selftest:18
 json_stats:jsonstat_selftest:10
@@ -45,6 +46,7 @@ engine_select:engsel_selftest:12
 word_boundary2:wb2_selftest:12
 crlf_mode:crlfmode_selftest:1
 glob_brace:globbrace_selftest:1
+"
 # MODS-END
 
 lower=$(printf '%s' "$LABEL" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')

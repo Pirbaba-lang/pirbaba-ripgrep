@@ -25,6 +25,7 @@ BUILD_TIMEOUT=120
 RUN_TIMEOUT=30
 # MODS entries: <src module>:<selftest function>:<expected value>
 # MODS-BEGIN
+MODS="
 env_main:envmain_selftest:1
 flag_surface2:flagsurf2_selftest:1
 literal_fast:litfast_selftest:1
@@ -68,6 +69,7 @@ ring_buffer2:ringbuf2_selftest:1
 semver_parse:semver_selftest:1
 stack_ops:stackops_selftest:1
 url_escape:urlesc_selftest:1
+"
 # MODS-END
 
 lower=$(printf '%s' "$LABEL" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')
