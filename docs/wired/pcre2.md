@@ -9,7 +9,7 @@
 > it (line 35) and calls only `pcre2dl_selftest()` under
 > `--selftest`, so `-P`/`--pcre2` behaviour is unchanged by this
 > module. The other caller is the wired-modules selftest harness
-> (`scripts/run_wired_selftests.py`, entry `('pcre2_dl', 'pcre2dl', 1)`).
+> (`scripts/run_wired_selftests.sh`, entry `('pcre2_dl', 'pcre2dl', 1)`).
 > This document is written from reading the source; this seat ran no
 > build, so no run result is claimed here.
 

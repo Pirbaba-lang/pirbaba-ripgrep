@@ -56,8 +56,8 @@ follows.
 ## Written and selftested standalone, not yet live in the binary
 
 39 new `src/*.prr` modules, each with a selftest, run per-module in
-CI by `scripts/run_wired_selftests.py` (19 modules) and
-`scripts/run_feature_selftests.py` (20 modules). These use real
+CI by `scripts/run_wired_selftests.sh` (19 modules) and
+`scripts/run_feature_selftests.sh` (20 modules). These use real
 Pirbaba 0.11 std APIs where the Step 3/4 `st3_*`/`st4_*` modules
 were numeric models — but until the swap into `main.prr` lands and
 CI parity holds, the old path is still the live path:
@@ -132,8 +132,8 @@ they match the binary.
 ## CI additions (written, not yet run on this tree)
 
 - Wired + feature per-module selftests
-  (`scripts/run_wired_selftests.py`,
-  `scripts/run_feature_selftests.py`).
+  (`scripts/run_wired_selftests.sh`,
+  `scripts/run_feature_selftests.sh`).
 - `scripts/wired_cases.sh` and `scripts/wired_rg_diff.sh` against
   the built binary; `scripts/wired_flag_audit.sh` and
   `scripts/wired_type_diff.sh` exist as audits.

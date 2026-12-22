@@ -2,7 +2,7 @@
 # verify_env_tty.sh -- Step 6 environment/TTY verification:
 # NO_COLOR, TERM, RIPGREP_CONFIG_PATH and --color=auto against
 # the real binary, with stdout both piped (file) and attached
-# to a real PTY (python3 pty; stdout only, stderr stays a file).
+# to a real PTY (util-linux script(1); stdout only, stderr a file).
 # Distinct from mainpath_cases.sh, which only sees piped stdout
 # and therefore cannot tell whether auto's suppressors work:
 # on a pipe everything is plain either way. Here the PTY cases
@@ -21,8 +21,8 @@
 # Usage: PRG=./pirbaba-ripgrep bash scripts/verify_env_tty.sh
 # Env: PRG (default ./pirbaba-ripgrep); a positional arg
 # overrides it. Missing/non-executable PRG is a FAIL. Without
-# python3 the PTY cases SKIP (counted, never passed). Prints
-# PASS/FAIL/SKIP counts; exit non-zero on any failure.
+# util-linux script(1) the PTY cases SKIP (counted, never
+# passed). Prints PASS/FAIL/SKIP counts; exit non-zero on failure.
 # Caller env hygiene: NO_COLOR/RIPGREP_CONFIG_PATH unset up
 # front; every case sets TERM/NO_COLOR/config explicitly.
 
@@ -40,7 +40,15 @@ if ! runnable "$PRG"; then
     exit 1
 fi
 have_pty=0
-command -v python3 >/dev/null 2>&1 && have_pty=1
+# PTY via util-linux script(1) only: BSD/macOS script has
+# incompatible flags, so anything else is an honest counted
+# SKIP. The probe proves the child really sees a tty on stdout
+# before any case is judged against it.
+if command -v script >/dev/null 2>&1 \
+    && script --version 2>/dev/null | grep -q 'util-linux' \
+    && script -qec 'test -t 1' /dev/null </dev/null >/dev/null 2>&1; then
+    have_pty=1
+fi
 
 tmp="$(mktemp -d)" || { echo "verify_env_tty: PASS 0 FAIL 1 SKIP 0"; exit 1; }
 tmp="$(CDPATH= cd -- "$tmp" && pwd)" || exit 1
@@ -58,34 +66,11 @@ printf -- '--color=auto\n' >cfg_auto
 printf -- '--max-count=1\n' >cfg_max1
 printf -- '--bogus-flag-xyz\n' >cfg_bad
 
-# PTY runner: child stdout = PTY slave (raw, so no \r\n
-# translation), stderr = file, stdin = /dev/null. Exit code
-# is the child's. Args: <out> <err> -- <cmd...>
-cat >pty_run.py <<'PYEOF'
-import os, pty, subprocess, sys, tty
-out_path, err_path = sys.argv[1], sys.argv[2]
-cmd = sys.argv[4:]
-master, slave = pty.openpty()
-tty.setraw(slave)
-with open(err_path, "wb") as err:
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
-                            stdout=slave, stderr=err, close_fds=True)
-os.close(slave)
-data = b""
-while True:
-    try:
-        chunk = os.read(master, 65536)
-    except OSError:
-        break
-    if not chunk:
-        break
-    data += chunk
-os.close(master)
-code = proc.wait()
-with open(out_path, "wb") as out:
-    out.write(data)
-sys.exit(code if code >= 0 else 128 - code)
-PYEOF
+# PTY runner (in run_pty below): script(1) attaches the
+# child's stdout to a PTY; `stty raw -echo` inside kills the
+# \r\n translation and echo, stderr/stdin are redirected
+# inside so only stdout is the tty, and script -e propagates
+# the child's exit code.
 
 esc="$(printf '\033')"
 code=0 skipped=0
@@ -105,13 +90,16 @@ run_pty() {
     shift
     if [ "$have_pty" -eq 0 ]; then skipped=1; code=0; : >out; : >err; return; fi
     skipped=0
-    env "${envs[@]}" python3 pty_run.py out err -- "$PRG" "$@"; code=$?
+    local cmd="stty raw -echo 2>/dev/null; exec" a
+    for a in "$PRG" "$@"; do cmd="$cmd $(printf '%q' "$a")"; done
+    cmd="$cmd 2>$(printf '%q' "$tmp/err") </dev/null"
+    env "${envs[@]}" script -qec "$cmd" /dev/null >out </dev/null; code=$?
 }
 # judge <name> <want-exit> <esc:1|0|-> <err:empty|nonempty|any> [needle:1|0]
 judge() {
     local name=$1 want=$2 wesc=$3 werr=$4 wneedle=${5:-1} why=""
     if [ "$skipped" -eq 1 ]; then
-        skip=$((skip + 1)); echo "SKIP verify_env_tty/$name: no python3 for PTY"; return
+        skip=$((skip + 1)); echo "SKIP verify_env_tty/$name: no util-linux script(1) for PTY"; return
     fi
     [ "$code" -eq "$want" ] || why="exit $code want $want"
     if [ "$wesc" = 1 ]; then LC_ALL=C grep -q "$esc" out || why="$why no-ESC"; fi

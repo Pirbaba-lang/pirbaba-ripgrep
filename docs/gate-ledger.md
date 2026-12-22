@@ -129,3 +129,15 @@ Written is not working: nothing below is proven until CI is green on the exact c
 - [x] Pirbaba 0.12.0 re-pin: borrow fix + real-CR (R29)
       library expectation; first push red at library
       selftest, fix1 green — both runs on record
+
+## Step 11 gate (CI pending)
+- [ ] Python zero: 7 runners rewritten sh, embedded python3
+      (PTY/JSON) replaced, code.py fixture renamed, CI gate
+- [ ] first-byte-set skip rx_search + unicode byte mode /
+      grapheme preview / folding expansion
+- [ ] types 49 -> 208 listed (rg 14.1.0 203 + 5 extension;
+      CI rg 15.1.0 drift report-only)
+- [ ] streaming residue -o/passthru/stop/multi/UTF-16 wired;
+      regex/PCRE2 multiline honest fallback
+- [ ] SIMD blocked: released 0.12.0 has none, 0.13 unreleased (R32)
+- [ ] version 0.11.0 binary + library

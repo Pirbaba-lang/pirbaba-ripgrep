@@ -28,8 +28,8 @@
 # documented there instead of faked.
 #
 # Step 8 depth cases (cases 23-49): context -A/-B/-C vs grep,
-# --json events/context/no-match/-m/-q/final-line (python3
-# asserts; skipped with a message if python3 is absent),
+# --json events/context/no-match/-m/-q/final-line (awk/grep
+# structural asserts),
 # --count-matches arithmetic, and -U -F fixed-string multiline
 # spans across the 1MiB chunk boundary and into an
 # unterminated final line (multi.txt). Regex -U output is
@@ -516,116 +516,111 @@ else
     bad "PRG --heading two streamed files" "exit $prc headings $heads"
 fi
 
-# 30-33 + final-line case. --json streaming (python3 asserts).
-if command -v python3 >/dev/null 2>&1; then
-    # 30. Basic events: offsets/submatches/end/summary exact.
-    "$PRG" --json 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
-    if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
-import json, sys
-ev = [json.loads(l) for l in open(sys.argv[1])]
-types = [e["type"] for e in ev]
-assert types == ["begin"] + ["match"] * 4 + ["end", "summary"], types
-m = [e["data"] for e in ev if e["type"] == "match"]
-assert [d["line_number"] for d in m] == [1, 16385, 200000, 270000]
-assert [d["absolute_offset"] for d in m] == [0, 1048576, 12799936, 17279936]
-assert [len(d["submatches"]) for d in m] == [1, 1, 2, 1]
-assert m[2]["submatches"][1]["start"] == 13
-end = [e["data"] for e in ev if e["type"] == "end"][0]["stats"]
-assert end["matched_lines"] == 4 and end["matches"] == 5
-assert end["bytes_searched"] == 17280000, end
-summ = ev[-1]["data"]["stats"]
-assert summ["searches"] == 1 and summ["searches_with_match"] == 1
-assert summ["matched_lines"] == 4 and summ["matches"] == 5, summ
-PYEOF
-    then
-        ok "PRG --json match events/offsets/stats streaming"
-    else
-        bad "PRG --json basic streaming" "exit $prc"
-        head -c 2048 djson.out >&2
-    fi
+# 30-33 + final-line case. --json streaming (awk/grep
+# structural asserts; no JSON parser, so these pin the event
+# sequence, line numbers, offsets, submatch counts/spans and
+# stats fields textually -- full schema validation lives in
+# scripts/step3_json_check.sh).
+# jtypes <file>: comma list of event types in order.
+jtypes() { grep -o '"type":"[a-z]*"' "$1" | sed 's/"type":"//; s/"//' | paste -sd, -; }
+# jvals <file> <field>: comma list of every "field":N value.
+jvals() { grep -o "\"$2\":[0-9]*" "$1" | sed "s/\"$2\"://" | paste -sd, -; }
+# jfield <file> <line> <field>: "field":N on that line (first).
+jfield() { sed -n "${2}p" "$1" | grep -o "\"$3\":[0-9]*" | head -n 1 | sed "s/\"$3\"://"; }
+# jsubs <file>: comma list of submatch counts per match line.
+jsubs() { awk '/"type":"match"/ { n = gsub(/"start":/, "\"start\":"); printf "%s%d", (c++ ? "," : ""), n } END { print "" }' "$1"; }
+# jenvelope <file>: every line is one {"type":...,"data":{...}}.
+jenvelope() { awk '/^\{"type":"(begin|match|context|end|summary)","data":\{.*\}\}$/ { next } { bad = 1 } END { exit bad }' "$1"; }
 
-    # 31. --json -C1: context events, offsets = (line-1)*64.
-    "$PRG" --json -C1 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
-    if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
-import json, sys
-ev = [json.loads(l) for l in open(sys.argv[1])]
-seq = [(e["type"], e["data"].get("line_number")) for e in ev]
-want = [("begin", None), ("match", 1), ("context", 2),
-        ("context", 16384), ("match", 16385), ("context", 16386),
-        ("context", 199999), ("match", 200000), ("context", 200001),
-        ("context", 269999), ("match", 270000),
-        ("end", None), ("summary", None)]
-assert seq == want, seq
-for e in ev:
-    if e["type"] in ("match", "context"):
-        d = e["data"]
-        assert d["absolute_offset"] == (d["line_number"] - 1) * 64, d
-PYEOF
-    then
-        ok "PRG --json -C1 context events streaming"
-    else
-        bad "PRG --json -C1 streaming" "exit $prc"
-        head -c 2048 djson.out >&2
-    fi
-
-    # 32. --json no-match: summary only, exit 1, full bytes.
-    "$PRG" --json 'zzz_no_such_needle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
-    if [ "$prc" -eq 1 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
-import json, sys
-ev = [json.loads(l) for l in open(sys.argv[1])]
-assert [e["type"] for e in ev] == ["summary"], ev
-s = ev[0]["data"]["stats"]
-assert s["searches"] == 1 and s["searches_with_match"] == 0
-assert s["matched_lines"] == 0 and s["matches"] == 0
-assert s["bytes_searched"] == 17280000, s
-PYEOF
-    then
-        ok "PRG --json no-match summary only exit 1"
-    else
-        bad "PRG --json no-match streaming" "exit $prc"
-        head -c 2048 djson.out >&2
-    fi
-
-    # 33. --json -m1: one match event, end stats capped
-    #     (bytes_searched is bytes read before early stop,
-    #     deliberately not asserted exact).
-    "$PRG" --json -m 1 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
-    if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
-import json, sys
-ev = [json.loads(l) for l in open(sys.argv[1])]
-assert [e["type"] for e in ev] == ["begin", "match", "end", "summary"]
-end = ev[2]["data"]["stats"]
-assert end["matched_lines"] == 1 and end["matches"] == 1, end
-PYEOF
-    then
-        ok "PRG --json -m1 single match event"
-    else
-        bad "PRG --json -m1 streaming" "exit $prc"
-        head -c 2048 djson.out >&2
-    fi
-
-    # 33b. --json on stream.txt: final unterminated line event
-    #     (offset 17825792, lines text without trailing LF).
-    "$PRG" --json 'streamneedle' stream.txt >djson.out 2>djson.err </dev/null; prc=$?
-    if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && python3 - djson.out <<'PYEOF'
-import json, sys
-ev = [json.loads(l) for l in open(sys.argv[1])]
-m = [e["data"] for e in ev if e["type"] == "match"]
-assert len(m) == 9, len(m)
-assert m[-1]["absolute_offset"] == 17825792, m[-1]
-assert m[-1]["lines"]["text"].endswith("streamneedle"), m[-1]
-end = [e["data"] for e in ev if e["type"] == "end"][0]["stats"]
-assert end["matched_lines"] == 9 and end["matches"] == 9
-assert end["bytes_searched"] == 17825809, end
-PYEOF
-    then
-        ok "PRG --json final unterminated line streaming"
-    else
-        bad "PRG --json stream.txt streaming" "exit $prc"
-        head -c 2048 djson.out >&2
-    fi
+# 30. Basic events: offsets/submatches/end/summary exact.
+"$PRG" --json 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && jenvelope djson.out \
+    && [ "$(jtypes djson.out)" = "begin,match,match,match,match,end,summary" ] \
+    && [ "$(jvals djson.out line_number)" = "1,16385,200000,270000" ] \
+    && [ "$(jvals djson.out absolute_offset)" = "0,1048576,12799936,17279936" ] \
+    && [ "$(jsubs djson.out)" = "1,1,2,1" ] \
+    && [ "$(sed -n '4p' djson.out | grep -o '"start":[0-9]*' | sed -n '2p')" = '"start":13' ] \
+    && [ "$(jfield djson.out 6 matched_lines)" = 4 ] \
+    && [ "$(jfield djson.out 6 matches)" = 5 ] \
+    && [ "$(jfield djson.out 6 bytes_searched)" = 17280000 ] \
+    && [ "$(jfield djson.out 7 searches)" = 1 ] \
+    && [ "$(jfield djson.out 7 searches_with_match)" = 1 ] \
+    && [ "$(jfield djson.out 7 matched_lines)" = 4 ] \
+    && [ "$(jfield djson.out 7 matches)" = 5 ]; then
+    ok "PRG --json match events/offsets/stats streaming"
 else
-    echo "skip PRG --json streaming cases (python3 unavailable)"
+    bad "PRG --json basic streaming" "exit $prc"
+    head -c 2048 djson.out >&2
+fi
+
+# 31. --json -C1: context events, offsets = (line-1)*64.
+"$PRG" --json -C1 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
+jseq=$(awk '{
+        match($0, /"type":"[a-z]+"/); t = substr($0, RSTART + 8, RLENGTH - 9)
+        if (match($0, /"line_number":[0-9]+/)) n = substr($0, RSTART + 14, RLENGTH - 14)
+        else n = "-"
+        printf "%s%s:%s", (NR > 1 ? "," : ""), t, n
+    } END { print "" }' djson.out)
+if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && jenvelope djson.out \
+    && [ "$jseq" = "begin:-,match:1,context:2,context:16384,match:16385,context:16386,context:199999,match:200000,context:200001,context:269999,match:270000,end:-,summary:-" ] \
+    && awk '/"type":"(match|context)"/ {
+            match($0, /"line_number":[0-9]+/); ln = substr($0, RSTART + 14, RLENGTH - 14)
+            match($0, /"absolute_offset":[0-9]+/); off = substr($0, RSTART + 18, RLENGTH - 18)
+            if (off != (ln - 1) * 64) bad = 1
+        } END { exit bad }' djson.out; then
+    ok "PRG --json -C1 context events streaming"
+else
+    bad "PRG --json -C1 streaming" "exit $prc"
+    head -c 2048 djson.out >&2
+fi
+
+# 32. --json no-match: summary only, exit 1, full bytes.
+"$PRG" --json 'zzz_no_such_needle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
+if [ "$prc" -eq 1 ] && [ ! -s djson.err ] && jenvelope djson.out \
+    && [ "$(jtypes djson.out)" = "summary" ] \
+    && [ "$(jfield djson.out 1 searches)" = 1 ] \
+    && [ "$(jfield djson.out 1 searches_with_match)" = 0 ] \
+    && [ "$(jfield djson.out 1 matched_lines)" = 0 ] \
+    && [ "$(jfield djson.out 1 matches)" = 0 ] \
+    && [ "$(jfield djson.out 1 bytes_searched)" = 17280000 ]; then
+    ok "PRG --json no-match summary only exit 1"
+else
+    bad "PRG --json no-match streaming" "exit $prc"
+    head -c 2048 djson.out >&2
+fi
+
+# 33. --json -m1: one match event, end stats capped
+#     (bytes_searched is bytes read before early stop,
+#     deliberately not asserted exact).
+"$PRG" --json -m 1 'streamneedle' defect.txt >djson.out 2>djson.err </dev/null; prc=$?
+if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && jenvelope djson.out \
+    && [ "$(jtypes djson.out)" = "begin,match,end,summary" ] \
+    && [ "$(jfield djson.out 3 matched_lines)" = 1 ] \
+    && [ "$(jfield djson.out 3 matches)" = 1 ]; then
+    ok "PRG --json -m1 single match event"
+else
+    bad "PRG --json -m1 streaming" "exit $prc"
+    head -c 2048 djson.out >&2
+fi
+
+# 33b. --json on stream.txt: final unterminated line event
+#     (offset 17825792, lines text without trailing LF, so
+#     the text value ends in streamneedle right before "}).
+"$PRG" --json 'streamneedle' stream.txt >djson.out 2>djson.err </dev/null; prc=$?
+last_match=$(grep '"type":"match"' djson.out | tail -n 1)
+end_line=$(grep -n '"type":"end"' djson.out | head -n 1 | cut -d: -f1)
+end_line=${end_line:-0}
+if [ "$prc" -eq 0 ] && [ ! -s djson.err ] && jenvelope djson.out \
+    && [ "$(grep -c '"type":"match"' djson.out)" -eq 9 ] \
+    && [ "$(printf '%s' "$last_match" | grep -o '"absolute_offset":[0-9]*')" = '"absolute_offset":17825792' ] \
+    && case "$last_match" in *'streamneedle"}'*) true ;; *) false ;; esac \
+    && [ "$(jfield djson.out "$end_line" matched_lines)" = 9 ] \
+    && [ "$(jfield djson.out "$end_line" matches)" = 9 ] \
+    && [ "$(jfield djson.out "$end_line" bytes_searched)" = 17825809 ]; then
+    ok "PRG --json final unterminated line streaming"
+else
+    bad "PRG --json stream.txt streaming" "exit $prc"
+    head -c 2048 djson.out >&2
 fi
 
 # 34. --json -q: silent match events, exit 0 (summary allowed).

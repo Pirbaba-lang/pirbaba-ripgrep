@@ -11,7 +11,7 @@ Status vocabulary (honest, no row overclaims):
 
 - **wired** — a Step 5 module uses the real 0.11 std API (not a
   numeric model) and carries a selftest run by
-  `scripts/run_wired_selftests.py`. "Wired" does **not** by itself
+  `scripts/run_wired_selftests.sh`. "Wired" does **not** by itself
   mean swapped into the live path: nine Step 5 modules are imported
   by `src/main.prr` (lines 30–38) and run under `--selftest`
   (49/49), but eight of them are selftest-only there; only
@@ -51,7 +51,7 @@ Status vocabulary (honest, no row overclaims):
 | R19 | ASCII + Latin-1 byte folding, `>=128` word-byte subset for Unicode case/`\p{L}`/`\w` | std `unicode` (15.0.0, full codespace): `iunikod_chhotohater_koro`, `iunikod_chhotohater_ki`, `iunikod_borohater_ki`, `iunikod_borno_ki`, `iunikod_onko_ki`, `iunikod_shobdo_ki` | `src/unicode_fold.prr`, `src/unicode_class.prr` | wired — imported selftest-only; main swap pending; README/PARITY subset wording must be updated in the same change that swaps main |
 | R20 | Raw syscalls 57/59/22/33/61 (fork/execve/pipe/dup2/wait4) + manual PATH search for `--pre` / `-z` | std `process`: `prokriya_*` (PATH search, merged env to child, stdin `/dev/null`, stdout pipe, exec failure as −errno via close-on-exec pipe, child reaped, exit 0–255 or 128+signal) | `src/process_api.prr` | wired — main swap pending; known std gap: no `nijlekha` variant for prog name, so known-program literal dispatch remains until std adds one |
 | R21 | Never write literal-left comparisons (`90 < cp` → unlocated assembler error); script-swapped to `cp > 90` across `src/` | Compiler fix (no API) | — (rule lifted; sites across `src/`) | compiler fix — swapped forms are correct code and may stay; no mass un-swap; restore natural form only where touched and reviewed |
-| R22 | Per-module selftest binaries in CI (`scripts/run_st3_selftests.py`); main `--selftest` capped at 40/40 (~52k expanded lines failed at module 92) | Compiler fix: raised/stated expanded-source limit with located error | `scripts/run_wired_selftests.py` continues the per-module pattern for Step 5 wired modules | model — partial fold-back only: main `--selftest` now lists 49 (40 + 9 wired, static count, CI-unverified); the other 30 Step 5 modules stay per-module until a full-include build compiles on released 0.11 in CI |
+| R22 | Per-module selftest binaries in CI (`scripts/run_st3_selftests.sh`); main `--selftest` capped at 40/40 (~52k expanded lines failed at module 92) | Compiler fix: raised/stated expanded-source limit with located error | `scripts/run_wired_selftests.sh` continues the per-module pattern for Step 5 wired modules | model — partial fold-back only: main `--selftest` now lists 49 (40 + 9 wired, static count, CI-unverified); the other 30 Step 5 modules stay per-module until a full-include build compiles on released 0.11 in CI |
 
 ## Accounting
 

@@ -100,7 +100,7 @@ kaj prodhan() -> songkhya {
 - Confirm/refute: first CI run of the full-include build on
   released 0.11.0. All prefixes green = refuted; a syntax error at
   a prefix boundary with all modules green standalone = confirmed.
-- Workaround (planned): keep `scripts/run_wired_selftests.py`
+- Workaround (planned): keep `scripts/run_wired_selftests.sh`
   per-module binaries; if the wired main fails, split selftests
   out of the shipped binary first, then bisect.
 - Agents: 3 triage, then 50 (with R22) if confirmed — blocker class.

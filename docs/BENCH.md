@@ -493,3 +493,8 @@ large: prg 132ms (11.00x) vs auto 68ms, so auto-parallel
 is ~1.9x faster than `-j1` on the large corpus. Auto and
 `-j4` output byte-identical to `-j1`. Still slower than
 rg; no SIMD in released 0.12.0 (SIMD memchr is 0.13-dev).
+
+## Step 11 bench (CI pending)
+First-byte-set skip may move regex/no-literal numbers;
+types table 4x may cost -t paths. Numbers only from CI
+run on the exact commit; no claim before that.

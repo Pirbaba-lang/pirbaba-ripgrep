@@ -213,6 +213,12 @@ check word_anchored_pat 0 'w.txt:1:cat\n' -H -n -w '^cat$' w.txt
 check word_boundary_pat 0 "$WCAT" -H -n -w '\bcat\b' w.txt
 check word_unicode_neighbours 0 'u.txt:3:cat\n' -H -n -w cat u.txt
 check word_unicode_pattern_no 1 '' -H -n -w 'é' u.txt
+# Step 11: --no-unicode byte mode -- e-acute bytes are non-word,
+# so -w cat and \bcat\b both match next to it; (?-u) same inline.
+check word_nouni_neighbours 0 'u.txt:1:écat\nu.txt:2:caté\nu.txt:3:cat\n' -H -n --no-unicode -w cat u.txt
+check word_nouni_boundary 0 'u.txt:1:écat\nu.txt:2:caté\nu.txt:3:cat\n' -H -n --no-unicode '\bcat\b' u.txt
+check word_inline_nouni 0 'u.txt:1:écat\nu.txt:2:caté\nu.txt:3:cat\n' -H -n '(?-u)\bcat\b' u.txt
+check word_nouni_word_class 0 'u.txt:3:cat\n' -H -n --no-unicode '^\w+$' u.txt
 
 # --- -x basics: whole line, alternation, modes ---------------------
 check line_basic        0 'w.txt:1:cat\n' -H -n -x cat w.txt

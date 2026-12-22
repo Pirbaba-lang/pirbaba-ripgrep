@@ -89,7 +89,7 @@ format bytes including the null-buffer `-1`.
 
 ## Prebuilt package (`src/lib.prr`) and registry publish
 
-`pirbaba.toml` publishes `ripgrep_lib` 0.10.0 with entry
+`pirbaba.toml` publishes `ripgrep_lib` 0.11.0 with entry
 `src/lib.prr`: a compact, self-contained subset (no sibling-module
 imports) with the same names where present — `rg_glob_match` /
 `glob_mile` (now with `[abc]`/`[^abc]`/`[!abc]`
@@ -114,18 +114,18 @@ does it in CI:
 
 ```sh
 stage=$(mktemp -d); mkdir -p "$stage/src"
-printf '[package]\nname = "ripgrep_lib"\nversion = "0.10.0"\nentry = "src/lib.prr"\n' > "$stage/pirbaba.toml"
+printf '[package]\nname = "ripgrep_lib"\nversion = "0.11.0"\nentry = "src/lib.prr"\n' > "$stage/pirbaba.toml"
 cp src/lib.prr "$stage/src/lib.prr"
 (cd "$stage" && pirbaba publish --prebuilt --registry <registry>)
-pirbaba inspect <registry>/ripgrep_lib/0.10.0/prebuilt/x86_64-linux-elf-abi1.prlib
+pirbaba inspect <registry>/ripgrep_lib/0.11.0/prebuilt/x86_64-linux-elf-abi1.prlib
 ```
 
 Consume from another project:
 
 ```sh
-pirbaba add 'ripgrep_lib@^0.10.0' --registry <registry>
+pirbaba add 'ripgrep_lib@^0.11.0' --registry <registry>
 # then `byabohar ripgrep_lib;` and call rg_glob_match(...) etc.
-pirbaba build   # prints "prebuilt ripgrep_lib 0.10.0" on the prebuilt path
+pirbaba build   # prints "prebuilt ripgrep_lib 0.11.0" on the prebuilt path
 ```
 
 `scripts/verify_prlib.sh "$PIRBABA_BIN"` runs this whole flow in CI
@@ -143,7 +143,7 @@ Nothing here fakes a registry the compiler does not support.
   `ignore`, `literal`, `line`, `rx_engine`, `memchr_scan`, `iobuf`)
   resolvable from the same directory as the consumer file
   (`scripts/verify_library.sh`). (2) Prebuilt package: `pirbaba.toml`
-  publishes `ripgrep_lib` 0.10.0 with entry `src/lib.prr` (glob /
+  publishes `ripgrep_lib` 0.11.0 with entry `src/lib.prr` (glob /
   ignore / literal subset, same names); `pirbaba publish --prebuilt`
   stores a `.prlib` and a consumer `pirbaba add`s it and links the
   prebuilt object without recompiling library source on exact

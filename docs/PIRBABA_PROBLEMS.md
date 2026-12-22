@@ -73,7 +73,7 @@ to the Pirbaba creator chat; this repo never patches the compiler.
 - Recommended agents: 20 (compiler bug class), triage 3 first.
 
 ## R8 — Assembler error on two ordinary while-loop functions (v0.10.1)
-- Repro: function-level bisect in CI (scripts/bisect_asm.py) isolated
+- Repro: function-level bisect in CI (scripts/bisect_asm.sh) isolated
   `bahir_lekho_fd` (while loop + nested nahole + ferot inside loop +
   systemcall) and `st6x_ongko_gona` (while 9 < n { n = n / 10 }).
   Each alone with stubs: `EN: assembler error`, no location.
@@ -190,7 +190,7 @@ to the Pirbaba creator chat; this repo never patches the compiler.
   prefix-bisect in CI: adding st3_lookaround_model as 92nd module
   first fails, every module compiles standalone.
 - Workaround: Step 3 selftest modules run as per-module binaries in
-  CI (scripts/run_st3_selftests.py); main --selftest keeps 40/40.
+  CI (scripts/run_st3_selftests.sh); main --selftest keeps 40/40.
 - Severity: high (no limit stated, error unlocated). Agents: 50.
 
 ## Step 4 note
@@ -280,7 +280,7 @@ left as-is, not silently renumbered.)
 - Expected: limit raised/removed, or a located error stating the
   limit and the module that crossed it.
 - Workaround (planned): keep per-module selftest binaries
-  (`scripts/run_wired_selftests.py`); if the wired main fails,
+  (`scripts/run_wired_selftests.sh`); if the wired main fails,
   split selftests out of the shipped binary first, then bisect.
 - Severity: high if it recurs (blocks the wired binary).
   Agents: 50 (with R22) if CI confirms; 3-agent triage first.

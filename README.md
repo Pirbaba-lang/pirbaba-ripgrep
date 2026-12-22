@@ -6,6 +6,16 @@ speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
 
+## Status (Step 11, CI pending)
+
+Python zero (sh runners, CI gate), first-byte-set regex
+skip, unicode byte mode + grapheme preview + folding
+depth, types 49 -> 208, streaming residue (-o, passthru,
+stop-on-nonmatch, multi-pattern, UTF-16) wired; regex/
+PCRE2 multiline stays honest fallback. SIMD still blocked
+(released Pirbaba 0.12.0; 0.13 unreleased). Version
+0.11.0. Bench numbers after CI verdict.
+
 ## Status (Step 10, CI green 50976732233, commit 357386d)
 
 Default threads are now auto (version 0.10.0, binary +
@@ -65,7 +75,7 @@ Working subset, CI-verified only (no local-build claims). Step 3
   buffers, deterministic sorted merge), mmap for files >= 1 MiB via
   raw syscall, whole-file read otherwise.
 - Types `-t/-T`, `--type-list`, `--type-add` (incl. `include:`),
-  `--type-clear`; subset registry (~40 types), unknown type = error.
+  `--type-clear`; registry (208 types: rg 203 + 5 extension), unknown type = error.
 - Replace `-r` with `$0`, `$1`..`$9`, `${name}`, `$$` (capture spans
   via sequential subpattern re-match subset, documented).
 - `--json` begin/match/context/end/summary event stream.

@@ -49,7 +49,7 @@ project only.
 | `-c` / `--count` | Yes, per-file match counts (matching lines; `--count-matches` for occurrences) | `done` | Narrow case: per-file count of matching lines. `--count-matches` (occurrence count) is `missing`. |
 | `-l` / `--files-with-matches` | Yes; also `--files-without-match` | `done` | Narrow case: list files with at least one match. `--files-without-match` is `missing`. |
 | Context `-A` / `-B` / `-C` | Yes | `subset` | Step 2: before/after/both, `--` separators, overlap merge. Context with `-o` not combined. |
-| File types `-t` / `-T` | Yes, large built-in type registry, `--type-list`, custom `--type-add` | `missing` | No type registry, no `-t`/`-T`, no `--type-list`. |
+| File types `-t` / `-T` | Yes, large built-in type registry, `--type-list`, custom `--type-add` | `subset` | Step 11: full rg 14.1.0 registry (203 types) + 5 extensions (`gitignore`, `pirbaba`, `proto`, `rb`, `vue`) = 208 listed, one table for matcher and `--type-list`; `sh` keeps an extra `.env` glob. rg 15.1.0 (CI reference) drift unmeasured. See `docs/type-coverage.md`; `verify_types.sh` 163 cases. |
 | Glob filter `-g` / `--glob` | Yes, include/exclude globs, `--iglob` | `subset` | Step 2: include + `!` exclude, basename/path-component match. No `--iglob`. |
 | Parallel search | Yes, multithreaded walk + search (`-j`/`--threads`) | `missing` | Single-threaded only. No `-j` flag, no work-stealing walker, no output-ordering guarantees under parallelism to match. (Superseded: `-j` landed Step 3; Step 10 makes auto the default — see Step 10 status below.) |
 | mmap | Yes, memory-mapped files when beneficial | `missing` | Pirbaba std has no `mmap`. Files are read through ordinary file reads into memory; large-file behaviour will differ from ripgrep. |
@@ -179,7 +179,7 @@ Step 6 status below, which supersedes it.
 | PCRE2 (`-P`) | `missing` | `src/pcre2_dl.prr` is a real dlopen probe of system `libpcre2-8` (symbol resolution, cache, small config/error calls in selftest) — see `docs/wired/pcre2.md`. It compiles/matches nothing (std `dl` call width blocks `pcre2_compile_8`/`pcre2_match_8`) and is not on the `-P` path: lookaround/backreferences still exit 2 honestly. |
 | Type registry / flag surface | `subset` | `src/type_registry.prr` and `src/flag_surface.prr` added as Step 5 modules; full upstream type-registry and flag parity still missing until wired and diffed against rg. |
 | Capture / inline-flag scoping | `subset` | `src/capture_replace.prr` and `src/inline_flags.prr` added; nested/alternation capture spans and full inline-flag scoping remain unproven in the binary. |
-| Selftest surface | `subset` | Main `--selftest` grows 40/40 → 49/49 with the nine imported wired modules (memchr, swar, stream_search, unicode_fold, unicode_class, pcre2_dl, fs_walk, env_api, tty_detect); remaining wired modules run via `scripts/run_wired_selftests.py`. |
+| Selftest surface | `subset` | Main `--selftest` grows 40/40 → 49/49 with the nine imported wired modules (memchr, swar, stream_search, unicode_fold, unicode_class, pcre2_dl, fs_walk, env_api, tty_detect); remaining wired modules run via `scripts/run_wired_selftests.sh`. |
 | rg_diff / speed | `subset` | Step 5 closed CI green (run 50604973154): rg_diff 122/122 + wired 41/41; bench 6.20x small / 26.82x large / 28.64x regex / 5.60x no-match slower, no improvement claimed. |
 
 ## Step 6 status (CI green 50622381295, commit 600ac7f, Pirbaba 0.11.0, vs rg 15.1.0)
@@ -252,3 +252,37 @@ byte-identical to `-j1` in CI. Library/binary version
 (Step 9: 2.57/9.33/6.75/4.92x; docs/BENCH.md). Pirbaba
 0.12.0 re-pin done (borrow + real-CR fixes); SIMD memchr
 is 0.13-dev, not in this build.
+
+## Step 11 slice C status (unverified, CI pending)
+
+First-byte-set skip in the builtin regex VM (`rx_search`):
+candidate positions from the NFA start closure, SWAR scan for
+sets up to 8 bytes, bitmap scan up to 64, fallback for nullable
+/ dot / wide-negated patterns; no-literal patterns (`cat|dog`,
+`\d+`, `[0-9]+`, `^cat`, `(?i)cat`) pinned in
+`scripts/verify_candidate.sh`. Unicode: `--no-unicode`/`(?-u)`
+byte mode for builtin `\w`/`\W`/`\b`/`\B`/`[[:word:]]`,
+grapheme-subset `--max-columns-preview` counting (combining
+marks, ZWJ, regional-indicator pairs, skin tone, keycap;
+not full UAX #29), and `uni_fold_cp` expansion (Latin
+Extended, Cyrillic Extended, Georgian Asomtavruli-to-Nuskhuri
+correction + Mtavruli, Cherokee, long s/Kelvin/micro),
+pinned in `scripts/verify_unicode.sh` / `verify_word.sh`.
+Written is not working: no CI verdict, no bench claim for the
+skip until coordinator CI measures it.
+## Step 11 slice D status (unverified, CI pending)
+Streaming residue wired in `src/main.prr`: `-o` (line mode and
+`-U -F` segment form), `--passthru`, `--stop-on-nonmatch`,
+multi-pattern `-e`/`-f` (combined regex, line mode), and
+UTF-16/BOM decode streaming (`stream_dec_*`: explicit
+utf-16le/be, auto BOM, UTF-8 BOM strip, surrogate/odd-byte
+carry, decoded coordinates) for files >=16MiB, chunk-bounded
+as docs/streaming-mainpath.md §Memory. Still fallback
+(whole-file mmap, output preserved): regex/PCRE2 multiline
+(unbounded span, no incremental engine signal — bounded
+window would silently diverge), multi-pattern `-U`,
+`--null-data`, `--max-bytes`. Gate:
+scripts/verify_streaming_step11.sh (21 cases), wired in CI
+as the Step 11 gate.
+Written is not working: no Step 11 D parity claim until CI is
+green on the exact commit.

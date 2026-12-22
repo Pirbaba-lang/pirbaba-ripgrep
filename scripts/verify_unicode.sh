@@ -112,12 +112,43 @@ HELLO
 hello
 а
 α
+ĀBOLS
+ābols
+ŒUVRE
+œuvre
+Ÿ
+ÿ
+ſecret
+secret
+Ḁ
+ḁ
+ҐҐ
+ґґ
+ᲐᲑᲒ
+აბგ
+ႠႡႢ
+ⴀⴁⴂ
+ꭰꭱ
+ᎠᎡ
+µ
+K
 EOF
 if [ ! -s "$tmp/u.txt" ]; then
     echo "FAIL verify_unicode: corpus fixture missing/empty" >&2
     echo "VERIFY UNICODE 0/1"
     exit 1
 fi
+# Step 11: --no-unicode byte-mode corpus (e-acute = 2 byte) and
+# grapheme preview corpus (octal escapes, no normalisation risk).
+printf '%s\n' 'écat' 'caté' 'é' 'aé b' 'éé' 'xéy' >"$tmp/nb.txt"
+printf 'aé b\n' >"$tmp/nb2.txt"
+printf '\145\314\201\145\314\201\145\314\201\040needlecomb\n' >"$tmp/g.txt"
+printf '\360\237\221\250\342\200\215\360\237\221\251\342\200\215\360\237\221\247\040needlezwj\n' >>"$tmp/g.txt"
+printf '\360\237\207\247\360\237\207\251\040needleflag\n' >>"$tmp/g.txt"
+printf '\360\237\221\213\360\237\217\275\040needleskin\n' >>"$tmp/g.txt"
+printf '\061\357\270\217\342\203\243\040needlekey\n' >>"$tmp/g.txt"
+printf '\360\237\207\246\360\237\207\247\360\237\207\250\040needleri\n' >>"$tmp/g.txt"
+
 cd "$tmp" || {
     echo "FAIL verify_unicode: cannot cd to temp corpus: $tmp" >&2
     echo "VERIFY UNICODE 0/1"
@@ -254,6 +285,48 @@ check count_fullwidth_regex 0 'u.txt:3\n' -c -i '^[Ａ-Ｚ]+$' u.txt
 check count_no_match 1 '' -c -i -F 'ωμέγα' u.txt
 check line_numbers_cyrillic_yo 0 \
     'u.txt:12:ЁЛКА\nu.txt:13:ёлка\n' -n -i -F 'ёлка' u.txt
+
+# --- Step 11 folding expansion: Latin Ext, Cyrillic Ext, Georgian,
+# Cherokee, long s / Kelvin / micro (all -i -F line selection) ---
+check fold_latin_ext_a 0 'u.txt:ĀBOLS\nu.txt:ābols\n' -i -F 'ābols' u.txt
+check fold_latin_oe 0 'u.txt:ŒUVRE\nu.txt:œuvre\n' -i -F 'œuvre' u.txt
+check fold_latin_y_diaeresis 0 'u.txt:Ÿ\nu.txt:ÿ\n' -i -F 'ÿ' u.txt
+check fold_long_s 0 'u.txt:ſecret\nu.txt:secret\n' -i -F 'secret' u.txt
+check fold_kelvin 0 'u.txt:K\n' -i -F 'k' u.txt
+check fold_latin_ext_add 0 'u.txt:Ḁ\nu.txt:ḁ\n' -i -F 'ḁ' u.txt
+check fold_cyrillic_ghe 0 'u.txt:ҐҐ\nu.txt:ґґ\n' -i -F 'ґґ' u.txt
+# Mtavruli folds to Mkhit'; Asomtavruli does NOT (it folds to
+# Nuskhuri), so the Asomtavruli line is absent here.
+check fold_georgian_mtavruli 0 'u.txt:ᲐᲑᲒ\nu.txt:აბგ\n' -i -F 'აბგ' u.txt
+check fold_georgian_asomtavruli 0 'u.txt:ႠႡႢ\nu.txt:ⴀⴁⴂ\n' -i -F 'ⴀⴁⴂ' u.txt
+check fold_cherokee 0 'u.txt:ꭰꭱ\nu.txt:ᎠᎡ\n' -i -F 'ꭰꭱ' u.txt
+check fold_micro_mu 0 'u.txt:ΏΜΕΓΑ\nu.txt:ώμεγα\nu.txt:µ\n' -i -F 'μ' u.txt
+
+# --- Step 11 --no-unicode: builtin \w/\W/\b byte mode ---
+# Default builtin subset: every byte >=128 is word, so no boundary
+# next to e-acute; byte mode: those bytes are non-word.
+check nouni_boundary_default 1 '' '\bcat\b' nb.txt
+check nouni_boundary_byte 0 'nb.txt:écat\nnb.txt:caté\n' --no-unicode '\bcat\b' nb.txt
+check nouni_inline_u 0 'nb.txt:écat\nnb.txt:caté\n' '(?-u)\bcat\b' nb.txt
+check nouni_word_anchor_default 0 'nb.txt:écat\nnb.txt:caté\nnb.txt:é\nnb.txt:éé\nnb.txt:xéy\n' '^\w+$' nb.txt
+check nouni_word_anchor_byte 1 '' --no-unicode '^\w+$' nb.txt
+check nouni_nonword_default 0 'nb.txt:aé b\n' '\W' nb.txt
+check nouni_nonword_byte 0 'nb.txt:écat\nnb.txt:caté\nnb.txt:é\nnb.txt:aé b\nnb.txt:éé\nnb.txt:xéy\n' --no-unicode '\W' nb.txt
+check nouni_posix_word_byte 1 '' --no-unicode '^[[:word:]]+$' nb.txt
+check nouni_word_flag_byte 0 'nb.txt:écat\nnb.txt:caté\n' --no-unicode -w cat nb.txt
+check nouni_only_default 0 'nb2.txt:aé\nnb2.txt:b\n' -o '\w+' nb2.txt
+check nouni_only_byte 0 'nb2.txt:a\nnb2.txt:b\n' --no-unicode -o '\w+' nb2.txt
+# --unicode after --no-unicode restores the subset behaviour.
+check nouni_unicode_restores 1 '' --no-unicode --unicode '\bcat\b' nb.txt
+
+# --- Step 11 grapheme-aware max-columns preview (subset) ---
+check grapheme_combining 0 'g.txt:\145\314\201\145\314\201\145\314\201\040 [... omitted end of long line]\n' -M4 --max-columns-preview needlecomb g.txt
+check grapheme_zwj 0 'g.txt:\360\237\221\250\342\200\215\360\237\221\251\342\200\215\360\237\221\247\040 [... omitted end of long line]\n' -M2 --max-columns-preview needlezwj g.txt
+check grapheme_flag_ri_pair 0 'g.txt:\360\237\207\247\360\237\207\251\040 [... omitted end of long line]\n' -M2 --max-columns-preview needleflag g.txt
+check grapheme_skin_tone 0 'g.txt:\360\237\221\213\360\237\217\275\040 [... omitted end of long line]\n' -M2 --max-columns-preview needleskin g.txt
+check grapheme_keycap 0 'g.txt:\061\357\270\217\342\203\243\040 [... omitted end of long line]\n' -M2 --max-columns-preview needlekey g.txt
+# Three regional indicators = pair + single = 2 graphemes.
+check grapheme_ri_triple 0 'g.txt:\360\237\207\246\360\237\207\247\360\237\207\250 [... omitted end of long line]\n' -M2 --max-columns-preview needleri g.txt
 
 total=$((pass + fail))
 echo "VERIFY UNICODE $pass/$total"

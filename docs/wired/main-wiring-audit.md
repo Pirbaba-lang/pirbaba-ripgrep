@@ -80,12 +80,12 @@ the working tree at audit time (uncommitted Step 5 wiring included).
   so no `2 + 0` compensation can fake 49/49. Latent fragility, not
   a present bug: the FAIL label prints only on `r == 0`, so a future
   module returning e.g. 12 (as `fs_stat`/`cli_args`/`process_api`
-  selftests do per `scripts/run_wired_selftests.py`) wired in
+  selftests do per `scripts/run_wired_selftests.sh`) wired in
   naively would break the total and could mask a real failure.
   Whoever wires those must normalise to 0/1 or change the counter.
 - 49 is not "all Step 5 modules": the per-module runners list 39
-  (19 in `scripts/run_wired_selftests.py` + 20 in
-  `scripts/run_feature_selftests.py`); only 9 are in `--selftest`.
+  (19 in `scripts/run_wired_selftests.sh` + 20 in
+  `scripts/run_feature_selftests.sh`); only 9 are in `--selftest`.
   Of the wired 19, 10 (`fs_stat`, `cli_args`, `signal_api`,
   `mmap_file`, `stream_reader`, `process_api`, `type_registry`,
   `flag_surface`, `mutable_state`, `std_regex_probe`) are not

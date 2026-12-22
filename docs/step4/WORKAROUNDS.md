@@ -121,7 +121,7 @@ No item in §3 may be started until every box here is ticked, in order:
       shape that failed at module 92) compiles on 0.11, or fails with
       a stated limit and a located error. Then fold the Step 3
       selftests back into the main `--selftest` path and retire the
-      per-module binary runner (`scripts/run_st3_selftests.py`) from
+      per-module binary runner (`scripts/run_st3_selftests.sh`) from
       CI. Verify: selftest count in CI equals the sum previously run
       per-module — no module silently dropped in the fold-back.
 

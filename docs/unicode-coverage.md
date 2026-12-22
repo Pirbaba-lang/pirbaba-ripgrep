@@ -17,18 +17,22 @@ identity):
 | Range | Folds to | Notes |
 |---|---|---|
 | `A-Z` (U+0041–005A) | `a-z` | |
-| U+00C0–00DE except `×` U+00D7 | +0x20 (`À-Þ` → `à-þ`) | Latin-1 only; `Ÿ`/`ÿ`, `µ`/`μ`, `ſ`/`s` do **not** fold |
+| U+00C0–00DE except `×` U+00D7 | +0x20 (`À-Þ` → `à-þ`) | Plus `µ`→`μ`, `Ÿ`→`ÿ`, `ſ`→`s` (Step 11) |
 | U+0391–03A1, U+03A3–03AB | +0x20 (`Α-Ρ`, `Σ-Ϋ` → `α-ρ`, `σ-ϋ`) | No tonos capitals (`Ώ` U+038F ≁ `ώ` U+03CE), no final sigma (`ς` U+03C2 ≁ `σ`/`Σ`), no Greek Extended |
 | U+0400–040F, U+0410–042F | +0x50 / +0x20 (`Ѐ-Џ`, `А-Я`) | Incl. `Ё`/`ё`; no Cyrillic Extended (`Ґ` U+0490, archaic, …) |
 | U+0531–0556 | +0x30 (`Ա-Ֆ` → `ա-ֆ`) | Armenian main block only |
-| U+10A0–10C5 | +0x30 (Georgian Asomtavruli → Mkhit' Q'ats') | No U+10C7/U+10CD, no Mtavruli U+1C90–1CBF |
+| U+10A0–10C5, U+10C7, U+10CD | +0x1C60 (Asomtavruli → Nuskhuri) | Step 11 corrected the old wrong fold to Mkhit' |
+| U+1C90–1CBF | −0xBC0 (Mtavruli → Mkhit') | Except unassigned U+1CBB/U+1CBC |
+| Latin Extended-A/B subset, Latin Extended Additional pairs | +1 pair ranges | Step 11; `İ` U+0130 still no simple fold, digraphs included |
+| Cyrillic Extended pairs U+0460–052E | +1 pair ranges | Step 11; incl. `Ґ`/`ґ` |
+| Cherokee U+AB70–ABBF | −0x97D0 (small → capital block) | Step 11; Cherokee folds upward |
 | U+FF21–FF3A | +0x20 (`Ａ-Ｚ` → `ａ-ｚ`) | Folds within fullwidth only, never to ASCII — same as `rg` |
 | U+212A, U+212B, U+1E9E | `k`, `å`, `ß` | Kelvin, Angstrom, capital sharp s |
 
-Missing vs `rg`'s simple (1:1) case folding: Latin Extended-A/B
-(`Ā`/`ā`, `Œ`/`œ`, …), Cherokee, Deseret, Osage, Adlam, Greek
-polytonic, Cyrillic/Greek symbol variants, and every other cased
-script. Correctly *not* folded, matching `rg`: `ß` ≁ `ss`,
+Still missing vs `rg`'s simple (1:1) case folding: Deseret,
+Osage, Adlam, Greek polytonic, most Latin Extended-B/C/D
+singletons, Cyrillic/Greek symbol variants, and every other
+cased script not listed above. Correctly *not* folded, matching `rg`: `ß` ≁ `ss`,
 `İ` (U+0130) ≁ `i`, ligatures do not expand, no normalisation
 (NFC ≁ NFD), no Turkic tailoring, no grapheme handling.
 
@@ -76,6 +80,11 @@ byte at a time. Consequences vs `rg`:
   `\w`/`\b` are ASCII word bytes **plus every byte ≥ 128** — so
   non-ASCII punctuation, symbols, combining marks and invalid bytes
   all count as word characters, where `rg` uses the UTS#18 word set.
+  Step 11: `--no-unicode` (and inline `(?-u)`, unscoped like `(?i)`)
+  switches builtin `\w`/`\W`/`\b`/`\B`/`[[:word:]]` to byte mode —
+  bytes ≥ 128 are non-word, matching `rg --no-unicode`. Default
+  (Unicode) mode keeps the overbroad subset above; `(?u)` after
+  `--no-unicode` re-enables it for later-parsed classes/assertions.
 - POSIX classes `[[:alpha:]]` etc. (13 names) are byte predicates.
   In `rg` these are ASCII-only; here `alpha`/`alnum`/`print`/`graph`/
   `word` additionally accept every byte ≥ 128 (overbroad), while
@@ -123,6 +132,31 @@ here — final-sigma and tonos folding, and every non-ASCII regex
 class/range case — so the script is a target to reach, not evidence
 of current behaviour, until a CI run of it is reported green.
 
+## Step 11 slice C (written, unverified — CI is the judge)
+
+- **First-byte-set skip** in `rx_search` (`src/rx_engine.prr`): the
+  set of bytes a match can start with is computed from the NFA
+  start epsilon/assertion closure (alternation, classes, `\d\w\s`
+  bitmaps, `(?i)` folding all exact via the VM's own state test),
+  cached in the prog header, and scanned SWAR (≤8 bytes) or by
+  bitmap (≤64 bytes) whenever no Pike thread is live. Fallback to
+  the old per-position loop: nullable patterns (empty match),
+  dot/dotall, sets over 64 bytes (negated classes, `\W`/`\S`,
+  Unicode-mode `\w`), unknown ops. Backreference/lookaround never
+  reach the builtin VM (PCRE2 path). No bench claim until CI.
+- **`--no-unicode` byte mode** for builtin `\w`/`\b` as above.
+- **Grapheme-aware `--max-columns-preview`** subset: combining
+  marks (named ranges), variation selectors, emoji skin tones,
+  keycap, ZWNJ count 0; ZWJ joins the next code point; regional
+  indicators pair up. Not full UAX #29: Hangul Jamo sequences,
+  Indic conjuncts/spacing marks and prepend characters still
+  count per code point. The `--max-columns` threshold itself
+  stays byte length, as before.
+- **Folding expansion** in `uni_fold_cp` per the table above,
+  including the Georgian correction. `-i -F` patterns containing
+  `s`/`k` now take the code-point fold scan (long s / Kelvin
+  equivalents) and skip the candidate-line byte scan.
+
 ## Honest summary
 
 | Area | vs `rg` |
@@ -132,7 +166,7 @@ of current behaviour, until a CI run of it is reported green.
 | `-S` smart case, `-w` boundary | ASCII-only detection |
 | Regex literals/classes/`.` under `-i` | Byte semantics; Latin-1 trick, accidental partial Greek/Cyrillic |
 | `\d` `\s` | ASCII only |
-| `\w` `\b` | Overbroad: all bytes ≥ 128 are word |
+| `\w` `\b` | Overbroad in Unicode mode; byte mode under `--no-unicode`/`(?-u)` (Step 11) |
 | POSIX classes | ASCII-correct except `alpha/alnum/print/graph/word` overbroad |
 | `\p{...}` | 4-letter stub, name tail ignored |
 | Full folding/class tables | Model/selftest only, not wired |

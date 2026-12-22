@@ -47,6 +47,16 @@ printf 'x\r\ny needle\r\nz\r\n' >c.txt
 printf 'alpha\0beta needle\0gamma\0' >n.dat
 printf 'needles here\nneedle here\n' >w.txt
 printf 'needleX needleomega\n' >s.txt
+# Step 11 no-literal patterns: required-literal prefilter nai,
+# first-byte set skip-i ekmatro druto poth (cat|dog, \d+, ...).
+printf '%s\n' 'the cat sat' 'a dog runs' 'concatenate' '12345' \
+    'no digits here' 'CAT upper' 'catapult' 'scattered' 'xcat' \
+    'cat' 'dogma' 'hotdog' 'a1b2' >nl.txt
+printf '  cat\n\tdog\ncat\n' >ws.txt
+{ head -c 4000 /dev/zero | tr '\0' 'x'; printf '\n';
+  head -c 4000 /dev/zero | tr '\0' 'x'; printf 'dog\n';
+  printf 'cat'; head -c 4000 /dev/zero | tr '\0' 'x'; printf '\n';
+} >nl2.txt
 
 pass=0 fail=0
 # check NAME CODE EXPECTED ARGS... -- stdout byte-exact (printf %b)
@@ -97,6 +107,37 @@ else
     fail=$((fail + 1)); printf 'not ok %d - null_data (exit %s)\n' $((pass + fail)) "$_c" >&2
     cat out2 >&2
 fi
+
+# --- Step 11 first-byte skip: no-literal pattern correctness ---
+# cat|dog first set {c,d}; line 6 CAT case-sensitive-e bad.
+check first_alt        0 'nl.txt:1:the cat sat\nnl.txt:2:a dog runs\nnl.txt:3:concatenate\nnl.txt:7:catapult\nnl.txt:8:scattered\nnl.txt:9:xcat\nnl.txt:10:cat\nnl.txt:11:dogma\nnl.txt:12:hotdog\n' -n 'cat|dog' nl.txt
+check first_alt_count  0 'nl.txt:9\n' -c 'cat|dog' nl.txt
+check first_digit      0 'nl.txt:4:12345\nnl.txt:13:a1b2\n' -n '\d+' nl.txt
+check first_digit_class 0 'nl.txt:4:12345\nnl.txt:13:a1b2\n' -n '[0-9]+' nl.txt
+check first_digit_brace 0 'nl.txt:4:12345\n' -n '[0-9]{2,}' nl.txt
+check first_anchor     0 'nl.txt:7:catapult\nnl.txt:10:cat\n' -n '^cat' nl.txt
+check first_anchor_alt 0 'nl.txt:7:catapult\nnl.txt:10:cat\nnl.txt:11:dogma\n' -n '^(cat|dog)' nl.txt
+check first_inline_i   0 'nl.txt:1:the cat sat\nnl.txt:3:concatenate\nnl.txt:6:CAT upper\nnl.txt:7:catapult\nnl.txt:8:scattered\nnl.txt:9:xcat\nnl.txt:10:cat\n' -n '(?i)cat' nl.txt
+check first_inline_i_alt 0 'nl.txt:1:the cat sat\nnl.txt:2:a dog runs\nnl.txt:3:concatenate\nnl.txt:6:CAT upper\nnl.txt:7:catapult\nnl.txt:8:scattered\nnl.txt:9:xcat\nnl.txt:10:cat\nnl.txt:11:dogma\nnl.txt:12:hotdog\n' -n '(?i)(cat|dog)' nl.txt
+check first_optional   0 'nl.txt:1:the cat sat\nnl.txt:3:concatenate\nnl.txt:7:catapult\nnl.txt:8:scattered\nnl.txt:9:xcat\nnl.txt:10:cat\n' -n 'x?cat' nl.txt
+check first_alt_end    0 'nl.txt:9:xcat\nnl.txt:10:cat\nnl.txt:12:hotdog\n' -n '(cat|dog)+$' nl.txt
+check first_word_bound 0 'nl.txt:1:the cat sat\nnl.txt:10:cat\n' -n '\bcat\b' nl.txt
+check first_space      0 'ws.txt:1:  cat\nws.txt:2:\tdog\n' -n '^\s+(cat|dog)' ws.txt
+# Scalar bitmap poth (set 26 / 52 byte, SWAR sima 8-er beshi).
+check first_scalar_lower 0 'nl.txt:3:concatenate\nnl.txt:8:scattered\nnl.txt:9:xcat\n' -n '[a-z]+cat' nl.txt
+check first_scalar_alpha 0 'nl.txt:12:hotdog\n' -n '[a-zA-Z]+dog' nl.txt
+# Fallback poth: nullable, dot/dotall, negated class, \w (191 byte).
+check first_fallback_word 0 'nl.txt:13\n' -c '\w+' nl.txt
+check first_fallback_empty 0 'nl.txt:13\n' -c 'a*' nl.txt
+check first_fallback_dot 0 'nl.txt:13\n' -c '.' nl.txt
+check first_fallback_dotall 0 'nl.txt:13\n' -c '(?s).' nl.txt
+check first_fallback_neg 0 'nl.txt:6\n' -c '[^a-z]' nl.txt
+check first_fallback_anchor_empty 1 '' -c '^$' nl.txt
+# Lomba line: candidate sheshe/shurute, majhe 4000 x skip.
+check first_long_count 0 'nl2.txt:2\n' -c 'cat|dog' nl2.txt
+check first_long_anchor 0 'nl2.txt:1\n' -c '^cat' nl2.txt
+check first_long_end   0 'nl2.txt:1\n' -c 'dog$' nl2.txt
+check first_long_digit_none 1 '' -c '\d+' nl2.txt
 
 # --stats: match line-gulo + 4 number. a.txt byte gona:
 # 6+16+6+24+12 = 64.

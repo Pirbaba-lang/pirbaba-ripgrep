@@ -38,13 +38,13 @@ from an older run.
 | 1.1 | Released Pirbaba installs; version stated in log | `Install latest released Pirbaba`, then `Pirbaba version (state which release CI got)` | `install.sh` from `pirbaba-lang/main`; `pirbaba version` | Gating |
 | 1.2 | Every module compiles with per-module diagnostics | `Module compile checks (per-module diagnostics)` | `scripts/check_modules.sh` | Gating |
 | 1.3 | Shipped binary builds from Banglish source | `Build pirbaba-ripgrep (Banglish source)` | `pirbaba build src/main.prr pirbaba-ripgrep` | Gating |
-| 1.4 | In-binary + Step 3 module selftests (step name still says 40; the binary now prints `SELFTEST OK 49/49` — rename the step or expect the stale name in the log) | `Selftest (40 in-binary + 81 Step 3 modules)` | `scripts/selftest.sh`, `scripts/run_st3_selftests.py` | Gating |
+| 1.4 | In-binary + Step 3 module selftests (step name still says 40; the binary now prints `SELFTEST OK 49/49` — rename the step or expect the stale name in the log) | `Selftest (40 in-binary + 81 Step 3 modules)` | `scripts/selftest.sh`, `scripts/run_st3_selftests.sh` | Gating |
 | 1.5 | Step 1–2 behaviour cases | `Test cases (60)` | `scripts/run_cases.sh` | Gating |
 | 1.6 | Required docs present and non-empty | `Docs check` | `scripts/check_docs.sh` | Gating |
 | 1.7 | Corpus fixtures intact | `Corpus stats` | `scripts/corpus_stats.sh` | Gating |
 | 1.8 | Parity vs reference `rg` (Step 4 baseline: 122/122 + 16/16 — must not drop) | `Diff vs reference ripgrep` | `scripts/rg_diff.sh` (installs `ripgrep` via apt; `rg --version` in log) | Gating |
 | 1.9 | Step 3 cases, JSON shape, PCRE2 probe (see §3.5) | `Step 3 cases + JSON check + PCRE2 probe` | `scripts/step3_cases.sh`, `scripts/step3_json_check.sh` | Gating |
-| 1.10 | Step 4 module selftests | `Step 4 selftests (84 modules, per-module binaries)` | `scripts/run_st4_selftests.py` | Gating |
+| 1.10 | Step 4 module selftests | `Step 4 selftests (84 modules, per-module binaries)` | `scripts/run_st4_selftests.sh` | Gating |
 | 1.11 | Step 4 cases + rg diff | `Step 4 cases + rg diff + audits (report-only)` | `scripts/step4_cases.sh`, `scripts/step4_rg_diff_cases.sh` | Gating (cases/diff); the two audits in the same step are Report-only — see §3.6 |
 | 1.12 | Parallel output identical to `-j1` (sorted merge) | `Benchmark vs reference rg (measured ratio, honest)` | `cmp /tmp/prg-j1.out /tmp/prg-j4.out` inside that step | Gating for the `cmp` line only; the bench ratios in the same step are Report-only — see §3.4 |
 
@@ -60,8 +60,8 @@ from an older run.
 
 | # | Check | CI step (exact name) | Command | Status |
 |---|---|---|---|---|
-| 2.1 | Wired-module selftests (19 modules: `fs_walk`, `fs_stat`, `cli_args`, `env_api`, `tty_detect`, `signal_api`, `memchr_scan`, `mmap_file`, `stream_reader`, `process_api`, `pcre2_dl`, `unicode_fold`, `unicode_class`, `swar_scan`, `type_registry`, `flag_surface`, `stream_search`, `mutable_state`, `std_regex_probe`) | `Wired selftests (feature modules)` | `scripts/run_wired_selftests.py` | Gating |
-| 2.2 | Feature-module selftests (20 modules: `capture_replace`, `inline_flags`, `json_stats`, `binary_notice`, `passthru_mode`, `null_data`, `one_filesystem`, `mmap_flag`, `buffered_out`, `debug_trace`, `separator_flags`, `unrestricted_mode`, `encoding_detect`, `stats_report`, `config_file`, `hyperlink_fmt2`, `engine_select`, `word_boundary2`, `crlf_mode`, `glob_brace`) | `Wired selftests (feature modules)` | `scripts/run_feature_selftests.py` | Gating |
+| 2.1 | Wired-module selftests (19 modules: `fs_walk`, `fs_stat`, `cli_args`, `env_api`, `tty_detect`, `signal_api`, `memchr_scan`, `mmap_file`, `stream_reader`, `process_api`, `pcre2_dl`, `unicode_fold`, `unicode_class`, `swar_scan`, `type_registry`, `flag_surface`, `stream_search`, `mutable_state`, `std_regex_probe`) | `Wired selftests (feature modules)` | `scripts/run_wired_selftests.sh` | Gating |
+| 2.2 | Feature-module selftests (20 modules: `capture_replace`, `inline_flags`, `json_stats`, `binary_notice`, `passthru_mode`, `null_data`, `one_filesystem`, `mmap_flag`, `buffered_out`, `debug_trace`, `separator_flags`, `unrestricted_mode`, `encoding_detect`, `stats_report`, `config_file`, `hyperlink_fmt2`, `engine_select`, `word_boundary2`, `crlf_mode`, `glob_brace`) | `Wired selftests (feature modules)` | `scripts/run_feature_selftests.sh` | Gating |
 | 2.3 | Wired behaviour in the shipped binary (streaming-shaped input, Unicode subset, case precedence, honest PCRE2 refusal, types, flag basics). No skip-if-absent: a missing behaviour FAILs. Final line `WIRED CASES <passed>/<total>` | `Wired cases + rg diff` | `scripts/wired_cases.sh` | Gating |
 | 2.4 | Wired behaviour diffed against reference `rg` (Unicode fold/class/column/byte-offset, streaming, types, flag surface) | `Wired cases + rg diff` | `scripts/wired_rg_diff.sh` | Gating |
 

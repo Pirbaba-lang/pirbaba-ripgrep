@@ -8,6 +8,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: No Python gate (zero .py files, no interpreter invocation)
+        run: |
+          py_files=$(find . -name '*.py' -not -path './.git/*')
+          if [ -n "$py_files" ]; then
+            echo "FAIL no-python gate: .py files present:"
+            echo "$py_files"
+            exit 1
+          fi
+          interp=python
+          interp=${interp}3
+          if grep -rn "$interp" scripts .github/workflows/ci.yml; then
+            echo "FAIL no-python gate: $interp invocation in scripts/ci"
+            exit 1
+          fi
+          echo "no-python gate: OK (0 .py files, no $interp in scripts/ci)"
       - name: Install latest released Pirbaba
         run: |
           curl -fsSL https://raw.githubusercontent.com/turjaun985123/pirbaba-lang/main/install.sh | sh
@@ -31,7 +46,7 @@ jobs:
         run: |
           PRG=./pirbaba-ripgrep sh scripts/selftest.sh
           PIRBABA_DEST=$(dirname "$PIRBABA_BIN")
-          PIRBABA_HOME="$PIRBABA_DEST" python3 scripts/run_st3_selftests.py "$PIRBABA_BIN"
+          PIRBABA_HOME="$PIRBABA_DEST" sh scripts/run_st3_selftests.sh "$PIRBABA_BIN"
       - name: Test cases (60)
         run: PRG=./pirbaba-ripgrep sh scripts/run_cases.sh
       - name: Docs check
@@ -77,7 +92,7 @@ jobs:
       - name: Step 4 selftests (84 modules, per-module binaries)
         run: |
           PIRBABA_DEST=$(dirname "$PIRBABA_BIN")
-          PIRBABA_HOME="$PIRBABA_DEST" python3 scripts/run_st4_selftests.py "$PIRBABA_BIN"
+          PIRBABA_HOME="$PIRBABA_DEST" sh scripts/run_st4_selftests.sh "$PIRBABA_BIN"
       - name: Step 4 cases + rg diff + audits (report-only)
         run: |
           PRG=./pirbaba-ripgrep sh scripts/step4_cases.sh
@@ -87,8 +102,8 @@ jobs:
       - name: Wired selftests (feature modules)
         run: |
           PIRBABA_DEST=$(dirname "$PIRBABA_BIN")
-          PIRBABA_HOME="$PIRBABA_DEST" python3 scripts/run_wired_selftests.py "$PIRBABA_BIN"
-          PIRBABA_HOME="$PIRBABA_DEST" python3 scripts/run_feature_selftests.py "$PIRBABA_BIN"
+          PIRBABA_HOME="$PIRBABA_DEST" sh scripts/run_wired_selftests.sh "$PIRBABA_BIN"
+          PIRBABA_HOME="$PIRBABA_DEST" sh scripts/run_feature_selftests.sh "$PIRBABA_BIN"
       - name: Wired cases + rg diff
         run: |
           PRG=./pirbaba-ripgrep sh scripts/wired_cases.sh
@@ -96,7 +111,7 @@ jobs:
       - name: Mainpath selftests + cases
         run: |
           PIRBABA_DEST=$(dirname "$PIRBABA_BIN")
-          PIRBABA_HOME="$PIRBABA_DEST" python3 scripts/run_mainpath_selftests.py "$PIRBABA_BIN"
+          PIRBABA_HOME="$PIRBABA_DEST" sh scripts/run_mainpath_selftests.sh "$PIRBABA_BIN"
           PRG=./pirbaba-ripgrep sh scripts/mainpath_cases.sh
           PRG=./pirbaba-ripgrep sh scripts/verify_streaming.sh
           PRG=./pirbaba-ripgrep sh scripts/verify_unicode.sh
@@ -139,3 +154,7 @@ jobs:
       - name: Step 9 candidate-line gate
         run: |
           PRG=./pirbaba-ripgrep sh scripts/verify_candidate.sh
+      - name: Step 11 verify gates (streaming residue + word byte mode)
+        run: |
+          PRG=./pirbaba-ripgrep bash scripts/verify_streaming_step11.sh
+          PRG=./pirbaba-ripgrep sh scripts/verify_word.sh
