@@ -319,12 +319,16 @@ validate_stream() {
         {
             where = who " line " NR
             if ($0 == "") { err(where ": blank line in JSON Lines stream"); next }
-            if (!match($0, /^\{"type":"(begin|match|context|end|summary)","data":\{/)) {
+            if (match($0, /^\{"type":"(begin|match|context|end|summary)","data":\{/)) {
+                typ = substr($0, 10, RLENGTH - 19)
+            } else if (match($0, /^\{"data":\{.*,"type":"summary"\}$/)) {
+                # rg summary envelope: data first, type last.
+                typ = "summary"
+            } else {
                 err(where ": not a {type,data} JSON envelope")
                 next
             }
-            typ = substr($0, 10, RLENGTH - 19)
-            if (substr($0, length($0) - 1) != "}}")
+            if (substr($0, length($0) - 1) != "}}" && typ != "summary")
                 err(where ": event does not end with }}")
             key = state "," typ
             if (key in trans) state = trans[key]
