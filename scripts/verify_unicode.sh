@@ -252,7 +252,7 @@ check greek_regex_class 0 \
 # [Α-Ω] under -i also matches α-ω; tonos Ώ/ώ sit outside the
 # range, so ΏΜΕΓΑ/ώμεγα are excluded.
 check greek_regex_range 0 \
-    'u.txt:ΑΛΦΑ\nu.txt:αλφα\nu.txt:Αλφα\nu.txt:ΟΔΟΣ\nu.txt:οδος\nu.txt:οδοσ\nu.txt:α\n' \
+    'u.txt:ΑΛΦΑ\nu.txt:αλφα\nu.txt:Αλφα\nu.txt:ΟΔΟΣ\nu.txt:οδος\nu.txt:οδοσ\nu.txt:α\nu.txt:µ\n' \
     -i '^[Α-Ω]+$' u.txt
 check cyrillic_regex_class 0 \
     'u.txt:ПРИВЕТ\nu.txt:привет\nu.txt:Привет\n' -i '^прив[её]т$' u.txt
