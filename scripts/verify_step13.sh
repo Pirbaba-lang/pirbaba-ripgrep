@@ -98,7 +98,7 @@ check word_scripts2 0 'scripts2.txt:1:བོད\nscripts2.txt:2:தமிழ்\
 check word_neighbour_arm 0 'neigh.txt:3:cat\n' -H -n -w cat neigh.txt
 
 # --- B: \d \s unicode ---------------------------------------
-check digit_spans 0 'd.txt:1:৫\nd.txt:1:7\n' -H -n -o '\d+' d.txt
+check digit_spans 0 'd.txt:1:৫\nd.txt:1:7\nd.txt:2:৫৫৫\nd.txt:3:５𝟏\n' -H -n -o '\d+' d.txt
 check digit_no_not_nd 1 '' -H -n '\d' no.txt
 check digit_anchor 0 'd.txt:2:৫৫৫\nd.txt:3:５𝟏\n' -H -n '^\d+$' d.txt
 check space_nbsp_only 0 'sp.txt:1:\302\240\n' -H -n -o '\s' sp.txt
@@ -112,12 +112,12 @@ check invalid_neg_digit 1 '' -H -n '[^\d]' invd.txt
 check no_unicode_digit 0 'd.txt:1:7\n' -H -n --no-unicode -o '\d+' d.txt
 check no_unicode_nondigit 0 'scoped.txt:2:৫\n' -H -n --no-unicode '^\D+$' scoped.txt
 check scoped_no_u_restore 0 'scoped.txt:1:5৫\n' -H -n '(?-u:\d)\d' scoped.txt
-check bare_no_u 1 '' -H -n '(?-u)\d' scoped.txt
-check no_unicode_inline_u 0 'scoped.txt:2:৫\n' -H -n --no-unicode '(?u)\d' scoped.txt
+check bare_no_u 0 'scoped.txt:1:5৫\n' -H -n '(?-u)\d' scoped.txt
+check no_unicode_inline_u 0 'scoped.txt:1:5৫\nscoped.txt:2:৫\n' -H -n --no-unicode '(?u)\d' scoped.txt
 check candidate_digit 0 'cand.txt:1:needle৫\n' -H -n 'needle\d' cand.txt
 check candidate_space 0 'cand.txt:2:needle\302\240dog\n' -H -n 'needle\s' cand.txt
-check posix_digit_ascii 1 '' -H -n '[[:digit:]]' scoped.txt
-check pcre2_digit_unicode 0 'd.txt:1:৫\nd.txt:1:7\n' -H -n -P -o '\d+' d.txt
+check posix_digit_ascii 0 'scoped.txt:1:5৫\n' -H -n '[[:digit:]]' scoped.txt
+check pcre2_digit_unicode 0 'd.txt:1:৫\nd.txt:1:7\nd.txt:2:৫৫৫\nd.txt:3:５𝟏\n' -H -n -P -o '\d+' d.txt
 
 # --- C: PCRE2 ANYCRLF + always MULTILINE --------------------
 check pcre2_crlf_dollar 0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\nc.txt:4:last cat\r\r\n' -H -n -P --crlf 'cat$' c.txt
@@ -130,7 +130,7 @@ check pcre2_multi_crlf_dollar 0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\
 # --- D: unbounded frontier streaming ------------------------
 check stream_frontier_stats 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -q --stats 'needle[0-9]*' big.txt
 check stream_frontier_output 0 'big.txt:1:needle7\nbig.txt:270002:needle9\n' -H -n -U 'needle[0-9]*' big.txt
-check stream_frontier_span 0 '1\n' -U --count-matches '(?s)start.*end' bigspan.txt
+check stream_frontier_span 0 'bigspan.txt:1\n' -U --count-matches '(?s)start.*end' bigspan.txt
 check stream_lookaround_fallback 0 "2 matches\n2 matched lines\n1 files searched\n$bigsize bytes searched\n" -U -P -q --stats 'needle(?=[0-9])' big.txt
 
 total=$((pass + fail))
