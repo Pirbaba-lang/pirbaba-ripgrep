@@ -182,13 +182,25 @@ else
 fi
 
 # 4. -o with -B1: before-context full line, match span only.
-LC_ALL=C grep -H -n -B1 -o 'streamneedle' big.txt >g.out 2>g.err; grc=$?
+# rg prints the context line here; grep -o -B1 does not, so
+# the expectation is explicit (context lines from the
+# passthru fixture, separator between groups).
+{
+    printf '%s\n' 'big.txt:1:streamneedle' '--'
+    sed -n '16384p' exp_passthru.txt
+    printf '%s\n' 'big.txt:16385:streamneedle' '--'
+    sed -n '199999p' exp_passthru.txt
+    printf '%s\n' 'big.txt:200000:streamneedle' \
+        'big.txt:200000:streamneedle' '--'
+    sed -n '269999p' exp_passthru.txt
+    printf '%s\n' 'big.txt:270000:streamneedle'
+} >exp_o_b1.txt
 "$PRG" -H -n -B1 -o 'streamneedle' big.txt >p.out 2>p.err </dev/null; prc=$?
-if [ "$prc" -eq 0 ] && [ "$grc" -eq 0 ] && [ ! -s p.err ] && cmp -s g.out p.out; then
-    ok "PRG -o -B1 context matches grep"
+if [ "$prc" -eq 0 ] && [ ! -s p.err ] && cmp -s exp_o_b1.txt p.out; then
+    ok "PRG -o -B1 context lines (rg form)"
 else
-    bad "PRG -o -B1" "exit prg=$prc grep=$grc"
-    diff -au g.out p.out 2>/dev/null | head -c 2048 >&2
+    bad "PRG -o -B1" "exit prg=$prc"
+    diff -au exp_o_b1.txt p.out 2>/dev/null | head -c 2048 >&2
 fi
 
 # 5. -o no-match: exit 1, silent.
@@ -276,7 +288,7 @@ fi
 
 # --- -U -F -o / passthru-ignored ----------------------------------------------
 # 13. -U -F -o segment form with -n -b absolute offsets.
-"$PRG" -H -n -b -U -F -o 'alpha\nbeta' big.txt >p.out 2>p.err </dev/null; prc=$?
+"$PRG" -H -n -b -U -F -o "$(printf 'alpha\nbeta')" big.txt >p.out 2>p.err </dev/null; prc=$?
 printf '%s\n' 'big.txt:16384:1048570:alpha' 'big.txt:16385:1048576:beta' >exp_u_o.txt
 if [ "$prc" -eq 0 ] && [ ! -s p.err ] && cmp -s exp_u_o.txt p.out; then
     ok "PRG -U -F -o segments alpha/beta absolute offsets"
@@ -287,7 +299,7 @@ fi
 
 # 14. -U -F --passthru: passthru ignored in multiline (buffered
 #     parity), touched lines only.
-"$PRG" -H -U -F --passthru 'alpha\nbeta' big.txt >p.out 2>p.err </dev/null; prc=$?
+"$PRG" -H -U -F --passthru "$(printf 'alpha\nbeta')" big.txt >p.out 2>p.err </dev/null; prc=$?
 if [ "$prc" -eq 0 ] && [ ! -s p.err ] && cmp -s exp_alpha_beta.txt p.out; then
     ok "PRG -U -F --passthru ignored, touched lines only"
 else
@@ -377,7 +389,7 @@ fi
 
 # 21. Regex -U (mmap fallback, documented non-streaming): output
 #     still exact. Pins fallback correctness, not memory.
-"$PRG" -H -U 'alpha\nbeta' big.txt >p.out 2>p.err </dev/null; prc=$?
+"$PRG" -H -U "$(printf 'alpha\nbeta')" big.txt >p.out 2>p.err </dev/null; prc=$?
 if [ "$prc" -eq 0 ] && [ ! -s p.err ] && cmp -s exp_alpha_beta.txt p.out; then
     ok "PRG -U regex fallback output exact"
 else
