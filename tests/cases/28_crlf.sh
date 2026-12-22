@@ -74,17 +74,17 @@ printf 'tests/corpus/crlf.txt:4:another needle in the middle\r\n' >>"$tmp/expect
 printf 'tests/corpus/crlf.txt:6:final needle line\r\n' >>"$tmp/expected"
 report ignore-case-n 0 "$code"
 
-# 4. End anchor: 'here$' matches line 1 even though a \r sits between
-#    "here" and the \n in the file; the \r is not line content.
-"$PRG" 'here$' tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
+# 4. End anchor: Step 12 rg semantics -- plain mode-e \r line-er
+#    ongsho, tai 'here$' kebol --crlf-ei line 1-e match kore.
+"$PRG" --crlf 'here$' tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
 : >"$tmp/expected"
 printf 'tests/corpus/crlf.txt:first line with needle here\r\n' >>"$tmp/expected"
 report anchor-end 0 "$code"
 
-# 5. End anchor on the last line: 'line$' matches line 6 only
+# 5. End anchor on the last line: --crlf 'line$' matches line 6 only
 #    ("plain line without the word" does not end in "line").
-"$PRG" -n 'line$' tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
+"$PRG" -n --crlf 'line$' tests/corpus/crlf.txt >"$tmp/actual" 2>"$tmp/stderr"
 code=$?
 : >"$tmp/expected"
 printf 'tests/corpus/crlf.txt:6:final needle line\r\n' >>"$tmp/expected"
