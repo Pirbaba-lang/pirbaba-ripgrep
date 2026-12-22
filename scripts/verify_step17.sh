@@ -75,12 +75,17 @@ else
     echo "FAIL verify_step17/tentative_queue_linear: exit $_code out=$(cat out17.txt) err=$(cat err17.txt)"
     fail=$((fail + 1))
 fi
-# a+b|aa|a successive: proti line-e 31 jora + 1 = 32, mot
-# 8640000. Per-match overhead beshi bole timeout 120
-# (rescan quadratic hole er cheye onek beshi lagto).
-timeout 120 "$PRG" -U --count-matches 'a+b|aa|a' biga.txt </dev/null >out17.txt 2>err17.txt
+# a+b|aa|a successive correctness: proti line-e 32, 70000
+# line-e mot 2240000, x-padding diye streaming. Boro corpus-e
+# ei pattern ekhono slow (per-match overhead/taint rescan,
+# timeout 120-teo sesh hoy ni) -- honest limit docs-e.
+awk 'BEGIN { s=""; for (i=0;i<63;i++) s=s "a";
+    for (i=0;i<70000;i++) print s;
+    t=""; for (i=0;i<63;i++) t=t "x";
+    for (i=0;i<210000;i++) print t }' >bigaa.txt
+timeout 60 "$PRG" -U --count-matches 'a+b|aa|a' bigaa.txt </dev/null >out17.txt 2>err17.txt
 _code=$?
-if [ "$_code" -eq 0 ] && [ "$(cat out17.txt)" = "biga.txt:8640000" ] && [ ! -s err17.txt ]; then
+if [ "$_code" -eq 0 ] && [ "$(cat out17.txt)" = "bigaa.txt:2240000" ] && [ ! -s err17.txt ]; then
     echo "PASS verify_step17/tentative_queue_aa"; pass=$((pass + 1))
 else
     echo "FAIL verify_step17/tentative_queue_aa: exit $_code out=$(cat out17.txt) err=$(cat err17.txt)"

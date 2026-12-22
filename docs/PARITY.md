@@ -448,3 +448,6 @@ BENCH.md), litfast hybrid baki microbench-e. Shadow-flag
 taint interval (flagged thread cut hole (owner,pos]
 taint, ..|a+de|a sothik ade), max-end ring shortcut,
 caller le_cache, AST alloc shrink.
+Limit: a+b|aa|a boro corpus-e ekhono slow (8.64M match
+timeout 120-te sesh hoy ni), per-match overhead/taint
+rescan baki. a+b|a linear gate pass.
