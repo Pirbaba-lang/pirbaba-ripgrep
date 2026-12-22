@@ -211,3 +211,13 @@ Arabic Ext-B/C, Kana Ext, Tangut/Nushu, post-15.0.
 in builtin unicode mode, standalone and in classes;
 complements never match an invalid byte. `--no-unicode` /
 `(?-u)` byte mode unchanged; `(?-u:...)` scoped restore.
+
+## Step 14 update (CI pending)
+SMP word table completed: 300 ranges added so `rx_word_cp`
+matches the Unicode 15.0 Word property across the SMP
+(Linear B, cuneiform, Egyptian hieroglyphs, Anatolian,
+Imperial Aramaic/Palmyrene/Nabataean/Hatran/Pahlavi,
+Old Turkic/Hungarian, Manichaean, Avestan, Indic SMP,
+Tangut/Nushu components in Word, CJK Ext-I/J, variation
+selectors). Remaining subset gaps are post-Unicode-15.0
+additions and BMP blocks outside the Step 12/13 table.

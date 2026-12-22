@@ -89,7 +89,7 @@ format bytes including the null-buffer `-1`.
 
 ## Prebuilt package (`src/lib.prr`) and registry publish
 
-`pirbaba.toml` publishes `ripgrep_lib` 0.11.0 with entry
+`pirbaba.toml` publishes `ripgrep_lib` 0.14.0 with entry
 `src/lib.prr`: a compact, self-contained subset (no sibling-module
 imports) with the same names where present — `rg_glob_match` /
 `glob_mile` (now with `[abc]`/`[^abc]`/`[!abc]`
@@ -98,13 +98,13 @@ unclosed-`[` literal, mirroring `glob.prr`), `rg_ignore_match` /
 `upekkha_mile`, `rg_literal_search` / `khonjo_literal`,
 `rg_literal_contains` / `literal_ache`, `rg_literal_count` /
 `literal_gono`, and `lib_selftest()` / `lib_nijporikkha()`.
-Bangla-script aliases are facade-only for now: released 0.11.0
+Bangla-script aliases are facade-only for now: released 0.12.0
 prebuilt partition emits invalid asm symbols for Bangla-named
 package functions (R33), so the package entry stays
 English+Banglish until that is fixed and CI-proven. Regex, byte scan, line helpers and the printer
 stay facade-only (source path): the package entry has no verified
 English store/alloc primitive to format into a caller buffer with,
-and every added byte counts against the released-0.11.0 prebuilt
+and every added byte counts against the released-0.12.0 prebuilt
 partition limit (R31, below).
 
 Publish is staged — publishing the whole repo tree is
@@ -114,18 +114,18 @@ does it in CI:
 
 ```sh
 stage=$(mktemp -d); mkdir -p "$stage/src"
-printf '[package]\nname = "ripgrep_lib"\nversion = "0.11.0"\nentry = "src/lib.prr"\n' > "$stage/pirbaba.toml"
+printf '[package]\nname = "ripgrep_lib"\nversion = "0.14.0"\nentry = "src/lib.prr"\n' > "$stage/pirbaba.toml"
 cp src/lib.prr "$stage/src/lib.prr"
 (cd "$stage" && pirbaba publish --prebuilt --registry <registry>)
-pirbaba inspect <registry>/ripgrep_lib/0.11.0/prebuilt/x86_64-linux-elf-abi1.prlib
+pirbaba inspect <registry>/ripgrep_lib/0.14.0/prebuilt/x86_64-linux-elf-abi1.prlib
 ```
 
 Consume from another project:
 
 ```sh
-pirbaba add 'ripgrep_lib@^0.11.0' --registry <registry>
+pirbaba add 'ripgrep_lib@^0.14.0' --registry <registry>
 # then `byabohar ripgrep_lib;` and call rg_glob_match(...) etc.
-pirbaba build   # prints "prebuilt ripgrep_lib 0.11.0" on the prebuilt path
+pirbaba build   # prints "prebuilt ripgrep_lib 0.14.0" on the prebuilt path
 ```
 
 `scripts/verify_prlib.sh "$PIRBABA_BIN"` runs this whole flow in CI
@@ -143,7 +143,7 @@ Nothing here fakes a registry the compiler does not support.
   `ignore`, `literal`, `line`, `rx_engine`, `memchr_scan`, `iobuf`)
   resolvable from the same directory as the consumer file
   (`scripts/verify_library.sh`). (2) Prebuilt package: `pirbaba.toml`
-  publishes `ripgrep_lib` 0.11.0 with entry `src/lib.prr` (glob /
+  publishes `ripgrep_lib` 0.14.0 with entry `src/lib.prr` (glob /
   ignore / literal subset, same names); `pirbaba publish --prebuilt`
   stores a `.prlib` and a consumer `pirbaba add`s it and links the
   prebuilt object without recompiling library source on exact
@@ -156,7 +156,7 @@ Nothing here fakes a registry the compiler does not support.
   `examples/demo_bn` are CI-green in pirbaba-clap, and `অনিরাপদ` is
   the grammar keyword for `onirapod`; the facade wrappers use that
   form, the package entry uses plain `কাজ ... -> সংখ্যা { ফেরত ...; }`
-  for its five Bangla names. If released 0.11.0 rejects any of it,
+  for its five Bangla names. If released 0.12.0 rejects any of it,
   CI shows the exact error and that is the minimal repro for the
   Pirbaba creator — the English/Banglish names do not change either
   way.

@@ -5,6 +5,15 @@ A [ripgrep](https://github.com/BurntSushi/ripgrep) clone written in
 speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
+## Status (Step 14, CI pending)
+SMP historic/modern word table (300 ranges, Unicode 15.0
+Word), incremental Pike frontier (live clist state, no
+candidate rescan), PCRE2 PARTIAL_HARD frontier streaming
+(unbounded -U lookahead/backref, geometric refill,
+64KiB lookbehind context). Gate scripts/verify_step14.sh,
+Python zero. SIMD still blocked (released Pirbaba
+0.12.0; 0.13 unreleased). Version 0.14.0.
+
 ## Status (Step 13, CI green 51030002142, commit d7803a2)
 Word table expansion (~380 ranges, Unicode 15.0 subset),
 \d\D\s\S unicode Nd/White_Space, PCRE2 (*ANYCRLF) +

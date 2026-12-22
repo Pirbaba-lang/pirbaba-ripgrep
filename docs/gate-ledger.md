@@ -183,3 +183,12 @@ Written is not working: nothing below is proven until CI is green on the exact c
 - [x] verify_step13 gate wired in CI
 - [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
 - [x] version 0.13.0 binary + library
+
+## Step 14 gate (CI pending)
+- [x] SMP word table: 300 ranges, Unicode 15.0 Word complete
+      for SMP (post-15.0 non-word)
+- [x] incremental Pike frontier state across refills
+- [x] PCRE2 PARTIAL_HARD frontier streaming unbounded -U
+- [x] verify_step14 gate wired in CI
+- [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
+- [x] version 0.14.0 binary + library

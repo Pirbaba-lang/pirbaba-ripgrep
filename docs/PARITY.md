@@ -341,3 +341,19 @@ PCRE2 unbounded/lookaround/backreference stays mmap
 fallback with identical output. SIMD still blocked:
 released Pirbaba 0.12.0, 0.13 unreleased (R32).
 Version 0.13.0 binary + library.
+
+## Step 14 status (CI pending)
+SMP word table completed for Unicode 15.0 Word property
+(300 added ranges: Linear B, cuneiform, hieroglyphs,
+Anatolian, Aramaic family, Indic SMP, CJK Ext-I/J,
+variation selectors; post-15.0 still non-word). Builtin
+unbounded `-U` frontier is incremental: live Pike clist,
+position and last-match persist across refills, so each
+candidate byte steps once instead of rescanning per chunk.
+PCRE2 unbounded `-U` streams via PARTIAL_HARD frontier
+(PARTIAL_SOFT check for an earlier complete match,
+NOTBOL when the window base is non-zero, 64KiB lookbehind
+context retained, geometric refill so partial rescans are
+O(candidate) total); lookahead/backreference included.
+SIMD still blocked: released Pirbaba 0.12.0, 0.13
+unreleased (R32). Version 0.14.0 binary + library.

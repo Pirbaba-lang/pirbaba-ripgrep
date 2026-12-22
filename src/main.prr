@@ -6747,8 +6747,14 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
   dhoro bodlano pending: songkhya = 0;
   dhoro bodlano pend_ms: songkhya = 0;
   dhoro bodlano pend_me: songkhya = 0;
+  // Step 14: incremental Pike state + PCRE2 frontier
+  // geometric refill target (rescan O(candidate) mot).
+  dhoro bodlano frontier_state: songkhya = 0;
+  dhoro bodlano refill_target: songkhya = 0;
   jotokkhon stop == 0 {
     jodi eof == 0 {
+      dhoro bodlano fill_done: songkhya = 0;
+      jotokkhon fill_done == 0 {
       jodi used + 1048576 > cap {
         dhoro ncap: songkhya = cap * 2;
         dhoro nb: songkhya = boraddo(ncap);
@@ -6773,11 +6779,15 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
               jodi bin_is_binary(buf, used) == 1 {
                 dhoro mb: songkhya = mukto(buf);
                 dhoro df: songkhya = stream_dec_free(g);
+                dhoro ff: songkhya = rx_frontier_state_free(frontier_state);
                 ferot 0;
               }
             }
           }
         }
+      }
+      jodi produced <= 0 { fill_done = 1; }
+      jodi base + used >= refill_target { fill_done = 1; }
       }
     }
     dhoro bodlano processing: songkhya = 1;
@@ -6818,10 +6828,9 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
           dhoro bodlano horizon: songkhya = avail_end;
           dhoro bodlano frontier_mode: songkhya = 0;
           jodi eof == 0 {
-            jodi g_get(g, 1008) == 0 {
-              jodi bound < 0 { frontier_mode = 1; }
-              jodi bound > 1048576 { frontier_mode = 1; }
-            }
+            // Step 14: PCRE2 unbounded-o frontier (PARTIAL_HARD).
+            jodi bound < 0 { frontier_mode = 1; }
+            jodi bound > 1048576 { frontier_mode = 1; }
             jodi frontier_mode == 1 {
               horizon = avail_end - 4;
             } nahole {
@@ -6839,16 +6848,45 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
             dhoro bodlano fme: songkhya = 0;
             dhoro bodlano frontier_at: songkhya = 0 - 1;
             jodi g_get(g, 1008) == 1 {
+              // NOTEOL=2, NOTBOL=1 (base>0 hole \A bhul na),
+              // PARTIAL_HARD=32, PARTIAL_SOFT=16. HARD partial
+              // (-2, ovector[0]=partial start) age complete
+              // match thakleo partial dey, tai SOFT diye age
+              // complete match partial-er age kina jachai.
               dhoro bodlano mopts: songkhya = 0;
               jodi eof == 0 { mopts = 2; }
+              jodi base > 0 { mopts = mopts + 1; }
+              jodi frontier_mode == 1 { mopts = mopts + 32; }
               dhoro rc2: songkhya = pcre2exec_match(g_get(g, 992), buf, used, search_from - base, mopts, g_get(g, 1000));
               jodi rc2 >= 0 {
                 found2 = 1;
                 fms = base + pcre2exec_ovector_pao(g_get(g, 1000), 0);
                 fme = base + pcre2exec_ovector_pao(g_get(g, 1000), 1);
               }
+              jodi rc2 == 0 - 2 {
+                dhoro partial_at: songkhya = base + pcre2exec_ovector_pao(g_get(g, 1000), 0);
+                dhoro rc3: songkhya = pcre2exec_match(g_get(g, 992), buf, used, search_from - base, mopts - 32 + 16, g_get(g, 1000));
+                jodi rc3 >= 0 {
+                  dhoro cms: songkhya = base + pcre2exec_ovector_pao(g_get(g, 1000), 0);
+                  jodi cms < partial_at {
+                    found2 = 1;
+                    fms = cms;
+                    fme = base + pcre2exec_ovector_pao(g_get(g, 1000), 1);
+                  }
+                }
+                jodi found2 == 0 { frontier_at = partial_at; }
+              }
             } nahole jodi frontier_mode == 1 {
-              dhoro frc: songkhya = rx_find_span_frontier(g_get(g, 24), buf, used, g_get(g, 248), search_from - base, g_get(g, 288));
+              jodi frontier_state == 0 {
+                frontier_state = rx_frontier_state_new(g_get(g, 24));
+              }
+              dhoro bodlano frc: songkhya = 0;
+              jodi frontier_state != 0 {
+                dhoro bind: songkhya = rx_frontier_state_bind(frontier_state, base, search_from, g_get(g, 288));
+                frc = rx_find_span_frontier_state(g_get(g, 24), buf, used, g_get(g, 248), frontier_state);
+              } nahole {
+                frc = rx_find_span_frontier(g_get(g, 24), buf, used, g_get(g, 248), search_from - base, g_get(g, 288));
+              }
               jodi frc == 1 {
                 found2 = 1;
                 fms = base + g_get(g_get(g, 288), 0);
@@ -6877,7 +6915,17 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
                 stop = 1;
               } nahole {
                 dhoro bodlano new_from2: songkhya = horizon + 1;
-                jodi frontier_at >= 0 { new_from2 = frontier_at; }
+                jodi frontier_at >= 0 {
+                  new_from2 = frontier_at;
+                  // PCRE2 partial rescan geometric refill-e
+                  // O(candidate) mot; builtin Pike state-e
+                  // rescan nai bole target lage na.
+                  jodi g_get(g, 1008) == 1 {
+                    jodi avail_end - frontier_at > 1048576 {
+                      refill_target = frontier_at + (avail_end - frontier_at) * 2;
+                    }
+                  }
+                }
                 dhoro nl1b: songkhya = stream_count_nl(buf, search_from - base, new_from2 - base);
                 jodi nl1b > 0 {
                   dhoro last1b: songkhya = stream_last_nl(buf, search_from - base, new_from2 - base);
@@ -7036,8 +7084,13 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
       }
     }
     // Retain line-start theke, tar age 1 context byte shoho
-    // (BOL/protibeshi jachai window-tei thake).
+    // (BOL/protibeshi jachai window-tei thake). Step 14:
+    // PCRE2 lookbehind-er jonno search_from-er age 64KiB
+    // context-o retain (line-start aro age hole setai).
     dhoro bodlano retain: songkhya = ls_search;
+    jodi search_from > 65536 {
+      jodi search_from - 65536 < retain { retain = search_from - 65536; }
+    }
     jodi retain > 0 { retain = retain - 1; }
     jodi retain > base {
       dhoro mv: songkhya = copy_bytes(buf, buf + retain - base, used - retain + base);
@@ -7050,6 +7103,7 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
   }
   dhoro mr: songkhya = mukto(buf);
   dhoro dec_free: songkhya = stream_dec_free(g);
+  dhoro ff2: songkhya = rx_frontier_state_free(frontier_state);
   dhoro st1: songkhya = g_set(g, 712, g_get(g, 712) + 1);
   dhoro st2: songkhya = g_set(g, 720, g_get(g, 720) + total);
   dhoro st3: songkhya = g_set(g, 728, g_get(g, 728) + count);
@@ -7540,10 +7594,10 @@ onirapod kaj stream_plain_ok(g: songkhya) -> songkhya {
       }
       // Step 13: builtin unbounded frontier stream hoy exact
       // (dead/final/live siddhanto, memory O(live candidate +
-      // longest line), bounded claim na). PCRE2 unbounded/
-      // lookaround/backref ekhono mmap fallback.
-      jodi g_get(g, 1008) == 0 { ferot 1; }
-      ferot 0;
+      // longest line), bounded claim na). Step 14: PCRE2
+      // unbounded-o PARTIAL_HARD frontier stream hoy;
+      // lookbehind context 64KiB retain, geometric refill.
+      ferot 1;
     }
   }
   ferot 1;
@@ -8222,7 +8276,7 @@ onirapod kaj mul_asol() -> songkhya {
   jodi pat_idx == 0 - 3 { ferot selftest_chalao(); }
   jodi pat_idx == 0 - 4 { ferot type_list_print(g); }
   jodi pat_idx == 0 - 6 {
-    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.13.0 (Step 13)");
+    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.14.0 (Step 14)");
     ferot 0;
   }
   jodi pat_idx == 0 - 7 { ferot pcre2_version_chhapao(); }
