@@ -85,6 +85,7 @@ byabohar st2_argparse;
 ghoshona kaj dup_bytes(p: songkhya, len: songkhya) -> songkhya;
 ghoshona kaj copy_bytes(dst: songkhya, src: songkhya, len: songkhya) -> songkhya;
 ghoshona kaj setup_clone(g: songkhya, clone: songkhya) -> songkhya;
+ghoshona kaj setup_fallback(clone: songkhya) -> songkhya;
 ghoshona kaj fold_byte(c: songkhya) -> songkhya;
 ghoshona kaj pat_has_nonascii(pat: songkhya, patlen: songkhya) -> songkhya;
 ghoshona kaj main_env_get(name: &lekha, buf: songkhya, cap: songkhya) -> songkhya;
@@ -7930,6 +7931,7 @@ kaj prg_worker(gg: songkhya) -> songkhya {
     dhoro tmpl: songkhya = g_get(gg, 2048);
     dhoro start: songkhya = g_get(gg, 2056);
     dhoro endpos: songkhya = g_get(gg, 2064);
+    dhoro pre_md: songkhya = g_get(gg, 2072);
     dhoro cp: songkhya = copy_bytes(gg, tmpl, 2048);
     dhoro a1: songkhya = g_set(gg, 168, 0);
     dhoro a2: songkhya = g_set(gg, 176, 0);
@@ -7955,7 +7957,22 @@ kaj prg_worker(gg: songkhya) -> songkhya {
     dhoro a19: songkhya = g_set(gg, 880, 0);
     dhoro a20: songkhya = g_set(gg, 1600, 0);
     dhoro a21: songkhya = g_set(gg, 1608, 0);
-    dhoro setup: songkhya = setup_clone(tmpl, gg);
+    dhoro bodlano setup: songkhya = 0;
+    jodi pre_md != 0 {
+      // PCRE2 match_data main-e serial banano (meta 2072):
+      // worker-e concurrent dl_dak segfault korechilo
+      // (Step 19 CI 51136801861, parallel_pcre2 j4=139).
+      dhoro span: songkhya = boraddo(64);
+      dhoro ss: songkhya = g_set(gg, 288, span);
+      dhoro pm: songkhya = g_set(gg, 1000, pre_md);
+      jodi g_get(gg, 24) != 0 {
+        dhoro np: songkhya = rx_prog_clone(g_get(gg, 24));
+        jodi np == 0 { setup = setup_fallback(gg); }
+        nahole { dhoro pp: songkhya = g_set(gg, 24, np); }
+      }
+    } nahole {
+      setup = setup_clone(tmpl, gg);
+    }
     jodi setup != 0 {
       dhoro se: songkhya = g_set(gg, 40, 1);
       ferot 0;
@@ -8051,6 +8068,11 @@ onirapod kaj run_parallel(g: songkhya, count: songkhya, nthreads: songkhya) -> s
     dhoro m1: songkhya = g_set(clone, 2048, tmpl_src);
     dhoro m2: songkhya = g_set(clone, 2056, t * per);
     dhoro m3: songkhya = g_set(clone, 2064, endpos);
+    dhoro bodlano pre_md: songkhya = 0;
+    jodi g_get(g, 1008) == 1 {
+      pre_md = pcre2exec_match_data_banao(g_get(g, 992));
+    }
+    dhoro m4: songkhya = g_set(clone, 2072, pre_md);
     dhoro sc: songkhya = g_set(clones, t * 8, clone);
     dhoro bodlano raw: songkhya = suta_chalu(prg_worker, clone);
     dhoro sh: songkhya = g_set(handles, t * 8, raw);
