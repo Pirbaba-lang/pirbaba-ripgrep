@@ -295,7 +295,7 @@ as the Step 11 gate.
 CI green on the exact commit above (streaming 50/50 +
 step11 21/21).
 
-## Step 12 status (unverified until CI green on the exact commit)
+## Step 12 status (CI green 51026813256, commit 1777d19)
 CRLF semantics reach the engine: `--crlf` (G648) compiles via
 `rx_compile4(..., crlf)`, `(?R)`/`(?-R)` inline with scoped
 `(?R:...)` restore, plain `$` only before LF/EOF and `^` only

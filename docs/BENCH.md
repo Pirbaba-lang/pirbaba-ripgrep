@@ -504,7 +504,11 @@ real, no blanket improvement claim. `-j1` large baseline
 10.10x. Still slower than rg; SIMD memchr is 0.13-dev,
 not in released 0.12.0.
 
-## Step 12 bench (unverified until CI green)
-Numbers land here from the Step 12 CI log after the gate
-run; no claim before that. SIMD memchr remains 0.13-dev,
-not in released Pirbaba 0.12.0.
+## Step 12 bench (CI green 51026813256, commit 1777d19)
+Default-vs-rg, 4-core CI, 5 runs + warmup, avg ratio:
+small 1.60x (prg 8ms / rg 5ms), large 4.58x (55/12),
+regex 3.82x (42/11), no-match 2.27x slower (25/11).
+Step 11 was 1.60/4.73/3.90/2.30x — essentially flat, CI
+variance is real, no improvement claim. `-j1` large
+baseline 8.83x (106/12). Still slower than rg; SIMD
+memchr remains 0.13-dev, not in released Pirbaba 0.12.0.

@@ -290,7 +290,7 @@ bounded as §Memory; regex/PCRE2 multiline, `--null-data`,
 and `--max-bytes` do not" — nothing wider, and Step 11 D
 only once its gate is CI-green.
 
-## Step 12 update (unverified until CI green)
+## Step 12 update (CI green 51026813256, commit 1777d19)
 Bounded `-U` regex/PCRE2 now streams exact for files
 >=16MiB: setup computes a max match length bound B
 (`rx_max_match_len` DFS over the compiled program, op25

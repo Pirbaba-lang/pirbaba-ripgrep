@@ -177,7 +177,7 @@ and making the regex engine scalar-aware (or compiling classes to
 code-point ranges) — in that order, since span output currently
 disagrees with line selection.
 
-## Step 12 update (unverified until CI green)
+## Step 12 update (CI green 51026813256, commit 1777d19)
 Word neighbours and `\w`/`\W` consumption now use the
 `unicode_word2` subset table wired into `rx_engine`
 (`rx_word_cp`; corrections: 1523-1524 and 12443-12444 are
