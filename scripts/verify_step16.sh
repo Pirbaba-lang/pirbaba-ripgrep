@@ -27,7 +27,7 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-printf '%s\n' 'ᢰᢰ' 'ⸯⸯ' 'ﭐﭐ' '﷐﷐' >"$tmp/bmp.txt"
+printf '%s\n' 'ᢰᢰ' 'ⸯⸯ' 'ﭐﭐ' 'ﷰﷰ' >"$tmp/bmp.txt"
 printf '%s\n' 'ᢰcat' 'catᢰ' 'cat' '«cat»' >"$tmp/neigh.txt"
 cd "$tmp" || exit 1
 
@@ -50,7 +50,7 @@ check() {
 }
 
 check version 0 'pirbaba-ripgrep 0.16.0 (Step 16)\n' --version
-check bmp_word 0 'bmp.txt:1:ᢰᢰ\nbmp.txt:2:ⸯⸯ\nbmp.txt:3:ﭐﭐ\nbmp.txt:4:﷐﷐\n' -H -n -o '\w+' bmp.txt
+check bmp_word 0 'bmp.txt:1:ᢰᢰ\nbmp.txt:2:ⸯⸯ\nbmp.txt:3:ﭐﭐ\nbmp.txt:4:ﷰﷰ\n' -H -n -o '\w+' bmp.txt
 check bmp_neighbour 0 'neigh.txt:3:cat\nneigh.txt:4:«cat»\n' -H -n -w cat neigh.txt
 
 # --- tagged multi-start Pike frontier (streaming >=16MiB) ---
@@ -68,8 +68,8 @@ else
     echo "FAIL verify_step16/pike_dead_linear: exit $_code (want 1)"
     fail=$((fail + 1))
 fi
-check pike_leftmost_longest 0 'aaab\n' -U -o 'a+b|a' bigleft.txt
-check pike_leftmost_first 0 'a\n' -U -o 'a|a+b' bigleft.txt
+check pike_leftmost_longest 0 'aaab\n' -U --no-filename -o 'a+b|a' bigleft.txt
+check pike_leftmost_first 0 'a\na\na\n' -U --no-filename -o 'a|a+b' bigleft.txt
 
 total=$((pass + fail))
 echo "VERIFY STEP16 $pass/$total"

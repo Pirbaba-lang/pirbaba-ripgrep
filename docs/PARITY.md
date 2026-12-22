@@ -413,3 +413,8 @@ regex/lines from prebuilt. Tagged multi-start Pike frontier
 replaces anchored-attempt frontier (a+b on a^L linear).
 SIMD threshold 16 -> 64 (bench line ~55B, per-line builtin
 overhead profile). Version 0.16.0 binary + library.
+Step 16 fix1: verify_step16 expectation bhul (U+FDD0 typed
+for U+FDF0, -o filename prefix, leftmost-first 3 matches);
+SIMD threshold 64 bench 4.14/4.33/3.79/2.92x, -j1 6.21x
+vs threshold-16 re-pin 3.83/4.25/3.15/2.42x, -j1 5.38x --
+tune rejected by measurement, threshold back to 16.
