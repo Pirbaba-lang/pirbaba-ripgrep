@@ -227,3 +227,7 @@ Step 15 final: CI green 51048724823 commit cb700b8.
 - [ ] bench default-vs-rg + -j1 recorded
 - [ ] R30/R31 probe verdict recorded
 - [x] version 0.15.1 binary + library
+0.13.1 re-pin final: CI green 51079287244 commit aea18a7.
+- [x] exact 0.13.1 pin/assert, all gates, PRLIB OK
+- [x] bench 3.83/4.25/3.15/2.42x, -j1 5.38x (mixed)
+- [x] PROBE R30 PASS, PROBE R31 PASS (removal Step 16)

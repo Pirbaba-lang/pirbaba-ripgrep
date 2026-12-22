@@ -398,3 +398,9 @@ wrappers restored; R34 root cause was the 0.12
 frame-placeholder flush bug, fixed in 0.13.0, compact
 table replaced by the 701-branch chain. R30 exact mask
 and R31 compact entry stay until separately proven.
+
+0.13.1 re-pin update (CI green 51079287244, commit aea18a7):
+PROBE R30 PASS -- osongkhya64 classic-mask subtraction and
+multiply count now wrap (exit 42 probe). PROBE R31 PASS --
+full-facade sibling-import entry publishes --prebuilt.
+Workaround removal itself lands in Step 16 under gate proof.

@@ -561,3 +561,9 @@ worse; CI variance real, no blanket SIMD speed claim.
 Same bench as Step 15 (default auto + -j1 vs rg). Numbers
 land here after the CI run. Step 15 (0.13.0) final was
 3.75/4.19/3.24/2.60x slower, -j1 large 5.41x, mixed.
+0.13.1 re-pin final (CI green 51079287244, commit aea18a7,
+Pirbaba 0.13.1 exact, 4-core): small 3.83x (23/6ms median),
+large 4.25x (51/12), regex 3.15x (41/13), no-match 2.42x
+(29/12) slower; -j1 large 5.38x (70/13). Step 15 (0.13.0)
+3.75/4.19/3.24/2.60x, -j1 5.41x. Mixed/flat, CI variance
+real, no blanket SIMD speed claim.

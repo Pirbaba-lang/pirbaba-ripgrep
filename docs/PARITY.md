@@ -389,3 +389,11 @@ library. R30/R31 removal probe report-only in CI
 (scripts/probe_r30_r31.sh): classic SWAR mask/multiply wrap
 and full-facade sibling-import prebuilt publish. Bench and
 probe verdicts land here after the CI run; no claim before.
+0.13.1 re-pin final: CI green 51079287244 commit aea18a7,
+Pirbaba 0.13.1 exact asserted, all gates green, PRLIB
+CONSUMER OK, Python zero. Bench 3.83/4.25/3.15/2.42x
+slower, -j1 large 5.38x; Step 15 (0.13.0) was
+3.75/4.19/3.24/2.60x, -j1 5.41x -- mixed/flat, no blanket
+SIMD claim. PROBE R30 PASS (classic mask + multiply wrap,
+exit 42); PROBE R31 PASS (full-facade sibling-import
+prebuilt published). Actual workaround removal is Step 16.
