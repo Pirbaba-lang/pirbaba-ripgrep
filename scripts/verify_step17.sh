@@ -102,6 +102,9 @@ awk 'BEGIN { print "aaab"; s=""; for (i=0;i<63;i++) s=s "x";
     for (i=0;i<270000;i++) print s }' >bigleft.txt
 check tentative_leftmost_longest 0 'aaab\n' -U --no-filename -o 'a+b|a' bigleft.txt
 check tentative_leftmost_first 0 'a\na\na\n' -U --no-filename -o 'a|a+b' bigleft.txt
+awk 'BEGIN { print "aaa"; s=""; for (i=0;i<63;i++) s=s "x";
+    for (i=0;i<270000;i++) print s }' >bigaaa.txt
+check tentative_aa_tail 0 'aa\na\n' -U --no-filename -o 'a+b|aa|a' bigaaa.txt
 
 total=$((pass + fail))
 echo "VERIFY STEP17 $pass/$total"
