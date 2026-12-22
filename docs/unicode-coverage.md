@@ -176,3 +176,24 @@ Closing the gap means wiring one of the model modules into
 and making the regex engine scalar-aware (or compiling classes to
 code-point ranges) — in that order, since span output currently
 disagrees with line selection.
+
+## Step 12 update (unverified until CI green)
+Word neighbours and `\w`/`\W` consumption now use the
+`unicode_word2` subset table wired into `rx_engine`
+(`rx_word_cp`; corrections: 1523-1524 and 12443-12444 are
+not word) with strict UTF-8 decoding (overlong, surrogate,
+>U+10FFFF and truncated sequences are invalid). `-w` fails
+beside an invalid neighbour; `\b`/`\B` coerce invalid to
+non-word. `\w`/`\W` consume whole codepoints via op25 and
+cached dynamic CHAR chains, standalone and inside classes;
+explicit non-ASCII class items combined with `\w` in one
+class are still byte-subset. POSIX
+word/alpha/alnum/print/graph are ASCII-only (rg default).
+The table is still a subset: blocks outside Latin,
+Combining/Greek/Cyrillic, Hebrew/Arabic, Devanagari/Bangla,
+Thai, general punctuation/symbols, Roman Nl, CJK/kana,
+CJK ideographs, Hangul and variation/presentation/fullwidth
+report non-word whatever their real category. `\d`/`\s`
+remain ASCII-only in the builtin engine; PCRE2 mode is
+UTF+UCP whenever unicode mode is on (MATCH_INVALID_UTF for
+invalid subjects), so PCRE2 `\w` is full UCP, not UTS#18.

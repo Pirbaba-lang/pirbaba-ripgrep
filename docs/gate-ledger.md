@@ -150,3 +150,18 @@ Written is not working: nothing below is proven until CI is green on the exact c
       (docs/BENCH.md, variance noted)
 - [ ] SIMD blocked: released 0.12.0 has none, 0.13 unreleased (R32)
 - [x] version 0.11.0 binary + library, PRLIB CONSUMER OK
+
+## Step 12 gate (unverified until CI green)
+- [ ] CRLF engine semantics: --crlf/(?R) scoped, plain vs
+      crlf $/^/dot, -o CRLF terminator + internal CR strip;
+      verify_flags_step7 no-crlf pin flipped 0 -> 1 (rg)
+- [ ] -U -F -w/-x validation (empty/overlap/crlf matrix)
+- [ ] unicode word table neighbours + op25 \w consumption,
+      POSIX ASCII-only, invalid asymmetry -w vs \b
+- [ ] PCRE2 unicode-always + MULTILINE + (*CRLF), PCRE2 -U
+      buffered fix
+- [ ] bounded-window -U streaming exact; unbounded/
+      lookaround fallback mmap, stats-bytes discriminator
+- [ ] verify_step12 64/64, bench numbers from CI log
+- [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
+- [ ] version 0.12.0 binary + library

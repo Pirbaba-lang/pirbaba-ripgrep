@@ -503,3 +503,8 @@ Step 10 1.67/5.23/3.77/2.90x — mixed, CI variance is
 real, no blanket improvement claim. `-j1` large baseline
 10.10x. Still slower than rg; SIMD memchr is 0.13-dev,
 not in released 0.12.0.
+
+## Step 12 bench (unverified until CI green)
+Numbers land here from the Step 12 CI log after the gate
+run; no claim before that. SIMD memchr remains 0.13-dev,
+not in released Pirbaba 0.12.0.

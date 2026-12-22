@@ -289,3 +289,24 @@ UTF-16-BOM decode and `-U -F` (incl. `-o`) stream ≥16 MiB,
 bounded as §Memory; regex/PCRE2 multiline, `--null-data`,
 and `--max-bytes` do not" — nothing wider, and Step 11 D
 only once its gate is CI-green.
+
+## Step 12 update (unverified until CI green)
+Bounded `-U` regex/PCRE2 now streams exact for files
+>=16MiB: setup computes a max match length bound B
+(`rx_max_match_len` DFS over the compiled program, op25
+cost 4, cycle = unbounded; PCRE2 bound is 4x the rx bound
+of the pre-`-w`-wrap pattern, `\p`/`[:` in the pattern or
+an rx-compile failure means unbounded) stored in G1744.
+`stream_plain_ok` admits `-U` non-JSON when `-F` has a
+non-empty pattern or 0 <= B <= 1048576 (still rejecting
+`--null-data`/`--max-bytes`). The window search only
+accepts matches starting at or before
+horizon = avail_end - B - 4 pre-EOF (span plus neighbour
+bytes are inside the window, PCRE2 NOTEOL pre-EOF), then
+advances `search_from` to horizon+1 and refills; compaction
+retains from line start with one context byte. Unbounded,
+lookaround and backreference patterns fall back to mmap
+with identical output (stats bytes searched shows the
+difference under `-q`). `-U -F -w`/`-x` validate at pending
+resolution, reject advancing by one. Gate:
+scripts/verify_step12.sh streaming cases.

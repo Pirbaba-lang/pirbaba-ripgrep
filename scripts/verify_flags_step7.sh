@@ -171,8 +171,9 @@ check_has  multiline-dotall-kept 0 'hello needle' \
 check_lacks no-binary 0 'needle before' --text --no-binary needle bin.dat
 check_lacks no-text   0 'needle before' --binary --no-text needle bin.dat
 check_has  crlf       0 'needle crlf' --crlf 'needle crlf$' crlf.txt
-# known divergence: trailing CR stripped in line scan, $ matches either way
-check_exit no-crlf    0 --crlf --no-crlf 'needle crlf$' crlf.txt
+# Step 12: plain $ kebol LF/EOF-er age, CR line-er ongsho bole
+# --no-crlf-e 'needle crlf$' CRLF line-e match kore na (rg).
+check_exit no-crlf    1 --crlf --no-crlf 'needle crlf$' crlf.txt
 check_has  no-fixed-strings 0 'hello needle' -F --no-fixed-strings 'need.e' a.txt
 
 # --- ignore family undos ---

@@ -294,3 +294,30 @@ scripts/verify_streaming_step11.sh (21 cases), wired in CI
 as the Step 11 gate.
 CI green on the exact commit above (streaming 50/50 +
 step11 21/21).
+
+## Step 12 status (unverified until CI green on the exact commit)
+CRLF semantics reach the engine: `--crlf` (G648) compiles via
+`rx_compile4(..., crlf)`, `(?R)`/`(?-R)` inline with scoped
+`(?R:...)` restore, plain `$` only before LF/EOF and `^` only
+after LF, crlf `$` before CR or lone LF and `^` after LF or
+lone CR, dot excludes CR only in crlf mode (dotall still
+matches both). `-o` terminator is CRLF under `--crlf`;
+multiline `-o` segments strip the internal trailing CR.
+`-U -F -w`/`-x` are validated (empty pattern never matches,
+overlap reject advances by one). Unicode word neighbours use
+the `unicode_word2` subset table copied into `rx_engine`
+(`rx_word_cp`, with 1523-1524 and 12443-12444 removed) plus
+strict UTF-8 decode: `-w` fails on an invalid neighbour,
+`\b`/`\B` coerce it to non-word, POSIX
+word/alpha/alnum/print/graph are ASCII-only, and `\w`/`\W`
+consume whole codepoints (op25 + cached dynamic CHAR chains;
+explicit non-ASCII class items beside `\w` stay a subset).
+PCRE2 gets UTF+UCP whenever unicode mode is on (plus
+MATCH_INVALID_UTF), MULTILINE under `-U`, and `(*CRLF)` under
+`--crlf`; PCRE2 `-U` buffered search now runs (it previously
+found nothing). Bounded `-U` regex/PCRE2 streams exact
+(bound B in G1744, horizon window); unbounded, lookaround
+and backreference patterns fall back to mmap with identical
+output. Gate: scripts/verify_step12.sh (64 cases). SIMD
+still blocked: released Pirbaba 0.12.0, 0.13 unreleased.
+Version 0.12.0 binary + library.

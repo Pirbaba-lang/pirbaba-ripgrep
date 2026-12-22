@@ -6,6 +6,17 @@ speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
 
+## Status (Step 12, unverified until CI green)
+CRLF engine semantics (--crlf/(?R) scoped, plain vs crlf
+$/^/dot), -U -F -w/-x validation, unicode word table
+neighbours + \w consumption (op25), POSIX ASCII-only,
+PCRE2 unicode-always/MULTILINE/(*CRLF) + PCRE2 -U buffered
+fix, exact bounded-window -U regex/PCRE2 streaming
+(unbounded/lookaround mmap fallback, identical output).
+Gate scripts/verify_step12.sh (64 cases). SIMD still
+blocked (released Pirbaba 0.12.0; 0.13 unreleased).
+Version 0.12.0.
+
 ## Status (Step 11, CI green 50987406575, commit 85e6edb)
 
 Python zero (sh runners, CI gate), first-byte-set regex

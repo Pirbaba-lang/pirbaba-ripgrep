@@ -13,14 +13,14 @@
 # Flow (commands verified against Pirbaba LANGUAGE.md package section
 # + tests/run.sh prebuilt block):
 #   1. pirbaba publish --prebuilt --registry <tmp>/registry   (repo root)
-#   2. assert <tmp>/registry/ripgrep_lib/0.11.0/prebuilt/
+#   2. assert <tmp>/registry/ripgrep_lib/0.12.0/prebuilt/
 #      x86_64-linux-elf-abi1.prlib exists; pirbaba inspect it
 #   3. scaffold a temp consumer (pirbaba.toml + src/main.prr) that
 #      really calls the library API (glob class/escape, ignore,
 #      literal count, Bangla alias, lib_selftest)
-#   4. pirbaba add 'ripgrep_lib@^0.11.0' --registry <tmp>/registry
+#   4. pirbaba add 'ripgrep_lib@^0.12.0' --registry <tmp>/registry
 #   5. pirbaba build; assert the build took the prebuilt path
-#      ("prebuilt ripgrep_lib 0.11.0" line), not a silent source
+#      ("prebuilt ripgrep_lib 0.12.0" line), not a silent source
 #      fallback -- a fallback here is a failure of this proof
 #   6. run the consumer; assert output lines and exit code 42
 # Prints "PRLIB CONSUMER OK" on success. Any step failing prints the
@@ -52,7 +52,7 @@ fi
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PKG=ripgrep_lib
-VER=0.11.0
+VER=0.12.0
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT INT TERM
 REG=$TMP/registry
@@ -76,7 +76,7 @@ fail() {
 # pirbaba.toml + src/lib.prr (+ LICENSE), staged verbatim.
 STAGE=$TMP/stage
 mkdir -p "$STAGE/src"
-printf '[package]\nname = "ripgrep_lib"\nversion = "0.11.0"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
+printf '[package]\nname = "ripgrep_lib"\nversion = "0.12.0"\nentry = "src/lib.prr"\n' > "$STAGE/pirbaba.toml"
 cp "$ROOT/src/lib.prr" "$STAGE/src/lib.prr"
 echo "== publish --prebuilt $PKG $VER (registry: $REG)"
 if ! (cd "$STAGE" && timeout 60 "$BIN" publish --prebuilt --registry "$REG") \
