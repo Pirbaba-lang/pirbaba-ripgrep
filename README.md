@@ -6,15 +6,21 @@ speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
 
-## Status (Step 11, CI pending)
+## Status (Step 11, CI green 50987406575, commit 85e6edb)
 
 Python zero (sh runners, CI gate), first-byte-set regex
 skip, unicode byte mode + grapheme preview + folding
 depth, types 49 -> 208, streaming residue (-o, passthru,
 stop-on-nonmatch, multi-pattern, UTF-16) wired; regex/
-PCRE2 multiline stays honest fallback. SIMD still blocked
-(released Pirbaba 0.12.0; 0.13 unreleased). Version
-0.11.0. Bench numbers after CI verdict.
+PCRE2 multiline stays honest fallback. fix7: `-w` is the
+rg half-boundary neighbour rule (engine assertion states,
+PCRE2 lookarounds), `-x` exact whole-line, `-w`/`-x`
+last-wins, empty-pattern semantics, plain-mode CR is part
+of the line (`--crlf` strips CR-before-LF only);
+verify_word 97/97. SIMD still blocked (released Pirbaba
+0.12.0; 0.13 unreleased). Version 0.11.0. Bench
+default-vs-rg (4-core CI): small 1.60x, large 4.73x,
+regex 3.90x, no-match 2.30x slower (docs/BENCH.md).
 
 ## Status (Step 10, CI green 50976732233, commit 357386d)
 

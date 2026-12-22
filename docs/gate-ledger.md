@@ -130,14 +130,23 @@ Written is not working: nothing below is proven until CI is green on the exact c
       library expectation; first push red at library
       selftest, fix1 green — both runs on record
 
-## Step 11 gate (CI pending)
-- [ ] Python zero: 7 runners rewritten sh, embedded python3
+## Step 11 gate (CI green 50987406575, commit 85e6edb)
+- [x] Python zero: 7 runners rewritten sh, embedded python3
       (PTY/JSON) replaced, code.py fixture renamed, CI gate
-- [ ] first-byte-set skip rx_search + unicode byte mode /
-      grapheme preview / folding expansion
-- [ ] types 49 -> 208 listed (rg 14.1.0 203 + 5 extension;
-      CI rg 15.1.0 drift report-only)
-- [ ] streaming residue -o/passthru/stop/multi/UTF-16 wired;
+- [x] first-byte-set skip rx_search + unicode byte mode /
+      grapheme preview / folding expansion (candidate 47/47,
+      unicode 64/64)
+- [x] types 49 -> 208 listed (rg 14.1.0 203 + 5 extension;
+      CI rg 15.1.0 drift report-only; types 163/163)
+- [x] streaming residue -o/passthru/stop/multi/UTF-16 wired
+      (streaming 50/50 + step11 21/21);
       regex/PCRE2 multiline honest fallback
+- [x] fix7 word/line/CR: `-w` half-boundary assertions,
+      `-x` exact, last-wins, empty pattern, plain CR in
+      line / `--crlf` strip-before-LF (verify_word 97/97;
+      first fix7 push red at flags-step8 null_data_then_crlf,
+      fix7b green — both runs on record)
+- [x] bench default-vs-rg 1.60/4.73/3.90/2.30x slower
+      (docs/BENCH.md, variance noted)
 - [ ] SIMD blocked: released 0.12.0 has none, 0.13 unreleased (R32)
-- [ ] version 0.11.0 binary + library
+- [x] version 0.11.0 binary + library, PRLIB CONSUMER OK

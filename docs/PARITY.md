@@ -253,7 +253,7 @@ byte-identical to `-j1` in CI. Library/binary version
 0.12.0 re-pin done (borrow + real-CR fixes); SIMD memchr
 is 0.13-dev, not in this build.
 
-## Step 11 slice C status (unverified, CI pending)
+## Step 11 slice C status (CI green 50987406575, commit 85e6edb)
 
 First-byte-set skip in the builtin regex VM (`rx_search`):
 candidate positions from the NFA start closure, SWAR scan for
@@ -268,9 +268,17 @@ not full UAX #29), and `uni_fold_cp` expansion (Latin
 Extended, Cyrillic Extended, Georgian Asomtavruli-to-Nuskhuri
 correction + Mtavruli, Cherokee, long s/Kelvin/micro),
 pinned in `scripts/verify_unicode.sh` / `verify_word.sh`.
-Written is not working: no CI verdict, no bench claim for the
-skip until coordinator CI measures it.
-## Step 11 slice D status (unverified, CI pending)
+CI green on the exact commit above; bench in docs/BENCH.md.
+fix7 also landed here: `-w` half-boundary neighbour rule
+(engine assertion ops 23/24, PCRE2 lookarounds, fixed-string
+neighbour check mirroring the engine byte>=128 word subset),
+`-x` exact whole-line (`\A(?:pat)\z` in line mode),
+`-w`/`-x` last-wins, empty-pattern `-w`/`-x` semantics, and
+plain-mode CR as part of the line (`--crlf` strips
+CR-before-LF only). verify_word 97/97. Residue: plain-mode
+`$` is still CRLF-aware in the engine (two gated expectations
+pin it), unicode word set is the byte>=128 subset.
+## Step 11 slice D status (CI green 50987406575, commit 85e6edb)
 Streaming residue wired in `src/main.prr`: `-o` (line mode and
 `-U -F` segment form), `--passthru`, `--stop-on-nonmatch`,
 multi-pattern `-e`/`-f` (combined regex, line mode), and
@@ -284,5 +292,5 @@ window would silently diverge), multi-pattern `-U`,
 `--null-data`, `--max-bytes`. Gate:
 scripts/verify_streaming_step11.sh (21 cases), wired in CI
 as the Step 11 gate.
-Written is not working: no Step 11 D parity claim until CI is
-green on the exact commit.
+CI green on the exact commit above (streaming 50/50 +
+step11 21/21).

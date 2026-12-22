@@ -494,7 +494,12 @@ is ~1.9x faster than `-j1` on the large corpus. Auto and
 `-j4` output byte-identical to `-j1`. Still slower than
 rg; no SIMD in released 0.12.0 (SIMD memchr is 0.13-dev).
 
-## Step 11 bench (CI pending)
-First-byte-set skip may move regex/no-literal numbers;
-types table 4x may cost -t paths. Numbers only from CI
-run on the exact commit; no claim before that.
+## Step 11 bench (CI green 50987406575, commit 85e6edb)
+Default-vs-rg, 4-core CI, 5 runs + warmup, avg ratio:
+small 1.60x (prg 8ms / rg 5ms), large 4.73x (52/11),
+regex 3.90x (39/10), no-match 2.30x slower. Step 11
+pre-fix7 red run measured 1.50/5.53/3.71/2.71x and
+Step 10 1.67/5.23/3.77/2.90x — mixed, CI variance is
+real, no blanket improvement claim. `-j1` large baseline
+10.10x. Still slower than rg; SIMD memchr is 0.13-dev,
+not in released 0.12.0.
