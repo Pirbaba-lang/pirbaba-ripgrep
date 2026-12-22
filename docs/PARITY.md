@@ -451,3 +451,12 @@ caller le_cache, AST alloc shrink.
 Limit: a+b|aa|a boro corpus-e ekhono slow (8.64M match
 timeout 120-te sesh hoy ni), per-match overhead/taint
 rescan baki. a+b|a linear gate pass.
+Step 17 final CI green 51116773663 commit 41e1f5d,
+version 0.17.0, verify_step17 11/11, PRLIB OK, Python
+zero. Hybrid rejected sob site (microbench upore),
+SIMD-whole thake. Startup: setup_clone + AST shrink +
+popcount. Tentative Pike queue + shadow promotion +
+taint interval; a+b|a linear, ^aa|a*de|ad|a sothik,
+aa tail sothik. Limit: a+b|aa|a boro corpus slow,
+queue/drop overflow old-mode rescan, PCRE2 lookbehind
+fallback, post-15 word non-word.

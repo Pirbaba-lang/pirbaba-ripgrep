@@ -605,3 +605,14 @@ taint ring-scan shortcut.
 Fix4 note: litfast hybrid-o bench kharap (4.14/7.93/
 5.19/3.14x, -j1 12.33x) -- sob hybrid site REJECTED,
 SIMD-whole-i thake; microbench report-only thakbe.
+Step 17 final: CI green 51116773663 commit 41e1f5d,
+Pirbaba 0.13.1, bench 3.14/3.35/2.89/2.38x slower
+(22/7, 57/17, 52/18, 31/13 ms), -j1 5.00x (85/17).
+Step 16 chilo 3.62/3.92/3.07/2.69x, -j1 5.14x -- sob
+ratio ektu bhalo, kintu CI variance real, blanket claim
+noy. Microbench: prefix0 (SIMD whole) sob dist-e fastest
+(dist4 6 vs hybrid32 17, dist31 6 vs 18, dist63 9 vs 19,
+dist256 18 vs 28, none 202 vs 212 ns/call) -- hybrid
+sob site REJECTED by measurement. Startup profile:
+version 2ms, files 3ms, needle j1 15ms, auto 22ms,
+empty 6ms; rg version 3ms needle 6ms.
