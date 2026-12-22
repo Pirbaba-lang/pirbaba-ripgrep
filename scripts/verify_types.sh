@@ -126,7 +126,6 @@ tree/a.ascx
 tree/a.asm
 tree/a.aspx
 tree/a.ats
-tree/a.auto.tfvars
 tree/a.avdl
 tree/a.avsc
 tree/a.awk
@@ -371,7 +370,6 @@ tree/meson.options
 tree/mkfile
 tree/noext
 tree/sub/b.rs
-tree/terraform.tfvars
 tree/unknown.zzz
 tree/upper.RS
 tree/x.c
@@ -715,7 +713,7 @@ exp_paths tree/a.conf tree/a.service tree/a.timer
 check_sorted t_systemd 0 -t systemd -l needle tree
 exp_paths tree/a.bib tree/a.tex
 check_sorted t_tex 0 -t tex -l needle tree
-exp_paths tree/a.auto.tfvars tree/a.tf tree/terraform.tfvars
+exp_paths tree/a.tf
 check_sorted t_tf 0 -t tf -l needle tree
 exp_paths tree/a.cts tree/a.mts tree/a.ts tree/a.tsx
 check_sorted t_ts 0 -t ts -l needle tree
@@ -860,7 +858,7 @@ printf '%s\n' \
     'proto: *.proto' \
     'protobuf: *.proto' \
     'rb: *.gemspec, *.rb, *.rbw, .irbrc, Gemfile, Rakefile, config.ru' \
-    'tf: *.auto.tfvars, *.auto.tfvars.json, *.terraform.lock.hcl, *.terraformrc, *.tf, *.tf.json, *.tfrc, terraform.rc, terraform.tfvars, terraform.tfvars.json' \
+    'tf: *.terraform.lock.hcl, *.terraformrc, *.tf, *.tf.json, *.tfrc, terraform.rc' \
     'vue: *.vue' \
     'zsh: *.zsh, .zlogin, .zlogout, .zprofile, .zshenv, .zshrc, zlogin, zlogout, zprofile, zshenv, zshrc' \
     >"$tmp/exp"
@@ -1312,7 +1310,7 @@ tcl tree/a.tcl
 tex tree/a.bib tree/a.tex
 texinfo tree/a.texi
 textile tree/a.textile
-tf tree/a.auto.tfvars tree/a.tf tree/terraform.tfvars
+tf tree/a.tf
 thrift tree/a.thrift
 toml tree/Cargo.lock tree/alire.toml tree/conf.toml
 ts tree/a.cts tree/a.mts tree/a.ts tree/a.tsx
