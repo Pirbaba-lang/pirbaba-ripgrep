@@ -5,6 +5,19 @@ A [ripgrep](https://github.com/BurntSushi/ripgrep) clone written in
 speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
+## Status (Step 13, CI green 51030002142, commit d7803a2)
+Word table expansion (~380 ranges, Unicode 15.0 subset),
+\d\D\s\S unicode Nd/White_Space, PCRE2 (*ANYCRLF) +
+always MULTILINE (lone-CR divergence fixed), builtin
+unbounded -U frontier streaming exact (PCRE2 unbounded
+mmap fallback). Gate scripts/verify_step13.sh 34/34,
+step12 64/64, Python zero. SIMD still blocked
+(released Pirbaba 0.12.0; 0.13 unreleased). Version
+0.13.0. Bench default-vs-rg (4-core CI): small 3.00x,
+large 5.25x, regex 4.00x, no-match 2.86x slower
+(same-code first run 1.80/4.46/3.38/2.25x; CI variance,
+docs/BENCH.md).
+
 
 ## Status (Step 12, CI green 51026813256, commit 1777d19)
 CRLF engine semantics (--crlf/(?R) scoped, plain vs crlf

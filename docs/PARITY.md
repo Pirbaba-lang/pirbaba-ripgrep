@@ -322,7 +322,7 @@ output. Gate: scripts/verify_step12.sh (64 cases). SIMD
 still blocked: released Pirbaba 0.12.0, 0.13 unreleased.
 Version 0.12.0 binary + library.
 
-## Step 13 status (pending CI)
+## Step 13 status (CI green 51030002142, commit d7803a2)
 Word table expanded by ~380 ranges (Unicode 15.0
 L+M+Nd+Pc+Nl + circled Other_Alphabetic; SMP historic
 scripts and post-15.0 additions still non-word, honest

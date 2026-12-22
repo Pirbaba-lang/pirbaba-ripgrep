@@ -169,17 +169,17 @@ Written is not working: nothing below is proven until CI is green on the exact c
 - [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
 - [x] version 0.12.0 binary + library, PRLIB CONSUMER OK
 
-## Step 13 gate (pending CI)
-- [ ] word table expansion: ~380 ranges (Unicode 15.0
+## Step 13 gate (CI green 51030002142, commit d7803a2)
+- [x] word table expansion: ~380 ranges (Unicode 15.0
       L+M+Nd+Pc+Nl + circled Other_Alphabetic), still subset
       (SMP historic scripts, post-15.0 non-word)
-- [ ] \d\D\s\S unicode Nd/White_Space op25 bits 8/16/32/64,
+- [x] \d\D\s\S unicode Nd/White_Space op25 bits 8/16/32/64,
       --no-unicode byte mode, (?-u) scoped restore
-- [ ] PCRE2 (*ANYCRLF) + always MULTILINE, (*LF) pin;
+- [x] PCRE2 (*ANYCRLF) + always MULTILINE, (*LF) pin;
       lone-CR divergence fixed
-- [ ] builtin unbounded -U frontier streaming exact,
+- [x] builtin unbounded -U frontier streaming exact,
       O(live candidate + longest line); PCRE2 unbounded
       mmap fallback
-- [ ] verify_step13 gate wired in CI
+- [x] verify_step13 gate wired in CI
 - [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
-- [ ] version 0.13.0 binary + library
+- [x] version 0.13.0 binary + library

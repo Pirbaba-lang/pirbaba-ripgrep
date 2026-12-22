@@ -198,7 +198,7 @@ remain ASCII-only in the builtin engine; PCRE2 mode is
 UTF+UCP whenever unicode mode is on (MATCH_INVALID_UTF for
 invalid subjects), so PCRE2 `\w` is full UCP, not UTS#18.
 
-## Step 13 update (pending CI)
+## Step 13 update (CI green 51030002142, commit d7803a2)
 Word table expanded (~380 ranges, Unicode 15.0
 L+M+Nd+Pc+Nl + circled Other_Alphabetic): Armenian,
 Georgian, Ethiopic, Mongolian, Tibetan, Myanmar, Khmer,
