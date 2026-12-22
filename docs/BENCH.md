@@ -616,3 +616,8 @@ dist256 18 vs 28, none 202 vs 212 ns/call) -- hybrid
 sob site REJECTED by measurement. Startup profile:
 version 2ms, files 3ms, needle j1 15ms, auto 22ms,
 empty 6ms; rg version 3ms needle 6ms.
+
+## Step 18 bench (pending CI)
+aa taint exemption + queue drain batching (count-matches),
+bytes-aware auto spawn (4MiB grain), AST lazy-grow + prog
+shrink-copy. Bench CI-te mapbe, blanket claim na.

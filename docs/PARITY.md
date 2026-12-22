@@ -460,3 +460,10 @@ taint interval; a+b|a linear, ^aa|a*de|ad|a sothik,
 aa tail sothik. Limit: a+b|aa|a boro corpus slow,
 queue/drop overflow old-mode rescan, PCRE2 lookbehind
 fallback, post-15 word non-word.
+
+## Step 18 status (pending CI)
+Match-kind taint interval exempt (entry end shadow end
+perole), batch drain cap 4096 empty-match-e thamay,
+auto workers min(cpu,count/4,bytes/4MiB), AST 128 theke
+lazy-grow ceiling ek-i, prog shrink dyn reserve shudhu
+op25-e. Version 0.18.0.

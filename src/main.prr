@@ -6853,6 +6853,7 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
             dhoro bodlano fme: songkhya = 0;
             dhoro bodlano frontier_at: songkhya = 0 - 1;
             dhoro bodlano pcre2_err: songkhya = 0;
+            dhoro bodlano batch_done: songkhya = 0;
             jodi g_get(g, 1008) == 1 {
               // PARTIAL_HARD=32 frontier-e eka (NOTEOL/NOTBOL
               // jog korle partial siddhanto bhul hoy); bounded-e
@@ -6942,6 +6943,22 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
                 dhoro bind1: songkhya = g_set(frontier_state, 40, base);
                 dhoro bind2: songkhya = g_set(frontier_state, 48, g_get(g, 288));
                 dhoro bind3: songkhya = g_set(frontier_state, 56, search_from);
+                // Step 18 batch drain: shudhu --count-matches,
+                // print/replace/invert/fixed-validate/max/quiet
+                // na thakle. State word 3 = batch flag.
+                dhoro bodlano batch_ok: songkhya = 0;
+                jodi g_get(g, 376) == 1 { batch_ok = 1; }
+                jodi flag_ache(g, 4) == 1 { batch_ok = 0; }
+                jodi flag_ache(g, 8) == 1 { batch_ok = 0; }
+                jodi flag_ache(g, 16) == 1 { batch_ok = 0; }
+                jodi flag_ache(g, 128) == 1 { batch_ok = 0; }
+                jodi flag_ache(g, 256) == 1 { batch_ok = 0; }
+                jodi g_get(g, 624) == 1 { batch_ok = 0; }
+                jodi g_get(g, 96) >= 0 { batch_ok = 0; }
+                jodi g_get(g, 344) >= 0 { batch_ok = 0; }
+                jodi g_get(g, 104) > 0 { batch_ok = 0; }
+                jodi g_get(g, 112) > 0 { batch_ok = 0; }
+                dhoro bind4: songkhya = g_set(frontier_state, 24, batch_ok);
                 frc = rx_find_span_frontier_state(g_get(g, 24), buf, used, g_get(g, 248), frontier_state, eof);
               } nahole {
                 frc = rx_find_span_frontier(g_get(g, 24), buf, used, g_get(g, 248), search_from - base, g_get(g, 288));
@@ -6953,6 +6970,26 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
               }
               jodi frc == 2 {
                 frontier_at = base + g_get(g_get(g, 288), 0);
+              }
+              jodi frc == 3 {
+                // Batch: spanbuf count/nl_sum/consumed diye
+                // ekbare accounting, pending path na.
+                dhoro bcnt: songkhya = g_get(g_get(g, 288), 16);
+                dhoro bnl: songkhya = g_get(g_get(g, 288), 32);
+                dhoro bcons: songkhya = g_get(g_get(g, 288), 24);
+                matches = matches + bcnt;
+                count = count + bcnt + bnl;
+                dhoro smb: songkhya = g_set(g, 32, 1);
+                dhoro nl_b: songkhya = stream_count_nl(buf, search_from - base, bcons - base);
+                jodi nl_b > 0 {
+                  dhoro last_b: songkhya = stream_last_nl(buf, search_from - base, bcons - base);
+                  lineno_search = lineno_search + nl_b;
+                  ls_search = base + last_b + 1;
+                }
+                search_from = bcons;
+                batch_done = 1;
+                // processing thake: porer batch/scan ek-i
+                // loop-e, EOF queue sesh na hole stop na.
               }
             } nahole {
               jodi rx_find_span_from_to(g_get(g, 24), buf, used, g_get(g, 248), search_from - base, horizon - base, g_get(g, 288)) == 1 {
@@ -6969,6 +7006,7 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
               }
             }
             jodi pending == 0 {
+              jodi batch_done == 0 {
               jodi pcre2_err == 1 {
                 dhoro pe1: songkhya = g_set(g, 40, 1);
                 jodi g_get(g, 632) == 0 {
@@ -7000,6 +7038,7 @@ onirapod kaj search_stream_multi_fd(g: songkhya, fd: songkhya, p: songkhya, len:
                 }
                 search_from = new_from2;
                 processing = 0;
+              }
               }
             }
           }
@@ -8176,21 +8215,41 @@ onirapod kaj run_search(g: songkhya, pat_idx: songkhya) -> songkhya {
     ferot 1;
   }
   dhoro bodlano nthreads: songkhya = g_get(g, 312);
-  // Step 10 auto-parallel: slot 0 mane auto (default, -j0 ba
-  // config 0); 1 mane single, >1 explicit. Heuristic SUDHU
-  // auto-r jonno: file count < 8 hole spawn-er khoroch labh-er
-  // cheye beshi, tai sequential. Na hole effective workers =
-  // min(cpu_count(), count / 4) (integer division, proti
-  // worker-e ontoto ~4 file); effective < 2 holeo sequential
-  // (nicher > 1 gate). Explicit N > 1-e heuristic nai: ager
-  // moto count > 1 ar -q na holei parallel, empty chunk shoho.
+  // Step 10 auto-parallel + Step 18 bytes-aware: slot 0 mane
+  // auto; 1 single; >1 explicit (heuristic nai). Auto-te
+  // workers = min(cpu, count/4, total_bytes/4MiB): Step 17
+  // profile-e small corpus (100 file, 6.37MiB) auto 22ms vs
+  // -j1 15ms -- spawn khoroch kajer cheye beshi chilo, count
+  // diye bojha jay na. 4MiB grain-e small sequential, large
+  // (64MiB) cpu cap-e parallel. Total bytes stat-loop-e,
+  // cpu*4MiB pouchalei thamay (beshi stat na); -q-te stat na.
   jodi nthreads == 0 {
     jodi count < 8 {
+      nthreads = 1;
+    } nahole jodi g_get(g, 624) == 1 {
       nthreads = 1;
     } nahole {
       nthreads = cpu_count();
       dhoro cap_by_files: songkhya = count / 4;
       jodi nthreads > cap_by_files { nthreads = cap_by_files; }
+      dhoro bodlano total_bytes: songkhya = 0;
+      dhoro bodlano si2: songkhya = 0;
+      dhoro info2: songkhya = boraddo(64);
+      jotokkhon si2 < count {
+        jodi total_bytes >= nthreads * 4194304 { si2 = count; }
+        jodi si2 < count {
+          dhoro e2: songkhya = base + si2 * 40;
+          jodi stat_full_std(g_get(e2, 0), g_get(e2, 8), info2, 1) == 0 {
+            jodi g_get(info2, 24) > 0 {
+              total_bytes = total_bytes + g_get(info2, 24);
+            }
+          }
+          si2 = si2 + 1;
+        }
+      }
+      dhoro mi2: songkhya = mukto(info2);
+      dhoro cap_by_bytes: songkhya = total_bytes / 4194304;
+      jodi nthreads > cap_by_bytes { nthreads = cap_by_bytes; }
       jodi nthreads < 2 { nthreads = 1; }
     }
   }
@@ -8413,7 +8472,7 @@ onirapod kaj mul_asol() -> songkhya {
   jodi pat_idx == 0 - 3 { ferot selftest_chalao(); }
   jodi pat_idx == 0 - 4 { ferot type_list_print(g); }
   jodi pat_idx == 0 - 6 {
-    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.17.0 (Step 17)");
+    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.18.0 (Step 18)");
     ferot 0;
   }
   jodi pat_idx == 0 - 7 { ferot pcre2_version_chhapao(); }
