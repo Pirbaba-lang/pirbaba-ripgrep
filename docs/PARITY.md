@@ -342,7 +342,7 @@ fallback with identical output. SIMD still blocked:
 released Pirbaba 0.12.0, 0.13 unreleased (R32).
 Version 0.13.0 binary + library.
 
-## Step 14 status (CI green 51037716121, commit 86cd0a4)
+## Step 14 status (CI green 51039513591, commit b3a1fbb)
 SMP word table completed for Unicode 15.0 Word property
 (300 added ranges: Linear B, cuneiform, hieroglyphs,
 Anatolian, Aramaic family, Indic SMP, CJK Ext-I/J,
@@ -362,5 +362,5 @@ PCRE2 match limit raised to 2^30 via match context
 fallback; builtin dead-start rescan at EOF can still
 be quadratic for a+b on a^L (anchored resume only). SIMD still blocked: released Pirbaba 0.12.0,
 0.13 unreleased (R32). Version 0.14.0 binary + library.
-Gates: verify_step14 16/16, step13 34/34, step12
+Gates: verify_step14 19/19, step13 34/34, step12
 64/64, cases 60/60, PRLIB consumer OK, Python zero.

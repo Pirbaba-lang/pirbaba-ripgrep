@@ -184,7 +184,7 @@ Written is not working: nothing below is proven until CI is green on the exact c
 - [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
 - [x] version 0.13.0 binary + library
 
-## Step 14 gate (CI green 51037716121, commit 86cd0a4)
+## Step 14 gate (CI green 51039513591, commit b3a1fbb)
 - [x] SMP word table: 300 ranges, Unicode 15.0 Word complete
       for SMP (post-15.0 non-word)
 - [x] incremental Pike frontier state across refills
@@ -202,3 +202,9 @@ Written is not working: nothing below is proven until CI is green on the exact c
       version, 51035849160 lookaround stats expectation,
       51036392763 PCRE2 match limit + discriminator,
       51037114203 greedy-span discriminator
+- [x] fix8/fix9 safety subset: PCRE2 lookbehind/\G/\K/
+      verb mmap fallback, PARTIAL_HARD without
+      NOTEOL/NOTBOL, UTF holdback, rc<-2 error stop,
+      Pike EOF final; verify_step14 19/19, CI green
+      51039513591 commit b3a1fbb (fix8 red 51039297259
+      extra brace)

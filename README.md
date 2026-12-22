@@ -5,16 +5,17 @@ A [ripgrep](https://github.com/BurntSushi/ripgrep) clone written in
 speed-critical tool. Every problem faced is logged in
 [docs/PIRBABA_PROBLEMS.md](docs/PIRBABA_PROBLEMS.md) and sent to the
 Pirbaba creator chat for fixing there.
-## Status (Step 14, CI green 51037716121, commit 86cd0a4)
+## Status (Step 14, CI green 51039513591, commit b3a1fbb)
 SMP historic/modern word table (300 ranges, Unicode 15.0
 Word), incremental Pike frontier (live clist state, no
 candidate rescan), PCRE2 PARTIAL_HARD frontier streaming
 (unbounded -U lookahead/backref, geometric refill,
-lookbehind/\G/\K/verb mmap fallback). Gate verify_step14 16/16, step13 34/34, step12 64/64,
+lookbehind/\G/\K/verb mmap fallback). Gate verify_step14 19/19, step13 34/34, step12 64/64,
 test cases 60/60, PRLIB consumer OK, Python zero.
-Bench default-vs-rg 2.14/5.53/3.94/2.71x slower
-(-j1 large 11.06x; prior same-code run 1.71/4.73/
-3.60/2.62x, variance real, no improvement claim). SIMD still blocked (released Pirbaba
+Bench default-vs-rg 1.60/5.08/3.54/2.27x slower
+(-j1 large 9.45x; earlier Step 14 runs 2.14/5.53/
+3.94/2.71x and 1.71/4.73/3.60/2.62x, variance
+real, no improvement claim). SIMD still blocked (released Pirbaba
 0.12.0; 0.13 unreleased). Version 0.14.0.
 
 ## Status (Step 13, CI green 51030002142, commit d7803a2)

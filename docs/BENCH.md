@@ -534,3 +534,9 @@ variance is real, both runs recorded, no improvement
 claim. Step 13 green was 3.00/5.25/4.00/2.86x. Still
 slower than rg; SIMD memchr remains 0.13-dev, not in
 released Pirbaba 0.12.0 (R32).
+
+Step 14 safety-subset fix (CI green 51039513591,
+commit b3a1fbb): small 1.60x (8/5ms), large 5.08x
+(61/12), regex 3.54x (46/13), no-match 2.27x (25/11),
+`-j1` large 9.45x (104/11). Same variance band as
+above; no improvement claim.
