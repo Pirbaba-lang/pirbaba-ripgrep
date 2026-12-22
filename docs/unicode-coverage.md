@@ -212,7 +212,7 @@ in builtin unicode mode, standalone and in classes;
 complements never match an invalid byte. `--no-unicode` /
 `(?-u)` byte mode unchanged; `(?-u:...)` scoped restore.
 
-## Step 14 update (CI pending)
+## Step 14 update (CI green 51037716121, commit 86cd0a4)
 SMP word table completed: 300 ranges added so `rx_word_cp`
 matches the Unicode 15.0 Word property across the SMP
 (Linear B, cuneiform, Egyptian hieroglyphs, Anatolian,

@@ -375,3 +375,19 @@ leaks into asm symbol. Source build of same Bangla aliases in
 facade works (consumer bangla:1). Workaround: package entry
 English+Banglish only, Bangla facade-only. Suggested: 3-5 agents
 (symbol mangling for non-ASCII idents in partition codegen).
+
+## R34 — Parallel recursive search segfaults after large if-chain addition (0.12.0)
+Step 14 CI runs 51034002475 and 51034399298: adding 300
+`rx_in(cp, lo, hi)` if-branches to `rx_word_cp` (401 -> 701
+branches; split into a second 300-branch function also
+failed) made auto-parallel recursive searches segfault
+(exit 139) in 4 test cases (19/20/22/41), while sequential
+search and selftest passed. Workaround shipped: SMP ranges
+as a compact sorted decimal table string parsed in a loop
+inside `rx_word_cp`, plus frontier helper functions inlined
+(rx_engine function count back near Step 13); CI green
+51037716121. Minimal repro shape: module with a ~700-branch
+if-chain function + thread workers (suta_chalu) searching
+>=8 files recursively. Suggested: 3-5 agents (codegen
+branch-offset / function-table / thread-stack triage).
+Status: to send to Pirbaba creator chat with Step 14 report.

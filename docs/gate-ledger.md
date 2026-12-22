@@ -184,7 +184,7 @@ Written is not working: nothing below is proven until CI is green on the exact c
 - [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
 - [x] version 0.13.0 binary + library
 
-## Step 14 gate (CI pending)
+## Step 14 gate (CI green 51037716121, commit 86cd0a4)
 - [x] SMP word table: 300 ranges, Unicode 15.0 Word complete
       for SMP (post-15.0 non-word)
 - [x] incremental Pike frontier state across refills
@@ -192,3 +192,13 @@ Written is not working: nothing below is proven until CI is green on the exact c
 - [x] verify_step14 gate wired in CI
 - [ ] SIMD blocked: released 0.12.0, 0.13 unreleased (R32)
 - [x] version 0.14.0 binary + library
+- [x] bench 2.14/5.53/3.94/2.71x slower, -j1 11.06x;
+      prior same-code run 1.71/4.73/3.60/2.62x (variance,
+      no improvement claim)
+- [x] red chain recorded: 51034002475 + 51034399298
+      parallel recursive segfault (300-range if-chain;
+      compact table fix, R34), 51035095115 lekha_ptr
+      unknown in rx_engine, 51035396282 prlib staged
+      version, 51035849160 lookaround stats expectation,
+      51036392763 PCRE2 match limit + discriminator,
+      51037114203 greedy-span discriminator
