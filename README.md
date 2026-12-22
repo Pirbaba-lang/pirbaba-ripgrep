@@ -10,7 +10,7 @@ SMP historic/modern word table (300 ranges, Unicode 15.0
 Word), incremental Pike frontier (live clist state, no
 candidate rescan), PCRE2 PARTIAL_HARD frontier streaming
 (unbounded -U lookahead/backref, geometric refill,
-64KiB lookbehind context). Gate verify_step14 16/16, step13 34/34, step12 64/64,
+lookbehind/\G/\K/verb mmap fallback). Gate verify_step14 16/16, step13 34/34, step12 64/64,
 test cases 60/60, PRLIB consumer OK, Python zero.
 Bench default-vs-rg 2.14/5.53/3.94/2.71x slower
 (-j1 large 11.06x; prior same-code run 1.71/4.73/

@@ -103,6 +103,9 @@ check pcre2_frontier_span 0 'bigspan.txt:1\n' -U -P --count-matches '(?s)start.*
 check pcre2_frontier_lookahead 0 'big.txt:1:needle\nbig.txt:270002:needle\n' -H -n -U -P -o 'needle(?=[0-9])' big.txt
 check pcre2_frontier_backref 0 'bigback.txt:1:needle77\nbigback.txt:270002:needle88\n' -H -n -U -P '(needle)([0-9])\2' bigback.txt
 check pcre2_frontier_dead_then_live 0 'bigdead.txt:270002:needle9\n' -H -n -U -P '(?s)start.*end|needle[0-9]' bigdead.txt
+check pcre2_lookbehind_fallback 0 'big.txt:1:7\nbig.txt:270002:9\n' -H -n -U -P -o '(?<=needle)[0-9]' big.txt
+check pcre2_lookbehind_fallback_stats 0 '2 matches\n2 matched lines\n1 files searched\n17280016 bytes searched\n' -U -P -q --stats '(?<=needle)[0-9]' big.txt
+check pcre2_K_fallback 0 'big.txt:1:7\nbig.txt:270002:9\n' -H -n -U -P -o 'needle\K[0-9]' big.txt
 
 # Streaming discriminator: -q match early in a >16MiB file
 # must not read the whole file (mmap fallback reads all).

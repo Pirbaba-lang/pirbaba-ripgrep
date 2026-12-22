@@ -352,14 +352,15 @@ position and last-match persist across refills, so each
 candidate byte steps once instead of rescanning per chunk.
 PCRE2 unbounded `-U` streams via PARTIAL_HARD frontier
 (PARTIAL_SOFT check for an earlier complete match,
-NOTBOL when the window base is non-zero, 64KiB lookbehind
-context retained, geometric refill so partial rescans are
-O(candidate) total); lookahead/backreference included.
+geometric refill so partial rescans are O(candidate)
+total, UTF holdback at chunk split); lookahead and
+backreference included. Lookbehind, \G, \K and verb/
+callout patterns stay on mmap fallback (identical
+output) -- partial matching is not exact for them.
 PCRE2 match limit raised to 2^30 via match context
-(default 10M rejected 17MiB span matches). Limits:
-lookbehind context retained 64KiB (longer lookbehind
-not proven), ENDANCHORED-class patterns not separately
-gated. SIMD still blocked: released Pirbaba 0.12.0,
+(default 10M rejected 17MiB span matches). Limits: lookbehind/\G/\K/verb patterns mmap
+fallback; builtin dead-start rescan at EOF can still
+be quadratic for a+b on a^L (anchored resume only). SIMD still blocked: released Pirbaba 0.12.0,
 0.13 unreleased (R32). Version 0.14.0 binary + library.
 Gates: verify_step14 16/16, step13 34/34, step12
 64/64, cases 60/60, PRLIB consumer OK, Python zero.
