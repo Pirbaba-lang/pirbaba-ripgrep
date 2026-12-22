@@ -381,3 +381,11 @@ Pirbaba 0.13.0 exact asserted. SIMD memchr wired;
 R33 Bangla prebuilt consumer and R34 701-branch
 parallel gates green. Bench 3.75/4.19/3.24/2.60x
 slower, -j1 large 5.41x; mixed vs Step 14.
+
+## 0.13.1 re-pin (pending CI)
+CI pins released Pirbaba 0.13.1 exact (SY1/C8/R34 fixes,
+fresh-install gate passed, NOT 1.0). Version 0.15.1 binary +
+library. R30/R31 removal probe report-only in CI
+(scripts/probe_r30_r31.sh): classic SWAR mask/multiply wrap
+and full-facade sibling-import prebuilt publish. Bench and
+probe verdicts land here after the CI run; no claim before.

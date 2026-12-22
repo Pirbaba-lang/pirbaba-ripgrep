@@ -220,3 +220,10 @@ Step 15 final: CI green 51048724823 commit cb700b8.
 - [x] exact 0.13.0 pin/assert, SIMD memchr wired
 - [x] R33 Bangla prebuilt + R34 701-branch proof
 - [x] bench 3.75/4.19/3.24/2.60x, -j1 5.41x (mixed)
+
+## 0.13.1 re-pin gate (pending CI)
+- [ ] CI exact Pirbaba 0.13.1 pin + version assert
+- [ ] all gates green on 0.13.1
+- [ ] bench default-vs-rg + -j1 recorded
+- [ ] R30/R31 probe verdict recorded
+- [x] version 0.15.1 binary + library
