@@ -580,3 +580,17 @@ no-match 2.69x (35/13) slower; -j1 large 5.14x (72/14).
 Threshold-64 run 51082754194: 4.14/4.33/3.79/2.92x,
 -j1 6.21x -- rejected. Re-pin threshold-16:
 3.83/4.25/3.15/2.42x, -j1 5.38x. Mixed, variance real.
+
+## Step 17 bench (pending CI)
+SIMD hybrid hit-distance dispatch: len>=48 hole prothom
+32B SWAR, miss hole baki simd_memchr (memchr_find, litfast
+candidate, swar bait); len 16..47 SIMD puro, <16 SWAR.
+Reject rule age thekei: bench/run_memchr_micro.sh A/B
+ek-i run-e near-hit (dist 4/31) median >=10% bhalo ar
+far/no-hit (256/none) <=3% kharap na hole hybrid
+complexity-r dam nai, per-site reject hobe. Startup/spawn:
+worker setup_clone (prog clone, PCRE2 code share),
+cpu_count popcount; bench/profile_startup.sh report.
+Tentative-match Pike queue successive rescan linear kore.
+Numbers land after CI; Step 16 was 3.62/3.92/3.07/2.69x
+slower, -j1 large 5.14x, mixed, no blanket claim.

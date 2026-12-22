@@ -427,3 +427,19 @@ re-pin 3.83/4.25/3.15/2.42x, -j1 5.38x -- mixed, no
 blanket claim. Limits: word table post-15.0 non-word,
 PCRE2 lookbehind/\G/\K/verb mmap fallback, SIMD
 threshold 16 (64 rejected by bench).
+
+## Step 17 status (pending CI)
+SIMD hybrid hit-distance dispatch (32B SWAR prefix +
+SIMD remainder, len>=48 gate so remainder stays in the
+proven >=16 builtin contract), memchr microbench A/B +
+startup profile in CI report-only, worker setup_clone
+(prog clone instead of per-worker regex recompile, PCRE2
+code shared with per-worker match_data), cpu_count
+popcount. Tentative-match Pike queue: successive matches
+recorded per start tag in run-length queue, per-tag cut,
+dedup-drop taint check with fresh rescan, state persists
+across match return and refill; a+b|a successive on a^L
+linear instead of quadratic rescan. Queue/drop run cap
+overflow falls back to old Pike cut + successive rescan
+(correct, quadratic possible). Version 0.17.0 binary +
+library. Bench/gate numbers land after CI.
