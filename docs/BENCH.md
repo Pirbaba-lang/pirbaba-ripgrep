@@ -573,3 +573,10 @@ SIMD threshold 16 -> 64 all three memchr sites; R30 classic
 mask/multiply count; tagged Pike frontier. Numbers land
 after CI. 0.13.1 re-pin was 3.83/4.25/3.15/2.42x slower,
 -j1 5.38x.
+Step 16 final (CI green 51083625171, commit a93a321,
+Pirbaba 0.13.1 exact, 4-core): small 3.62x (29/8ms
+median), large 3.92x (51/13), regex 3.07x (46/15),
+no-match 2.69x (35/13) slower; -j1 large 5.14x (72/14).
+Threshold-64 run 51082754194: 4.14/4.33/3.79/2.92x,
+-j1 6.21x -- rejected. Re-pin threshold-16:
+3.83/4.25/3.15/2.42x, -j1 5.38x. Mixed, variance real.

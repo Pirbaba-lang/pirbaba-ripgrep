@@ -17,7 +17,7 @@ Bench default-vs-rg 1.60/5.08/3.54/2.27x slower
 3.94/2.71x and 1.71/4.73/3.60/2.62x, variance
 real, no improvement claim). Step 15 CI green 51048724823 commit cb700b8: CI pins released
 Pirbaba 0.13.0 exact (SIMD memchr now in the pinned compiler;
-bench 3.75/4.19/3.24/2.60x slower, mixed vs Step 14). Version 0.15.0. 0.13.1 re-pin CI green 51079287244 commit aea18a7: bench 3.83/4.25/3.15/2.42x slower, -j1 5.38x, mixed/flat; PROBE R30 PASS, PROBE R31 PASS. Version 0.15.1.
+bench 3.75/4.19/3.24/2.60x slower, mixed vs Step 14). Version 0.15.0. 0.13.1 re-pin CI green 51079287244 commit aea18a7: bench 3.83/4.25/3.15/2.42x slower, -j1 5.38x, mixed/flat; PROBE R30 PASS, PROBE R31 PASS. Version 0.15.1. Step 16 CI green 51083625171 commit a93a321: BMP word exact, R30/R31 workaround removed, tagged Pike frontier, SIMD threshold 64 tried+rejected; bench 3.62/3.92/3.07/2.69x slower, -j1 5.14x, mixed. Version 0.16.0.
 
 ## Status (Step 13, CI green 51030002142, commit d7803a2)
 Word table expansion (~380 ranges, Unicode 15.0 subset),

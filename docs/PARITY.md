@@ -418,3 +418,12 @@ for U+FDF0, -o filename prefix, leftmost-first 3 matches);
 SIMD threshold 64 bench 4.14/4.33/3.79/2.92x, -j1 6.21x
 vs threshold-16 re-pin 3.83/4.25/3.15/2.42x, -j1 5.38x --
 tune rejected by measurement, threshold back to 16.
+Step 16 final: CI green 51083625171 commit a93a321
+(code 656193a red only verify_step16 expectations),
+Pirbaba 0.13.1 exact, verify_step16 6/6, PRLIB CONSUMER
+OK (full-facade prebuilt, regex/lines asserts), Python
+zero. Bench 3.62/3.92/3.07/2.69x slower, -j1 5.14x;
+re-pin 3.83/4.25/3.15/2.42x, -j1 5.38x -- mixed, no
+blanket claim. Limits: word table post-15.0 non-word,
+PCRE2 lookbehind/\G/\K/verb mmap fallback, SIMD
+threshold 16 (64 rejected by bench).

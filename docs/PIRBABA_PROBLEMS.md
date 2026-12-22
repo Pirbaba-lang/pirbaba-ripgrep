@@ -404,3 +404,9 @@ PROBE R30 PASS -- osongkhya64 classic-mask subtraction and
 multiply count now wrap (exit 42 probe). PROBE R31 PASS --
 full-facade sibling-import entry publishes --prebuilt.
 Workaround removal itself lands in Step 16 under gate proof.
+
+Step 16 update (CI green 51083625171, commit a93a321):
+R30 workaround removed (classic mask + multiply count in
+shipped code, gates green). R31 workaround removed
+(package entry is full facade, prebuilt consumer asserts
+regex/lines). Both closed on released 0.13.1.

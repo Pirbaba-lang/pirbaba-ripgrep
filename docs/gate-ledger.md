@@ -239,3 +239,9 @@ Step 15 final: CI green 51048724823 commit cb700b8.
 - [ ] tagged Pike frontier linear discriminator
 - [ ] SIMD threshold 64 bench recorded
 - [x] version 0.16.0 binary + library
+Step 16 final: CI green 51083625171 commit a93a321.
+- [x] BMP word close, verify_step16 6/6
+- [x] R30 classic mask/multiply, R31 full-facade PRLIB
+- [x] tagged Pike linear + leftmost gates
+- [x] SIMD threshold 64 tried, rejected, 16 kept
+- [x] bench 3.62/3.92/3.07/2.69x, -j1 5.14x (mixed)
