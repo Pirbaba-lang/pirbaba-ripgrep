@@ -621,3 +621,12 @@ empty 6ms; rg version 3ms needle 6ms.
 aa taint exemption + queue drain batching (count-matches),
 bytes-aware auto spawn (4MiB grain), AST lazy-grow + prog
 shrink-copy. Bench CI-te mapbe, blanket claim na.
+Step 18 final: CI green 51133953269 commit 262bc44,
+Pirbaba 0.13.1, bench 1.86/2.57/2.07/1.50x slower,
+-j1 5.15x. Step 17 chilo 3.14/3.35/2.89/2.38x, -j1
+5.00x -- default ratio bhalo (bytes-aware auto small
+corpus-e sequential: startup auto 12ms = j1 12ms, age
+auto 22 vs j1 15), kintu CI variance real, blanket
+claim na. aa profile 35k line: a+b|aa|a 1481ms (age
+20726-32494ms, drop-taint false-positive rescan chilo
+root cause), aa255 1452ms (age 75368ms).

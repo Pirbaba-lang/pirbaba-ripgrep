@@ -467,3 +467,11 @@ perole), batch drain cap 4096 empty-match-e thamay,
 auto workers min(cpu,count/4,bytes/4MiB), AST 128 theke
 lazy-grow ceiling ek-i, prog shrink dyn reserve shudhu
 op25-e. Version 0.18.0.
+Step 18 final CI green 51133953269 commit 262bc44,
+version 0.18.0, verify_step18 11/11 (aa 270k line
+8640000 timeout 60 pass), step17 11/11, PRLIB OK,
+Python zero. Match-kind taint exemption interval +
+drop duitotei, batch drain, linked queue, bytes-aware
+auto, AST lazy-grow, prog shrink. Limit: queue/drop
+overflow old-mode rescan, PCRE2 lookbehind fallback,
+post-15 word non-word, rg theke ekhono slower.
