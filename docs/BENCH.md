@@ -474,14 +474,22 @@ SIMD in Pirbaba 0.11.0. Bench prints avg/median/min/max.
 Parallel -j4 0.070s vs -j1 0.137s, output identical.
 Detail: docs/speed-step9.md.
 
-## Step 10 bench (pending CI — unverified)
-Before (Step 9, CI green 50729347099): small 2.57x, large
-9.33x, regex 6.75x, no-match 4.92x slower than rg 15.1.0.
-Step 10 makes default threads auto (no `-j`/`-j0` =
-automatic; `-j1` single, `-jN` explicit; auto: count<8
-sequential, workers=min(cpu_count, count/4), <2 sequential;
+## Step 10 bench (CI green 50976732233, commit 357386d)
+Default threads auto (no `-j`/`-j0` = automatic; `-j1`
+single, `-jN` explicit; auto: count<8 sequential,
+workers=min(cpu_count, count/4), <2 sequential;
 `--files`/stdin/single-file/`-q` never spawn; deterministic
-sorted merge). Step 10 numbers come from the CI run only —
-none are recorded here yet, and no speed claim exists until
-CI measures them. Coordinator: fill in small/large/regex/
-no-match ms + ratios and the `-j4` vs `-j1` line from CI.
+sorted merge). Built with released Pirbaba 0.12.0 (re-pin:
+borrow `&s` -> `&bodlano s`, library CRLF expectation for
+real CR). Bench is default-vs-default (prg auto vs rg
+default), CI runner 4 cores, 5 runs + warmup, avg ratio:
+small rg 6ms / prg 10ms = 1.67x; large 13/68ms = 5.23x
+(4.86x median); regex 13/49ms = 3.77x; no-match
+10/29ms = 2.90x (2.64x median). Step 9 (single-thread
+default) was 2.57/9.33/6.75/4.92x. Same-commit previous
+run measured 1.33/4.23/3.23/2.36x — CI variance is real,
+both runs recorded, neither cherry-picked. `-j1` baseline
+large: prg 132ms (11.00x) vs auto 68ms, so auto-parallel
+is ~1.9x faster than `-j1` on the large corpus. Auto and
+`-j4` output byte-identical to `-j1`. Still slower than
+rg; no SIMD in released 0.12.0 (SIMD memchr is 0.13-dev).

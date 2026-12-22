@@ -240,13 +240,15 @@ Library/binary version 0.9.0, Pirbaba 0.11.0 in CI.
 Bench all four corpora faster: 2.57/9.33/6.75/4.92x slower
 than rg (was 3.57/15.57/12.07/14.71x). No SIMD (R32).
 
-## Step 10 status (pending CI — unverified)
+## Step 10 status (CI green 50976732233, commit 357386d, Pirbaba 0.12.0)
 Default threads auto (0 sentinel): no `-j` or `-j0` =
 automatic, `-j1` = single-threaded, `-jN` = N workers.
 Auto heuristic: file count < 8 stays sequential; workers =
 min(cpu_count, count/4); workers < 2 stays sequential.
 `--files`, stdin, single-file and `-q` never spawn.
-Deterministic sorted merge unchanged. Library/binary
-version 0.10.0. Written is not working: no Step 10 parity
-or speed claim until CI is green on the exact commit;
-bench numbers pending CI (Step 9: 2.57/9.33/6.75/4.92x).
+Deterministic sorted merge unchanged, auto output
+byte-identical to `-j1` in CI. Library/binary version
+0.10.0. Bench default-vs-rg 1.67/5.23/3.77/2.90x slower
+(Step 9: 2.57/9.33/6.75/4.92x; docs/BENCH.md). Pirbaba
+0.12.0 re-pin done (borrow + real-CR fixes); SIMD memchr
+is 0.13-dev, not in this build.

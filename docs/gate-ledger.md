@@ -110,17 +110,22 @@ Written is not working: nothing below is proven until CI is green on the exact c
   overflow/underflow traps (R30) bar classic SWAR mask and
   multiply popcount.
 
-## Step 10 gate (pending CI — unverified)
-- [ ] default threads auto (0 sentinel; `-j1` single,
+## Step 10 gate (CI green 50976732233, commit 357386d, Pirbaba 0.12.0)
+- [x] default threads auto (0 sentinel; `-j1` single,
       `-jN` explicit, `-j0`/no `-j` auto)
-- [ ] auto heuristic: count<8 sequential,
+- [x] auto heuristic: count<8 sequential,
       workers=min(cpu_count, count/4), <2 sequential
-- [ ] `--files`/stdin/single-file/`-q` never spawn workers
-- [ ] deterministic sorted merge; output identical
-      auto vs `-j1` vs `-jN`
-- [ ] version 0.10.0 (binary + library), prlib consumer OK
-- [ ] all prior gates still green (cases, rg_diff, wired,
-      mainpath, streaming, glob, trim, types, flags,
-      library, candidate)
-- [ ] bench measured vs Step 9 2.57/9.33/6.75/4.92x
-      (numbers from CI only; none claimed yet)
+- [x] `--files`/stdin/single-file/`-q` never spawn workers
+- [x] deterministic sorted merge; output identical
+      auto vs `-j1` vs `-jN` (CI cmp on large corpus)
+- [x] version 0.10.0 (binary + library), prlib consumer OK
+- [x] all prior gates still green (rg_diff 122/122, wired
+      41/41, streaming 50/50, glob 80/80, trim 82/82,
+      types 56/56, flags-step8 58/58, library 11/11,
+      candidate 22/22)
+- [x] bench default-vs-rg measured 1.67/5.23/3.77/2.90x
+      vs Step 9 2.57/9.33/6.75/4.92x; `-j1` large 132ms
+      vs auto 68ms (docs/BENCH.md, variance noted)
+- [x] Pirbaba 0.12.0 re-pin: borrow fix + real-CR (R29)
+      library expectation; first push red at library
+      selftest, fix1 green — both runs on record
