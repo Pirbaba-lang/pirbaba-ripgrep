@@ -175,7 +175,7 @@ check stream_stats_bounded 0 '1 matches\n1 matched lines\n1 files searched\n6980
 check stream_stats_pcre2_bounded 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -P -q --stats 'needle[0-9]' big.txt
 check stream_stats_fixed_word 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -F -w -q --stats needle bigfixed.txt
 check stream_stats_unbounded_frontier 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -q --stats 'needle[0-9]*' big.txt
-check stream_stats_lookaround_fallback 0 "2 matches\n2 matched lines\n1 files searched\n$bigsize bytes searched\n" -U -P -q --stats 'needle(?=[0-9])' big.txt
+check stream_stats_lookaround_frontier 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -P -q --stats 'needle(?=[0-9])' big.txt
 check stream_unbounded_output 0 'big.txt:1:needle7\nbig.txt:270002:needle9\n' -H -n -U 'needle[0-9]*' big.txt
 
 total=$((pass + fail))

@@ -131,7 +131,7 @@ check pcre2_multi_crlf_dollar 0 'c.txt:1:cat\r\nc.txt:2:cat\nc.txt:3:cat\rdog\r\
 check stream_frontier_stats 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -q --stats 'needle[0-9]*' big.txt
 check stream_frontier_output 0 'big.txt:1:needle7\nbig.txt:270002:needle9\n' -H -n -U 'needle[0-9]*' big.txt
 check stream_frontier_span 0 'bigspan.txt:1\n' -U --count-matches '(?s)start.*end' bigspan.txt
-check stream_lookaround_fallback 0 "2 matches\n2 matched lines\n1 files searched\n$bigsize bytes searched\n" -U -P -q --stats 'needle(?=[0-9])' big.txt
+check stream_lookaround_frontier 0 '1 matches\n1 matched lines\n1 files searched\n698000 bytes searched\n' -U -P -q --stats 'needle(?=[0-9])' big.txt
 
 total=$((pass + fail))
 echo "VERIFY STEP13 $pass/$total"
