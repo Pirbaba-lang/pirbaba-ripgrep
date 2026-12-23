@@ -34,7 +34,7 @@ check class_span 0 'cx.txt:dog\ncx.txt:cat\ncx.txt:bird\ncx.txt:xdog\ncx.txt:cat
 check class_count 0 'cx.txt:5\n' --count-matches '[a-z]{0,3}dog|cat|bird|fish' cx.txt
 check class_count_lines 0 'cx.txt:4\n' -c '[a-z]{0,3}dog|cat|bird|fish' cx.txt
 check class_invert 0 'cx.txt:plain line\n' -v '[a-z]{0,3}dog|cat|bird|fish' cx.txt
-check class_nomatch 1 'cx.txt:0\n' -c '[a-z]{0,3}dogzzz|catzzz|birdzzz|fishzzz' cx.txt
+check class_nomatch 1 '' -c '[a-z]{0,3}dogzzz|catzzz|birdzzz|fishzzz' cx.txt
 printf '1cat\n12cat\n12345cat\ndog\n' >n.txt
 check class_digit_span 0 'n.txt:12cat\nn.txt:2345cat\nn.txt:dog\n' -o '[0-9]{2,4}cat|dog' n.txt
 printf 'xcat\ncat\n9cat\n' >neg.txt
@@ -45,7 +45,7 @@ check class_first_bracket 0 'esc.txt:]dog\nesc.txt:adog\nesc.txt:dog\n' -o '[]a]
 printf 'xydog\nzdog\ncat\n' >q.txt
 check class_exact_quant 0 'q.txt:xydog\nq.txt:cat\n' -o '[a-z]{2}dog|cat' q.txt
 printf 'xdog\ndog\n' >g.txt
-check class_group 0 'g.txt:xdog\ng.txt:dog\n' -o '([a-z]{1,2})dog|cat' g.txt
+check class_group 0 'g.txt:xdog\n' -o '([a-z]{1,2})dog|cat' g.txt
 
 # Run-choice scoring: eligible/proof run jite, ortho ek-i.
 printf 'thedog\nthexdog\nthe lazy dog\ncat\n' >rc.txt
@@ -95,6 +95,8 @@ if [ "$a" -eq 0 ] && [ "$b" -eq 0 ] && [ "$c" -eq 0 ] && [ "$d" -eq 0 ] && cmp -
     echo "PASS verify_step27/parallel_identity"; pass=$((pass + 1))
 else
     echo "FAIL verify_step27/parallel_identity: j1=$a auto=$b j4=$c j1c=$d"
+    echo "--- j1 vs auto diff ---"; diff j1.out auto.out | head -n 20
+    echo "--- j1c vs j4 diff ---"; diff j1c.out j4.out | head -n 20
     fail=$((fail + 1))
 fi
 
