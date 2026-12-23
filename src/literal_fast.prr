@@ -290,6 +290,71 @@ onirapod kaj litfast_mile_puro(hay: songkhya, pos: songkhya, needle: songkhya, n
     ferot 1;
 }
 
+// Step 22 pair-scan retry (early-skip + rarity gate): Step 21
+// pair SWAR scan bench-e rejected chilo (121 vs 29ms) karon sob
+// word-e dui mask-i hoto. Ekhon mask_a shunno hole mask_b hisab-i
+// hoy na (early skip), ar scan shudhu gate-e chole: anchor
+// sadharan (score <= 12, SIMD restart ghono) kintu pair partner
+// majhari biral (score >= 8), len >= 8192. Gate-er baire purono
+// SIMD restart + pair check-i. CI bench-e kharap hole fele deya
+// hobe (Step 21 niyom), record docs-e thakbe.
+// Exact mask (mithya flag nai): lane uchu bit = byte mil.
+onirapod kaj litfast_exact_mask(w: songkhya, chhorano: osongkhya64) -> osongkhya64 {
+    dhoro nichu: osongkhya64 = 9187201950435737471;
+    dhoro ekok: osongkhya64 = 72340172838076673;
+    dhoro uchu: osongkhya64 = nichu + ekok;
+    dhoro x: osongkhya64 = rupantor::<osongkhya64>(w) ^ chhorano;
+    ferot uchu ^ ((((x & nichu) + nichu) | x) & uchu);
+}
+onirapod kaj litfast_chhorano(b: songkhya) -> osongkhya64 {
+    dhoro ekok: osongkhya64 = 72340172838076673;
+    ferot rupantor::<osongkhya64>(b & 255) * ekok;
+}
+// apos theke prothom pair candidate (hay[apos+aidx]=abait,
+// hay[apos+aidx+1]=pbait), apos <= limit; na pele 0-1.
+onirapod kaj litfast_pair_find(hay: songkhya, len: songkhya, limit: songkhya, aidx: songkhya, abait: songkhya, pbait: songkhya, apos: songkhya) -> songkhya {
+    dhoro end: songkhya = limit + aidx;
+    dhoro bodlano i: songkhya = apos + aidx;
+    dhoro ca: osongkhya64 = litfast_chhorano(abait);
+    dhoro cb: osongkhya64 = litfast_chhorano(pbait);
+    jotokkhon i <= end {
+        jodi i + 8 > len { i = end + 1; }
+        jodi i <= end {
+            dhoro bodlano w: songkhya = 0;
+            onirapod { w = poro64(hay + i, 0); }
+            dhoro ma: osongkhya64 = litfast_exact_mask(w, ca);
+            jodi ma != 0 {
+                dhoro mb: osongkhya64 = litfast_exact_mask(w, cb);
+                dhoro pm: osongkhya64 = ma & (mb >> 8);
+                // shesh lane-er pair word-er baire: pm-e nai,
+                // alada jachai (pm hit tar age hole shetai age)
+                jodi pm != 0 {
+                    dhoro lane: songkhya = litfast_prothom_lane(rupantor::<songkhya>(pm));
+                    jodi i + lane <= end { ferot i + lane - aidx; }
+                }
+                jodi i + 7 <= end {
+                    jodi litfast_bait(hay, i + 7) == abait {
+                        jodi litfast_bait(hay, i + 8) == pbait {
+                            ferot i + 7 - aidx;
+                        }
+                    }
+                }
+            }
+            i = i + 8;
+        }
+    }
+    // tail: word-e pora jay ni emon shesh ongsho bait dhore
+    dhoro bodlano t: songkhya = i - 8;
+    jodi t < apos + aidx { t = apos + aidx; }
+    jotokkhon t <= end {
+        jodi litfast_bait(hay, t) == abait {
+            jodi litfast_bait(hay, t + 1) == pbait { ferot t - aidx; }
+        }
+        t = t + 1;
+    }
+    ferot 0 - 1;
+}
+
 // Mul API: prothom mil-er index, na pele 0-1, faka needle-e 0.
 onirapod kaj litfast_find(hay: songkhya, len: songkhya, needle: songkhya, nlen: songkhya, icase_latin1: songkhya) -> songkhya {
     jodi nlen <= 0 { ferot 0; }
@@ -327,6 +392,24 @@ onirapod kaj litfast_find(hay: songkhya, len: songkhya, needle: songkhya, nlen: 
                 dhoro bodlano poff: songkhya = aidx + 1;
                 jodi poff >= nlen { poff = aidx - 1; }
                 dhoro pbait: songkhya = litfast_bait(needle, poff);
+                // Step 22 pair-scan gate (upore litfast_pair_find)
+                jodi ascore <= 12 {
+                    jodi litfast_rarity(pbait) >= 8 {
+                        jodi len >= 8192 {
+                            dhoro bodlano papos: songkhya = 0;
+                            jotokkhon papos <= limit {
+                                dhoro pcand: songkhya = litfast_pair_find(hay, len, limit, aidx, abait, pbait, papos);
+                                jodi pcand < 0 { ferot 0 - 1; }
+                                papos = pcand;
+                                jodi litfast_mile_puro(hay, papos, needle, nlen) == 1 {
+                                    ferot papos;
+                                }
+                                papos = papos + 1;
+                            }
+                            ferot 0 - 1;
+                        }
+                    }
+                }
                 dhoro bodlano apos: songkhya = 0;
                 jotokkhon apos <= limit {
                     dhoro ahit: songkhya = litfast_memchr2(hay + apos + aidx, limit - apos + 1, abait, abait);

@@ -531,3 +531,11 @@ per-file (profile_many prg -j1 15ms = rg -j1 15ms, auto
 17 vs rg 12). Limit: pair SWAR scan rejected, R35
 sequential PCRE2 (0.13.1-i latest), anchor static,
 queue/drop overflow rescan, post-15 word, rg slower.
+
+## Step 22 status (pending CI)
+Walk depth: ignore presence mask listing theke (parent probe
+thake), paths_push adopt + entry +32 cached size (sort/max/
+explicit stat theke, auto loop raw stat + cache), pair-scan
+early-skip rarity gate retry, first-byte-set SIMD count<=4.
+R35 sequential-i (fix release nai). Version 0.22.0.
+Gate/bench CI-r pore.

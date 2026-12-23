@@ -26,7 +26,7 @@ check() {
         fail=$((fail + 1))
     fi
 }
-check version 0 'pirbaba-ripgrep 0.21.0 (Step 21)\n' --version
+check version 0 'pirbaba-ripgrep 0.22.0 (Step 22)\n' --version
 
 # Pair anchor: d-bhora lomba line, asol needle shesh-e;
 # pair pranto (word lane7) perono obosthan.

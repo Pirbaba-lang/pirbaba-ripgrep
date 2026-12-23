@@ -684,3 +684,14 @@ Pirbaba 0.13.1, bench median 1.38/1.60/1.62/1.71x slower
 mixed, CI variance real, blanket claim na, ekhono slower.
 profile_many 1000 small: prg -j1 15, auto 17, nomatch 14;
 rg -j1 15, auto 12 ms.
+
+## Step 22 bench (pending CI)
+Auto stat-loop size cache (entry +32, raw stat, adapter nai),
+paths adopt (copy nai), ignore-probe listing mask (absent
+ignore file-e failed open nai), pair-scan early-skip+rarity
+gate retry (anchor score <=12, partner >=8, len >=8192;
+bench-e kharap hole fele deya hobe), first-byte-set SIMD
+(count <=4, baki >=64, porer scan sera hit-e seemito).
+profile_many + profile_large first_set CI-te mapbe, blanket
+claim na. Step 21 chilo 1.38/1.60/1.62/1.71x slower, -j1
+38ms, symmetric 1.41x, many -j1 15ms = rg, auto 17 vs 12.
