@@ -25,7 +25,7 @@ check() {
         fail=$((fail + 1))
     fi
 }
-check version 0 'pirbaba-ripgrep 0.27.0 (Step 27)\n' --version
+check version 0 'pirbaba-ripgrep 0.28.0 (Step 28)\n' --version
 
 # Class prefix interval (root fix): line/span/count/invert.
 printf 'the lazy dog 1\ncatapult here\na bird flies\nplain line\nxdog cat\n' >cx.txt

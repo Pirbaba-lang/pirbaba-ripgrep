@@ -27,7 +27,7 @@ check() {
         fail=$((fail + 1))
     fi
 }
-check version 0 'pirbaba-ripgrep 0.27.0 (Step 27)\n' --version
+check version 0 'pirbaba-ripgrep 0.28.0 (Step 28)\n' --version
 
 # aa boro corpus: 270k line x a^63, 32 match/line = 8640000.
 # Step 17-e timeout 120-te sesh hoy ni (taint rescan);

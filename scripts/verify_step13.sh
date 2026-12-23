@@ -90,7 +90,7 @@ check() {
     fi
 }
 
-check version 0 'pirbaba-ripgrep 0.27.0 (Step 27)\n' --version
+check version 0 'pirbaba-ripgrep 0.28.0 (Step 28)\n' --version
 
 # --- A: word table expansion --------------------------------
 check word_scripts 0 'scripts.txt:1:Հայերեն\nscripts.txt:2:ქართული\nscripts.txt:3:አማርኛ\nscripts.txt:4:ᠮᠣᠩᠭᠣᠯ\nscripts.txt:5:မြန်မာ\nscripts.txt:6:ខ្មែរ\nscripts.txt:7:ລາວ\nscripts.txt:8:සිංහල\nscripts.txt:9:മലയാളം\n' -H -n -o '\w+' scripts.txt

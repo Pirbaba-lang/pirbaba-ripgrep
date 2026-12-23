@@ -69,6 +69,13 @@ time_case interval_cm_j1 "$PRG" -j 1 --count-matches '[a-z]{0,3}dog|cat|bird|fis
 time_case runchoice_the_j1 "$PRG" -j 1 'the[a-z]{0,3}dog|cat|bird|fish' "$CORPUS"
 time_case runchoice_needle_j1 "$PRG" -j 1 'needle.*haystack|cat|bird|fish' "$CORPUS"
 time_case runchoice_needle_span_j1 "$PRG" -j 1 -o 'needle.*haystack|cat|bird|fish' "$CORPUS"
+# Step 28: zero-VM interval/runchoice span + single-pattern.
+time_case interval_single_span_j1 "$PRG" -j 1 -o '[a-z]{0,3}dog' "$CORPUS"
+time_case interval_single_cm_j1 "$PRG" -j 1 --count-matches '[a-z]{0,3}dog' "$CORPUS"
+time_case runchoice_the_span_j1 "$PRG" -j 1 -o 'the[a-z]{0,3}dog|cat|bird|fish' "$CORPUS"
+time_case runchoice_the_cm_j1 "$PRG" -j 1 --count-matches 'the[a-z]{0,3}dog|cat|bird|fish' "$CORPUS"
+time_case single_the_j1 "$PRG" -j 1 'the[a-z]{0,3}dog' "$CORPUS"
+time_case single_the_span_j1 "$PRG" -j 1 -o 'the[a-z]{0,3}dog' "$CORPUS"
 time_case pcre2_j1 "$PRG" -j 1 -P 'needl(?=e)' "$CORPUS"
 time_case needle_auto "$PRG" needle "$CORPUS"
 if command -v rg >/dev/null 2>&1; then

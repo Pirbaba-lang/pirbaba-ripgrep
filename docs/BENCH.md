@@ -803,3 +803,12 @@ Profile: interval 372 (discriminator 15502), pure 340
 runchoice_needle 106, needle_span 141, complex 376,
 complex_span 861, complex_count 757, first_set 310ms.
 Interval span/cm ekhono VM frontier fank, rg slower.
+
+## Step 28 bench (pending CI)
+Interval span zero-VM prefix matcher (desc atom+run, DP
+preferred end), runchoice_the VM skip, single-pattern
+run-choice table (count 1), span prefix/plain cache +
+1MiB out buffer. profile_large interval span/cm,
+runchoice_the span/cm, single interval/the CI-te mapbe.
+Step 27 span 2796, cm 2695, runchoice_the 1694ms chilo;
+blanket claim na, CI variance real.

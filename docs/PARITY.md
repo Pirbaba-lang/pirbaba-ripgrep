@@ -622,3 +622,11 @@ buffer epoch (ABA stale hit fix). Limit: interval
 span/cm 2796/2695ms VM frontier, runchoice_the 1694ms,
 single-pattern run choice lomba-i, kind-0 fallback,
 R35/R36 blocked, rg theke ekhono slower headline-e.
+
+## Step 28 status (pending CI)
+Zero-VM prefix descriptor (bounded ASCII atom<=6 hi<=32 +
+run seshe, greedy/lazy DP), runchoice_the VM skip,
+single-pattern alt table count 1 (run-choice scoring),
+span prefix/plain cache + 1MiB out buffer. Neg-class/
+group/dot/unicode/icase/-w/-x fallback anchored VM-i.
+R35/R36 blocked-i. Version 0.28.0. Gate/bench CI-r pore.

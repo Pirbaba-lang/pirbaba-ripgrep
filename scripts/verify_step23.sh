@@ -25,7 +25,7 @@ check() {
         fail=$((fail + 1))
     fi
 }
-check version 0 'pirbaba-ripgrep 0.27.0 (Step 27)\n' --version
+check version 0 'pirbaba-ripgrep 0.28.0 (Step 28)\n' --version
 
 printf 'the cat sat\nhot dog stand\nbird flies\nfish swim\nconcatenate\ndogcat\nnothing here\nCAT upper\na.c literal\nabc\n' >alt.txt
 check alt_basic 0 'alt.txt:the cat sat\nalt.txt:hot dog stand\nalt.txt:bird flies\nalt.txt:fish swim\nalt.txt:concatenate\nalt.txt:dogcat\n' 'cat|dog|bird|fish' alt.txt

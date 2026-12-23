@@ -40,7 +40,7 @@ ident() {
         fail=$((fail + 1))
     fi
 }
-check version 0 'pirbaba-ripgrep 0.27.0 (Step 27)\n' --version
+check version 0 'pirbaba-ripgrep 0.28.0 (Step 28)\n' --version
 
 # Anchor: e-bhora line, asol needle pore; mithya anchor (d)
 # wala line-o ache. Overlap anchor: zaz / eqe.
