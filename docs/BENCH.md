@@ -690,8 +690,8 @@ Auto stat-loop size cache (entry +32, raw stat, adapter nai),
 paths adopt (copy nai), ignore-probe listing mask (absent
 ignore file-e failed open nai), pair-scan early-skip+rarity
 density-probe gate retry (anchor <=12, partner >=8,
-64 mithya/1024B hole switch, baki >=8192), first-set SIMD
-(count <=4, baki >=64, porer scan sera hit-e seemito).
+64 mithya/1024B hole switch, baki >=8192), first-set SIMD try hang-e revert
+(candidate+frontier timeout, SWAR-i thake).
 profile_many + profile_large first_set CI-te mapbe, blanket
 claim na. Step 21 chilo 1.38/1.60/1.62/1.71x slower, -j1
 38ms, symmetric 1.41x, many -j1 15ms = rg, auto 17 vs 12.
