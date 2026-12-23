@@ -61,7 +61,17 @@ awk 'BEGIN { for (i = 0; i < 500; i++) printf "xxxxxxxxxx "; print "dog end";
              for (i = 0; i < 500; i++) printf "yyyyyyyyyy "; print "plain end" }' >long.txt
 check alt_long_count 0 'long.txt:1\n' -c 'cat|dog|bird|fish' long.txt
 check alt_long_nomatch 1 '' -c 'qqq|www|zzz' long.txt
-check span_class_only 0 'alt.txt:cat\nalt.txt:dog\nalt.txt:cat\nalt.txt:dog\nalt.txt:cat\n' -o '[cd]a[gt]' alt.txt
+check span_class_only 0 'alt.txt:cat\nalt.txt:cat\nalt.txt:cat\n' -o '[cd]a[gt]' alt.txt
+check alt_smartcase 0 'alt.txt:5\n' -S -c 'cat|dog' alt.txt
+check alt_smartcase_upper 0 'alt.txt:2\n' -S -c 'Cat|dog' alt.txt
+check alt_nullable_fallback 0 'alt.txt:10\n' -c '(?:cat|dog)?' alt.txt
+check alt_nine_branches 1 '' -c 'aa|bb|cc|dd|ee|ff|gg|hh|ii' alt.txt
+printf 'xcat at\n' >prio.txt
+check alt_span_priority 0 'prio.txt:cat\nprio.txt:at\n' -o 'at|cat' prio.txt
+check alt_span_longer_first 0 'cats.txt:cats\ncats.txt:cat\n' -o 'cats|cat' cats.txt
+printf 'cat\r\ndog\r\nplain\r\n' >cr.txt
+check alt_crlf_cr_branch 0 'cr.txt:1\n' --crlf -c "$(printf 'cat\r|dog')" cr.txt
+check alt_passthru_nomatch 1 'alt.txt:the cat sat\nalt.txt:hot dog stand\nalt.txt:bird flies\nalt.txt:fish swim\nalt.txt:concatenate\nalt.txt:dogcat\nalt.txt:nothing here\nalt.txt:CAT upper\nalt.txt:a.c literal\nalt.txt:abc\n' --passthru 'qqq|www' alt.txt
 printf 'a1 b22 c333\n' >num.txt
 check span_digit_only 0 'num.txt:1\nnum.txt:22\nnum.txt:333\n' -o '[0-9]+' num.txt
 check span_digit_count 0 'num.txt:3\n' --count-matches '[0-9]+' num.txt
