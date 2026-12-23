@@ -670,7 +670,8 @@ ekhono rg theke slower. Profile: files 3ms, nomatch -j1
 prodhan khoroch, print/walk chhoto.
 
 ## Step 21 bench (pending CI)
-Pair anchor ('dl' candidate, 'd' 10 lakh restart-er bodole),
+Pair SWAR scan rejected by measurement (51223769687:
+2.22/3.61/3.72/1.56x, -j1 121ms); pair check candidate-e,
 back-scan SWAR, open+fstat per-file + profile_many
 (1000 small file) CI-te mapbe, blanket claim na.
 Step 20 chilo 1.14/1.50/1.58/1.60x slower, -j1 29ms,

@@ -178,70 +178,9 @@ onirapod kaj litfast_memchr2(addr: songkhya, len: songkhya, a: songkhya, b: song
     ferot hit;
 }
 
-// Step 21 two-byte anchor pair: prothom i jekhane
-// addr[i]==a ar addr[i+1]==b, na pele 0-1. Exact SWAR mask
-// (mithya flag nai) 32-bait unroll; word-er lane7 pair porer
-// bait diye, tai block shudhu i+32 < len hole (porer bait
-// ache). Anchor bait sadharan hole (needle-e 'd' 10 lakh)
-// SIMD restart-er bodole pair ('dl') candidate pray shunno.
-onirapod kaj litfast_pair_mask(w: songkhya, nb: songkhya, cha: osongkhya64, chb: osongkhya64) -> osongkhya64 {
-    dhoro low7: osongkhya64 = 9187201950435737471;
-    dhoro highs: osongkhya64 = 9259542123273814144;
-    dhoro wu: osongkhya64 = rupantor::<osongkhya64>(w);
-    dhoro xa: osongkhya64 = wu ^ cha;
-    dhoro ma: osongkhya64 = highs ^ ((((xa & low7) + low7) | xa) & highs);
-    dhoro w2: osongkhya64 = (wu >> 8) | (rupantor::<osongkhya64>(nb & 255) << 56);
-    dhoro xb: osongkhya64 = w2 ^ chb;
-    dhoro mb: osongkhya64 = highs ^ ((((xb & low7) + low7) | xb) & highs);
-    ferot ma & mb;
-}
-onirapod kaj litfast_pair_find(addr: songkhya, len: songkhya, a: songkhya, b: songkhya) -> songkhya {
-    jodi addr <= 0 { ferot 0 - 1; }
-    jodi len < 2 { ferot 0 - 1; }
-    jodi len - 1 > 9223372036854775807 - addr { ferot 0 - 1; }
-    dhoro ekok: osongkhya64 = 72340172838076673;
-    dhoro cha: osongkhya64 = rupantor::<osongkhya64>(a & 255) * ekok;
-    dhoro chb: osongkhya64 = rupantor::<osongkhya64>(b & 255) * ekok;
-    dhoro bodlano i: songkhya = 0;
-    jotokkhon i + 32 < len {
-        dhoro bodlano w0: songkhya = 0;
-        dhoro bodlano w1: songkhya = 0;
-        dhoro bodlano w2: songkhya = 0;
-        dhoro bodlano w3: songkhya = 0;
-        onirapod { w0 = poro64(addr + i, 0); }
-        onirapod { w1 = poro64(addr + i + 8, 0); }
-        onirapod { w2 = poro64(addr + i + 16, 0); }
-        onirapod { w3 = poro64(addr + i + 24, 0); }
-        dhoro m0: osongkhya64 = litfast_pair_mask(w0, litfast_bait(addr, i + 8), cha, chb);
-        dhoro m1: osongkhya64 = litfast_pair_mask(w1, litfast_bait(addr, i + 16), cha, chb);
-        dhoro m2: osongkhya64 = litfast_pair_mask(w2, litfast_bait(addr, i + 24), cha, chb);
-        dhoro m3: osongkhya64 = litfast_pair_mask(w3, litfast_bait(addr, i + 32), cha, chb);
-        jodi (m0 | m1 | m2 | m3) != 0 {
-            jodi m0 != 0 { ferot i + litfast_prothom_lane(rupantor::<songkhya>(m0)); }
-            jodi m1 != 0 { ferot i + 8 + litfast_prothom_lane(rupantor::<songkhya>(m1)); }
-            jodi m2 != 0 { ferot i + 16 + litfast_prothom_lane(rupantor::<songkhya>(m2)); }
-            ferot i + 24 + litfast_prothom_lane(rupantor::<songkhya>(m3));
-        }
-        i = i + 32;
-    }
-    jotokkhon i + 8 < len {
-        dhoro bodlano w: songkhya = 0;
-        onirapod { w = poro64(addr + i, 0); }
-        dhoro mask: osongkhya64 = litfast_pair_mask(w, litfast_bait(addr, i + 8), cha, chb);
-        jodi mask != 0 {
-            ferot i + litfast_prothom_lane(rupantor::<songkhya>(mask));
-        }
-        i = i + 8;
-    }
-    jotokkhon i + 1 < len {
-        jodi litfast_bait(addr, i) == (a & 255) {
-            jodi litfast_bait(addr, i + 1) == (b & 255) { ferot i; }
-        }
-        i = i + 1;
-    }
-    ferot 0 - 1;
-}
-
+// Step 21: two-byte pair SWAR scan try kore bench-e
+// rejected (CI 51223769687: -j1 121ms vs Step 20 29ms,
+// SIMD restart-i druto) -- pair check shudhu candidate-e.
 // BMH laf: fold kora c needle-er 0..nlen-2 ongsho-te sesh
 // kothay ache sheta diye; laf sobsomoy 1..nlen.
 onirapod kaj litfast_laf(needle: songkhya, nlen: songkhya, c: songkhya, icase: songkhya) -> songkhya {
@@ -382,27 +321,21 @@ onirapod kaj litfast_find(hay: songkhya, len: songkhya, needle: songkhya, nlen: 
             }
             jodi aidx != nlen - 1 {
                 dhoro abait: songkhya = litfast_bait(needle, aidx);
-                // Step 21 pair anchor: anchor sadharan (rarity
-                // <= 16) ar scan lomba hole pasher bait shoho
-                // pair scan; biral anchor-e SIMD-i druto.
-                dhoro bodlano poff: songkhya = aidx;
-                jodi aidx + 1 >= nlen { poff = aidx - 1; }
-                dhoro pbait_a: songkhya = litfast_bait(needle, poff);
-                dhoro pbait_b: songkhya = litfast_bait(needle, poff + 1);
-                dhoro bodlano use_pair: songkhya = 0;
-                jodi ascore <= 16 { jodi limit >= 128 { use_pair = 1; } }
+                // Step 21 two-byte pair check: pasher bait
+                // age miliye mithya candidate verify call
+                // charai baad (pair SWAR scan rejected, upore).
+                dhoro bodlano poff: songkhya = aidx + 1;
+                jodi poff >= nlen { poff = aidx - 1; }
+                dhoro pbait: songkhya = litfast_bait(needle, poff);
                 dhoro bodlano apos: songkhya = 0;
                 jotokkhon apos <= limit {
-                    dhoro bodlano ahit: songkhya = 0 - 1;
-                    jodi use_pair == 1 {
-                        ahit = litfast_pair_find(hay + apos + poff, limit - apos + 2, pbait_a, pbait_b);
-                    } nahole {
-                        ahit = litfast_memchr2(hay + apos + aidx, limit - apos + 1, abait, abait);
-                    }
+                    dhoro ahit: songkhya = litfast_memchr2(hay + apos + aidx, limit - apos + 1, abait, abait);
                     jodi ahit < 0 { ferot 0 - 1; }
                     apos = apos + ahit;
-                    jodi litfast_mile_puro(hay, apos, needle, nlen) == 1 {
-                        ferot apos;
+                    jodi litfast_bait(hay, apos + poff) == pbait {
+                        jodi litfast_mile_puro(hay, apos, needle, nlen) == 1 {
+                            ferot apos;
+                        }
                     }
                     apos = apos + 1;
                 }
@@ -845,16 +778,11 @@ onirapod kaj litfast_selftest() -> songkhya {
         i = i + 1;
     }
     truti = truti + litfast_asha(litfast_find(hay, 128, needle, 6, 0), 100);
-    truti = truti + litfast_asha(litfast_pair_find(hay, 128, 100, 108), 103);
     r = litfast_bhor(hay, 128, 97);
     r = litfast_bosao(hay, 7, 100);
     r = litfast_bosao(hay, 8, 108);
-    truti = truti + litfast_asha(litfast_pair_find(hay, 128, 100, 108), 7);
     r = litfast_bosao(hay, 31, 100);
     r = litfast_bosao(hay, 32, 108);
-    truti = truti + litfast_asha(litfast_pair_find(hay + 9, 119, 100, 108), 22);
-    truti = truti + litfast_asha(litfast_pair_find(hay, 7, 100, 108), 0 - 1);
-    truti = truti + litfast_asha(litfast_pair_find(hay, 1, 100, 108), 0 - 1);
     r = mukto(hay);
     r = mukto(needle);
     jodi truti == 0 { ferot 1; }

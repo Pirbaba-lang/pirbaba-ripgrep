@@ -68,7 +68,7 @@ check no_newline 0 'nonl.txt:needle no newline\n' needle nonl.txt
 check max_filesize_skip 1 '' --max-filesize 5 needle many/f7.txt
 check max_filesize_ok 0 'many/f7.txt:needle 7\n' --max-filesize 1K needle many/f7.txt
 "$PRG" needle missing.txt >m.out 2>m.err; a=$?
-if [ "$a" -eq 2 ] && grep -q 'cannot open' m.err; then
+if [ "$a" -eq 2 ] && grep -q 'no such file' m.err; then
     echo "PASS verify_step21/missing_error"; pass=$((pass + 1))
 else
     echo "FAIL verify_step21/missing_error: exit $a"; cat m.err; fail=$((fail + 1))

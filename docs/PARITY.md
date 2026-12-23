@@ -515,8 +515,8 @@ candidate na, queue/drop overflow old-mode rescan,
 post-15 word non-word, rg theke ekhono slower.
 
 ## Step 21 status (pending CI)
-Scan depth: two-byte pair anchor (exact SWAR mask, anchor
-rarity <= 16 ar scan >= 128 hole; biral anchor-e SIMD-i),
+Scan depth: two-byte pair check candidate-e (pair SWAR
+scan try, CI 51223769687 bench-e rejected -j1 121 vs 29ms),
 candidate line-start SWAR reverse scan (memchr_rfind),
 per-file open+fstat (max-filesize na thakle; path lookup
 ekbar, scratch per-G clone-reset). R35: 0.13.1-i latest,
