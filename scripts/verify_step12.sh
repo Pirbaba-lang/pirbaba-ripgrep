@@ -105,7 +105,7 @@ check() {
     fi
 }
 
-check version 0 'pirbaba-ripgrep 0.22.0 (Step 22)\n' --version
+check version 0 'pirbaba-ripgrep 0.23.0 (Step 23)\n' --version
 
 # --- A: plain vs crlf $ ^ dot, (?R) scoped -------------------
 check plain_dollar      0 'c.txt:2:cat\n' -H -n 'cat$' c.txt

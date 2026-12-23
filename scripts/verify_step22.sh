@@ -26,7 +26,7 @@ check() {
         fail=$((fail + 1))
     fi
 }
-check version 0 'pirbaba-ripgrep 0.22.0 (Step 22)\n' --version
+check version 0 'pirbaba-ripgrep 0.23.0 (Step 23)\n' --version
 
 # Ignore mask: nested precedence, .gitignore without .git,
 # .git as file (worktree), --no-ignore.

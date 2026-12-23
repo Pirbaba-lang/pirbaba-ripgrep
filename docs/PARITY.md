@@ -549,3 +549,10 @@ switch hoy na). Limit: first-set SIMD hang-e revert
 2514ms alternation fank, R35 sequential PCRE2, anchor
 static, queue/drop overflow rescan, post-15 word,
 rg theke ekhono slower.
+
+## Step 23 status (pending CI)
+Alternation depth: pure-literal branch table (anchor/wrapper
+shoho, icase/complex branch-e bondho), candidate next-hit
+cache, line/span/whole-file alt gate, span first-set skip,
+SWAR 32B unroll count<=8. R35/R36 blocked-i. Version 0.23.0.
+Gate/bench CI-r pore.

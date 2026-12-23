@@ -2491,6 +2491,19 @@ onirapod kaj rx_first_lane(mask: songkhya) -> songkhya {
 // SWAR-i thake, problem creator chat-e pathano.
 // count <= 8: SWAR word scan (len-er baire pora hoy na);
 // beshi hole bitmap scalar scan (VM closure-er cheye sosta).
+// Step 23: 32-bait unroll (4 word, mask or kore ek branch);
+// fol hubuhu, shudhu loop/branch khoroch kome.
+onirapod kaj rx_first_mask_word(w: songkhya, count: songkhya, b0: osongkhya64, b1: osongkhya64, b2: osongkhya64, b3: osongkhya64, b4: osongkhya64, b5: osongkhya64, b6: osongkhya64, b7: osongkhya64) -> osongkhya64 {
+  dhoro bodlano mask: osongkhya64 = rx_first_mask(w, b0);
+  jodi count > 1 { mask = mask | rx_first_mask(w, b1); }
+  jodi count > 2 { mask = mask | rx_first_mask(w, b2); }
+  jodi count > 3 { mask = mask | rx_first_mask(w, b3); }
+  jodi count > 4 { mask = mask | rx_first_mask(w, b4); }
+  jodi count > 5 { mask = mask | rx_first_mask(w, b5); }
+  jodi count > 6 { mask = mask | rx_first_mask(w, b6); }
+  jodi count > 7 { mask = mask | rx_first_mask(w, b7); }
+  ferot mask;
+}
 onirapod kaj rx_first_find(p: songkhya, text: songkhya, from: songkhya, textlen: songkhya) -> songkhya {
   dhoro count: songkhya = rx_ld(p, 25);
   jodi count <= 0 { ferot 0 - 1; }
@@ -2512,17 +2525,31 @@ onirapod kaj rx_first_find(p: songkhya, text: songkhya, from: songkhya, textlen:
     jodi count > 5 { b5 = rx_first_broadcast(rx_first_byte_at(p, 5)); }
     jodi count > 6 { b6 = rx_first_broadcast(rx_first_byte_at(p, 6)); }
     jodi count > 7 { b7 = rx_first_broadcast(rx_first_byte_at(p, 7)); }
+    jotokkhon pos <= textlen - 32 {
+      dhoro bodlano w0: songkhya = 0;
+      dhoro bodlano w1: songkhya = 0;
+      dhoro bodlano w2: songkhya = 0;
+      dhoro bodlano w3: songkhya = 0;
+      onirapod { w0 = poro64(text + pos, 0); }
+      onirapod { w1 = poro64(text + pos + 8, 0); }
+      onirapod { w2 = poro64(text + pos + 16, 0); }
+      onirapod { w3 = poro64(text + pos + 24, 0); }
+      dhoro m0: osongkhya64 = rx_first_mask_word(w0, count, b0, b1, b2, b3, b4, b5, b6, b7);
+      dhoro m1: osongkhya64 = rx_first_mask_word(w1, count, b0, b1, b2, b3, b4, b5, b6, b7);
+      dhoro m2: osongkhya64 = rx_first_mask_word(w2, count, b0, b1, b2, b3, b4, b5, b6, b7);
+      dhoro m3: osongkhya64 = rx_first_mask_word(w3, count, b0, b1, b2, b3, b4, b5, b6, b7);
+      jodi (m0 | m1 | m2 | m3) != 0 {
+        jodi m0 != 0 { ferot pos + rx_first_lane(rupantor::<songkhya>(m0)); }
+        jodi m1 != 0 { ferot pos + 8 + rx_first_lane(rupantor::<songkhya>(m1)); }
+        jodi m2 != 0 { ferot pos + 16 + rx_first_lane(rupantor::<songkhya>(m2)); }
+        ferot pos + 24 + rx_first_lane(rupantor::<songkhya>(m3));
+      }
+      pos = pos + 32;
+    }
     jotokkhon pos <= textlen - 8 {
       dhoro bodlano w: songkhya = 0;
       onirapod { w = poro64(text + pos, 0); }
-      dhoro bodlano mask: osongkhya64 = rx_first_mask(w, b0);
-      jodi count > 1 { mask = mask | rx_first_mask(w, b1); }
-      jodi count > 2 { mask = mask | rx_first_mask(w, b2); }
-      jodi count > 3 { mask = mask | rx_first_mask(w, b3); }
-      jodi count > 4 { mask = mask | rx_first_mask(w, b4); }
-      jodi count > 5 { mask = mask | rx_first_mask(w, b5); }
-      jodi count > 6 { mask = mask | rx_first_mask(w, b6); }
-      jodi count > 7 { mask = mask | rx_first_mask(w, b7); }
+      dhoro mask: osongkhya64 = rx_first_mask_word(w, count, b0, b1, b2, b3, b4, b5, b6, b7);
       jodi mask != 0 {
         ferot pos + rx_first_lane(rupantor::<songkhya>(mask));
       }
@@ -2662,8 +2689,22 @@ onirapod kaj rx_match_end_at(prog: songkhya, text: songkhya, textlen: songkhya, 
   ferot last;
 }
 onirapod kaj rx_find_span_from(prog: songkhya, text: songkhya, textlen: songkhya, icase: songkhya, from: songkhya, spanbuf: songkhya) -> songkhya {
+  // Step 23 span first-set skip: rx_search-er motoi, match-er
+  // prothom khaoa bait first set-e thaktei hobe. Nullable/
+  // boro set hole first_n -1, purono per-start loop-i chole.
+  // Assertion (^/\b) zero-width bole start laf-e ortho bodlay
+  // na; anchored verify prottek candidate-ei hoy.
+  jodi prog == 0 { ferot 0; }
+  dhoro bodlano eff23: songkhya = rx_ld(prog, 15);
+  jodi icase != 0 { eff23 = 1; }
+  dhoro first_n23: songkhya = rx_first_ensure(prog, eff23);
   dhoro bodlano start: songkhya = from;
   jotokkhon start <= textlen {
+    jodi first_n23 >= 0 {
+      dhoro cand23: songkhya = rx_first_find(prog, text, start, textlen);
+      jodi cand23 < 0 { ferot 0; }
+      start = cand23;
+    }
     dhoro endpos: songkhya = rx_match_end_at(prog, text, textlen, icase, start);
     jodi endpos >= 0 {
       dhoro a: songkhya = rx_st(spanbuf, 0, start);

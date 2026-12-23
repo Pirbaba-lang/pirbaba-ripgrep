@@ -269,7 +269,7 @@ check_file generate_ignores_pattern_path exp_man.txt --generate man needle a.txt
 check_file generate_ignores_regexp exp_man.txt -e needle --generate man a.txt
 check_file generate_ignores_files exp_man.txt --files --generate man
 # --help/--version/--type-list win over --generate, either order.
-exp='pirbaba-ripgrep 0.22.0 (Step 22)\n'
+exp='pirbaba-ripgrep 0.23.0 (Step 23)\n'
 check generate_version_wins_after 0 --generate man --version
 check generate_version_wins_before 0 --version --generate man
 "$PRG" --generate man --help >out 2>err </dev/null; _code=$?

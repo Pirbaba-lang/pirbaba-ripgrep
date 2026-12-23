@@ -709,3 +709,11 @@ prg -j1 13, auto 14, rg -j1 13, auto 10ms (Step 21: prg
 15/17, rg 15/12). profile_large first_set 2514ms,
 first_set_nomatch 965ms -- alternation first-set VM
 candidate khoroch ekhon sobcheye boro fank, Step 23 gate.
+
+## Step 23 bench (pending CI)
+Alternation required-literal prefilter (pure branch <=8,
+per-branch next-hit cache candidate loop-e, alt_exact hit-e
+VM skip), span first-set skip, SWAR 32B first-set unroll.
+profile_large first_set/first_set_nomatch/count/span CI-te
+mapbe. Step 22 first_set 2514ms, nomatch 965ms chilo;
+blanket claim na, CI variance real.
