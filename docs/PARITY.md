@@ -564,3 +564,10 @@ span first-set skip, SWAR 32B unroll. Limit: complex/icase
 fold-special branch-e alt bondho, count-matches/-o alt
 per-occurrence khoroch ekhono boro (627/758ms bhalo run-e),
 R35/R36 blocked, anchor static, post-15 word, rg slower.
+
+## Step 24 status (pending CI)
+Alt count/span depth: branch-hit min span, candidate
+alt_hits cache theke count (cm+stats dedup), complex/icase
+branch required-literal run gate (alt_exact bondho, VM
+jachai). R35/R36 blocked-i. Version 0.24.0.
+Gate/bench CI-r pore.

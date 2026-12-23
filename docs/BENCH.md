@@ -729,3 +729,10 @@ first_set 411ms (Step 22: 2514ms), first_set_nomatch 71ms
 1382ms; fix2 run-e eki profile 209/44/627/758ms chilo
 (needle_j1 27ms) -- count/span ekhono boro fank, Step 24
 gate. Ekhono rg theke slower headline-e.
+
+## Step 24 bench (pending CI)
+Alt branch-hit span (first-set mithya candidate baad),
+candidate count cache dedup (cm+stats ek scan), complex
+branch required-run gate. profile_large first_set/count/
+span/complex CI-te mapbe. Step 23 count 627-1225ms, span
+758-1382ms chilo; blanket claim na, CI variance real.
