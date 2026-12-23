@@ -54,7 +54,7 @@ check cx_nomatch 1 '' -c 'qqq.*|www[0-9]+' cx.txt
 check cx_only 0 'cx.txt:catapult\ncx.txt:dog\ncx.txt:cat\n' -o 'cat.*|dog' cx.txt
 check cx_count_matches 0 'cx.txt:3\n' --count-matches 'cat.*|dog' cx.txt
 check cx_icase 0 'alt.txt:5\n' -i -c 'CAT.*|DOG' alt.txt
-check cx_word 0 'alt.txt:the cat sat\nalt.txt:hot dog stand\n' -w 'cat.*|dog' alt.txt
+check cx_word 0 'alt.txt:the cat sat\nalt.txt:hot dog stand\nalt.txt:dogdog catcat\nalt.txt:cats and cat\n' -w 'cat.*|dog' alt.txt
 
 # stats + count-matches combo: cache dedup fol bodlay na.
 "$PRG" --stats --count-matches 'cat|dog' alt.txt >combo.out 2>combo.err; code=$?
