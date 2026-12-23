@@ -599,3 +599,10 @@ Per-branch kind pure zero-VM (entry+24 packed kind/exact/
 interval), prefix-interval anchored non-prefix (frontier,
 width<=32), complex occurrence hit cache (G1800, worker
 reset). R35/R36 blocked-i. Version 0.26.0. Gate/bench CI-r pore.
+Step 26 final CI green 51270788344 commit 92b840f,
+version 0.26.0, verify_step26 41/41, step25 26/26,
+PRLIB OK, Python zero. Per-branch kind pure zero-VM +
+suffix-optional proof, prefix-interval frontier anchored
+(width<=32), occurrence hit cache. Limit: interval profile
+[a-z]{0,3}dog|cat|bird|fish 13613ms fank (root Step 27),
+unbounded/width>32 fallback, R35/R36 blocked, rg slower.

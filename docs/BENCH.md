@@ -772,3 +772,8 @@ rescan ekhon fank, Step 26 gate. Ekhono rg slower headline-e.
 ## Step 26 bench (pending CI)
 Pure zero-VM + interval frontier + occurrence cache;
 complex/count/span/interval profile CI-r pore.
+Step 26 final: CI green 51270788344 commit 92b840f,
+bench 1.50/1.33/1.31/1.45x slower, -j1 2.00x, symmetric
+1.18x. Profile: complex 272ms (Step 25: 661), complex_span
+738ms (1699), complex_count 658ms (1592), interval
+13613ms fank. Variance real, blanket claim na, rg slower.
