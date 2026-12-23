@@ -68,7 +68,7 @@ check plain_nofilename 0 'xx needle yy\nneedle at start\nend needle\n' --no-file
 check plain_color_never 0 'a.txt:xx needle yy\na.txt:needle at start\na.txt:end needle\n' --color=never needle a.txt
 check plain_context 0 'a.txt-finds the haystack\na.txt:xx needle yy\na.txt:needle at start\na.txt:end needle\n' -B 1 -A 0 needle a.txt
 check plain_heading 0 'a.txt\nxx needle yy\nneedle at start\nend needle\n' --heading needle a.txt
-check plain_column 0 'a.txt:4:xx needle yy\na.txt:1:needle at start\na.txt:5:end needle\n' --column needle a.txt
+check plain_column 0 'a.txt:3:4:xx needle yy\na.txt:4:1:needle at start\na.txt:5:5:end needle\n' --column needle a.txt
 
 # PCRE2 candidate prefilter: lookahead/behind, alternation,
 # optional group, icase fallback, context/count/only.
