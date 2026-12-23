@@ -655,3 +655,16 @@ Symmetric prg -j1 vs rg -j1 bench + profile_large
 (scan/print/walk alada) CI-te mapbe, blanket claim na.
 Step 19 chilo 2.00/3.07/2.33/1.62x slower, -j1 6.00x
 (prg -j1 vs rg default parallel -- single-vs-single na).
+Step 20 final: CI green 51221912407 commit 4c26d05
+(fix2; 6c1e89a run 51220893404 red backref_named prefilter
+bhul, 8477848 run 51221370411 red amar column expectation),
+Pirbaba 0.13.1, bench median 1.14/1.50/1.58/1.60x slower
+(8/7, 18/12, 19/12, 16/10 ms), -j1 vs rg default 2.42x
+(29/12), symmetric -j1 vs rg -j1 1.81x (29/16). Step 19
+chilo 2.00/3.07/2.33/1.62x, -j1 6.00x (90/15) -- sob
+ratio bhalo, -j1 absolute 90 theke 29ms, kintu CI variance
+real (tin run-e large auto 28/16/18ms), blanket claim na,
+ekhono rg theke slower. Profile: files 3ms, nomatch -j1
+28, needle -j1 29, nofilename 28, regex 31, pcre2 -j1 34
+(rg pcre2 -j1 50), auto 17, rg -j1 15 -- scan-i ekhon
+prodhan khoroch, print/walk chhoto.

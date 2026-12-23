@@ -504,3 +504,12 @@ holei, nahole Horspool), literal-only pattern-e VM skip
 prefilter + line prefilter (exec sequential-i, R35),
 plain-print fast path (bishesh mode hole purono poth).
 Version 0.20.0. Gate/bench CI-r pore.
+Step 20 final CI green 51221912407 commit 4c26d05,
+version 0.20.0, verify_step20 32/32, step19 16/16,
+PRLIB OK, Python zero. Rarest-byte anchor, literal VM
+skip, PCRE2 candidate+line prefilter (argument-escape-e
+pre bondho; exec sequential, R35), plain-print fast path,
+symmetric -j1 bench + profile_large. Limit: anchor static
+frequency (corpus bhul hole goti, fol na), PCRE2 icase
+candidate na, queue/drop overflow old-mode rescan,
+post-15 word non-word, rg theke ekhono slower.
