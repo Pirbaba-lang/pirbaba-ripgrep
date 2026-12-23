@@ -676,3 +676,11 @@ back-scan SWAR, open+fstat per-file + profile_many
 (1000 small file) CI-te mapbe, blanket claim na.
 Step 20 chilo 1.14/1.50/1.58/1.60x slower, -j1 29ms,
 symmetric -j1 1.81x.
+Step 21 final: CI green 51224689484 commit a43cf67,
+Pirbaba 0.13.1, bench median 1.38/1.60/1.62/1.71x slower
+(11/8, 24/15, 26/16, 24/14 ms), -j1 vs rg default 2.38x
+(38/16), symmetric -j1 1.41x (38/27). Step 20 chilo
+1.14/1.50/1.58/1.60x, -j1 29ms, symmetric 1.81x --
+mixed, CI variance real, blanket claim na, ekhono slower.
+profile_many 1000 small: prg -j1 15, auto 17, nomatch 14;
+rg -j1 15, auto 12 ms.

@@ -522,3 +522,12 @@ per-file open+fstat (max-filesize na thakle; path lookup
 ekbar, scratch per-G clone-reset). R35: 0.13.1-i latest,
 fix release nai, PCRE2 sequential-i. Version 0.21.0.
 Gate/bench CI-r pore.
+Step 21 final CI green 51224689484 commit a43cf67
+(fix1; c90085a run 51223769687 red pair-scan bench +
+amar missing expectation), version 0.21.0,
+verify_step21 15/15, step20 32/32, PRLIB OK, Python
+zero. Pair check candidate-e, SWAR back-scan, open+fstat
+per-file (profile_many prg -j1 15ms = rg -j1 15ms, auto
+17 vs rg 12). Limit: pair SWAR scan rejected, R35
+sequential PCRE2 (0.13.1-i latest), anchor static,
+queue/drop overflow rescan, post-15 word, rg slower.
