@@ -30,7 +30,7 @@ check version 0 'pirbaba-ripgrep 0.22.0 (Step 22)\n' --version
 
 # Ignore mask: nested precedence, .gitignore without .git,
 # .git as file (worktree), --no-ignore.
-mkdir -p proj/sub proj2
+mkdir -p proj/sub proj2 proj/.git
 printf 'needle a\n' >proj/a.txt
 printf 'needle b\n' >proj/b.log
 printf 'needle c\n' >proj/sub/c.log
