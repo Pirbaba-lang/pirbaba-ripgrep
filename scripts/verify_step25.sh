@@ -33,7 +33,7 @@ check cx_only 0 'cx.txt:dog\ncx.txt:catapult here\ncx.txt:bird\ncx.txt:fish\ncx.
 check cx_count 0 'cx.txt:5\n' -c 'cat.*|dog|bird|fish' cx.txt
 check cx_count_matches 0 'cx.txt:7\n' --count-matches 'cat.*|dog|bird|fish' cx.txt
 check cx_icase 0 'cx.txt:6\n' -i -c 'CAT.*|DOG|BIRD|FISH' cx.txt
-check cx_icase_only 0 'cx.txt:CAT upper\n' -i -o 'cat.*|zzz' cx.txt
+check cx_icase_only 0 'cx.txt:catapult here\ncx.txt:CAT upper\ncx.txt:catcat\n' -i -o 'cat.*|zzz' cx.txt
 check cx_word 0 'cx.txt:the quick brown fox jumps over the lazy dog 1\ncx.txt:catapult here\ncx.txt:a bird flies\ncx.txt:fish and chips\ncx.txt:dogdog catcat\n' -w 'cat.*|dog|bird|fish' cx.txt
 check cx_anchor 0 'cx.txt:catapult here\ncx.txt:fish and chips\n' '^cat.*|^fish' cx.txt
 check cx_dollar 0 'cx.txt:catapult here\n' 'cat.*here$|dog$' cx.txt
@@ -41,7 +41,7 @@ check cx_late_hit 0 'cx.txt:catapult here\ncx.txt:dogdog catcat\n' 'cat.*|dogdog
 check cx_fail_then_hit 0 'cx.txt:the quick brown fox jumps over the lazy dog 1\ncx.txt:dogdog catcat\n' 'cat.*zzz|dog' cx.txt
 check cx_nomatch 1 '' -c 'cat.*zzz|dogzzz|birdzzz' cx.txt
 check cx_group 0 'cx.txt:the quick brown fox jumps over the lazy dog 1\ncx.txt:catapult here\ncx.txt:dogdog catcat\n' '(cat.*)|(dog)' cx.txt
-check cx_noncapture 0 'cx.txt:catapult here\n' '(?:cat.*)|zzz' cx.txt
+check cx_noncapture 0 'cx.txt:catapult here\ncx.txt:dogdog catcat\n' '(?:cat.*)|zzz' cx.txt
 check cx_plus_prefix 0 'cx.txt:catapult here\ncx.txt:dogdog catcat\n' 'ca+t.*|dogdog' cx.txt
 check cx_optional_tail 0 'cx.txt:catapult here\ncx.txt:dogdog catcat\n' 'cats*.*|dogdog' cx.txt
 check cx_nonprefix_fallback 0 'cx.txt:a bird flies\n' '[0-9]+bird|bird' cx.txt
