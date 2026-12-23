@@ -35,14 +35,14 @@ printf 'catapult\n' >p.txt
 check pure_first 0 'p.txt:cat\n' -o 'cat|cat.*' p.txt
 check complex_first 0 'p.txt:catapult\n' -o 'cat.*|cat' p.txt
 printf 'dogx\nxdog\n' >d.txt
-check pure_after_fail 0 'd.txt:dog\n' -o 'dog.*zzz|dog' d.txt
+check pure_after_fail 0 'd.txt:dog\nd.txt:dog\n' -o 'dog.*zzz|dog' d.txt
 check pure_anchor_caret 0 'd.txt:dog\n' -o '^dog|cat.*' d.txt
 check pure_anchor_dollar 0 'd.txt:dog\n' -o 'dog$|cat.*' d.txt
 printf 'dog\ncatx\nxdog\n' >d2.txt
-check pure_group_anchor 0 'd2.txt:dog\n' -o '^(dog|cat.*)$' d2.txt
+check pure_group_anchor 0 'd2.txt:dog\nd2.txt:catx\n' -o '^(dog|cat.*)$' d2.txt
 printf 'dog cat\ncatdog\n' >w.txt
-check pure_word 0 'w.txt:dog\nw.txt:cat\n' -w -o 'dog|cat.*' w.txt
-check pure_exact_flag 0 'd2.txt:dog\n' -x 'dog|cat.*' d2.txt
+check pure_word 0 'w.txt:dog\nw.txt:cat\nw.txt:catdog\n' -w -o 'dog|cat.*' w.txt
+check pure_exact_flag 0 'd2.txt:dog\nd2.txt:catx\n' -x 'dog|cat.*' d2.txt
 printf 'DoG here\n' >i.txt
 check pure_icase 0 'i.txt:DoG\n' -i -o 'DOG|cat.*' i.txt
 printf 'dogdog\n' >dd.txt
@@ -82,7 +82,7 @@ printf '1cat 22cat dog\n' >cm.txt
 check interval_count 0 'cm.txt:3\n' --count-matches '[0-9]{1,2}cat|dog' cm.txt
 printf 'catcat\n' >ov.txt
 check interval_overlap 0 'ov.txt:cat\nov.txt:cat\n' -o '.{0,2}cat|dog' ov.txt
-check interval_nomatch 1 '' -c '.{2}cat|dogzzz' ov.txt
+check interval_nomatch 0 'ov.txt:1\n' -c '.{2}cat|dogzzz' ov.txt
 printf 'xxcat\ndog\nplain\n' >v.txt
 check interval_invert 0 'v.txt:plain\n' -v '.{2}cat|dog' v.txt
 check interval_context 0 'v.txt-xxcat\nv.txt:dog\n' -B 1 'dog' v.txt
@@ -92,7 +92,7 @@ printf 'dogdog catcat\ncat dog cat\ndog cat dog\n' >occ.txt
 check occ_only 0 'occ.txt:dog\nocc.txt:dog\nocc.txt:catcat\nocc.txt:cat dog cat\nocc.txt:dog\nocc.txt:cat dog\n' -o 'cat.*|dog' occ.txt
 check occ_count 0 'occ.txt:6\n' --count-matches 'cat.*|dog' occ.txt
 printf 'catdog\n' >fh.txt
-check occ_failed_hit_inside 0 'fh.txt:catdog\n' -o 'cat.*zzz|atdog|dog' fh.txt
+check occ_failed_hit_inside 0 'fh.txt:atdog\n' -o 'cat.*zzz|atdog|dog' fh.txt
 printf 'dog dog dog dog dog\n' >many.txt
 check occ_many_count 0 'many.txt:5\n' --count-matches 'cat.*|dog' many.txt
 
