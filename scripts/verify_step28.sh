@@ -37,8 +37,9 @@ check interval_invert 0 'cx.txt:plain line\n' -v '[a-z]{0,3}dog|cat|bird|fish' c
 printf 'xxdog\ndog\nplain\n' >v.txt
 check interval_context 0 'v.txt:xxdog\nv.txt:dog\n' -B 1 '[a-z]{0,3}dog|cat' v.txt
 printf 'dogdog\nxdogdog\n' >dd.txt
-check interval_repeat_span 0 'dd.txt:dog\ndd.txt:dog\ndd.txt:xdog\ndd.txt:dog\n' -o '[a-z]{0,3}dog|cat' dd.txt
-check interval_repeat_count 0 'dd.txt:4\n' --count-matches '[a-z]{0,3}dog|cat' dd.txt
+# Greedy {0,3} dogdog-e prefix dog + run dog = ek match (rg-o tai).
+check interval_repeat_span 0 'dd.txt:dogdog\ndd.txt:xdog\ndd.txt:dog\n' -o '[a-z]{0,3}dog|cat' dd.txt
+check interval_repeat_count 0 'dd.txt:3\n' --count-matches '[a-z]{0,3}dog|cat' dd.txt
 
 # Greedy/lazy preferred end, overlapping run.
 printf 'aaaa\naaaaa\n' >ov.txt
@@ -53,11 +54,13 @@ check greedy_exact_range 0 'ov2.txt:aaaaa\nov2.txt:aaaa\n' -o 'a{2,3}aa|cat' ov2
 check brace_lazy_fallback 0 'ov.txt:aa\nov.txt:aa\nov.txt:aa\nov.txt:aa\n' -o 'a{0,3}?aa|dog.*' ov.txt
 printf 'aaaaa\n' >bl.txt
 check brace_lazy_star 0 'bl.txt:aaaa\n' -o 'a{2,}?aa|cat' bl.txt
+printf 'xdog\n' >tie.txt
 check brace_lazy_exact_nomatch 1 '' -o 'a{2}?aa|cat' tie.txt
 printf 'xhaystack\nhaystack\n' >k0.txt
 check single_kind0_span 0 'k0.txt:xhaystack\nk0.txt:haystack\n' -o '.*haystack' k0.txt
 printf 'xdog\ndog\n' >k0b.txt
-check single_kind0_count 0 'k0b.txt:2\n' --count-matches '[a-z]+dog' k0b.txt
+# [a-z]+ age lagbei: khali dog match na, shudhu xdog.
+check single_kind0_count 0 'k0b.txt:1\n' --count-matches '[a-z]+dog' k0b.txt
 
 # Branch order vs earliest start.
 printf 'xdog\n' >tie.txt
@@ -118,10 +121,12 @@ printf 'xdog dog cat\n' >w.txt
 check interval_word 0 'w.txt:xdog\nw.txt:dog\nw.txt:cat\n' -w -o '[a-z]{0,3}dog|cat' w.txt
 printf 'xdog\ncat\ndogx\n' >x.txt
 check interval_exact_line 0 'x.txt:xdog\nx.txt:cat\n' -x '[a-z]{0,3}dog|cat' x.txt
-printf '\xc3\xa9xdog cat\n' >u.txt
+# dash printf \xHH bojhe na (literal backslash-x jeto, rx parse
+# error); octal \303\251 = UTF-8 c3 a9 (e-acute), %b-teo chole.
+printf '\303\251xdog cat\n' >u.txt
 check unicode_text_span 0 'u.txt:xdog\nu.txt:cat\n' -o '[a-z]{0,3}dog|cat' u.txt
-printf '\xc3\xa9xdog cat\n' >u2.txt
-check unicode_prefix_fallback 0 'u2.txt:\xc3\xa9xdog\nu2.txt:cat\n' -o "$(printf '\xc3\xa9[a-z]{0,3}dog|cat')" u2.txt
+printf '\303\251xdog cat\n' >u2.txt
+check unicode_prefix_fallback 0 'u2.txt:\303\251xdog\nu2.txt:cat\n' -o "$(printf '\303\251[a-z]{0,3}dog|cat')" u2.txt
 
 # Span output prefix cache: ek file onek line, porer file,
 # lineno cache-e bhul na.
