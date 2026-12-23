@@ -717,3 +717,15 @@ VM skip), span first-set skip, SWAR 32B first-set unroll.
 profile_large first_set/first_set_nomatch/count/span CI-te
 mapbe. Step 22 first_set 2514ms, nomatch 965ms chilo;
 blanket claim na, CI variance real.
+Step 23 final: CI green 51258868755 commit f282ec2
+(fix1 alt span fast path + CR/passthru guard, fix2 alt_exact
+stale flag, fix3 passthru expectation amar bhul), Pirbaba
+0.13.1, bench median 1.25/1.50/1.53/1.53x slower
+(10/8, 24/16, 26/17, 23/15 ms), -j1 38ms, symmetric 1.41x
+(38/27) -- runner slow chilo (needle_j1 38ms, fix2 run-e
+27ms), variance real, blanket claim na. profile_large
+first_set 411ms (Step 22: 2514ms), first_set_nomatch 71ms
+(Step 22: 965ms), first_set_count 1225ms, first_set_span
+1382ms; fix2 run-e eki profile 209/44/627/758ms chilo
+(needle_j1 27ms) -- count/span ekhono boro fank, Step 24
+gate. Ekhono rg theke slower headline-e.

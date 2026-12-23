@@ -556,3 +556,11 @@ shoho, icase/complex branch-e bondho), candidate next-hit
 cache, line/span/whole-file alt gate, span first-set skip,
 SWAR 32B unroll count<=8. R35/R36 blocked-i. Version 0.23.0.
 Gate/bench CI-r pore.
+Step 23 final CI green 51258868755 commit f282ec2,
+version 0.23.0, verify_step23 39/39, step22 18/18,
+candidate 47/47, PRLIB OK, Python zero. Alt pure-literal
+branch table + next-hit cache + alt_exact VM/span skip,
+span first-set skip, SWAR 32B unroll. Limit: complex/icase
+fold-special branch-e alt bondho, count-matches/-o alt
+per-occurrence khoroch ekhono boro (627/758ms bhalo run-e),
+R35/R36 blocked, anchor static, post-15 word, rg slower.
