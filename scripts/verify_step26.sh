@@ -25,7 +25,7 @@ check() {
         fail=$((fail + 1))
     fi
 }
-check version 0 'pirbaba-ripgrep 0.26.0 (Step 26)\n' --version
+check version 0 'pirbaba-ripgrep 0.27.0 (Step 27)\n' --version
 
 printf 'the quick brown fox jumps over the lazy dog 1\ncatapult here\na bird flies\nfish and chips\nplain line\nCAT upper\ndogdog catcat\n' >cx.txt
 check cx_line 0 'cx.txt:the quick brown fox jumps over the lazy dog 1\ncx.txt:catapult here\ncx.txt:a bird flies\ncx.txt:fish and chips\ncx.txt:dogdog catcat\n' 'cat.*|dog|bird|fish' cx.txt

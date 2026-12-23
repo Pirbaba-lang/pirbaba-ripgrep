@@ -777,3 +777,13 @@ bench 1.50/1.33/1.31/1.45x slower, -j1 2.00x, symmetric
 1.18x. Profile: complex 272ms (Step 25: 661), complex_span
 738ms (1699), complex_count 658ms (1592), interval
 13613ms fank. Variance real, blanket claim na, rg slower.
+
+## Step 27 bench (pending CI)
+Interval root: class-skip loop close pos hariye [a-z] branch-e
+required run banto na, alt table fail, proti line-e puro VM.
+Fix class_end save (required+interval), run-choice scoring
+(len/rarity/interval/proof), anchored definitive span seed
+(fallback scan nai, VM-at-hit seed skip). Discriminator
+count/nomatch/dot/span + runchoice profile CI-te mapbe.
+Step 26 interval 13613ms (docs-final run-e 19478ms, pure
+14194ms), complex 272ms chilo; blanket claim na, variance real.

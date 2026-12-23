@@ -3465,21 +3465,57 @@ onirapod kaj alt_branch_literal(g: songkhya, pat: songkhya, start_in: songkhya, 
   ferot n;
 }
 // Step 24 complex branch required literal: pure na holeo
-// branch-er sobcheye lomba mandatory literal run prefilter
-// gate hote pare (cat.* -> cat, [0-9]+dog -> dog, cat?dog?
-// -> ca). Quantifier * ? {0,..} sesh atom optional kore bole
-// run theke baad; group/class/dot/anchor run bhenge dey;
+// branch-er mandatory literal run prefilter gate hote pare
+// (cat.* -> cat, [0-9]+dog -> dog, cat?dog? -> ca).
+// Quantifier * ? {0,..} sesh atom optional kore bole run
+// theke baad; group/class/dot/anchor run bhenge dey;
 // depth-0 | thakle reject (run required na). alt_exact
 // bondho-i thake, span/line VM-i jachai kore.
+// Step 27 run-choice scoring: shudhu lomba run na -- score
+// = len*16 + rarity jog + pore-r run bonus; prefix interval
+// joggo hole boro bonus (anchored frontier chole), lo=0 ar
+// run branch-seshe hole proof bonus (zero-VM boolean).
+// needle.*haystack-e haystack lomba holeo prefix unbounded
+// bole needle jite; the[a-z]{0,3}dog-e dog rarity/late-e jite.
+// meta24: [0]=best run offset [8]=best score [16]=pat
+// [24]=seg [32]=seg_end.
+ghoshona kaj alt_interval_seq26(pat: songkhya, pos: songkhya, endpos: songkhya, run_start: songkhya) -> songkhya;
 onirapod kaj alt_run_flush24(cur: songkhya, curlen: songkhya, out: songkhya, bestlen: songkhya, meta24: songkhya, cur_start24: songkhya) -> songkhya {
-  jodi curlen <= bestlen { ferot bestlen; }
+  jodi curlen < 2 { ferot bestlen; }
+  dhoro bodlano score27: songkhya = curlen * 16;
+  dhoro bodlano rk27: songkhya = 0;
+  jotokkhon rk27 < curlen {
+    score27 = score27 + litfast_rarity(byte_at(cur, rk27));
+    rk27 = rk27 + 1;
+  }
+  dhoro seg27: songkhya = g_get(meta24, 24);
+  dhoro seg_end27: songkhya = g_get(meta24, 32);
+  dhoro bodlano late27: songkhya = cur_start24 - seg27;
+  jodi late27 > 64 { late27 = 64; }
+  jodi late27 > 0 { score27 = score27 + late27; }
+  dhoro packed27: songkhya = alt_interval_seq26(g_get(meta24, 16), seg27, seg_end27, cur_start24);
+  jodi packed27 >= 1099511627776 {
+    dhoro lo27: songkhya = (packed27 / 4096) % 4096;
+    dhoro hi27: songkhya = packed27 % 4096;
+    jodi hi27 - lo27 <= 32 {
+      jodi hi27 <= 255 {
+        score27 = score27 + 10000 - (hi27 - lo27) * 8 - hi27 * 4;
+        jodi lo27 == 0 {
+          jodi cur_start24 + curlen == seg_end27 {
+            score27 = score27 + 5000;
+          }
+        }
+      }
+    }
+  }
+  jodi score27 <= g_get(meta24, 8) { ferot bestlen; }
   dhoro bodlano k24: songkhya = 0;
   jotokkhon k24 < curlen {
     dhoro w24: songkhya = byte_put(out, k24, byte_at(cur, k24));
     k24 = k24 + 1;
   }
-  // Step 26: best run-er pattern offset meta24[0]-te.
   dhoro mw24: songkhya = g_set(meta24, 0, cur_start24);
+  dhoro mw27: songkhya = g_set(meta24, 8, score27);
   ferot curlen;
 }
 onirapod kaj alt_branch_required24(g: songkhya, pat: songkhya, start_in: songkhya, end_in: songkhya, out: songkhya, meta24: songkhya) -> songkhya {
@@ -3506,6 +3542,10 @@ onirapod kaj alt_branch_required24(g: songkhya, pat: songkhya, start_in: songkhy
   }
   dhoro cur: songkhya = boraddo(endpos - start + 1);
   jodi cur == 0 { ferot 0 - 1; }
+  dhoro ms27a: songkhya = g_set(meta24, 8, 0 - 1);
+  dhoro ms27b: songkhya = g_set(meta24, 16, pat);
+  dhoro ms27c: songkhya = g_set(meta24, 24, start);
+  dhoro ms27d: songkhya = g_set(meta24, 32, endpos);
   dhoro bodlano curlen: songkhya = 0;
   dhoro bodlano bestlen: songkhya = 0;
   dhoro bodlano cur_start24: songkhya = start;
@@ -3557,17 +3597,22 @@ onirapod kaj alt_branch_required24(g: songkhya, pat: songkhya, start_in: songkhy
       jodi j24 < endpos {
         jodi byte_at(pat, j24) == 93 { j24 = j24 + 1; }
       }
+      // Step 27 root fix: age loop sesh korte j24=endpos
+      // hoto, class-er porer run (dog) kokhonoi scan hoto
+      // na -- [a-z]{0,3}dog branch-e alt table-i banto na,
+      // proti line-e puro VM cholto. Close pos save thake.
       dhoro bodlano found24: songkhya = 0;
+      dhoro bodlano class_end24: songkhya = endpos;
       jotokkhon j24 < endpos {
         jodi found24 == 0 {
           dhoro cc24: songkhya = byte_at(pat, j24);
           jodi cc24 == 92 { j24 = j24 + 2; }
-          nahole jodi cc24 == 93 { found24 = 1; j24 = j24 + 1; }
+          nahole jodi cc24 == 93 { found24 = 1; j24 = j24 + 1; class_end24 = j24; }
           nahole { j24 = j24 + 1; }
         } nahole { j24 = endpos; }
       }
       jodi found24 == 0 { ferot 0 - 1; }
-      i = j24;
+      i = class_end24;
     } nahole jodi c == 42 {
       jodi curlen > 0 { curlen = curlen - 1; }
       bestlen = alt_run_flush24(cur, curlen, out, bestlen, meta24, cur_start24);
@@ -3719,7 +3764,6 @@ onirapod kaj alt_branch_prefix25(pat: songkhya, start_in: songkhya, end_in: song
 // Dot/class/word-escape 1..4 (unicode codepoint over-approx,
 // nirapod: beshi start try hoy, VM-i ortho thik kore).
 // Unbounded quantifier/lookaround/backref/POSIX hole -1.
-ghoshona kaj alt_interval_seq26(pat: songkhya, pos: songkhya, endpos: songkhya, run_start: songkhya) -> songkhya;
 onirapod kaj alt_interval_atom26(pat: songkhya, pos: songkhya, endpos: songkhya, run_start: songkhya) -> songkhya {
   dhoro c: songkhya = byte_at(pat, pos);
   dhoro bodlano amin: songkhya = 1;
@@ -3819,7 +3863,10 @@ onirapod kaj alt_interval_atom26(pat: songkhya, pos: songkhya, endpos: songkhya,
     jodi j26b < endpos {
       jodi byte_at(pat, j26b) == 93 { j26b = j26b + 1; }
     }
+    // Step 27: ek-i class_end save (age npos=endpos hoye
+    // quantifier/run hariye jeto, interval -1 hoto).
     dhoro bodlano found26b: songkhya = 0;
+    dhoro bodlano class_end26: songkhya = endpos;
     jotokkhon j26b < endpos {
       jodi found26b == 0 {
         dhoro cc26: songkhya = byte_at(pat, j26b);
@@ -3839,11 +3886,12 @@ onirapod kaj alt_interval_atom26(pat: songkhya, pos: songkhya, endpos: songkhya,
         } nahole jodi cc26 == 93 {
           found26b = 1;
           j26b = j26b + 1;
+          class_end26 = j26b;
         } nahole { j26b = j26b + 1; }
       } nahole { j26b = endpos; }
     }
     jodi found26b == 0 { ferot 0 - 1; }
-    npos = j26b;
+    npos = class_end26;
   } nahole jodi c == 46 {
     amax = 4;
   } nahole jodi c == 92 {
@@ -4094,7 +4142,7 @@ onirapod kaj extract_alt_prefilter(g: songkhya) -> songkhya {
       }
       jodi blen < 0 {
         // Step 24: complex branch-e required run gate.
-        dhoro meta26: songkhya = boraddo(8);
+        dhoro meta26: songkhya = boraddo(40);
         jodi meta26 == 0 { ferot 0; }
         dhoro mm26: songkhya = g_set(meta26, 0, seg);
         blen = alt_branch_required24(g, pat, seg, seg_end, buf, meta26);
@@ -4799,11 +4847,17 @@ onirapod kaj alt_any_hit(g: songkhya, text: songkhya, textlen: songkhya, from: s
   ferot 0 - 1;
 }
 // Step 25 branch-anchored verify: G1776 hole prottek branch-er
-// required run prefix, tai match shuru kono branch hit-ei.
-// Hit-gulo krom-e anchored VM; prothom sofol-i leftmost span
-// (G288-te). Na mille caller purono rx_search/span fallback-e
-// jay -- anchored shudhu goti, ortho VM-i thik kore.
-onirapod kaj alt_anchored_search26(g: songkhya, text: songkhya, textlen: songkhya, from: songkhya) -> songkhya {
+// required run-er age prefix interval [lo,hi] jana. Match
+// shuru s hole branch run hit h in [s+lo,s+hi], tai frontier
+// min(hit-hi) <= s; cursor frontier theke krom-e bare bole
+// prottek sombhabbo s-e VM/pure-proof hoy. Frontier shesh
+// mane kono branch hit nai, match-o nai -- Step 27 theke
+// G1776 hole anchored fol-i chudanto, caller fallback
+// rx_search/span scan kore na (span-list tail-e proti line-e
+// ekta kore bekar puro scan bache). Kind-0 branch thakle
+// G1776=0, purono fallback-i thake. skip27: caller agei
+// VM-fail kora seed pos (candidate hit), abar VM na.
+onirapod kaj alt_anchored_search26(g: songkhya, text: songkhya, textlen: songkhya, from: songkhya, skip27: songkhya) -> songkhya {
   jodi g_get(g, 1776) != 1 { ferot 0; }
   jodi g_get(g, 1760) < 2 { ferot 0; }
   jodi from > textlen { ferot 0; }
@@ -4873,6 +4927,7 @@ onirapod kaj alt_anchored_search26(g: songkhya, text: songkhya, textlen: songkhy
         // pure-exact hole hit-i span, VM nai. -w/-x-e na.
         dhoro bodlano pure_len26: songkhya = 0 - 1;
         dhoro bodlano decided26: songkhya = 0;
+        jodi cursor26 == skip27 { decided26 = 1; }
         jodi (g_get(g, 0) & 96) == 0 {
           dhoro bodlano pb26: songkhya = 0;
           jotokkhon pb26 < g_get(g, 1760) {
@@ -4901,7 +4956,10 @@ onirapod kaj alt_anchored_search26(g: songkhya, text: songkhya, textlen: songkhy
           dhoro sb26: songkhya = g_set(g_get(g, 288), 8, cursor26 + pure_len26);
           ferot 1;
         }
-        dhoro end26: songkhya = rx_match_end_at(g_get(g, 24), text, textlen, g_get(g, 248), cursor26);
+        dhoro bodlano end26: songkhya = 0 - 1;
+        jodi cursor26 != skip27 {
+          end26 = rx_match_end_at(g_get(g, 24), text, textlen, g_get(g, 248), cursor26);
+        }
         jodi end26 >= 0 {
           dhoro sa26b: songkhya = g_set(g_get(g, 288), 0, cursor26);
           dhoro sb26b: songkhya = g_set(g_get(g, 288), 8, end26);
@@ -5026,9 +5084,12 @@ onirapod kaj line_match(g: songkhya, p: songkhya, len: songkhya) -> songkhya {
     jodi lit_find(p, len, g_get(g, 216), g_get(g, 224), eff, g_get(g, 232)) < 0 { ferot 0; }
   }
   jodi g_get(g, 1760) >= 2 {
+    // Step 27: G1776 hole anchored-i chudanto (alt_any_hit
+    // gate + rx_search fallback duitai bekar scan chilo).
+    jodi g_get(g, 1776) == 1 {
+      ferot alt_anchored_search26(g, p, len, 0, 0 - 1);
+    }
     jodi alt_any_hit(g, p, len, 0) < 0 { ferot 0; }
-    // Step 25: branch-anchored verify age, na mille fallback.
-    jodi alt_anchored_search26(g, p, len, 0) == 1 { ferot 1; }
   }
   ferot rx_search(g_get(g, 24), p, len, eff);
 }
@@ -5065,18 +5126,19 @@ onirapod kaj line_match_hit(g: songkhya, p: songkhya, len: songkhya, hit_off: so
   jodi is_prefix == 2 { ferot 1; }
   // Step 26: is_prefix 3 mane alt candidate -- pure-exact
   // hit zero-VM proman, na hole interval frontier anchored
-  // (hit - max_pre theke), na mille fallback.
+  // (hit - max_pre theke). Step 27: hit line-er sobcheye
+  // age-r branch hit, tai match shuru hit-max_pre-er age
+  // hote pare na; G1776 hole anchored fol-i chudanto,
+  // VM-at-hit seed skip hoy, rx_search fallback nai.
+  // Kind-0 branch thakle purono fallback-i (duplicate
+  // VM-at-hit sorano).
   jodi is_prefix == 3 {
     jodi alt_pure_at26(g, p, len, hit_off) == 1 { ferot 1; }
-    // Hit-ei VM age (prefix/common case ek VM, frontier scan
-    // na); na mille interval frontier.
     jodi rx_match_end_at(g_get(g, 24), p, len, g_get(g, 248), hit_off) >= 0 { ferot 1; }
     jodi g_get(g, 1776) == 1 {
       dhoro bodlano from26: songkhya = hit_off - g_get(g, 1832);
       jodi from26 < 0 { from26 = 0; }
-      jodi alt_anchored_search26(g, p, len, from26) == 1 { ferot 1; }
-    } nahole {
-      jodi rx_match_end_at(g_get(g, 24), p, len, g_get(g, 248), hit_off) >= 0 { ferot 1; }
+      ferot alt_anchored_search26(g, p, len, from26, hit_off);
     }
   }
   // Step 9 prefix-anchored verify: hit theke anchored match
@@ -5269,9 +5331,14 @@ onirapod kaj find_span_line(g: songkhya, buf: songkhya, pos: songkhya, llen: son
   }
   jodi g_get(g, 1760) >= 2 {
     jodi from > llen { ferot 0; }
-    // Step 25: complex branch span anchored hit theke; na
-    // mille purono gate + span scan fallback-i.
-    jodi alt_anchored_search26(g, buf + pos, llen, from) == 1 { ferot 1; }
+    // Step 27 span-list verify-seed: G1776 hole anchored
+    // frontier-i chudanto seed; occurrence list-er tail-e
+    // (ar match nai) alt_any_hit + rx_find_span_from puro
+    // scan proti line-e hoto, ekhon nai. Kind-0 hole
+    // purono gate + span scan fallback-i thake.
+    jodi g_get(g, 1776) == 1 {
+      ferot alt_anchored_search26(g, buf + pos, llen, from, 0 - 1);
+    }
     jodi alt_any_hit(g, buf + pos, llen, from) < 0 { ferot 0; }
   }
   ferot rx_find_span_from(g_get(g, 24), buf + pos, llen, eff, from, g_get(g, 288));
@@ -10093,7 +10160,7 @@ onirapod kaj mul_asol() -> songkhya {
   jodi pat_idx == 0 - 3 { ferot selftest_chalao(); }
   jodi pat_idx == 0 - 4 { ferot type_list_print(g); }
   jodi pat_idx == 0 - 6 {
-    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.26.0 (Step 26)");
+    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.27.0 (Step 27)");
     ferot 0;
   }
   jodi pat_idx == 0 - 7 { ferot pcre2_version_chhapao(); }

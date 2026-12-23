@@ -606,3 +606,10 @@ suffix-optional proof, prefix-interval frontier anchored
 (width<=32), occurrence hit cache. Limit: interval profile
 [a-z]{0,3}dog|cat|bird|fish 13613ms fank (root Step 27),
 unbounded/width>32 fallback, R35/R36 blocked, rg slower.
+
+## Step 27 status (pending CI)
+Class-prefix interval root fix (class_end save), run-choice
+scoring (interval/proof/rarity/len), anchored definitive
+(G1776 hole fallback scan nai, kind-0 hole purono fallback),
+span-list verify-seed skip. R35/R36 blocked-i. Version
+0.27.0. Gate/bench CI-r pore.
