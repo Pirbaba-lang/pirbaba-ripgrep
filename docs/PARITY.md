@@ -571,3 +571,10 @@ alt_hits cache theke count (cm+stats dedup), complex/icase
 branch required-literal run gate (alt_exact bondho, VM
 jachai). R35/R36 blocked-i. Version 0.24.0.
 Gate/bench CI-r pore.
+Step 24 final CI green 51262205077 commit 33201cc,
+version 0.24.0, verify_step24 24/24, step23 39/39,
+PRLIB OK, Python zero. Alt branch-hit span + candidate
+count cache dedup + complex branch required-run gate +
+plain -o print. Limit: span output-write bound (737-805ms),
+complex branch VM per-line (2268-3455ms), R35/R36 blocked,
+anchor static, post-15 word, rg slower.

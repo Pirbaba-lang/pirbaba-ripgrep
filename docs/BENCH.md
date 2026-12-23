@@ -736,3 +736,16 @@ candidate count cache dedup (cm+stats ek scan), complex
 branch required-run gate. profile_large first_set/count/
 span/complex CI-te mapbe. Step 23 count 627-1225ms, span
 758-1382ms chilo; blanket claim na, CI variance real.
+Step 24 final: CI green 51262205077 commit 33201cc
+(fix1 version pins, fix2 plain -o print + cx_word amar
+expectation bhul), Pirbaba 0.13.1, bench median
+1.43/1.40/1.38/1.43x slower (10/7, 21/15, 22/16, 20/14
+ms), -j1 34ms, symmetric 1.26x -- runner slow chilo
+(needle_j1 33ms), variance real, blanket claim na.
+profile_large first_set 306ms, nomatch 58ms, count 219ms
+(Step 23: 627-1225ms; fix1 run-e 173ms needle_j1 27ms),
+span 805ms (fix1 run-e 737ms; plain -o print-e mapjoggo
+labh dekha jay ni, output write-i prodhan), complex
+cat.*|dog|bird|fish 3455ms (fix1 run-e 2268ms) -- complex
+branch VM proti line-e ekhono boro fank, Step 25 gate.
+Ekhono rg theke slower headline-e.
