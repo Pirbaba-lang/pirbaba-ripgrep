@@ -812,3 +812,22 @@ run-choice table (count 1), span prefix/plain cache +
 runchoice_the span/cm, single interval/the CI-te mapbe.
 Step 27 span 2796, cm 2695, runchoice_the 1694ms chilo;
 blanket claim na, CI variance real.
+Step 28 final: CI green 51299714195 commit 33b2067
+(fix1 brace-lazy VM parity, fix2 gate expectation
+rg-correct + octal unicode fixture), Pirbaba 0.13.1,
+bench median 1.38/1.50/1.53/1.53x slower (11/8, 24/16,
+26/17, 23/15ms), -j1 2.44x, symmetric 1.50x -- variance
+real (fix1 run-e eki code-e rg_needle_j1 15ms, final-e
+27ms; runner-i dhire), blanket claim na.
+Profile (final run): interval 1532, pure 1342, count
+1350, nomatch 87, dot 499, span 2916, cm 2836,
+runchoice_the 2572, runchoice_the span/cm 2567/2565,
+single interval span/cm 2106/2017, single_the 1413,
+single_the_span 1407, first_set 404, complex 501,
+complex_span 1183, complex_count 1106, needle_j1 38ms.
+Fix1 run (dhruto runner, eki code): interval 951, span
+1844, runchoice_the 1323, single interval span 1247,
+single_the 677, needle_j1 28ms. Honest limit: interval
+line/count zero-VM desc scan Step 27 anchored 372/228ms
+theke ekhono beshi (runner-normalized-o), span/cm
+output-bound fank-i, rg slower headline-e.

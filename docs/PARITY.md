@@ -630,3 +630,14 @@ single-pattern alt table count 1 (run-choice scoring),
 span prefix/plain cache + 1MiB out buffer. Neg-class/
 group/dot/unicode/icase/-w/-x fallback anchored VM-i.
 R35/R36 blocked-i. Version 0.28.0. Gate/bench CI-r pore.
+Step 28 final CI green 51299714195 commit 33b2067,
+version 0.28.0, verify_step28 52/52, step27 31/31,
+step26 41/41, Python zero. Zero-VM prefix descriptor,
+runchoice_the VM skip, single-pattern alt table,
+span prefix/plain cache. Fix2: gate expectation
+rg-correct (greedy dogdog ek match, [a-z]+dog khali
+dog na), unicode fixture octal escape (dash printf
+\xHH bojhe na). Limit: interval line/count desc scan
+Step 27 anchored theke beshi, span/cm output-bound,
+neg-class/group/dot/unicode/icase/-w/-x fallback,
+R35/R36 blocked, rg theke ekhono slower headline-e.
