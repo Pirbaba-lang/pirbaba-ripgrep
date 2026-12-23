@@ -5959,14 +5959,11 @@ onirapod kaj search_buf(g: songkhya, buf: songkhya, len_in: songkhya, ppath: son
           dhoro hit: songkhya = scan + hit_rel;
           // line shuru: hit theke pichhone terminator porjonto
           // (scan nijei ekta line shuru, tai tar age na).
-          dhoro bodlano lstart: songkhya = hit;
-          dhoro bodlano back: songkhya = 1;
-          jotokkhon back == 1 {
-            jodi lstart <= scan { back = 0; }
-            jodi back == 1 {
-              jodi byte_at(buf, lstart - 1) == cand_term { back = 0; }
-              nahole { lstart = lstart - 1; }
-            }
+          // Step 21: SWAR reverse scan (age bait dhore).
+          dhoro bodlano lstart: songkhya = scan;
+          jodi hit > scan {
+            dhoro rhit: songkhya = memchr_rfind(buf + scan, hit - scan, cand_term);
+            jodi rhit >= 0 { lstart = scan + rhit + 1; }
           }
           dhoro erel: songkhya = memchr_find(buf + hit, len - hit, cand_term);
           dhoro bodlano eol: songkhya = len;
@@ -7921,23 +7918,44 @@ onirapod kaj search_file(g: songkhya, p: songkhya, len: songkhya, explicit: song
     dhoro tlen0: songkhya = maybe_transcode(g, flen0);
     ferot search_buf(g, g_get(g, 72), tlen0, p, len);
   }
-  // Ek stat-i fsize (mmap/stream siddhanto) ar --max-filesize
-  // duitar jonno; age max-filesize thakle dui stat hoto.
-  // Stat fail-e fsize -1, max_size >= 0 hole -1 > max_size na.
-  dhoro info: songkhya = boraddo(64);
+  // Step 21 per-file: max-filesize na thakle age open, tarpor
+  // fstat (syscall 5) -- path lookup ekbar, stat adapter-er
+  // boraddo/copy nai. Scratch G1280 per-G (clone-e reset).
+  // max-filesize thakle purono stat-age poth-i (boro file
+  // open na korei baad, error acharon hubuhu).
   dhoro bodlano fsize: songkhya = 0 - 1;
   dhoro bodlano fkind: songkhya = 0;
-  jodi stat_full_std(p, len, info, 1) == 0 {
-    fsize = g_get(info, 24);
-    fkind = mode_kind(g_get(info, 16));
-  }
-  dhoro mi: songkhya = mukto(info);
+  dhoro bodlano fd: songkhya = 0 - 1;
   jodi max_size >= 0 {
+    dhoro info: songkhya = boraddo(64);
+    jodi stat_full_std(p, len, info, 1) == 0 {
+      fsize = g_get(info, 24);
+      fkind = mode_kind(g_get(info, 16));
+    }
+    dhoro mi: songkhya = mukto(info);
     jodi fsize > max_size { ferot 0; }
   }
   // p paths_push-er copy, len-e NUL ache -- dup_bytes lagbe na.
-  dhoro bodlano fd: songkhya = 0;
   onirapod { fd = systemcall(2, p, 0, 0); }
+  jodi fd >= 0 {
+    jodi max_size < 0 {
+      dhoro bodlano scratch: songkhya = g_get(g, 1280);
+      jodi scratch == 0 {
+        scratch = boraddo(256);
+        dhoro sc0: songkhya = g_set(g, 1280, scratch);
+      }
+      jodi scratch != 0 {
+        dhoro bodlano fr: songkhya = 0 - 1;
+        onirapod { fr = systemcall(5, fd, scratch, 0); }
+        jodi fr == 0 {
+          dhoro bodlano fmode: songkhya = 0;
+          onirapod { fmode = poro64(scratch, 3); }
+          onirapod { fsize = poro64(scratch, 6); }
+          fkind = mode_kind(fmode % 4294967296);
+        }
+      }
+    }
+  }
   jodi fd < 0 {
     jodi g_get(g, 632) == 0 {
       dhoro e1: songkhya = truti_lekho(lekha_ptr("pirbaba-ripgrep: "), 17);
@@ -8069,6 +8087,7 @@ kaj prg_worker(gg: songkhya) -> songkhya {
     dhoro a19: songkhya = g_set(gg, 880, 0);
     dhoro a20: songkhya = g_set(gg, 1600, 0);
     dhoro a21: songkhya = g_set(gg, 1608, 0);
+    dhoro a22: songkhya = g_set(gg, 1280, 0);
     dhoro bodlano setup: songkhya = 0;
     jodi pre_md != 0 {
       // PCRE2 match_data main-e serial banano (meta 2072):
@@ -8112,9 +8131,11 @@ onirapod kaj setup_fallback(clone: songkhya) -> songkhya {
   dhoro z3: songkhya = g_set(clone, 992, 0);
   dhoro z4: songkhya = g_set(clone, 1000, 0);
   dhoro z5: songkhya = g_set(clone, 1008, 0);
+  dhoro z6: songkhya = g_set(clone, 1280, 0);
   ferot setup_search(clone);
 }
 onirapod kaj setup_clone(g: songkhya, clone: songkhya) -> songkhya {
+  dhoro z6: songkhya = g_set(clone, 1280, 0);
   dhoro span: songkhya = boraddo(64);
   jodi span == 0 { ferot setup_fallback(clone); }
   dhoro ss: songkhya = g_set(clone, 288, span);
@@ -8695,7 +8716,7 @@ onirapod kaj mul_asol() -> songkhya {
   jodi pat_idx == 0 - 3 { ferot selftest_chalao(); }
   jodi pat_idx == 0 - 4 { ferot type_list_print(g); }
   jodi pat_idx == 0 - 6 {
-    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.20.0 (Step 20)");
+    dhoro v: songkhya = chhapao_line("pirbaba-ripgrep 0.21.0 (Step 21)");
     ferot 0;
   }
   jodi pat_idx == 0 - 7 { ferot pcre2_version_chhapao(); }

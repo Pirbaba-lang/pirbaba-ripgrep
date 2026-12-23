@@ -513,3 +513,12 @@ symmetric -j1 bench + profile_large. Limit: anchor static
 frequency (corpus bhul hole goti, fol na), PCRE2 icase
 candidate na, queue/drop overflow old-mode rescan,
 post-15 word non-word, rg theke ekhono slower.
+
+## Step 21 status (pending CI)
+Scan depth: two-byte pair anchor (exact SWAR mask, anchor
+rarity <= 16 ar scan >= 128 hole; biral anchor-e SIMD-i),
+candidate line-start SWAR reverse scan (memchr_rfind),
+per-file open+fstat (max-filesize na thakle; path lookup
+ekbar, scratch per-G clone-reset). R35: 0.13.1-i latest,
+fix release nai, PCRE2 sequential-i. Version 0.21.0.
+Gate/bench CI-r pore.

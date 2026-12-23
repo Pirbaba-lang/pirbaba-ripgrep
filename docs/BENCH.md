@@ -668,3 +668,10 @@ ekhono rg theke slower. Profile: files 3ms, nomatch -j1
 28, needle -j1 29, nofilename 28, regex 31, pcre2 -j1 34
 (rg pcre2 -j1 50), auto 17, rg -j1 15 -- scan-i ekhon
 prodhan khoroch, print/walk chhoto.
+
+## Step 21 bench (pending CI)
+Pair anchor ('dl' candidate, 'd' 10 lakh restart-er bodole),
+back-scan SWAR, open+fstat per-file + profile_many
+(1000 small file) CI-te mapbe, blanket claim na.
+Step 20 chilo 1.14/1.50/1.58/1.60x slower, -j1 29ms,
+symmetric -j1 1.81x.
