@@ -49,6 +49,16 @@ check lazy_class 0 'lz.txt:xdog\nlz.txt:adog\nlz.txt:dog\n' -o '[a-z]{0,3}?dog|c
 printf 'aaaaaa\naaaa\n' >ov2.txt
 check greedy_exact_range 0 'ov2.txt:aaaaa\nov2.txt:aaaa\n' -o 'a{2,3}aa|cat' ov2.txt
 
+# Brace-lazy VM fallback-eo lazy (Step 28 rx_repeat fix).
+check brace_lazy_fallback 0 'ov.txt:aa\nov.txt:aa\nov.txt:aa\nov.txt:aa\n' -o 'a{0,3}?aa|dog.*' ov.txt
+printf 'aaaaa\n' >bl.txt
+check brace_lazy_star 0 'bl.txt:aaaa\n' -o 'a{2,}?aa|cat' bl.txt
+check brace_lazy_exact_nomatch 1 '' -o 'a{2}?aa|cat' tie.txt
+printf 'xhaystack\nhaystack\n' >k0.txt
+check single_kind0_span 0 'k0.txt:xhaystack\nk0.txt:haystack\n' -o '.*haystack' k0.txt
+printf 'xdog\ndog\n' >k0b.txt
+check single_kind0_count 0 'k0b.txt:2\n' --count-matches '[a-z]+dog' k0b.txt
+
 # Branch order vs earliest start.
 printf 'xdog\n' >tie.txt
 check tie_interval_first 0 'tie.txt:xdog\n' -o '[a-z]{0,3}dog|dog' tie.txt
