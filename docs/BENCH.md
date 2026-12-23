@@ -695,3 +695,17 @@ density-probe gate retry (anchor <=12, partner >=8,
 profile_many + profile_large first_set CI-te mapbe, blanket
 claim na. Step 21 chilo 1.38/1.60/1.62/1.71x slower, -j1
 38ms, symmetric 1.41x, many -j1 15ms = rg, auto 17 vs 12.
+Step 22 final: CI green 51249991735 commit 6cd5d59
+(fix1-6: first-set chunked SIMD hang candidate gate-e
+51230254411/51246189102, count1 SIMD stream frontier hang
+51248726272, revert SWAR; ignore_nested amar expectation
+bhul), Pirbaba 0.13.1, bench median 1.33/1.13/1.36/1.42x
+slower (8/6, 17/15, 19/14, 17/12 ms), -j1 28ms,
+symmetric 1.17x (28/24). Step 21 chilo 1.38/1.60/1.62/
+1.71x, -j1 38ms, symmetric 1.41x -- ratio bhalo kintu CI
+variance real (fix5 run-e 1.17/1.25/1.33/1.36x, -j1 24ms),
+blanket claim na, ekhono rg theke slower. profile_many
+prg -j1 13, auto 14, rg -j1 13, auto 10ms (Step 21: prg
+15/17, rg 15/12). profile_large first_set 2514ms,
+first_set_nomatch 965ms -- alternation first-set VM
+candidate khoroch ekhon sobcheye boro fank, Step 23 gate.

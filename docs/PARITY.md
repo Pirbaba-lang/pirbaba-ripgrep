@@ -539,3 +539,13 @@ explicit stat theke, auto loop raw stat + cache), pair-scan
 early-skip rarity gate retry, first-set SIMD hang-e revert.
 R35 sequential-i (fix release nai). Version 0.22.0.
 Gate/bench CI-r pore.
+Step 22 final CI green 51249991735 commit 6cd5d59,
+version 0.22.0, verify_step22 18/18, step21 15/15,
+candidate 47/47, PRLIB OK, Python zero. Ignore mask
+listing theke, paths adopt, entry +32 size cache + raw
+auto stat, pair-scan density-probe gate (needle corpus-e
+switch hoy na). Limit: first-set SIMD hang-e revert
+(SWAR-i, creator chat-e problem), first_set profile
+2514ms alternation fank, R35 sequential PCRE2, anchor
+static, queue/drop overflow rescan, post-15 word,
+rg theke ekhono slower.

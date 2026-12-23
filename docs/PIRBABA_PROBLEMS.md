@@ -427,3 +427,19 @@ Minimal repro: pirbaba-ripgrep -j4 -P 'needl(?=e)' many/
 (40 file, proti 2000 needle line) vs -j1. Suggested:
 3-5 agents (dl_dak codegen/thread-stack/FFI triage).
 Status: creator chat-e pathano Step 19 report-e.
+
+## R36 — simd_memchr in rx_first_find hangs (0.13.1, Step 22)
+First-byte-set scan-e simd_memchr bosale hang: count 2..4
+chunked min-of-N (128B chunk, porer scan sera hit-e seemito)
+candidate gate first_long_count (-c 'cat|dog' nl2.txt, 4000x
+line) timeout CI 51246189102; count 1-only SIMD-o stream
+unbounded frontier (-U -q --stats 'needle[0-9]*' big.txt)
+timeout CI 51248726272. SWAR scan-e eki case thik. Onno
+jaygay (literal_fast/memchr_scan) simd_memchr thik chole.
+Sandeho: rx_engine module-e intrinsic codegen / nested loop
++ onirapod intrinsic interaction. Workaround: SWAR-i thake.
+Minimal repro: Step 22 commit eb287c3/6006147, verify_
+candidate first_long_count / verify_step12 stream_stats_
+unbounded_frontier. Suggested: 3 agents (codegen triage,
+minimal .prr repro, intrinsic audit).
+Status: creator chat-e pathano Step 22 report-e.
