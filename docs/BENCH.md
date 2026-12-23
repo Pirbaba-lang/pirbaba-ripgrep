@@ -787,3 +787,19 @@ Fix class_end save (required+interval), run-choice scoring
 count/nomatch/dot/span + runchoice profile CI-te mapbe.
 Step 26 interval 13613ms (docs-final run-e 19478ms, pure
 14194ms), complex 272ms chilo; blanket claim na, variance real.
+Step 27 discriminator CI green 51274562446 commit b3e247f:
+interval 15502, count 15321, nomatch 15469, span 32236,
+dot 393, first_set 301, complex 399ms -- print/candidate
+na, class branch extraction fail-e puro VM-i root.
+Step 27 final: CI green 51280197832 commit 3776d25
+(fix1 gate expectation amar bhul, fix2 cache epoch ABA),
+Pirbaba 0.13.1, bench median 1.29/1.33/1.47/1.43x slower
+(9/7, 20/15, 22/15, 20/14ms), -j1 2.27x, symmetric 1.31x
+-- mixed, variance real (fix1 run-e interval 271ms,
+needle_j1 29ms; final-e 372/33ms), blanket claim na.
+Profile: interval 372 (discriminator 15502), pure 340
+(11061), count 228 (15321), nomatch 71 (15469), dot 372
+(393), span 2796 (32236), cm 2695, runchoice_the 1694,
+runchoice_needle 106, needle_span 141, complex 376,
+complex_span 861, complex_count 757, first_set 310ms.
+Interval span/cm ekhono VM frontier fank, rg slower.

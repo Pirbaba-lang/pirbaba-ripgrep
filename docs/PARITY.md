@@ -613,3 +613,12 @@ scoring (interval/proof/rarity/len), anchored definitive
 (G1776 hole fallback scan nai, kind-0 hole purono fallback),
 span-list verify-seed skip. R35/R36 blocked-i. Version
 0.27.0. Gate/bench CI-r pore.
+Step 27 final CI green 51280197832 commit 3776d25,
+version 0.27.0, verify_step27 31/31, step26 41/41,
+step25 26/26, PRLIB OK, Python zero. Class-skip root fix
+(required+interval class_end), run-choice scoring,
+anchored definitive + span seed skip, occurrence cache
+buffer epoch (ABA stale hit fix). Limit: interval
+span/cm 2796/2695ms VM frontier, runchoice_the 1694ms,
+single-pattern run choice lomba-i, kind-0 fallback,
+R35/R36 blocked, rg theke ekhono slower headline-e.
