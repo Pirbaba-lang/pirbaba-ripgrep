@@ -593,3 +593,9 @@ span prefix cache + ek-reserve batching. Limit: span
 output-bound (788ms flat), complex count/span per-occurrence
 rescan (1592/1699ms), non-prefix complex fallback-i,
 R35/R36 blocked, anchor static, post-15 word, rg slower.
+
+## Step 26 status (pending CI)
+Per-branch kind pure zero-VM (entry+24 packed kind/exact/
+interval), prefix-interval anchored non-prefix (frontier,
+width<=32), complex occurrence hit cache (G1800, worker
+reset). R35/R36 blocked-i. Version 0.26.0. Gate/bench CI-r pore.

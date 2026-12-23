@@ -49,7 +49,7 @@ check() {
     fi
 }
 
-check version 0 'pirbaba-ripgrep 0.25.0 (Step 25)\n' --version
+check version 0 'pirbaba-ripgrep 0.26.0 (Step 26)\n' --version
 check bmp_word 0 'bmp.txt:1:ᢰᢰ\nbmp.txt:2:ⸯⸯ\nbmp.txt:3:ﭐﭐ\nbmp.txt:4:ﷰﷰ\n' -H -n -o '\w+' bmp.txt
 check bmp_neighbour 0 'neigh.txt:3:cat\nneigh.txt:4:«cat»\n' -H -n -w cat neigh.txt
 

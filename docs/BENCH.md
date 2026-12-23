@@ -768,3 +768,7 @@ output byte copy-i bound), complex 661ms (Step 24:
 2268-3455ms -- anchored verify-e boro labh), complex_span
 1699ms, complex_count 1592ms -- per-occurrence anchored
 rescan ekhon fank, Step 26 gate. Ekhono rg slower headline-e.
+
+## Step 26 bench (pending CI)
+Pure zero-VM + interval frontier + occurrence cache;
+complex/count/span/interval profile CI-r pore.
