@@ -225,6 +225,68 @@ onirapod kaj litfast_mile(hay: songkhya, pos: songkhya, needle: songkhya, nlen: 
     ferot 1;
 }
 
+// Step 20 rarity score: boro score = biral bait. Static
+// English/text frequency (etaoin...), boro hater +8, digit/
+// punctuation majhari, non-ASCII biral. Shudhu anchor bachai-e
+// lage; fol-er ortho bodlay na, bhul score-e shudhu goti.
+onirapod kaj litfast_rarity(c: songkhya) -> songkhya {
+    jodi c == 32 { ferot 0; }
+    jodi c == 101 { ferot 1; }
+    jodi c == 116 { ferot 2; }
+    jodi c == 97 { ferot 3; }
+    jodi c == 111 { ferot 4; }
+    jodi c == 105 { ferot 5; }
+    jodi c == 110 { ferot 6; }
+    jodi c == 115 { ferot 7; }
+    jodi c == 104 { ferot 8; }
+    jodi c == 114 { ferot 9; }
+    jodi c == 108 { ferot 10; }
+    jodi c == 100 { ferot 11; }
+    jodi c == 99 { ferot 12; }
+    jodi c == 117 { ferot 13; }
+    jodi c == 109 { ferot 14; }
+    jodi c == 119 { ferot 15; }
+    jodi c == 102 { ferot 16; }
+    jodi c == 103 { ferot 17; }
+    jodi c == 121 { ferot 18; }
+    jodi c == 112 { ferot 19; }
+    jodi c == 98 { ferot 20; }
+    jodi c == 118 { ferot 21; }
+    jodi c == 107 { ferot 22; }
+    jodi c == 106 { ferot 23; }
+    jodi c == 120 { ferot 24; }
+    jodi c == 113 { ferot 25; }
+    jodi c == 122 { ferot 26; }
+    jodi c >= 65 { jodi c <= 90 { ferot 8 + litfast_rarity(c + 32); } }
+    jodi c >= 48 { jodi c <= 57 { ferot 28; } }
+    jodi c == 95 { ferot 24; }
+    jodi c == 10 { ferot 12; }
+    jodi c >= 128 { ferot 30; }
+    jodi c < 32 { ferot 32; }
+    ferot 29;
+}
+
+// Puro needle verify (anchor pothe): prothom+shesh bait age
+// (mithya candidate druto bad), tarpor word/byte tulona.
+onirapod kaj litfast_mile_puro(hay: songkhya, pos: songkhya, needle: songkhya, nlen: songkhya) -> songkhya {
+    jodi litfast_bait(hay, pos) != litfast_bait(needle, 0) { ferot 0; }
+    jodi litfast_bait(hay, pos + nlen - 1) != litfast_bait(needle, nlen - 1) { ferot 0; }
+    dhoro bodlano i: songkhya = 0;
+    jotokkhon i <= nlen - 8 {
+        dhoro bodlano hw: songkhya = 0;
+        dhoro bodlano nw: songkhya = 0;
+        onirapod { hw = poro64(hay + pos + i, 0); }
+        onirapod { nw = poro64(needle + i, 0); }
+        jodi hw != nw { ferot 0; }
+        i = i + 8;
+    }
+    jotokkhon i < nlen {
+        jodi litfast_bait(hay, pos + i) != litfast_bait(needle, i) { ferot 0; }
+        i = i + 1;
+    }
+    ferot 1;
+}
+
 // Mul API: prothom mil-er index, na pele 0-1, faka needle-e 0.
 onirapod kaj litfast_find(hay: songkhya, len: songkhya, needle: songkhya, nlen: songkhya, icase_latin1: songkhya) -> songkhya {
     jodi nlen <= 0 { ferot 0; }
@@ -237,6 +299,39 @@ onirapod kaj litfast_find(hay: songkhya, len: songkhya, needle: songkhya, nlen: 
     dhoro bodlano hi: songkhya = lo;
     jodi icase_latin1 != 0 { hi = litfast_boro(lo); }
     dhoro limit: songkhya = len - nlen;
+    // Step 20 rarest-byte anchor (shudhu icase na hole, nlen>=3):
+    // shesh bait sadharan hole (needle-e 'e', corpus-e 50 lakh)
+    // proti mithya candidate-e SIMD restart-i khoroch. Biral
+    // bait ('d', 10 lakh) anchor hole candidate onek kom.
+    // Shudhu shesh bait-er cheye strictly biral holei; nahole
+    // purono Horspool poth-i thake (regression na). Bhul
+    // candidate-e pos+1 (overlap haray na, laf na).
+    jodi icase_latin1 == 0 {
+        jodi nlen >= 3 {
+            dhoro bodlano aidx: songkhya = nlen - 1;
+            dhoro bodlano ascore: songkhya = litfast_rarity(litfast_bait(needle, nlen - 1));
+            dhoro bodlano ak: songkhya = 0;
+            jotokkhon ak < nlen {
+                dhoro asc: songkhya = litfast_rarity(litfast_bait(needle, ak));
+                jodi asc > ascore { ascore = asc; aidx = ak; }
+                ak = ak + 1;
+            }
+            jodi aidx != nlen - 1 {
+                dhoro abait: songkhya = litfast_bait(needle, aidx);
+                dhoro bodlano apos: songkhya = 0;
+                jotokkhon apos <= limit {
+                    dhoro ahit: songkhya = litfast_memchr2(hay + apos + aidx, limit - apos + 1, abait, abait);
+                    jodi ahit < 0 { ferot 0 - 1; }
+                    apos = apos + ahit;
+                    jodi litfast_mile_puro(hay, apos, needle, nlen) == 1 {
+                        ferot apos;
+                    }
+                    apos = apos + 1;
+                }
+                ferot 0 - 1;
+            }
+        }
+    }
     // laf shudhu lo-r upor nirbhor: ekbar hisab (Step 9,
     // age proti bhul candidate-e needle abar scan hoto).
     dhoro laf_lo: songkhya = litfast_laf(needle, nlen, lo, icase_latin1);
@@ -614,6 +709,47 @@ onirapod kaj litfast_selftest() -> songkhya {
         i = i + 1;
     }
     truti = truti + litfast_asha(litfast_find(hay, 64, needle, 6, 0), 40);
+    // 25: Step 20 rarest anchor: "eqe" (anchor q majhe) mithya
+    // q periye 3-e; "zaz" (anchor prothom z) overlap "zzaz"-e
+    // 1-e; "needle" e-bhora hay-te 40-e, na thakle 0-1;
+    // anchor shesh-e hole purono poth ("aab" 1-e ager moto).
+    r = litfast_bosao(needle, 0, 101);
+    r = litfast_bosao(needle, 1, 113);
+    r = litfast_bosao(needle, 2, 101);
+    r = litfast_bhor(hay, 32, 101);
+    r = litfast_bosao(hay, 1, 113);
+    r = litfast_bosao(hay, 2, 120);
+    r = litfast_bosao(hay, 4, 113);
+    truti = truti + litfast_asha(litfast_find(hay, 8, needle, 3, 0), 3);
+    r = litfast_bosao(needle, 0, 122);
+    r = litfast_bosao(needle, 1, 97);
+    r = litfast_bosao(needle, 2, 122);
+    r = litfast_bhor(hay, 32, 46);
+    r = litfast_bosao(hay, 0, 122);
+    r = litfast_bosao(hay, 1, 122);
+    r = litfast_bosao(hay, 2, 97);
+    r = litfast_bosao(hay, 3, 122);
+    truti = truti + litfast_asha(litfast_find(hay, 4, needle, 3, 0), 1);
+    r = litfast_bosao(needle, 0, 110);
+    r = litfast_bosao(needle, 1, 101);
+    r = litfast_bosao(needle, 2, 101);
+    r = litfast_bosao(needle, 3, 100);
+    r = litfast_bosao(needle, 4, 108);
+    r = litfast_bosao(needle, 5, 101);
+    r = litfast_bhor(hay, 128, 101);
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 6, 0), 0 - 1);
+    i = 0;
+    jotokkhon i < 6 {
+        r = litfast_bosao(hay, 40 + i, litfast_bait(needle, i));
+        i = i + 1;
+    }
+    truti = truti + litfast_asha(litfast_find(hay, 128, needle, 6, 0), 40);
+    r = litfast_bosao(needle, 0, 97);
+    r = litfast_bosao(needle, 1, 97);
+    r = litfast_bosao(needle, 2, 98);
+    r = litfast_bhor(hay, 16, 97);
+    r = litfast_bosao(hay, 3, 98);
+    truti = truti + litfast_asha(litfast_find(hay, 4, needle, 3, 0), 1);
     r = mukto(hay);
     r = mukto(needle);
     jodi truti == 0 { ferot 1; }

@@ -496,3 +496,11 @@ hole sequential (R35 concurrent exec segfault, creator
 chat-e pathano), bench ratio Step 18-er cheye kharap
 (variance), queue/drop overflow old-mode rescan,
 post-15 word non-word, rg theke ekhono slower.
+
+## Step 20 status (pending CI)
+Speed depth: rarest-byte anchor litfast-e (strictly biral
+holei, nahole Horspool), literal-only pattern-e VM skip
+(^?+pre, eff==0, -w/-x off), PCRE2 eff==0 candidate
+prefilter + line prefilter (exec sequential-i, R35),
+plain-print fast path (bishesh mode hole purono poth).
+Version 0.20.0. Gate/bench CI-r pore.

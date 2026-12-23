@@ -41,7 +41,7 @@ ident() {
         fail=$((fail + 1))
     fi
 }
-check version 0 'pirbaba-ripgrep 0.19.0 (Step 19)\n' --version
+check version 0 'pirbaba-ripgrep 0.20.0 (Step 20)\n' --version
 
 # Boro capture: 40 file x 2000 needle line, proti chunk
 # capture >> 32768 adopt threshold.

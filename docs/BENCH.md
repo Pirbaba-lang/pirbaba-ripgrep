@@ -646,3 +646,12 @@ slower (14/7, 46/15, 35/15, 21/13 ms), -j1 6.00x
 5.15x -- ratio kharap, CI variance real, improvement
 claim na. Startup: version 3ms, files 3ms, needle j1
 15ms, auto 15ms, empty 5ms; rg version 4ms needle 7ms.
+
+## Step 20 bench (pending CI)
+Rarest-byte anchor (needle-e 'e' 50 lakh candidate-er bodole
+'d' 10 lakh), literal-only VM skip, PCRE2 candidate prefilter
+(sequential, R35 parallel na), plain-print fast path.
+Symmetric prg -j1 vs rg -j1 bench + profile_large
+(scan/print/walk alada) CI-te mapbe, blanket claim na.
+Step 19 chilo 2.00/3.07/2.33/1.62x slower, -j1 6.00x
+(prg -j1 vs rg default parallel -- single-vs-single na).
