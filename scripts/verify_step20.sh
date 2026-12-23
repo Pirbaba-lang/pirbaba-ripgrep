@@ -82,6 +82,9 @@ check pcre2_count 0 'a.txt:3\n' -P -c 'needl(?=e)' a.txt
 check pcre2_count_matches 0 'a.txt:3\n' -P --count-matches 'needl(?=e)' a.txt
 check pcre2_only 0 'a.txt:needl\na.txt:needl\na.txt:needl\n' -P -o 'needl(?=e)' a.txt
 check pcre2_context 0 'a.txt-finds the haystack\na.txt:xx needle yy\n' -P -B 1 -m 1 'needl(?=e)' a.txt
+printf 'the the\nthe cat\n' >f.txt
+check pcre2_backref_named 0 'f.txt:the the\n' -P '(?<word>\w+) \k<word>' f.txt
+check pcre2_hex_escape 0 'f.txt:the the\nf.txt:the cat\n' -P '\x74he' f.txt
 
 # Parallel identity (PCRE2 sequential dispatch-i thake, R35).
 mkdir -p many
