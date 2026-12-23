@@ -25,7 +25,7 @@ check() {
         fail=$((fail + 1))
     fi
 }
-check version 0 'pirbaba-ripgrep 0.24.0 (Step 24)\n' --version
+check version 0 'pirbaba-ripgrep 0.25.0 (Step 25)\n' --version
 
 printf 'the cat sat\nhot dog stand\ndogdog catcat\nnothing here\nCAT upper\ncats and cat\n' >alt.txt
 check alt_count_matches 0 'alt.txt:8\n' --count-matches 'cat|dog' alt.txt

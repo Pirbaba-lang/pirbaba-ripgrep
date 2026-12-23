@@ -749,3 +749,11 @@ labh dekha jay ni, output write-i prodhan), complex
 cat.*|dog|bird|fish 3455ms (fix1 run-e 2268ms) -- complex
 branch VM proti line-e ekhono boro fank, Step 25 gate.
 Ekhono rg theke slower headline-e.
+
+## Step 25 bench (pending CI)
+Complex branch-anchored verify (sob branch required run
+prefix hole hit theke anchored VM, na mille fallback),
+span output batching (path/lineno prefix cache, ek reserve-e
+prefix+span+newline). profile_large complex/span/count
+CI-te mapbe. Step 24 complex 2268-3455ms, span 737-805ms
+chilo; blanket claim na, CI variance real.

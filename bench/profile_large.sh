@@ -55,6 +55,8 @@ time_case first_set_nomatch_j1 "$PRG" -j 1 'qqq|www|zzz' "$CORPUS"
 time_case first_set_count_j1 "$PRG" -j 1 --count-matches 'cat|dog|bird|fish' "$CORPUS"
 time_case first_set_span_j1 "$PRG" -j 1 -o 'cat|dog|bird|fish' "$CORPUS"
 time_case first_set_complex_j1 "$PRG" -j 1 'cat.*|dog|bird|fish' "$CORPUS"
+time_case first_set_complex_span_j1 "$PRG" -j 1 -o 'cat.*|dog|bird|fish' "$CORPUS"
+time_case first_set_complex_count_j1 "$PRG" -j 1 --count-matches 'cat.*|dog|bird|fish' "$CORPUS"
 time_case pcre2_j1 "$PRG" -j 1 -P 'needl(?=e)' "$CORPUS"
 time_case needle_auto "$PRG" needle "$CORPUS"
 if command -v rg >/dev/null 2>&1; then

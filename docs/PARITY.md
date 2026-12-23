@@ -578,3 +578,10 @@ count cache dedup + complex branch required-run gate +
 plain -o print. Limit: span output-write bound (737-805ms),
 complex branch VM per-line (2268-3455ms), R35/R36 blocked,
 anchor static, post-15 word, rg slower.
+
+## Step 25 status (pending CI)
+Complex VM depth: branch required-run prefix eligibility
+(G1776), candidate hit theke anchored verify (cand_prefix 3),
+line/span anchored search + purono fallback. Span batching:
+plain -o prefix cache (G1784, worker reset) + out_span25 ek
+reserve. R35/R36 blocked-i. Version 0.25.0. Gate/bench CI-r pore.
