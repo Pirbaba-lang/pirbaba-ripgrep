@@ -585,3 +585,11 @@ Complex VM depth: branch required-run prefix eligibility
 line/span anchored search + purono fallback. Span batching:
 plain -o prefix cache (G1784, worker reset) + out_span25 ek
 reserve. R35/R36 blocked-i. Version 0.25.0. Gate/bench CI-r pore.
+Step 25 final CI green 51265600160 commit bcc91da,
+version 0.25.0, verify_step25 26/26, step24 24/24,
+PRLIB OK, Python zero. Complex branch-anchored verify
+(prefix-run eligibility, hit theke VM, fallback purono),
+span prefix cache + ek-reserve batching. Limit: span
+output-bound (788ms flat), complex count/span per-occurrence
+rescan (1592/1699ms), non-prefix complex fallback-i,
+R35/R36 blocked, anchor static, post-15 word, rg slower.

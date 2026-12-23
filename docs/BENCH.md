@@ -757,3 +757,14 @@ span output batching (path/lineno prefix cache, ek reserve-e
 prefix+span+newline). profile_large complex/span/count
 CI-te mapbe. Step 24 complex 2268-3455ms, span 737-805ms
 chilo; blanket claim na, CI variance real.
+Step 25 final: CI green 51265600160 commit bcc91da
+(fix1; 2decead run 51264689220 red amar 2 gate expectation
+bhul), Pirbaba 0.13.1, bench median 1.14/1.36/1.40/1.46x
+slower (8/7, 19/14, 21/15, 19/13 ms), -j1 33ms,
+symmetric 1.32x -- variance real, blanket claim na.
+profile_large first_set 305ms, count 215ms, span 788ms
+(Step 24: 737-805ms -- batching-e mapjoggo labh nai,
+output byte copy-i bound), complex 661ms (Step 24:
+2268-3455ms -- anchored verify-e boro labh), complex_span
+1699ms, complex_count 1592ms -- per-occurrence anchored
+rescan ekhon fank, Step 26 gate. Ekhono rg slower headline-e.
