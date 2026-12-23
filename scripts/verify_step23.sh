@@ -71,7 +71,7 @@ check alt_span_priority 0 'prio.txt:cat\nprio.txt:at\n' -o 'at|cat' prio.txt
 check alt_span_longer_first 0 'cats.txt:cats\ncats.txt:cat\n' -o 'cats|cat' cats.txt
 printf 'cat\r\ndog\r\nplain\r\n' >cr.txt
 check alt_crlf_cr_branch 0 'cr.txt:1\n' --crlf -c "$(printf 'cat\r|dog')" cr.txt
-check alt_passthru_nomatch 1 'alt.txt:the cat sat\nalt.txt:hot dog stand\nalt.txt:bird flies\nalt.txt:fish swim\nalt.txt:concatenate\nalt.txt:dogcat\nalt.txt:nothing here\nalt.txt:CAT upper\nalt.txt:a.c literal\nalt.txt:abc\n' --passthru 'qqq|www' alt.txt
+check alt_passthru_nomatch 1 'alt.txt-the cat sat\nalt.txt-hot dog stand\nalt.txt-bird flies\nalt.txt-fish swim\nalt.txt-concatenate\nalt.txt-dogcat\nalt.txt-nothing here\nalt.txt-CAT upper\nalt.txt-a.c literal\nalt.txt-abc\n' --passthru 'qqq|www' alt.txt
 printf 'a1 b22 c333\n' >num.txt
 check span_digit_only 0 'num.txt:1\nnum.txt:22\nnum.txt:333\n' -o '[0-9]+' num.txt
 check span_digit_count 0 'num.txt:3\n' --count-matches '[0-9]+' num.txt
